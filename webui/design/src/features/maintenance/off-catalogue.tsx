@@ -1,8 +1,8 @@
 // « Épisodes hors catalogue » — the queue of the files whose number the provider's catalogue lacks, by show.
 //
 // THE FACT, WITHOUT A JUDGMENT (B-475): the file, where it is, the number it bears, and what the catalogue holds near
-// it. Under each, the one answer: it is right. A whole season or show is answered at once, since one
-// show counted otherwise by its provider may hold hundreds.
+// it. Two answers stand under each: it is right, or it is another episode of its show. A whole season or show is
+// answered at once, since one show counted otherwise by its provider may hold hundreds.
 import { showActs } from "./variants";
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
 import { dayOf } from "../../lib/clock";
 import { identityAttributes } from "../../lib/held-identity";
+import { correctionWords } from "../../lib/refusal";
 import { Disclosure } from "../../ui/disclosure";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -18,14 +19,15 @@ import {
   actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
 } from "../../ui/variants";
 import {
-  accept, ANSWERING, episodesNamed, say, seasonNamed, takeBack, useOffCatalogue, type OffCatalogueFile,
-  type OffCatalogueShow, type UnplacedShow,
+  accept, ANSWERING, dismiss, episodesNamed, say, seasonNamed, takeBack, undo, useOffCatalogue, type EpisodeCorrection,
+  type OffCatalogueFile, type OffCatalogueShow, type UnplacedShow,
 } from "./off-catalogue-acts";
+import { CorrectionForm } from "./off-catalogue-form";
 
 /** The rubric that is no group of commands: the episodes the provider's catalogue does not know. */
 export const OFF_CATALOGUE = "off-catalogue";
 
-/** How many files are drawn before the rest is asked for. */
+/** How many files of a season, or corrections, are drawn before the rest is asked for. */
 const DRAWN = 20;
 
 /** The look of an answer under a row. */
@@ -61,7 +63,7 @@ export function nearbyWords(file: OffCatalogueFile): string {
 }
 
 /**
- * One file: what it is, what the catalogue holds near it, and the answer.
+ * One file: what it is, what the catalogue holds near it, and the two answers.
  *
  * @param props.show Its show.
  * @param props.file The file.
@@ -70,6 +72,7 @@ export function nearbyWords(file: OffCatalogueFile): string {
 function FileRow({ show, file }: { show: OffCatalogueShow; file: OffCatalogueFile }): ReactElement {
   const client = useQueryClient();
   const held = useFlights().has(ANSWERING);
+  const [correcting, setCorrecting] = useState(false);
   return (
     <li className={factRow()} data-part="off-catalogue/file">
       <div className={factRowBody()}>
@@ -82,7 +85,11 @@ function FileRow({ show, file }: { show: OffCatalogueShow; file: OffCatalogueFil
             <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, [file], episodesNamed(file))}>
               {say("right")}
             </button>
+            <button type="button" className={ANSWER} disabled={held} aria-expanded={correcting} onClick={() => setCorrecting(!correcting)}>
+              {say(correcting ? "hideForm" : "another")}
+            </button>
           </div>
+          {correcting ? <div className="mt-5"><CorrectionForm show={show} file={file} /></div> : null}
         </div>
       </div>
     </li>
@@ -151,6 +158,88 @@ function ShowFiles({ show, open }: { show: OffCatalogueShow; open: boolean }): R
         <SeasonFiles key={season} show={show} season={season} files={show.files.filter((file) => file.season === season)} />
       ))}
     </Disclosure>
+  );
+}
+
+/**
+ * Where a correction stands: what stopped it, where its files are, and why its undo is closed.
+ *
+ * @param props.one The correction.
+ * @returns The lines; none for one that is whole and can be undone.
+ */
+function CorrectionState({ one }: { one: EpisodeCorrection }): ReactElement {
+  const line = factDetail();
+  if (one.state === "under_way") return <span className={line}>{say("correcting")}</span>;
+  return (
+    <>
+      {one.state === "stopped" ? <span className={line}>{say("stopped")}</span> : null}
+      {one.state === "stopped" ? (
+        <span className={line} data-part="off-catalogue/stays">
+          {one.stays === null ? say("staysUnknown") : `${say("stays")} ${one.stays.join(", ")}`}
+        </span>
+      ) : null}
+      {one.state === "stopped" && one.block === null ? <span className={line}>{say("stoppedNext")}</span> : null}
+      {one.block === null ? null : (
+        <span className={line}>{say(one.block === "replaced" ? "undoGone" : one.closable ? "undoBlocked" : "noUndo", { reason: correctionWords(one.block, one.takenBy) })}</span>
+      )}
+      {one.leaves.length === 0
+        ? null : <span className={line} data-part="off-catalogue/leaves">{say("undoLeaves", { names: one.leaves.join(", ") })}</span>}
+    </>
+  );
+}
+
+/**
+ * One correction made lately, with its undo or why there is none.
+ *
+ * @param props.one The correction.
+ * @returns The row.
+ */
+function CorrectionRow({ one }: { one: EpisodeCorrection }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  return (
+    <li className={factRow()} data-part="off-catalogue/correction">
+      <div className={factRowBody()}>
+        <span className={factName({ wraps: true })}>{one.after}</span>
+        <span className={factDetail()}>{say("was", { title: one.title, name: one.before })}</span>
+        <CorrectionState one={one} />
+        <div className={factDetail()}>
+          <div className={factActions()}>
+            {one.state === "under_way" ? null : (
+              <button type="button" className={ANSWER} disabled={held || one.block !== null} onClick={() => void undo(client, one)}>
+                {say("undo")}
+              </button>
+            )}
+            {one.closable ? (
+              <button type="button" className={ANSWER} disabled={held} onClick={() => dismiss(client, one)}>{say("dismiss.act")}</button>
+            ) : null}
+            {one.ref === null ? null : <SheetLink title={one.title} of={one.ref} />}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The corrections made lately, the latest first.
+ *
+ * @param props.corrections The corrections: every one of the thirty days, each with its undo.
+ * @returns The list, {@link DRAWN} at a time.
+ */
+function Corrections({ corrections }: { corrections: EpisodeCorrection[] }): ReactElement {
+  const [drawn, setDrawn] = useState(DRAWN);
+  return (
+    <>
+      <h2 className={sectionHeading()} data-part="heading">{say("lately")}</h2>
+      <p className={factDetail()}>{say("latelyHint")}</p>
+      <ol className={factList()}>{corrections.slice(0, drawn).map((one) => <CorrectionRow key={one.id} one={one} />)}</ol>
+      {corrections.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("moreCorrections", { count: corrections.length - drawn })}
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -254,7 +343,7 @@ export function OffCatalogueRow(): ReactElement {
 /**
  * The whole queue, under its rubric.
  *
- * @returns The shows, then what was said right.
+ * @returns The shows, the corrections made lately, then what was said right.
  */
 export function OffCatalogue(): ReactElement {
   const queue = useOffCatalogue();
@@ -263,7 +352,7 @@ export function OffCatalogue(): ReactElement {
       ? <SurfaceError subject={say("errorSubject")} failure={queue.error ?? undefined} />
       : <Skeletons count={3} shape="card" />;
   }
-  const { shows, accepted, uncompared, unplaced } = queue.data;
+  const { shows, accepted, uncompared, unplaced, corrections } = queue.data;
   return (
     <>
       {shows.length === 0 && unplaced.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
@@ -276,6 +365,7 @@ export function OffCatalogue(): ReactElement {
           {unplaced.map((show) => <UnplacedFiles key={show.files[0]?.id} show={show} open={unplaced.length === 1} />)}
         </>
       )}
+      {corrections.length === 0 ? null : <Corrections corrections={corrections} />}
       {accepted.length === 0 ? null : (
         <>
           <h2 className={sectionHeading()} data-part="heading">{say("acceptedTitle")}</h2>

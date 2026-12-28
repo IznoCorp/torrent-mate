@@ -348,6 +348,9 @@
           "delete_staged",
           "enqueue_staged",
           "abandon_journey",
+          "correct_episode",
+          "undo_correction",
+          "close_correction",
           "delete_quarantined"
         ],
         "title": "ActVerb",
@@ -952,6 +955,111 @@
         ],
         "title": "CopiesModel",
         "type": "object"
+      },
+      "CorrectEpisodeBody": {
+        "additionalProperties": false,
+        "description": "``correctEpisode``'s request: what the file is, and the preview confirmed.\n\nAttributes:\n    season: The season, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    seen: The preview's.",
+        "properties": {
+          "episode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Episode",
+            "type": "integer"
+          },
+          "lastEpisode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Lastepisode",
+            "type": "integer"
+          },
+          "season": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "title": "Season",
+            "type": "integer"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "season",
+          "episode",
+          "lastEpisode",
+          "seen"
+        ],
+        "title": "CorrectEpisodeBody",
+        "type": "object"
+      },
+      "CorrectionBlock": {
+        "description": "Why a file cannot be renamed so; nothing was touched.",
+        "enum": [
+          "disk_unreachable",
+          "unreadable",
+          "file_changed",
+          "replaced",
+          "stopped",
+          "other_medium",
+          "name_too_long",
+          "number_unreadable",
+          "unknown_episode",
+          "episode_held",
+          "name_taken",
+          "shared_name",
+          "seeding",
+          "seeding_unknown",
+          "failed",
+          "outside_sandbox"
+        ],
+        "title": "CorrectionBlock",
+        "type": "string"
+      },
+      "CorrectionClosed": {
+        "additionalProperties": false,
+        "description": "``dismissEpisodeCorrection``'s answer.\n\nAttributes:\n    status: ``done``, or ``queued`` while something writes the index: the act waits its turn.\n    act: On ``queued``, the act; ``None`` otherwise.\n    correction: What is closed.",
+        "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
+          "correction": {
+            "title": "Correction",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "queued"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "act",
+          "correction"
+        ],
+        "title": "CorrectionClosed",
+        "type": "object"
+      },
+      "CorrectionState": {
+        "description": "Where a correction made lately stands: the states 4, 5 to 7 and 8 of the table.",
+        "enum": [
+          "under_way",
+          "corrected",
+          "stopped"
+        ],
+        "title": "CorrectionState",
+        "type": "string"
       },
       "CountedDownloadModel": {
         "additionalProperties": false,
@@ -2892,6 +3000,319 @@
         "title": "EpisodeCompletenessModel",
         "type": "object"
       },
+      "EpisodeCorrected": {
+        "additionalProperties": false,
+        "description": "``correctEpisode``'s and ``undoEpisodeCorrection``'s answer.\n\nAttributes:\n    status: ``done``, or ``queued`` when something holds the folders: the act waits its turn.\n    act: On ``queued``, the act; ``None`` otherwise.\n    correction: On ``done``, what an undo names; ``None`` otherwise.\n    title: On ``done``, the show.\n    name: On ``done``, its name now.\n    files: On ``done``, how many files were renamed.\n    leaves: On ``done``, the NFO that came after the correction, which its undo left where it is.",
+        "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
+          "correction": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "leaves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leaves",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "enum": [
+              "done",
+              "queued"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "status",
+          "act",
+          "correction",
+          "title",
+          "name",
+          "files",
+          "leaves"
+        ],
+        "title": "EpisodeCorrected",
+        "type": "object"
+      },
+      "EpisodeCorrectionModel": {
+        "additionalProperties": false,
+        "description": "A correction made lately that stands, as its files were read on the disk.\n\nAttributes:\n    id: What its undo names.\n    title: The show.\n    before: The video's name before.\n    after: Its name once corrected.\n    at: When.\n    state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.\n    block: Why it cannot be undone now, ``None`` when it can.\n    closable: Whether it may be closed as it is: its undo will not go by itself.\n    former_nfo: Whether it keeps the text of the former NFO, which closing it drops.\n    ref: The show, by its catalogue; ``None`` when it has none, or is not known.\n    stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.\n    leaves: The NFO that came after the correction: an undo leaves it where it is.\n    taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "at": {
+            "description": "epoch seconds",
+            "title": "At",
+            "type": "number"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "block": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
+              "number_unreadable",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closable": {
+            "title": "Closable",
+            "type": "boolean"
+          },
+          "formerNfo": {
+            "title": "Formernfo",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "leaves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Leaves",
+            "type": "array"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/CorrectionState"
+          },
+          "stays": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stays"
+          },
+          "takenBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takenby"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "before",
+          "after",
+          "at",
+          "state",
+          "block",
+          "closable",
+          "formerNfo",
+          "ref",
+          "stays",
+          "leaves",
+          "takenBy"
+        ],
+        "title": "EpisodeCorrectionModel",
+        "type": "object"
+      },
+      "EpisodeCorrectionPreview": {
+        "additionalProperties": false,
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "properties": {
+          "block": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
+              "number_unreadable",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "episodes": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Left",
+            "type": "array"
+          },
+          "renames": {
+            "items": {
+              "$ref": "#/components/schemas/EpisodeRename"
+            },
+            "title": "Renames",
+            "type": "array"
+          },
+          "replacesNfo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacesnfo"
+          },
+          "rewritesNfo": {
+            "title": "Rewritesnfo",
+            "type": "boolean"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "takenBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takenby"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "episodes",
+          "folder",
+          "renames",
+          "left",
+          "rewritesNfo",
+          "block",
+          "takenBy",
+          "replacesNfo",
+          "seen"
+        ],
+        "title": "EpisodeCorrectionPreview",
+        "type": "object"
+      },
       "EpisodeModel": {
         "additionalProperties": false,
         "description": "The contract's ``Episode``: one catalogued episode.\n\nAttributes:\n    number: The episode number.\n    title: Its title; ``None`` when the catalogue gives none.\n    air_date: Its air date, or ``None``.\n    duration: Minutes, where known; never assigned (the catalogue holds none).",
@@ -2940,6 +3361,26 @@
           "title"
         ],
         "title": "EpisodeModel",
+        "type": "object"
+      },
+      "EpisodeRename": {
+        "additionalProperties": false,
+        "description": "One file a correction renames.\n\nAttributes:\n    before: Its name.\n    after: Its name once corrected.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "EpisodeRename",
         "type": "object"
       },
       "FilingProgressModel": {
@@ -6300,13 +6741,20 @@
       },
       "OffCatalogueAnswer": {
         "additionalProperties": false,
-        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.\n    unplaced: The shows with a video no episode holds.",
+        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.\n    unplaced: The shows with a video no episode holds.\n    corrections: The corrections made lately that stand: those that stopped, then the latest first.",
         "properties": {
           "accepted": {
             "items": {
               "$ref": "#/components/schemas/OffCatalogueShowModel"
             },
             "title": "Accepted",
+            "type": "array"
+          },
+          "corrections": {
+            "items": {
+              "$ref": "#/components/schemas/EpisodeCorrectionModel"
+            },
+            "title": "Corrections",
             "type": "array"
           },
           "shows": {
@@ -6332,7 +6780,8 @@
           "shows",
           "accepted",
           "uncompared",
-          "unplaced"
+          "unplaced",
+          "corrections"
         ],
         "title": "OffCatalogueAnswer",
         "type": "object"
@@ -6386,7 +6835,7 @@
       },
       "OffCatalogueFileModel": {
         "additionalProperties": false,
-        "description": "One file of the library the catalogue does not know.\n\nAttributes:\n    id: What tells it from the others of the answer.\n    name: Its name.\n    folder: Its folder below the disk's root.\n    disk: Its disk.\n    size_bytes: Its size.\n    season: The season it is filed under, 0 for a special.\n    episode: Its number there, the first one when it holds several.\n    last_episode: The last one, ``episode`` itself for a single one.\n    nearby: The catalogued episodes nearest to its number.",
+        "description": "One file of the library the catalogue does not know.\n\nAttributes:\n    id: What a correction names.\n    name: Its name.\n    folder: Its folder below the disk's root.\n    disk: Its disk.\n    size_bytes: Its size.\n    season: The season it is filed under, 0 for a special.\n    episode: Its number there, the first one when it holds several.\n    last_episode: The last one, ``episode`` itself for a single one.\n    nearby: The catalogued episodes nearest to its number.",
         "properties": {
           "disk": {
             "title": "Disk",
@@ -8284,7 +8733,7 @@
       },
       "QueuedActModel": {
         "additionalProperties": false,
-        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    plex_follows: Whether folders went that Plex is told of apart, after the act ended.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
         "properties": {
           "askedAt": {
             "description": "epoch seconds",
@@ -8294,6 +8743,31 @@
           "cancellable": {
             "title": "Cancellable",
             "type": "boolean"
+          },
+          "correctionBlock": {
+            "enum": [
+              "disk_unreachable",
+              "unreadable",
+              "file_changed",
+              "replaced",
+              "stopped",
+              "other_medium",
+              "name_too_long",
+              "number_unreadable",
+              "unknown_episode",
+              "episode_held",
+              "name_taken",
+              "shared_name",
+              "seeding",
+              "seeding_unknown",
+              "failed",
+              "outside_sandbox",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "decisionId": {
             "anyOf": [
@@ -8454,6 +8928,7 @@
           "waitReason",
           "outcome",
           "reason",
+          "correctionBlock",
           "owedUntil",
           "tracker",
           "foldersDeleted",
@@ -9068,6 +9543,7 @@
           "provider.unavailable",
           "provider.key_refused",
           "library.folders_changed",
+          "library.correction_refused",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -24001,7 +24477,7 @@
     },
     "/library/off-catalogue": {
       "get": {
-        "description": "The episode files the provider's catalogue does not know, by show, and those said right.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queue.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "The episode files the provider's catalogue does not know, by show, and the corrections made lately.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The queue.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readOffCatalogue",
         "responses": {
           "200": {
@@ -24188,6 +24664,520 @@
           }
         },
         "summary": "Accept Off Catalogue"
+      }
+    },
+    "/library/off-catalogue/corrections/{correctionId}/dismiss": {
+      "post": {
+        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
+        "operationId": "dismissEpisodeCorrection",
+        "parameters": [
+          {
+            "description": "the correction",
+            "in": "path",
+            "name": "correctionId",
+            "required": true,
+            "schema": {
+              "description": "the correction",
+              "title": "Correctionid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionClosed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Dismiss Episode Correction"
+      }
+    },
+    "/library/off-catalogue/corrections/{correctionId}/undo": {
+      "post": {
+        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
+        "operationId": "undoEpisodeCorrection",
+        "parameters": [
+          {
+            "description": "the correction",
+            "in": "path",
+            "name": "correctionId",
+            "required": true,
+            "schema": {
+              "description": "the correction",
+              "title": "Correctionid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Undo Episode Correction"
+      }
+    },
+    "/library/off-catalogue/{fileId}/correct": {
+      "post": {
+        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "operationId": "correctEpisode",
+        "parameters": [
+          {
+            "description": "the file, by its `id` in the queue",
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "description": "the file, by its `id` in the queue",
+              "title": "Fileid",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectEpisodeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Correct Episode"
+      }
+    },
+    "/library/off-catalogue/{fileId}/correction": {
+      "get": {
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "operationId": "previewEpisodeCorrection",
+        "parameters": [
+          {
+            "description": "the file, by its `id` in the queue",
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "description": "the file, by its `id` in the queue",
+              "title": "Fileid",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 0,
+              "title": "Season",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "episode",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 0,
+              "title": "Episode",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lastEpisode",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 0,
+              "title": "Lastepisode",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EpisodeCorrectionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Preview Episode Correction"
       }
     },
     "/library/recent": {

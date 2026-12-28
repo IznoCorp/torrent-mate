@@ -10,7 +10,7 @@ import { takeAct } from "./act-taken";
 import type { Schemas } from "./contract-schemas";
 import { keptReason } from "./kept-reason";
 import { HELD, read, send, sharedQueryClient } from "./query-client";
-import { refusalKey, type RefusalCode } from "./refusal";
+import { refusalKey, refusalWords, type RefusalCode } from "./refusal";
 import { toast } from "./shell-doors";
 import { neverHeldWords } from "./unsent-words";
 import { registerVerb } from "./verbs";
@@ -103,10 +103,11 @@ const CHANGED: readonly string[] = ["library.folders_changed", "media.ambiguous"
 /**
  * Why an act was refused at its turn.
  *
- * @param code The refusal's code.
- * @returns The interface's words for it.
+ * @param act The act.
+ * @returns The interface's words for it: a file that cannot be renamed says why, as it does when refused at once.
  */
-function refusedBecause(code: string | null): string {
+function refusedBecause({ reason: code, correctionBlock }: QueuedAct): string {
+  if (correctionBlock !== null) return refusalWords({ code, params: { reason: correctionBlock } }, "acts.end.refusedPlain");
   if (code === "library.folders_changed") return say("end.changed");
   const key = code === null ? null : refusalKey(code as RefusalCode);
   return key !== null && i18next.exists(key) ? i18next.t(key) : say("end.refusedPlain");
@@ -153,7 +154,7 @@ export function endWords(act: QueuedAct): string {
   if (state === "refused") {
     // THESE SAY THEMSELVES THAT NOTHING WAS DONE; the changed one has its own words, which do not.
     const saysIt = CHANGED.includes(String(reason)) && reason !== "library.folders_changed";
-    return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(reason) });
+    return say(saysIt ? "end.refusedSaid" : "end.refused", { title, reason: refusedBecause(act) });
   }
   return say("end.interrupted", { title });
 }
@@ -188,7 +189,7 @@ export function endedSince(before: readonly QueuedAct[] | undefined, now: readon
 /** The reads an act's end moves: what left the library or the staging, and what was filed. */
 const MOVED: readonly string[] = [
   "/api/v1/library/items", "/api/v1/library/index", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
-  "/api/v1/library/duplicates", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
+  "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
   "/api/v1/staging/media", "/api/v1/staging/quarantine", "/api/v1/decisions/",
 ];
 

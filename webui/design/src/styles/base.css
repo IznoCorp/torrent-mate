@@ -1063,9 +1063,11 @@ input[type="search"]::-webkit-search-decoration {
    problem is why. A touch device with no hover reports the LAST tapped element
    as hovered until something else is tapped, so a hover style applied without
    this query leaves a phantom highlight behind every tap. This is its
-   declarative remedy, and there is no scripted alternative worth having. */
+   declarative remedy, and there is no scripted alternative worth having.
+   ONLY A CONTROL THAT TAKES A TAP ANSWERS THE POINTER: this rule is unlayered,
+   so on a disabled one it won over its fading and lit it up. */
 @media (hover: hover) {
-  :where(button, a, [role="button"], summary):hover {
+  :where(button, a, [role="button"], summary):where(:not(:disabled, [aria-disabled="true"], [aria-busy="true"])):hover {
     opacity: 0.85;
   }
 }

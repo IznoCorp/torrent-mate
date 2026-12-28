@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, nullcontext
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -75,6 +75,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.follow_rules import Catalogue
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.torrent import TorrentItem
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.accounts.actor import Actor
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.episode_correction import EpisodeCorrections
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
@@ -101,6 +103,7 @@ if TYPE_CHECKING:
     from personalscraper.config import Settings
     from personalscraper.core.decision_port import DecisionPort
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.core.filing_port import FiledRecords
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
     from personalscraper.core.run_history_port import RunHistoryPort
@@ -692,6 +695,7 @@ def build_app_services(
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
     same_id = _build_same_id(config, deletion, tunnels)
+    off_catalogue, corrections = _build_off_catalogue(config, view, deletion, app_store, event_bus)
     return AppServices(
         event_bus=event_bus,
         build_info=BUILD_INFO,
@@ -700,7 +704,8 @@ def build_app_services(
         rescrape=rescrape,
         deletion=deletion,
         same_id=same_id,
-        off_catalogue=_build_off_catalogue(config, view, app_store, event_bus),
+        off_catalogue=off_catalogue,
+        corrections=corrections,
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -725,6 +730,7 @@ def build_app_services(
             runs=runs,
             deletion=deletion,
             same_id=same_id,
+            corrections=corrections,
             tunnels=tunnels.tunnels,
             staged=tunnels.staged,
             quarantine=tunnels.quarantine,
@@ -1833,24 +1839,74 @@ def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelSer
     )
 
 
-def _build_off_catalogue(config: Config, view: CatalogueView, app_store: AppStore, event_bus: EventBus) -> OffCatalogue:
-    """Build the queue of the episodes the catalogue does not know.
+def _build_off_catalogue(
+    config: Config, view: CatalogueView, deletion: LibraryDeletion, app_store: AppStore, event_bus: EventBus
+) -> tuple[OffCatalogue, EpisodeCorrections]:
+    """Build the queue of the episodes the catalogue does not know, and what renames one as the episode it is.
 
     Args:
-        config: The configuration, naming the index.
+        config: The configuration, naming the stores and the torrent client.
         view: The catalogues.
+        deletion: The library's deletion, whose locks, writer check, sandbox guard and Plex client serve a rename.
         app_store: The environment's ``app.db``.
         event_bus: The process's bus.
 
     Returns:
-        The queue; nothing is opened yet.
+        The queue and the corrections; nothing is opened yet.
     """
-    from personalscraper.app.library.off_catalogue import OffCatalogue  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.api.torrent import TorrentUnreachableError, list_whole  # noqa: PLC0415 — idem
+    from personalscraper.app.library.episode_correction import EpisodeCorrections  # noqa: PLC0415 — idem
+    from personalscraper.app.library.off_catalogue import OffCatalogue  # noqa: PLC0415 — idem
+    from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
+    from personalscraper.indexer.destructive_journal import AppDestructionJournal  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
-    return OffCatalogue(index=LibraryIndex(index_db), view=view, store=app_store, bus=event_bus)
+
+    @contextmanager
+    def records() -> Iterator[FiledRecords]:
+        """Open the seeding records for one act.
+
+        Yields:
+            Them.
+        """
+        store = build_acquire_store(config.acquire)
+        try:
+            yield store.seed
+        finally:
+            store.close()
+
+    def torrents() -> Sequence[TorrentItem] | None:
+        """List every torrent of the client; nothing is asked of it but that.
+
+        Returns:
+            Them; ``None`` when no client is configured.
+
+        Raises:
+            TorrentUnreachableError: The client gives no session.
+        """
+        if not config.torrent.active or config.torrent.active_client_disabled():
+            return None
+        with shared_torrent_client(config.torrent) as client:
+            if client is None:
+                raise TorrentUnreachableError(provider="torrent", http_status=0, message="the client gives no session")
+            return list_whole(client)
+
+    index = LibraryIndex(index_db)
+    queue = OffCatalogue(index=index, view=view, store=app_store, bus=event_bus)
+    return queue, EpisodeCorrections(
+        queue=queue,
+        index=index,
+        index_db=index_db,
+        store=app_store,
+        deletion=deletion,
+        journal=AppDestructionJournal(config.app_db_path),
+        records=records,
+        torrents=torrents,
+        bus=event_bus,
+    )
 
 
 def build_ownership_checker(config: Config) -> OwnershipChecker:

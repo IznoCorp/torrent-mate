@@ -83,6 +83,11 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "And a followed title is no longer one a rule proposes",
   },
   {
+    types: ["LibraryEpisodesCorrected"],
+    keys: [FOLLOWED_KEY],
+    because: "a follow counts the episodes the library holds, « n sur m »: a file renamed as another episode moves it",
+  },
+  {
     types: ["RunSettled"],
     keys: [FOLLOWED_KEY, QUEUE_KEY],
     // A FOLLOW'S FIRST DETECTION IS ASKED AT ITS CREATION AND ENDS LATER: the follow is read again when the write
