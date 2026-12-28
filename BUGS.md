@@ -18,10 +18,11 @@ Nothing known.
 ## 2. Can spend his ratio or lie about a seeding obligation
 
 - A torrent added by hand and filed before torrent-mate#1614 has no protection, unless the filing recognised it by the
-  name and the size of its folder, which a renamed folder no longer bears: its seeding obligation names no library folder
-  and nothing says which one it was filed in, so the deletion authority answers that this folder is free. What is filed since is recorded; migration 058 fills nothing in for the past. The seeding is really at risk only
-  when the torrent seeds from the library folder itself, since the ingest copies a torrent whose seeding is owed. The
-  query that finds these rows is in torrent-mate#1614. Code, 2026-12-28.
+  name and the size of its folder, which a renamed folder no longer bears: its seeding obligation names no library
+  folder and nothing says which one it was filed in, so the deletion authority answers that this folder is free. What
+  is filed since is recorded; migration 058 fills nothing in for the past. The seeding is really at risk only when the
+  torrent seeds from the library folder itself, since the ingest copies a torrent whose seeding is owed. The query
+  that finds these rows is in torrent-mate#1614. Code, 2026-12-28.
 
 ## 3. Seen, or to be seen, on a main journey
 
