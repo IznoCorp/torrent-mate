@@ -1116,16 +1116,14 @@
       "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
       "inForceDefault": "le profil par défaut",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi règle deux choses : votre résolution minimale, et une exception à la règle du français. Les pistes audio de tous les autres suivis se règlent dans le profil par défaut (Réglages).",
+      "followNote": "Ce suivi part du profil par défaut et n'en change que ce que vous choisissez ici, pour lui seul : le profil lui-même ne bouge pas, et ce que vous ne changez pas le suit.",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
-      "savedFollow": "Enregistré. En vigueur : {{floor}}.",
       "exceptionHeading": "Exception VOSTFR",
-      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que celui-ci accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
+      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que ce titre accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
       "acceptSubtitles": "Accepter la VOSTFR",
-      "acceptSubtitlesHint": "Pour ce suivi seulement",
-      "exceptionInForce": "VOSTFR acceptée pour ce suivi.",
-      "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
-      "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
+      "acceptSubtitlesHint": "Pour ce titre seulement",
+      "savedException": "Ce titre accepte aussi la VOSTFR.",
+      "savedNoException": "Ce titre n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
       "restartOwed": "Le reste du service l'appliquera après un redémarrage, proposé dans Réglages.",
       "held": "Pas encore enregistré : l'écriture partira au retour du réseau.",
@@ -1140,8 +1138,49 @@
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
       "audioSubject": "le réglage des pistes audio",
-      "savedExceptionIdle": "Enregistré. VOSTFR acceptée pour ce suivi : aucune de ses demandes n'est en attente, les prochaines l'accepteront.",
-      "name": "Profil de qualité"
+      "name": "Profil de qualité",
+      "applied": "Profil appliqué",
+      "titleChanges": "Ce titre y change",
+      "changesNothing": "rien",
+      "only": "{{values}} seulement",
+      "first": "{{value}} d'abord",
+      "criteria": {
+        "resolution": "Résolution",
+        "source": "Source",
+        "codec": "Codec vidéo",
+        "language": "Piste française"
+      },
+      "asProfile": "comme le profil",
+      "asRanking": "Comme le classement",
+      "keepOnly": "Ne garder que",
+      "keepOnlyHint": "Rien de coché : toutes, comme le profil. Une release dont le nom ne le dit pas est écartée dès qu'un choix est coché.",
+      "passesFirst": "Passe en premier",
+      "trackHints": {
+        "MULTI": "Plusieurs langues, dont le français",
+        "VFF": "Doublage de France (VFF, TRUEFRENCH)",
+        "VFQ": "Doublage du Québec",
+        "VF": "Française, sans précision (VF, FRENCH)"
+      },
+      "overrideHeading": "Pour ce titre seulement",
+      "overrideHint": "« Ne garder que » écarte tout le reste. « Passe en premier » ne refuse rien : le classement général départage le reste. Le français, la taille maximale, le freeleech et les ratios restent ceux des réglages.",
+      "backToProfile": "Revenir au profil par défaut",
+      "savedOverride": "Ce titre change : {{changes}}.",
+      "savedNoOverride": "Ce titre suit de nouveau le profil et le classement.",
+      "searchedAgain": "Ce que le profil lui avait refusé est recherché de nouveau, et téléchargé si une version convient.",
+      "countedAtSearch": "comptés par la recherche, pas ici",
+      "addFilmNote": "Ce film sera demandé avec le profil par défaut, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
+      "addShowNote": "Cette série sera suivie avec le profil par défaut, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
+      "addFilm": "Ajouter avec ce profil",
+      "followShow": "Suivre avec ce profil",
+      "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande.",
+      "saved": "Enregistré.",
+      "savedFloor": "Résolution minimale en vigueur : {{floor}}.",
+      "startsSearch_one": "À l'enregistrement, la demande que le profil avait refusée est recherchée de nouveau tout de suite, et téléchargée si une version convient. Les autres gardent leur heure.",
+      "startsSearch_other": "À l'enregistrement, les {{count}} demandes que le profil avait refusées sont recherchées de nouveau tout de suite, et téléchargées si une version convient. Les autres gardent leur heure.",
+      "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
+      "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
+      "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
+      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Le profil de ce titre peut écarter des versions, jamais en faire accepter d'autres : ce qui passe en premier et l'exception VOSTFR n'y changent rien."
     },
     "add": {
       "back": "Retour",
@@ -2032,6 +2071,22 @@
         "year": {
           "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+        },
+        "source": {
+          "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune d'une source gardée pour ce titre"
+        },
+        "codec": {
+          "notKept_one": "{{count}} trouvée, pas dans un codec gardé pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune dans un codec gardé pour ce titre"
+        },
+        "track": {
+          "notKept_one": "{{count}} trouvée, pas avec une piste française gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune avec une piste française gardée pour ce titre"
+        },
+        "better_off_profile": {
+          "setAside_one": "{{count}} meilleure que la version en place, écartée par le profil de ce titre",
+          "setAside_other": "{{count}} meilleures que la version en place, écartées par le profil de ce titre"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -2053,7 +2108,8 @@
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
         "not_better": "La release que vous avez choisie n'est pas meilleure que la version en place, ou c'est la même release : elle n'a pas été prise. Choisissez-en une autre.",
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
-        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
+        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche.",
+        "off_profile": "La release que vous avez choisie n'est plus acceptée par le profil de ce titre : elle n'a pas été prise. Choisissez-en une autre, ou changez son profil."
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
@@ -3242,6 +3298,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
+      "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -3298,7 +3355,8 @@
         "kept_for_seeding": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
         "not_own": "Ce torrent n'appartient plus à cette instance : il ne sera pas rangé dans sa médiathèque.",
         "shared": "Son torrent reste en partage."
-      }
+      },
+      "profileOverridden": "Profil adapté"
     },
     "error": {
       "lead": "Impossible de charger {{subject}}.",
@@ -4134,7 +4192,8 @@
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
-      "replacementAsked": "Remplacement demandé"
+      "replacementAsked": "Remplacement demandé",
+      "chooseProfile": "Choisir son profil de qualité"
     },
     "follow": {
       "film": "Film",
@@ -4181,7 +4240,8 @@
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
-      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
+      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil par défaut."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -4332,8 +4392,10 @@
         "confirm": "Mettre en quarantaine",
         "cancel": "Annuler",
         "done": "« {{title}} » mis en quarantaine : rien n'est supprimé.",
+        "unreadable": " Son contenu n'a pas pu être lu en entier.",
         "refused": "La mise en quarantaine a été refusée : le dossier n'a pas bougé.",
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
+        "unconfirmed": "Le réseau n'a pas répondu : la mise en quarantaine de « {{title}} » n'est pas confirmée.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
       "episodeSetAside": {
@@ -4364,6 +4426,11 @@
         "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
+      "stagedRemoval": {
+        "others": "Voir les {{count}} autres vidéos",
+        "othersFold": "Replier la liste",
+        "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."
+      },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
         "bodyBefore": "Le dossier ",
@@ -4374,9 +4441,10 @@
         "confirm": "Supprimer",
         "cancel": "Annuler",
         "done": "« {{title}} » supprimé du disque.",
+        "unread": "Le contenu de ce dossier n'a pas pu être lu : rien ne peut être supprimé sans dire quoi. Réessayez dans un instant.",
         "refused": "La suppression a été refusée : le dossier est toujours sur le disque.",
         "held": "Hors connexion : la suppression de « {{title}} » partira au retour du réseau, le dossier est toujours sur le disque.",
-        "failed": "Le réseau n'a pas répondu : le dossier est toujours sur le disque."
+        "failed": "Le réseau n'a pas répondu : la suppression de « {{title}} » n'est pas confirmée."
       },
       "leaving": "Mise de côté de « {{title}} » prise en compte : elle est en cours.",
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",
@@ -4444,7 +4512,9 @@
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
       "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
-      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
+      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé.",
+      "profileKept": "« {{title}} » était déjà demandé : son profil en place s'applique ({{changes}}), vos choix ne le remplacent pas.",
+      "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, celui par défaut, s'applique, vos choix ne le remplacent pas."
     },
     "deck": {
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
@@ -5591,6 +5661,7 @@
         "seed_rules_unwritten": "{{name}} : pas rangé, le dossier en place sert au partage d'un torrent dont les règles de partage du tracker ne sont pas renseignées ; renseignez-les dans Réglages ou retirez le torrent",
         "seed_client_unread": "{{name}} : pas encore rangé, le client de téléchargement n'a pas pu être lu : rien ne dit que le dossier en place ne sert plus au partage dû d'un torrent ; nouvel essai au prochain passage",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
+        "removal_unfinished": "{{name}} : pas rangé, un retrait de fichiers de ce dossier s'est arrêté en cours de route ; refaites-le, ou relancez le parcours concerné pour garder ses fichiers",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
         "failed": "{{name}} : rangement échoué",

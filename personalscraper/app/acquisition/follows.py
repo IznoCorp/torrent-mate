@@ -34,19 +34,23 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
+    ProfileOverride,
     accepts_subtitles,
     cadence_from_json,
     effective_cadence,
+    override_of,
+    quality_profile_from_json,
     source_criteria_from_json,
     source_criteria_to_json,
 )
 from personalscraper.acquire.domain import (
+    CHOSEN_RELEASE_OFF_PROFILE,
     OPEN_WANTED_STATUSES,
     FollowedSeries,
     FollowKind,
@@ -55,18 +59,26 @@ from personalscraper.acquire.domain import (
     held_pick_of,
 )
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
-from personalscraper.acquire.film_release import Awaited, FilmRelease, awaited_of, film_release_of
+from personalscraper.acquire.film_release import (
+    Awaited,
+    FilmRelease,
+    awaited_of,
+    film_release_of,
+    followed_film_can_exist,
+)
 from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follow_metadata
 from personalscraper.acquire.reconcile import owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
-from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import RemovedAccount
+from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.model import (
+    UNSET,
     AcquisitionKey,
     Follow,
     FollowId,
@@ -76,6 +88,7 @@ from personalscraper.app.acquisition.model import (
     QualityFloor,
     RightCheck,
     Scope,
+    Unset,
     Via,
 )
 from personalscraper.app.acquisition.refusals import (
@@ -110,13 +123,16 @@ if TYPE_CHECKING:
 log = get_logger("app.follows")
 
 # ``RefusalCause`` and ``SearchRefusals`` are the types :class:`FollowView` serves (row 857): the routes read them here,
-# and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit of the sizes shown.
+# ``ProfileOverride`` as well, and ``binary_gigabytes`` with them, to tell the ceiling a search ran under in the unit
+# of the sizes shown.
 __all__ = [
     "AccountRef",
     "AskCounts",
+    "ChosenProfile",
     "FollowGuard",
     "FollowService",
     "FollowView",
+    "ProfileOverride",
     "Reassigned",
     "RefusalCause",
     "RefusedSearch",
@@ -195,6 +211,24 @@ class AccountRef:
     id: AccountId
     name: str
     removed: bool = False
+
+
+@dataclass(frozen=True)
+class ChosenProfile:
+    """What a person chose of one acquisition's quality profile, while adding it or afterwards, in one write.
+
+    A PART LEFT OUT CHANGES NOTHING, and is not the same as one emptied on purpose: ``None`` for the floor clears
+    it, ``False`` withdraws the exception, an empty override goes back to the profile.
+
+    Attributes:
+        floor: The person's own resolution floor.
+        subtitles_accepted: Whether the acquisition also takes a release subtitled in French.
+        override: What the acquisition changes in the profile for itself, the whole of it.
+    """
+
+    floor: QualityFloor | None | Unset = UNSET
+    subtitles_accepted: bool | None = None
+    override: ProfileOverride | None = None
 
 
 @dataclass(frozen=True)
@@ -310,6 +344,9 @@ class FollowView:
         release_undated: The provider announces the film and names no date for it.
         subtitles_accepted: A person asked, for this acquisition alone, that a release in the original version
             subtitled in French be taken when no French one is offered.
+        profile_override: What this acquisition changes in the quality profile for itself; empty when nothing.
+        refused_by_profile: How many of its requests a change of the profile searches again, and downloads when a
+            release then suits; 0 while the follow is paused.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
         rule: The follow rule that asked for it; ``None`` when a person did, or when it is another account's rule
@@ -348,6 +385,8 @@ class FollowView:
     subtitles_accepted: bool = False
     grab_failed: str | None = None
     rule: RuleAsk | None = None
+    profile_override: ProfileOverride = field(default_factory=ProfileOverride)
+    refused_by_profile: int = 0
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -367,16 +406,17 @@ def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
     return WantedItem(media_ref=row.media_ref, kind="movie", status="pending", enqueued_at=0, followed_id=row.id)
 
 
-def prime(follow_id: FollowId) -> AcquisitionJob:
+def prime(follow_id: FollowId, wanted_ids: Collection[int] = ()) -> AcquisitionJob:
     """The amorce of one follow: its detect, then its search, then its grab.
 
     Args:
         follow_id: The follow's row.
+        wanted_ids: The only rows to search and grab, nothing detected; empty for the whole amorce.
 
     Returns:
         The supervisor's job.
     """
-    return AcquisitionJob(JobKind.PRIME, followed_id=int(follow_id))
+    return AcquisitionJob(JobKind.PRIME, followed_id=int(follow_id), wanted_ids=tuple(sorted(wanted_ids)))
 
 
 def requester_name(app_store: AppStore, account: AccountId) -> tuple[str, bool]:
@@ -546,6 +586,7 @@ class FollowService:
         year: int | None,
         prime: bool = True,
         guard: FollowGuard | None = None,
+        profile: ChosenProfile | None = None,
     ) -> FollowView:
         """Follow a medium: a new follow, or the actor joining the one that exists (DOIT-4, never a 409).
 
@@ -561,13 +602,20 @@ class FollowService:
             prime: Whether a follow that starts is searched at once; ``False`` leaves it to the scheduled passes
                 (several titles a follow rule proposed, asked for together).
             guard: What a follow rule checks and writes in the follow's own transaction, ``None`` for a person's ask.
+            profile: What the actor chose of its quality profile, written with the follow so that its first
+                search reads it; ``None`` leaves the profile as it stands. AN ACTOR WHO JOINS a follow others
+                asked for sets its own floor alone: the exception and the override in force are the
+                acquisition's, and the answer says them.
 
         Returns:
             The follow as the actor reads it.
 
         Raises:
+            AppForbidden: A *profile* given by an actor who may not set one (``acquisition.quality.own``).
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
+        if profile is not None:
+            authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
         now = int(self._clock())
         owner = self._owner()
         if year is None and kind == "movie":
@@ -581,6 +629,7 @@ class FollowService:
             repository = FollowRepository(store)
             found = repository.get(key, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
+            joins = found is not None and found.removed_at is None and not self._requests(found, actor, owner)
             if found is None:
                 row_id = store.follow.add(
                     FollowedSeries(media_ref=key.ref(), title=title, added_at=now, active=False, kind=kind, year=year)
@@ -593,14 +642,20 @@ class FollowService:
                 store.follow.set_release(
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
                 )
+            before = repository.row(follow.id)
+            if profile is not None:
+                follow = follow.with_setting(actor.account_id, owner=owner, floor=profile.floor)
             started = self._save(repository, follow)
             if guard is not None:
                 guard.after(store, follow.id)
+            if profile is not None and not joins:
+                self._write_shared(store, follow.id, profile)
+            again = [] if profile is None else self._due_again(store, before, follow, actor, owner)
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
-        return self._after_write(actor, key, follow.id, started and prime)
+        return self._after_write(actor, key, follow.id, started and prime, again)
 
     @requires("askReplacement")
     def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
@@ -1076,73 +1131,167 @@ class FollowService:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
         return self._after_write(actor, key, follow.id, started)
 
-    @requires("setAcquisitionQuality")
-    def set_quality(self, actor: Actor, key: AcquisitionKey, floor: QualityFloor | None) -> FollowView:
-        """The actor sets its own quality floor; the highest among the right's holders is in force.
+    @requires("setAcquisitionProfile")
+    def set_profile(self, actor: Actor, key: AcquisitionKey, chosen: ChosenProfile) -> FollowView:
+        """Write what one acquisition changes in the quality profile, never the profile itself, in one transaction.
 
-        Args:
-            actor: A requester; needs ``acquisition.quality.own``.
-            key: The medium's key.
-            floor: Its floor, ``None`` to clear it.
-
-        Returns:
-            The follow as the actor reads it.
-
-        Raises:
-            AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
-            AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
-            AppConflict: ``follow.ambiguous`` when two rows hold the key.
-        """
-        owner = self._owner()
-        with self._guarded(key) as store:
-            repository = FollowRepository(store)
-            follow = self._standing(repository, key)
-            changed = follow.with_setting(actor.account_id, owner=owner, floor=floor)
-            started = self._save(repository, changed)
-            moved = self._moved(repository, follow, changed, owner)
-        self._announce_changed(moved)
-        return self._after_write(actor, key, follow.id, started)
-
-    @requires("setAcquisitionAudio")
-    def set_subtitles_accepted(self, actor: Actor, key: AcquisitionKey, accepted: bool) -> FollowView:
-        """A requester, or an Admin, asks or withdraws the VOSTFR exception of this one acquisition.
-
-        French audio stays the rule (ruling of 2026-12-23): the exception is the acquisition's own, whoever
-        among its requesters asks it, and every search, automatic grab and list of releases of it reads it.
-        Asked, its waiting rows are searched again at once: their last verdict refused the very releases the
-        exception accepts. A French release still comes first.
+        His words of 2026-08-30: « une surcharge propre à l'acquisition, jamais l'édition du profil lui-même ».
+        The floor is the actor's own, the highest among the right's holders being in force. The VOSTFR exception
+        (French audio stays the rule of every other acquisition, the operator, 2026-12-23) and the override are
+        the acquisition's, whoever among its requesters writes them. Every search, automatic grab, pick, preview
+        and replacement of it reads them. The requests the profile refused are due again, once, and one pass is
+        asked for them alone; every other request keeps its clock.
 
         Args:
             actor: A requester, or who pilots every acquisition; needs ``acquisition.quality.own``.
             key: The medium's key.
-            accepted: Whether a release subtitled in French is accepted.
+            chosen: The parts written; one left out is left as it is.
 
         Returns:
             The follow as the actor reads it.
 
         Raises:
             AppNotFound: ``acquisition.not_found`` when no standing follow holds the key.
-            AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one.
+            AppForbidden: ``acquisition.not_requester`` when the actor neither asked for it nor pilots every one,
+                or sends a floor for an acquisition it did not ask for.
             AppConflict: ``follow.ambiguous`` when two rows hold the key.
         """
         owner = self._owner()
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
-            # THE EXCEPTION IS THE ACQUISITION'S, not one account's setting on it: who pilots every acquisition settles
-            # it too, else one a deleted account asked would be withdrawn by nobody.
-            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._asks(follow, actor.account_id, owner):
+            if not actor.holds(Right.ACQUISITION_PILOT_ANY) and not self._requests(follow, actor, owner):
                 raise refuse_not_requester(key)
-            changed = store.follow.set_subtitles_accepted(int(follow.id), accepted)
-            row = repository.row(follow.id)
-        if changed and row is not None:
-            log.info("app.follows.subtitles_accepted", followed_id=follow.id, accepted=accepted)
-            self._announce_changed(row.media_ref)
-        return self._after_write(actor, key, follow.id, changed and accepted and row is not None and row.active)
+            before = repository.row(follow.id)
+            moved, started = None, False
+            if not isinstance(chosen.floor, Unset):
+                changed = follow.with_setting(actor.account_id, owner=owner, floor=chosen.floor)
+                started = self._save(repository, changed)
+                moved = self._moved(repository, follow, changed, owner)
+            if self._write_shared(store, follow.id, chosen) and before is not None:
+                moved = before.media_ref
+            again = self._due_again(store, before, follow, actor, owner)
+        log.info("app.follows.profile_written", followed_id=follow.id, changed=moved is not None, again=len(again))
+        self._announce_changed(moved)
+        return self._after_write(actor, key, follow.id, started, again)
+
+    @staticmethod
+    def _write_shared(store: AcquireStore, follow_id: FollowId, chosen: ChosenProfile) -> bool:
+        """Write the parts of a profile that are the acquisition's, not one requester's.
+
+        Args:
+            store: The open store, its transaction open.
+            follow_id: The follow.
+            chosen: The parts written; one left out is left as it is.
+
+        Returns:
+            Whether one of them changed.
+        """
+        changed = False
+        if chosen.subtitles_accepted is not None:
+            changed = store.follow.set_subtitles_accepted(int(follow_id), chosen.subtitles_accepted)
+        if chosen.override is not None:
+            changed = store.follow.set_profile_override(int(follow_id), chosen.override) or changed
+        return changed
+
+    @staticmethod
+    def _requests(follow: Follow, actor: Actor, owner: AccountId) -> bool:
+        """Whether an account is among the requesters of a follow or of a one-off request.
+
+        Args:
+            follow: What stands.
+            actor: The account.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            ``True`` when it asked for it.
+        """
+        return any(one.account_id == actor.account_id for one in follow.requesters_or_owner(owner))
+
+    def _own_picks(self, store: AcquireStore, actor: Actor, follow: Follow, owner: AccountId) -> set[int]:
+        """The rows held because the profile refuses a release THIS account picked: a change of its lets them go.
+
+        A pick made by another account is that account's to give up while it asks for the acquisition; once it does
+        not, any requester's change lets it go, or nobody's would. Where no request says who picked, it is the actor's
+        only when nobody else asked for the acquisition.
+
+        Args:
+            store: The open store.
+            actor: Who changes the profile.
+            follow: The follow.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            Their rowids.
+        """
+        held = store.wanted.ids_with_grab_reason({CHOSEN_RELEASE_OFF_PROFILE})
+        if not held:
+            return set()
+        asking = {one.account_id for one in follow.requesters_or_owner(owner)}
+        rows = {
+            item.id
+            for kind in _ROW_KINDS
+            for item in store.wanted.list_for_followed(int(follow.id), kind=kind)
+            if item.id is not None
+        }
+        pickers = {row: self._runs.picker_of(row) for row in held & rows}
+
+        def lets_go(picker: str | None) -> bool:
+            """Whether the actor's change gives up a release this account picked.
+
+            Args:
+                picker: The account, ``None`` when no request names it.
+
+            Returns:
+                ``True`` when it does.
+            """
+            if picker is None:
+                return asking == {actor.account_id}
+            return picker == actor.account_id or (picker not in asking and actor.account_id in asking)
+
+        return {row for row, picker in pickers.items() if lets_go(picker)}
+
+    def _takes_work(self, store: AcquireStore, row: FollowedSeries) -> bool:
+        """Whether a pass searches a follow's rows today: not paused, and no film still to come out.
+
+        Args:
+            store: The open store.
+            row: The follow's row.
+
+        Returns:
+            ``False`` when its rows wait for the pause to be lifted, or for the release date.
+        """
+        assert row.id is not None
+        return row.active and (row.kind != "movie" or followed_film_can_exist(store, row.id, self._today()))
+
+    def _due_again(
+        self, store: AcquireStore, before: FollowedSeries | None, follow: Follow, actor: Actor, owner: AccountId
+    ) -> list[int]:
+        """Make the rows a follow's profile refused due again, when a write changed that profile.
+
+        Args:
+            store: The open store, its transaction open.
+            before: The follow's row before the write.
+            follow: The follow.
+            actor: Who changed it: a release another account picked stays held.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            The rows a pass is owed for; none while the follow takes no work, which are due the day it does.
+        """
+        after = store.follow.get(int(follow.id))
+        if before is None or after is None:
+            return []
+        if quality_profile_from_json(before.quality_profile_json) == quality_profile_from_json(
+            after.quality_profile_json
+        ):
+            return []
+        again = store.follow.search_refused_again(int(follow.id), picks=self._own_picks(store, actor, follow, owner))
+        return again if self._takes_work(store, after) else []
 
     @staticmethod
     def _forget_exception(store: AcquireStore, found: Follow) -> None:
-        """Take the VOSTFR exception off a removed follow asked anew: it belonged to the ask that ended.
+        """Take the VOSTFR exception and the override off a removed follow asked anew: they were the ended ask's.
 
         Args:
             store: The open store, its transaction open.
@@ -1150,6 +1299,7 @@ class FollowService:
         """
         if found.removed_at is not None:
             store.follow.set_subtitles_accepted(int(found.id), False)
+            store.follow.set_profile_override(int(found.id), ProfileOverride())
 
     @requires("setAcquisitionPause")
     def set_pause(self, actor: Actor, key: AcquisitionKey, paused: bool) -> FollowView:
@@ -1423,23 +1573,35 @@ class FollowService:
         for follow_id in started:
             self._ask_prime(system, follow_id, RunTrigger.SYSTEM)
 
-    def _after_write(self, actor: Actor, key: AcquisitionKey, follow_id: FollowId, started: bool) -> FollowView:
-        """Prime a follow that starts taking work, then read it back as the actor sees it.
+    def _after_write(
+        self, actor: Actor, key: AcquisitionKey, follow_id: FollowId, started: bool, again: Collection[int] = ()
+    ) -> FollowView:
+        """Prime a follow that starts taking work, or the rows made due again, then read it back.
 
         Args:
             actor: Who wrote.
             key: The key the act named.
             follow_id: The follow written.
             started: Whether the write started it.
+            again: The rows its changed profile made due again; the whole amorce covers them.
 
         Returns:
             The follow as the actor reads it.
         """
         if started:
             self._ask_prime(actor, follow_id)
+        elif again:
+            self._ask_prime(actor, follow_id, wanted_ids=again)
         return self._read_one(actor, key, follow_id)
 
-    def _ask_prime(self, actor: Actor, follow_id: FollowId, trigger: RunTrigger = RunTrigger.WEB) -> None:
+    def _ask_prime(
+        self,
+        actor: Actor,
+        follow_id: FollowId,
+        trigger: RunTrigger = RunTrigger.WEB,
+        *,
+        wanted_ids: Collection[int] = (),
+    ) -> None:
         """Ask the supervisor for a prime of the follow; a refusal or a failure is logged, never raised.
 
         Args:
@@ -1447,9 +1609,10 @@ class FollowService:
             follow_id: The follow.
             trigger: What the ask comes from: the web for an actor's own write, the system for a
                 consequence nobody asked for.
+            wanted_ids: The only rows to search and grab; empty for the whole amorce.
         """
         try:
-            asked = self._runs.ask_acquisition(actor, prime(follow_id), trigger=trigger)
+            asked = self._runs.ask_acquisition(actor, prime(follow_id, wanted_ids), trigger=trigger)
         except Exception:  # the write stands whatever the ask does (DESIGN § 2.3)
             log.warning("app.follows.prime_ask_failed", followed_id=follow_id, exc_info=True)
             return
@@ -1624,6 +1787,12 @@ class FollowService:
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
             rule=self._rule_of(store, follow, actor, owner),
+            profile_override=override_of(row.quality_profile_json),
+            refused_by_profile=len(
+                store.follow.refused_by_profile(follow.id, picks=self._own_picks(store, actor, follow, owner))
+            )
+            if self._takes_work(store, row)
+            else 0,
             grab_failed=self._grab_failed(store, row),
         )
 

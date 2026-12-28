@@ -161,6 +161,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
           : null,
         // THE EXCEPTION A PERSON ASKED FOR IT ALONE is said on its card: every other follow is French only.
         follow.subtitlesAccepted === true ? t("surfaces.card.subtitlesAccepted") : null,
+        follow.profileOverride === undefined ? null : t("surfaces.card.profileOverridden"),
       ]
         .filter(Boolean)
         .join(" · ") || undefined,

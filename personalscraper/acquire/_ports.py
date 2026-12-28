@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._provenance_store import ProvenanceRow
     from personalscraper.acquire._rule_store import _RuleSubStore
     from personalscraper.acquire._stall_watch import ReplacementWithheld, StallMark
+    from personalscraper.acquire.desired import ProfileOverride
     from personalscraper.acquire.ratio_cost import GrabCost, TorrentUpload, UploadPoint, UploadReading
     from personalscraper.acquire.refusals import SearchRefusals
 
@@ -172,6 +173,20 @@ class FollowSubStore(Protocol):
 
     def set_subtitles_accepted(self, followed_id: int, accepted: bool) -> bool:
         """Write whether this acquisition also takes a VOSTFR release; whether that changed."""
+        ...
+
+    def set_profile_override(self, followed_id: int, override: ProfileOverride) -> bool:
+        """Write what this acquisition changes in the quality profile for itself; whether that changed."""
+        ...
+
+    def refused_by_profile(self, followed_id: int, *, picks: Collection[int] = ()) -> list[int]:
+        """The rows a change of the acquisition's profile searches again; of those held for a pick, *picks* alone."""
+        ...
+
+    def search_refused_again(
+        self, followed_id: int, wanted_id: int | None = None, *, picks: Collection[int] = ()
+    ) -> list[int]:
+        """Make the rows the acquisition's profile refused due again, once; which."""
         ...
 
     def merge_metadata(

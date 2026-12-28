@@ -101,6 +101,8 @@ export type MediumCard = {
   /** The season and the episode the acquisition is of, as the engine serves them. */
   season?: number | null;
   episode?: number | null;
+  /** Every episode or video its staged folder holds, when the folder holds more than this journey's own. */
+  folderHolds?: string[];
   /** Who launched it: a person's ask, or the engine's own rule — null when not known. */
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
@@ -561,7 +563,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
   const footOptions = foot === undefined ? [] : Array.isArray(foot) ? foot : [foot];
   // THE SEASON NAMES THE CARD where no line is served: v1 sends the season and the episode, never
   // the maquette's pre-formatted line (D-L08-5), and a show's seasons all read the same title.
-  const line = medium.secondaryLine ?? seasonCode(medium);
+  // A FOLDER SEVERAL JOURNEYS SHARE is named by all it holds: an act on it reaches them all.
+  const line = medium.secondaryLine ?? medium.folderHolds?.join(", ") ?? seasonCode(medium);
   return cardMarkup({
     title,
     // french-ok: the non-medium marker R46 reads, a contract value

@@ -1,0 +1,264 @@
+"""What a staged folder holds: its videos, their names for a person, and whether another copy of them exists.
+
+The episodes of one show share its staged folder, and an act on it takes them all: what is shown, confirmed and
+compared is read here, in one place.
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path, PurePosixPath
+from typing import Final, Protocol
+
+from personalscraper.app.library.copies import read_folder
+from personalscraper.app.tunnels.model import ClosureReason, Tunnel
+from personalscraper.core import ApiError
+from personalscraper.ingest.tracker import IngestTracker
+
+__all__ = [
+    "Confirmed",
+    "Copies",
+    "StagedVideo",
+    "TorrentHolder",
+    "copies_of",
+    "journeys_on",
+    "label_of",
+    "left_superseded",
+    "on_its_folder",
+    "unclaimed",
+    "units_of",
+    "videos_in",
+]
+
+#: The tracker's ``action`` for a torrent's files ingest copied, and for those it moved.
+_COPIED: Final = "copied"
+_MOVED: Final = "moved"
+
+
+@dataclass(frozen=True, slots=True)
+class StagedVideo:
+    """One video of a staged folder.
+
+    Attributes:
+        name: Its path below the folder (NFC).
+        size_bytes: Its size.
+    """
+
+    name: str
+    size_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class Confirmed:
+    """What a removal of a staged folder was confirmed on: exactly what may go.
+
+    Attributes:
+        videos: Every video shown as going; ``None`` when the folder was shown as one that cannot be read.
+        renamed: Its folder may have been renamed since, and its videos with it: their sizes alone are compared.
+    """
+
+    videos: tuple[StagedVideo, ...] | None
+    renamed: bool = False
+
+
+class Copies(StrEnum):
+    """Whether the staging holds the only copy of a medium's files (``readStagedMediaCopies``)."""
+
+    KEEPS_FILES = "keeps_files"
+    ONLY_COPY = "only_copy"
+    UNKNOWN = "unknown"
+
+
+class TorrentHolder(Protocol):
+    """The slice of the download client ``copies`` reads: the torrents it holds, by hash."""
+
+    def get_by_hashes(self, hashes: set[str]) -> Sequence[object]:
+        """Answer the torrents among *hashes* the client holds.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            One torrent per hash held.
+
+        Raises:
+            ApiError: The client does not answer (``TorrentClientError``).
+        """
+        ...
+
+
+def on_its_folder(tunnel: Tunnel) -> bool:
+    """Whether the folder a tunnel names is its own now: on its way with it, or left on it by a person.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is.
+    """
+    return tunnel.carries_staged_folder or tunnel.holds_set_aside
+
+
+def left_superseded(tunnel: Tunnel) -> bool:
+    """Whether a journey stopped before its filing (``superseded``) left its files in the folder it names.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it did, the folder neither seen gone nor moved away since.
+    """
+    return (
+        tunnel.closure_reason is ClosureReason.SUPERSEDED
+        and tunnel.folder_left_at is None
+        and tunnel.folder_taken_by is None
+    )
+
+
+def journeys_on(on_path: Sequence[Tunnel]) -> list[Tunnel]:
+    """The journeys whose files are in a staged folder, among those that name it.
+
+    Args:
+        on_path: Every tunnel that names the folder, newest first.
+
+    Returns:
+        Those on their way with it and those a person left on it, then those stopped before their filing: not one
+        older than a journey that filed the folder, which took their files along.
+    """
+    found = [one for one in on_path if on_its_folder(one)]
+    since = itertools.takewhile(lambda one: not one.filed, on_path)
+    return [*found, *(one for one in since if left_superseded(one))]
+
+
+def copies_of(tunnel: Tunnel, tracker_path: Path, client: TorrentHolder | None) -> Copies:
+    """Say whether the staging holds the only copy of one journey's files.
+
+    Args:
+        tunnel: The journey.
+        tracker_path: Where the ingest records how it took each torrent.
+        client: The torrent client; ``None`` when none is configured.
+
+    Returns:
+        The case.
+    """
+    if tunnel.info_hash is None:
+        return Copies.ONLY_COPY if tunnel.wanted_id is None else Copies.UNKNOWN
+    entry = IngestTracker(tracker_path).get_entry(tunnel.info_hash)
+    action = None if entry is None else entry.get("action")
+    if action == _MOVED:
+        return Copies.ONLY_COPY
+    if client is None:
+        return Copies.UNKNOWN
+    try:
+        held = bool(client.get_by_hashes({tunnel.info_hash}))
+    except ApiError:
+        return Copies.UNKNOWN
+    if not held:
+        return Copies.ONLY_COPY
+    return Copies.KEEPS_FILES if action == _COPIED else Copies.UNKNOWN
+
+
+def videos_in(folder: Path) -> tuple[StagedVideo, ...] | None:
+    """Read the videos of a staged folder.
+
+    A folder that is a link is not read: what it holds is outside the staging.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Them, by name; ``None`` when the folder cannot be read whole.
+    """
+    content = None if folder.is_symlink() else read_folder(folder)
+    return None if content is None else tuple(StagedVideo(name, size) for name, size in sorted(content.videos.items()))
+
+
+def _episodes(name: str) -> frozenset[tuple[int, int]]:
+    """The episodes a file's or a folder's own name marks.
+
+    Args:
+        name: A path; its last part is read.
+
+    Returns:
+        The ``(season, episode)`` pairs.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
+
+    return frozenset(covered_episodes(PurePosixPath(name).name, marked_only=True))
+
+
+def _covered(tunnel: Tunnel) -> frozenset[tuple[int, int]]:
+    """The episodes a journey's release covers, as the filing reads them (``EngineKernels._owners_in_folder``).
+
+    Args:
+        tunnel: The journey.
+
+    Returns:
+        The ``(season, episode)`` pairs; none when neither its name nor its sort says them.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — idem
+
+    return frozenset(covered_episodes(tunnel.release_name or "") or tunnel.carried)
+
+
+def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
+    """Say whether a folder may hold a video that none of its journeys brought: nobody can tell its other copies.
+
+    Args:
+        on_folder: Every journey of the folder.
+        names: The folder's videos.
+
+    Returns:
+        Whether it may; never for a lone video, nor for a film's, whose files mark no episode.
+    """
+    if len(names) < 2:
+        return False
+    claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder))
+    return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
+
+
+def units_of(names: Sequence[str]) -> tuple[str, ...]:
+    """Name what videos are, as a person reads it: their episodes, a run of them as one, else their file names.
+
+    Args:
+        names: The videos.
+
+    Returns:
+        ``S01E01``, ``S01E03-E05``…, in order, then the names of the files that mark no episode.
+    """
+    episodes = sorted({pair for name in names for pair in _episodes(name)})
+    spans: list[list[tuple[int, int]]] = []
+    for season, episode in episodes:
+        if spans and spans[-1][-1] == (season, episode - 1):
+            spans[-1].append((season, episode))
+        else:
+            spans.append([(season, episode)])
+    said: list[str] = []
+    for span in spans:
+        season, first = span[0]
+        code = f"S{season:02d}E{first:02d}"
+        if len(span) == 2:
+            said += [code, f"S{season:02d}E{span[1][1]:02d}"]
+        else:
+            said.append(code if len(span) == 1 else f"{code}-E{span[-1][1]:02d}")
+    return (*said, *(PurePosixPath(name).name for name in names if not _episodes(name)))
+
+
+def label_of(title: str, names: Sequence[str]) -> str:
+    """Name a removal by everything it takes.
+
+    Args:
+        title: The show or the film.
+        names: The videos that go.
+
+    Returns:
+        ``Silo · S01E01, S01E02``; the title alone for a lone video that marks no episode, or for none.
+    """
+    if not names or (len(names) == 1 and not _episodes(names[0])):
+        return title
+    units = units_of(names)
+    # A folder kept for one episode is named after it already.
+    return title if len(units) == 1 and title.endswith(units[0]) else f"{title} · {', '.join(units)}"

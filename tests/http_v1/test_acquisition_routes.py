@@ -13,20 +13,29 @@ so two accounts of one test follow and read the same rows.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from _repo_paths import CONTRACT, SERVED_CONTRACT
 from fastapi.testclient import TestClient
 
 from personalscraper.acquire.cadence import next_search_at
-from personalscraper.acquire.desired import cadence_from_config
+from personalscraper.acquire.desired import (
+    OVERRIDE_CODECS,
+    OVERRIDE_PREFERENCES,
+    OVERRIDE_RESOLUTIONS,
+    OVERRIDE_SOURCES,
+    OVERRIDE_TRACKS,
+    ProfileOverride,
+    cadence_from_config,
+)
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -41,6 +50,14 @@ from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
 from personalscraper.core.identity import MediaRef
+from personalscraper.http_v1.models.acquisition import (
+    CodecName,
+    PreferencesModel,
+    ProfileOverrideModel,
+    QualityProfile,
+    SourceName,
+    TrackName,
+)
 from personalscraper.http_v1.routes import acquisition as acquisition_routes
 
 ClientFactory = Callable[..., TestClient]
@@ -181,8 +198,7 @@ def test_a_film_held_by_a_tvdb_id_answers_on_every_item_route(v1_client: ClientF
     answers = {
         "updateFollow": client.patch(item, json={"status": "disabled"}),
         "setAcquisitionPause": client.put(f"{item}/pause", json={"paused": False}),
-        "setAcquisitionQuality": client.put(f"{item}/quality", json={"profile": "1080p"}),
-        "setAcquisitionAudio": client.put(f"{item}/audio", json={"subtitlesAccepted": True}),
+        "setAcquisitionProfile": client.put(f"{item}/profile", json={"override": {"sources": ["BluRay"]}}),
         "readFollowCompleteness": client.get(f"{item}/completeness"),
         "deleteFollow": client.delete(item),
         "restoreFollow": client.post(f"{item}/restore"),
@@ -761,12 +777,12 @@ def test_nothing_removed_under_a_key_is_not_restorable(v1_client: ClientFactory)
 
 
 def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory) -> None:
-    """``setAcquisitionQuality``: the caller's floor is its own and, alone, the one in force; ``null`` clears it."""
+    """``setAcquisitionProfile``: the caller's floor is its own and, alone, the one in force; ``null`` clears it."""
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    set_floor = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": "1080p"})
-    cleared = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": None})
+    set_floor = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": "1080p"})
+    cleared = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": None})
 
     assert (set_floor.status_code, set_floor.json()["ownQuality"], set_floor.json()["quality"]) == (
         200,
@@ -776,13 +792,79 @@ def test_the_quality_floor_the_caller_sets_is_in_force(v1_client: ClientFactory)
     assert (cleared.json()["ownQuality"], cleared.json()["quality"]) == (None, None)
 
 
-def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
-    """``setAcquisitionAudio``: the follow says the exception, and says nothing once it is withdrawn."""
+def test_an_acquisition_overrides_the_profile_for_itself(v1_client: ClientFactory) -> None:
+    """``setAcquisitionProfile``: the follow says what it changes and nothing else, and nothing once it is cleared."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+    address = f"/acquisition/followed/{SILO_KEY}/profile"
+    override = {"sources": ["BluRay", "WEB-DL"], "tracks": ["MULTI"], "prefers": {"resolution": "1080p"}}
+
+    written = client.put(address, json={"override": override})
+    cleared = client.put(address, json={"override": {}})
+
+    assert (written.status_code, written.json()["profileOverride"]) == (200, override)
+    assert "profileOverride" not in cleared.json()
+
+
+@pytest.mark.parametrize("override", [{"sources": ["VHS"]}, {"codecs": []}, {"prefers": {"seeders": "x"}}, None])
+def test_an_override_the_contract_does_not_offer_is_refused(v1_client: ClientFactory, override: Any) -> None:
+    """A hard rule has no field here, and no value outside the lists is written."""
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    asked = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": True})
-    withdrawn = client.put(f"/acquisition/followed/{SILO_KEY}/audio", json={"subtitlesAccepted": False})
+    answered = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"override": override})
+
+    assert answered.status_code == 400
+    assert "profileOverride" not in client.get("/acquisition/followed").json()[0]
+
+
+def test_a_medium_is_added_with_the_profile_chosen_for_it(v1_client: ClientFactory) -> None:
+    """``createFollow`` writes the profile with the follow, under the right that settles it afterwards."""
+    chosen = {"floor": "1080p", "subtitlesAccepted": True, "override": {"codecs": ["x264"]}}
+    follow = _follow(v1_client(rights=MEMBER_WITH_QUALITY), {**SILO, "profile": chosen})
+    refused = v1_client(role="requester").post("/acquisition/followed", json={**HEAT, "profile": chosen})
+
+    assert (follow["ownQuality"], follow["quality"], follow["subtitlesAccepted"]) == ("1080p", "1080p", True)
+    assert follow["profileOverride"] == {"codecs": ["x264"]}
+    assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
+
+
+def test_a_part_left_out_changes_nothing_and_one_emptied_does(v1_client: ClientFactory) -> None:
+    """One write for the three parts: absent is not ``null``, nor an empty override."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+    address = f"/acquisition/followed/{SILO_KEY}/profile"
+
+    all_three = client.put(
+        address, json={"floor": "1080p", "subtitlesAccepted": True, "override": {"codecs": ["x264"]}}
+    ).json()
+    untouched = client.put(address, json={}).json()
+    emptied = client.put(address, json={"floor": None, "override": {}}).json()
+
+    assert (all_three["quality"], all_three["subtitlesAccepted"]) == ("1080p", True)
+    assert all_three["profileOverride"] == {"codecs": ["x264"]}
+    assert untouched == all_three
+    assert (emptied["quality"], emptied["subtitlesAccepted"], "profileOverride" in emptied) == (None, True, False)
+
+
+def test_an_account_that_joins_reads_the_profile_in_force_attributed_to_nobody(v1_client: ClientFactory) -> None:
+    """The first requester's override stands; the requesters are named, never with what each chose."""
+    first, second = v1_client(role="admin"), v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(first, {**SILO, "profile": {"override": {"codecs": ["x264"]}}})
+
+    joined = _follow(second, {**SILO, "profile": {"override": {"codecs": ["x265"]}}})
+
+    assert joined["profileOverride"] == {"codecs": ["x264"]}
+    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}] * 2
+
+
+def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
+    """``setAcquisitionProfile``: the follow says the exception, and says nothing once it is withdrawn."""
+    client = v1_client(rights=MEMBER_WITH_QUALITY)
+    _follow(client)
+
+    asked = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"subtitlesAccepted": True})
+    withdrawn = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"subtitlesAccepted": False})
 
     assert (asked.status_code, asked.json()["subtitlesAccepted"]) == (200, True)
     assert "subtitlesAccepted" not in withdrawn.json()
@@ -793,7 +875,7 @@ def test_a_floor_outside_the_enum_is_a_400(v1_client: ClientFactory) -> None:
     client = v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(client)
 
-    response = client.put(f"/acquisition/followed/{SILO_KEY}/quality", json={"profile": "480p"})
+    response = client.put(f"/acquisition/followed/{SILO_KEY}/profile", json={"floor": "480p"})
 
     assert response.status_code == 400
     assert response.json()["code"] == "request.invalid"
@@ -931,7 +1013,7 @@ _CALLS: list[tuple[str, str, dict[str, Any] | None]] = [
     ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}),
     ("DELETE", f"/acquisition/followed/{SILO_KEY}", None),
     ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None),
-    ("PUT", f"/acquisition/followed/{SILO_KEY}/quality", {"profile": "720p"}),
+    ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}),
     ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}),
     ("POST", "/acquisition/requesters/reassign", {"kind": "follow", "acquisition": SILO_KEY, "from": "a", "to": "b"}),
     ("GET", f"/acquisition/followed/{SILO_KEY}/completeness", None),
@@ -968,7 +1050,7 @@ def test_without_its_right_a_write_is_403_naming_the_right(
         ("PATCH", f"/acquisition/followed/{SILO_KEY}", {"status": "disabled"}, "acquisition.follow"),
         ("DELETE", f"/acquisition/followed/{SILO_KEY}", None, "acquisition.follow"),
         ("POST", f"/acquisition/followed/{SILO_KEY}/restore", None, "acquisition.follow"),
-        ("PUT", f"/acquisition/followed/{SILO_KEY}/quality", {"profile": "720p"}, "acquisition.quality.own"),
+        ("PUT", f"/acquisition/followed/{SILO_KEY}/profile", {"floor": "720p"}, "acquisition.quality.own"),
         ("PUT", f"/acquisition/followed/{SILO_KEY}/pause", {"paused": True}, "acquisition.pause.own"),
         (
             "POST",
@@ -998,7 +1080,7 @@ def test_the_read_only_instance_refuses_every_write_even_to_an_admin(
     [
         ("DELETE", "", None),
         ("PATCH", "", {"status": "disabled"}),
-        ("PUT", "/quality", {"profile": "720p"}),
+        ("PUT", "/profile", {"floor": "720p"}),
         ("PUT", "/pause", {"paused": True}),
     ],
 )
@@ -1139,7 +1221,9 @@ class _HeldHeat:
         Returns:
             Heat's copy, else ``None``.
         """
-        return HeldFilm(folders=(Path("/library/Heat (1995)"),), disk_readable=True) if ref.tmdb_id == 949 else None
+        if ref.tmdb_id != 949:
+            return None
+        return HeldFilm(folders=(Path("/library/Heat (1995)"),), disk_readable=True, quality="2160p", source="BluRay")
 
 
 def _holding_heat(client: TestClient) -> TestClient:
@@ -1167,6 +1251,52 @@ def test_a_replacement_answers_the_films_follow_replacing(v1_client: ClientFacto
     assert set(response.json()) >= FOLLOW_REQUIRED
     listed = client.get("/acquisition/followed").json()
     assert [(one["title"], one.get("replacing")) for one in listed] == [("Heat", True)]
+
+
+def test_the_follow_serves_how_many_requests_the_profile_refused(v1_client: ClientFactory, test_config: Config) -> None:
+    """``refusedByProfile`` counts a better copy the profile set aside, and never « none better »."""
+    client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
+    assert "refusedByProfile" not in _follow(client, SILO)
+    asked = client.post("/acquisition/replacements", json=HEAT_REPLACEMENT)
+    assert asked.status_code == 200, asked.text
+
+    def served_after(cause: RefusalCause) -> int | None:
+        """What Heat's follow serves once a search refused its one release.
+
+        Args:
+            cause: Why.
+
+        Returns:
+            Its ``refusedByProfile``; ``None`` when left out.
+        """
+        store = build_acquire_store(test_config.acquire)
+        try:
+            (follow,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=949), kind="movie")
+            assert follow.id is not None
+            (want,) = store.wanted.list_for_followed(follow.id, kind="movie")
+            assert want.id is not None
+            store.wanted.claim_for_search(want.id, 10)
+            store.wanted.record_search_outcome(
+                want.id, "all_filtered", 0, refusals=SearchRefusals(raw=1, causes={cause: 1})
+            )
+            store.wanted.set_status(want.id, "pending")
+        finally:
+            store.close()
+        (heat,) = [one for one in client.get("/acquisition/followed").json() if one["title"] == "Heat"]
+        return heat.get("refusedByProfile")
+
+    assert served_after(RefusalCause.NOT_BETTER) is None
+    assert served_after(RefusalCause.BETTER_OFF_PROFILE) == 1
+
+
+def test_what_an_acquisition_may_choose_is_what_the_engine_reads() -> None:
+    """The wire's lists are the engine's, in its order: a value offered on one side alone is refused or dropped."""
+    assert get_args(SourceName) == OVERRIDE_SOURCES
+    assert get_args(CodecName) == OVERRIDE_CODECS
+    assert get_args(TrackName) == OVERRIDE_TRACKS
+    assert set(get_args(QualityProfile)) == set(OVERRIDE_RESOLUTIONS)
+    assert set(PreferencesModel.model_fields) == set(OVERRIDE_PREFERENCES)
+    assert set(ProfileOverrideModel.model_fields) == {one.name for one in dataclasses.fields(ProfileOverride)}
 
 
 def test_a_follow_with_no_replacement_leaves_replacing_out(v1_client: ClientFactory) -> None:

@@ -131,7 +131,10 @@ Everything else he asked and is not delivered is built afterwards, on v1 in prod
 He ticked the four groups; none is dropped, and they are built in this order (detail in § 5):
 
 - **A** — never « busy »: an act runs or is visibly queued; the dispatch is readable during the copy.
-- **B** — the full quality profile per acquisition, follow rules by criterion.
+- **B** — follow rules by criterion (the quality profile per acquisition is delivered for a film and for a
+  followed show: `acquire/profile_override.py`, `setAcquisitionProfile`). Owed: a season asked once, of a show
+  nobody follows, has no profile page, so no floor, exception nor override of its own; its card offers the
+  request's own act instead (`todo-tab.tsx`).
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the Système index page, the 22 duplicate groups, the Plex watchlist, the
@@ -193,7 +196,7 @@ of his replaced, is not here.
   Missing: the journey played with an account that is not Admin.
 - **French-only releases** (ruling of 2026-12-23): the filter is built, and a VOSTFR exception is asked
   for one acquisition on its quality screen, French releases still ranked first; its card says it.
-  Missing: a one-off season request of a show nobody follows has no quality screen, so no exception.
+  Missing: a one-off season request of a show nobody follows has no profile page, so no exception (§ 4, B).
 - **The switchover's own needs:**
   - *Settings carried to production* — his word of 2026-12-23, as recorded: the dev configuration
     follows on staging, and on to prod at the switchover. Built: `scripts/switchover_settings.py` shows
@@ -279,12 +282,8 @@ are still open.
   journey queue (torrent-mate, `feat/never-busy`). Still refused while a tunnel carries the medium:
   the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 
-### After the switchover — B: the quality profile, the follow rules, the copy taken
+### After the switchover — B: the follow rules, the copy taken
 
-- **A quality profile chosen for one acquisition, never an edit of the profile itself** — his words
-  of 2026-08-30: « une surcharge propre à l'acquisition, jamais l'édition du profil lui-même ».
-  Missing: only the resolution floor is carried per follow; codec, source, language and ranking have
-  no write for one acquisition.
 - **Follow rules by criterion** (studio, director, franchise, title, IMDb id), from the first roadmap
   under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
   (2026-06-01). Built (torrent-mate#193, `feat/follow-rules`: Acquisition › Suivis › « Règles de

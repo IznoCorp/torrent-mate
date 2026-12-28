@@ -36,6 +36,7 @@ from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.follows import (
     PAUSED_STATUS,
     AskCounts,
+    ChosenProfile,
     FollowService,
     RefusalCause,
     RefusedSearch,
@@ -269,11 +270,11 @@ class TestSettings:
     """Quality and pause, and their projection on the row the engine reads."""
 
     def test_a_setting_by_a_non_requester_is_refused(self, world: FollowWorld) -> None:
-        """``setAcquisitionQuality`` on a follow the actor did not ask for: ``acquisition.not_requester``."""
+        """``setAcquisitionProfile`` on a follow the actor did not ask for: ``acquisition.not_requester``."""
         row = _create(world, ALICE)
 
         with pytest.raises(AppForbidden) as refused:
-            world.follows.set_quality(actor(BOB), SHOW, QualityFloor.P2160)
+            world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         assert _code(refused) is RefusalCode.ACQUISITION_NOT_REQUESTER
         assert world.profile_floor(row) is None
@@ -284,11 +285,11 @@ class TestSettings:
         _create(world, BOB)
         world.settle_all()
 
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
         assert world.profile_floor(row) == 1080
-        world.follows.set_quality(actor(BOB), SHOW, QualityFloor.P2160)
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
         assert world.profile_floor(row) == 2160
-        world.follows.set_quality(actor(BOB), SHOW, None)
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=None))
         assert world.profile_floor(row) == 1080
 
         world.follows.set_pause(actor(ALICE), SHOW, True)
@@ -331,7 +332,7 @@ class TestSettings:
         assert world.row(row).active is False
 
     def test_the_floor_saved_is_the_one_the_search_filters_on(self, world: FollowWorld) -> None:
-        """``setAcquisitionQuality`` writes the profile the hard filters read: a release under the floor is refused."""
+        """``setAcquisitionProfile`` writes the profile the hard filters read: a release under the floor is refused."""
         row = _create(world, ALICE)
 
         def release(resolution: str) -> TrackerResult:
@@ -354,7 +355,7 @@ class TestSettings:
 
         assert kept() == candidates
 
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
 
         assert kept() == candidates[1:]
 
@@ -363,7 +364,7 @@ class TestSettings:
         bus = EventBus()
         world.follows.subscribe(bus)
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P2160)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P2160))
         assert world.profile_floor(row) == 2160
 
         world.app_store.roles.update_role(
@@ -377,7 +378,7 @@ class TestSettings:
     def test_the_maintenance_reprojection_covers_every_follow(self, world: FollowWorld) -> None:
         """``acquisition-follows-reproject`` re-saves every follow with requesters, legacy ones left alone."""
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
         world.legacy_follow(MediaRef(tvdb_id=1))
         world.app_store.roles.update_role(
             MEMBER, name=None, rights=MEMBER_RIGHTS - {Right.ACQUISITION_QUALITY_OWN}, now=2.0
@@ -417,7 +418,7 @@ class TestReads:
         row = _create(world, ALICE)
         world.aired(row, [(1, 1, "2026-01-01"), (1, 2, "2026-01-08"), (1, 3, "2026-12-24")])
         world.ownership.pairs = {(1, 1)}
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
@@ -772,7 +773,7 @@ class TestCeiling:
             lambda: world.follows.create(frozen, SHOW, title="x", kind="show", year=None),
             lambda: world.follows.set_status(frozen, SHOW, "disabled"),
             lambda: world.follows.set_pause(frozen, SHOW, True),
-            lambda: world.follows.set_quality(frozen, SHOW, QualityFloor.P720),
+            lambda: world.follows.set_profile(frozen, SHOW, ChosenProfile(floor=QualityFloor.P720)),
             lambda: world.follows.remove(frozen, SHOW),
             lambda: world.follows.restore(frozen, SHOW),
         ]
@@ -955,7 +956,7 @@ class TestReassign:
     def test_the_moved_settings_do_not_travel_and_the_projection_drops_them(self, world: FollowWorld) -> None:
         """Alice's floor leaves with her: Bob asks from now with none, the row's floor falls."""
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P2160)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         world.clock += 60
         world.follows.reassign(actor(ERIN), "follow", SHOW, ALICE, BOB)
@@ -969,7 +970,7 @@ class TestReassign:
         """Bob already asks: Alice simply leaves, Bob's own settings kept."""
         row = _create(world, ALICE)
         _create(world, BOB)
-        world.follows.set_quality(actor(BOB), SHOW, QualityFloor.P720)
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P720))
 
         world.follows.reassign(actor(ERIN), "follow", SHOW, ALICE, BOB)
 
@@ -1006,8 +1007,8 @@ class TestProjectionAfterEachWrite:
         """Bob's 2160p leaves with him, Alice's 1080p is in force; Alice leaving turns the row off."""
         row = _create(world, ALICE)
         _create(world, BOB)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
-        world.follows.set_quality(actor(BOB), SHOW, QualityFloor.P2160)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
+        world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(floor=QualityFloor.P2160))
 
         world.follows.remove(actor(BOB), SHOW)
         assert (world.profile_floor(row), world.row(row).active) == (1080, True)
@@ -1022,7 +1023,7 @@ class TestProjectionAfterEachWrite:
         follow was gone. The ask is kept on the removed row and handed back to the account that left.
         """
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
         world.follows.remove(actor(ALICE), SHOW)
         assert world.requesters(row) == {}
 
@@ -1034,7 +1035,7 @@ class TestProjectionAfterEachWrite:
     def test_restore_by_another_account_takes_none_of_the_leavers_settings(self, world: FollowWorld) -> None:
         """The ask kept is the leaver's own: another account restoring the follow asks with no floor."""
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
         world.follows.remove(actor(ALICE), SHOW)
 
         restored = world.follows.restore(actor(BOB), SHOW)
@@ -1339,7 +1340,7 @@ class TestTheSettingsAnnounce:
         for _ in range(2):
             world.follows.set_status(actor(ALICE), SHOW, "up_to_date")
         for _ in range(2):
-            world.follows.set_quality(actor(ALICE), SHOW, QualityFloor.P1080)
+            world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor.P1080))
         world.follows.set_status(actor(ALICE), SHOW, "disabled")
         world.follows.reassign(actor(ERIN), "follow", SHOW, ALICE, BOB)
 
@@ -1588,7 +1589,7 @@ class TestADeletedAccount:
     def test_what_it_had_set_stays_in_force(self, world: FollowWorld) -> None:
         """A follow it had paused does not start taking work because its account went; its floor holds too."""
         row = _create(world, ALICE)
-        world.follows.set_quality(actor(ALICE), SHOW, QualityFloor(1080))
+        world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(floor=QualityFloor(1080)))
         world.follows.set_pause(actor(ALICE), SHOW, True)
 
         world.delete_account(ALICE)

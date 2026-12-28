@@ -202,11 +202,31 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(floor)).toContain('data-profile="Quiet Harbour"');
   });
 
+  it.each(["source", "codec", "track"] as const)("says the title's own %s refused every release, and offers its profile", async (cause) => {
+    const kept = refusedFor(2, [{ cause, count: 2 }]);
+    expect(await textOf(kept)).toContain(i18next.t(`screens.acquisition.refused.${cause}.notKept`, { count: 2 }));
+    expect(await markupOf(kept)).toContain('data-profile="Quiet Harbour"');
+  });
+
+  it("says on its card that a title changes the profile for itself", async () => {
+    const words = i18next.t("surfaces.card.profileOverridden");
+    expect(await markupOf(refusedFollow("frenchOnly"))).not.toContain(words);
+    expect(await markupOf({ ...refusedFollow("frenchOnly"), profileOverride: { codecs: ["x264"] } })).toContain(words);
+  });
+
   it("says a replacement found nothing better than the copy in place, and offers no profile (row 1012)", async () => {
     const notBetter = refusedFor(2, [{ cause: "not_better", count: 2 }]);
     // french-ok: the sentence, refused.not_better.none_other
     expect(await textOf(notBetter)).toContain("2 conformes au profil, aucune meilleure que la version en place.");
     expect(await markupOf(notBetter)).not.toContain("data-profile=");
+  });
+
+  it("says a better version its own profile set aside, never « none better », and offers the profile", async () => {
+    const setAside = refusedFor(4, [{ cause: "not_better", count: 2 }, { cause: "better_off_profile", count: 1 }, { cause: "source", count: 1 }]);
+    const text = await textOf(setAside);
+    expect(text).toContain(i18next.t("screens.acquisition.refused.better_off_profile.setAside", { count: 1 }));
+    expect(text).not.toContain("aucune meilleure"); // french-ok: refused.not_better.none
+    expect(await markupOf(setAside)).toContain('data-profile="Quiet Harbour"');
   });
 
   it("says the only release found is the copy already in place, never an outage nor the profile", async () => {

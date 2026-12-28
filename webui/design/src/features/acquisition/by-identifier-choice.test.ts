@@ -45,7 +45,7 @@ vi.mock("./queries", () => ({
     all: () => follows,
     add: async ({ title, kind, ids }: Follow) => {
       followed.push([title, kind, ids]);
-      return answered;
+      return { came: await answered };
     },
   },
 }));

@@ -6,12 +6,14 @@ Written from the contract's ``staging`` operations. Two names stay as the contra
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.tunnels.read_model import StagingBuckets
-from personalscraper.app.tunnels.staging import Copies, Destination, Discarded, Enqueued
+from personalscraper.app.tunnels.staged_contents import Confirmed, StagedVideo
+from personalscraper.app.tunnels.staging import Contents, Destination, Discarded, Enqueued
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import QueueCardModel, spelt
 
@@ -72,6 +74,52 @@ class Acknowledged(ContractModel):
     """
 
     ok: bool
+
+
+class StagedVideoModel(ContractModel):
+    """The contract's ``StagedVideo``: one video of a staged folder.
+
+    Attributes:
+        name: Its path below the folder.
+        size_bytes: Its size.
+    """
+
+    name: str
+    size_bytes: int = Field(ge=0)
+
+    @classmethod
+    def from_video(cls, video: StagedVideo) -> StagedVideoModel:
+        """Map one video.
+
+        Args:
+            video: The video.
+
+        Returns:
+            The body.
+        """
+        return cls(name=video.name, size_bytes=video.size_bytes)
+
+
+class RemovalAsk(ContractModel):
+    """``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.
+
+    Attributes:
+        videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
+    """
+
+    videos: list[StagedVideoModel] | None
+
+    def confirmed(self) -> Confirmed:
+        """Map the ask.
+
+        Returns:
+            What the removal was confirmed on.
+        """
+        return Confirmed(
+            videos=None
+            if self.videos is None
+            else tuple(StagedVideo(unicodedata.normalize("NFC", one.name), one.size_bytes) for one in self.videos),
+        )
 
 
 class DiscardedModel(ContractModel):
@@ -213,22 +261,34 @@ class StagingDestinationModel(ContractModel):
 
 
 class CopiesModel(ContractModel):
-    """``readStagedMediaCopies``'s answer: whether the staging holds the only copy.
+    """``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.
 
     Attributes:
         case: ``keeps_files``, ``only_copy`` or ``unknown``.
+        label: Its show or film, and every episode or video it holds.
+        videos: Every video of it; null when it cannot be read whole.
+        holds_others: The folder also holds files other accounts asked for, which the reader does not see: nothing
+            of it is named, and it is not theirs to remove.
     """
 
     case: Literal["keeps_files", "only_copy", "unknown"]
+    label: str
+    videos: list[StagedVideoModel] | None
+    holds_others: bool
 
     @classmethod
-    def from_copies(cls, copies: Copies) -> CopiesModel:
-        """Map the case.
+    def from_contents(cls, contents: Contents) -> CopiesModel:
+        """Map what a folder holds.
 
         Args:
-            copies: The verb's case.
+            contents: The read's answer.
 
         Returns:
             The body.
         """
-        return cls(case=copies.value)
+        return cls(
+            case=contents.copies.value,
+            label=contents.label,
+            videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
+            holds_others=contents.holds_others,
+        )

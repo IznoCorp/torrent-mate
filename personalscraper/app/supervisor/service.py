@@ -79,6 +79,7 @@ _JOB_OPERATIONS: Final[dict[JobKind, tuple[str, ...]]] = {
         "grabSeasonForFollow",
         "setAcquisitionPause",
         "resumeSeason",
+        "setAcquisitionProfile",
     ),
 }
 
@@ -556,6 +557,17 @@ class RunService:
             The request, or ``None``.
         """
         return self._store.runs.get(uid)
+
+    def picker_of(self, wanted_id: int) -> str | None:
+        """The account that last picked a release for a wanted row by hand.
+
+        Args:
+            wanted_id: The row.
+
+        Returns:
+            The account, or ``None`` when no request kept names one.
+        """
+        return self._store.runs.picker_of(wanted_id)
 
     def _ask(
         self,

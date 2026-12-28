@@ -188,11 +188,11 @@ class InForce:
     paused: bool
 
 
-class _Unset:
-    """The type of :data:`_UNSET`: a setting :meth:`Follow.with_setting` leaves as it is."""
+class Unset:
+    """The type of :data:`UNSET`: a setting :meth:`Follow.with_setting` leaves as it is."""
 
 
-_UNSET: Final = _Unset()
+UNSET: Final = Unset()
 
 
 @dataclass(frozen=True)
@@ -487,8 +487,8 @@ class Follow:
         account: AccountId,
         *,
         owner: AccountId,
-        floor: QualityFloor | None | _Unset = _UNSET,
-        paused: bool | _Unset = _UNSET,
+        floor: QualityFloor | None | Unset = UNSET,
+        paused: bool | Unset = UNSET,
     ) -> Follow:
         """A requester writes its own floor, its own pause, or both.
 
@@ -509,8 +509,8 @@ class Follow:
         own = members._standing_requester(account)
         changed = replace(
             own,
-            floor=own.floor if isinstance(floor, _Unset) else floor,
-            paused=own.paused if isinstance(paused, _Unset) else paused,
+            floor=own.floor if isinstance(floor, Unset) else floor,
+            paused=own.paused if isinstance(paused, Unset) else paused,
         )
         return replace(members, requesters=tuple(changed if one is own else one for one in members.requesters))
 

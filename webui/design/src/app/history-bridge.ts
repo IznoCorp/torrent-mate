@@ -14,7 +14,7 @@ import {
   type CarriedIdentity,
   type LayerRecord,
 } from "../lib/navigation-entry";
-import { kindSearch, providerAddress } from "../lib/held-identity";
+import { kindSearch, providerAddress, type MediaKind } from "../lib/held-identity";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { go } from "../lib/navigate";
 import { firstStuckFolder } from "../lib/queue";
@@ -51,7 +51,7 @@ type Bridge = {
 // its old `openX(...)` function. `title` crosses the bridge as a plain
 // string — normalisation and encoding are this file's job, not the caller's.
 type Screens = {
-  profile: (title: string) => void;
+  profile: (title: string, adding?: { title: string; kind: MediaKind }) => void;
   // The media sheet — the centre of the product. `carried` is what the tapped
   // item knows of its medium, its identity first; without one there is no sheet.
   mediaSheet: (title: string, carried?: CarriedIdentity) => void;
@@ -243,9 +243,9 @@ const leavePanel = () => {
 fillScreensDoor({
   // A screen opened from another STACKS (§ 16 rule 1, DECIDED 2 = A): the
   // release screen's own « profile » lands over it, and Retour gives it back.
-  profile: (title: string) =>
+  profile: (title: string, adding?: { title: string; kind: MediaKind }) =>
     go(
-      { to: "/quality/$name", params: { name: title.normalize("NFC") } },
+      { to: "/quality/$name", params: { name: title.normalize("NFC") }, search: adding ?? {} },
       leavePanel,
     ),
   // The sheet is addressed by PROVIDER ID (DOIT-11), the one the tapped item

@@ -39,13 +39,17 @@ from personalscraper.core.units import ByteSize
 _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     "resolution": (frozenset({"2160p", "4k", "uhd"}),),
     "codec": (
-        frozenset({"x265", "h265", "h.265", "hevc"}),
-        frozenset({"x264", "h264", "h.264", "avc"}),
+        frozenset({"hevc"} | {f"{letter}{mark}265" for letter in "xh" for mark in ("", ".", "-", " ")}),
+        frozenset({"avc"} | {f"{letter}{mark}264" for letter in "xh" for mark in ("", ".", "-", " ")}),
     ),
     "source": (
         frozenset({"web-dl", "webdl", "web dl", "web.dl", "web"}),
         frozenset({"webrip", "web-rip", "web rip", "web.rip"}),
-        frozenset({"bluray", "blu-ray", "uhd.bluray", "uhd bluray", "uhd-bluray"}),
+        # A BDRip is encoded from a BluRay: a BluRay source, never a remux.
+        frozenset(
+            {"bluray", "blu-ray", "blu ray", "blu.ray", "bdrip"}
+            | {f"uhd{first}blu{then}ray" for first in " .-" for then in ("", " ", ".", "-")}
+        ),
     ),
     "audio": (
         frozenset({"dts-hd", "dtshd", "dts hd", "dts.hd", "dts-hd ma"}),
@@ -55,7 +59,21 @@ _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
 }
 
 
-def _categorical_points(field: str, token: str, values: dict[str, int]) -> int:
+def spellings_of(field: str, token: str) -> frozenset[str]:
+    """Every spelling of one quality, the token's own included.
+
+    Args:
+        field: The criterion's field.
+        token: A release's token, or a ranking map's key.
+
+    Returns:
+        The spellings, casefolded.
+    """
+    folded = token.casefold()
+    return next((one for one in _SPELLINGS.get(field, ()) if folded in one), frozenset({folded}))
+
+
+def categorical_points(field: str, token: str, values: dict[str, int]) -> int:
     """Score one categorical token against a criterion's map, whatever its spelling.
 
     Args:
@@ -123,10 +141,10 @@ def rank(
         media_kind: The wanted item's kind (``"movie"`` or ``"episode"``) when
             the grab context knows it, so per-type size thresholds can be applied.
             ``None`` (default) keeps the current byte-identical behaviour.
-        language_of: Names the language of a release whose NAME carries no mark, from what else
-            tells it (its tracker's label, the medium's original language), as a token of the
-            ``language`` criterion's map (row 863). ``None`` (default) scores such a release 0
-            on the language, as before.
+        language_of: Names the language each release scores as, a token of the ``language`` criterion's
+            map: for one whose NAME carries no mark, from what else tells it (its tracker's label, the
+            medium's original language, row 863); for one that carries several, the one to score.
+            ``None`` (default) scores the release's own ``language``, and 0 when it has none.
 
     Returns:
         Sorted list of (result, score) pairs, highest score first.
@@ -151,15 +169,12 @@ def rank(
             continue
         total = 0
         for c, cf in zip(ranking.criteria, cf_values, strict=True):
-            v = getattr(r, c.field, None)
-            if v is None and c.field == "language" and language_of is not None:
-                # No mark in the name: the audio the hard filter read it by scores (row 863).
-                v = language_of(r)
+            v = language_of(r) if c.field == "language" and language_of is not None else getattr(r, c.field, None)
             if v is None:
                 continue
             pts = 0
             if cf is not None:
-                pts = _categorical_points(c.field, str(v).casefold(), cf)
+                pts = categorical_points(c.field, str(v).casefold(), cf)
             elif c.thresholds:
                 # Per-media-type size thresholds override the generic size
                 # criterion's thresholds when the grab context knows the wanted

@@ -175,6 +175,9 @@ _REFUSAL_SENTENCES = {
     RefusalCause.LANGUAGE: ("vf", "vfVostfr", "profile"),
     RefusalCause.TITLE: ("anotherFilm",),
     RefusalCause.RESOLUTION: ("belowProfile",),
+    RefusalCause.SOURCE: ("notKept",),
+    RefusalCause.CODEC: ("notKept",),
+    RefusalCause.TRACK: ("notKept",),
     RefusalCause.STEREO_3D: ("only",),
     RefusalCause.SEEDERS: ("tooFew",),
     RefusalCause.NOT_VIDEO: ("only",),
@@ -183,6 +186,7 @@ _REFUSAL_SENTENCES = {
     RefusalCause.OVER_SIZE: ("aboveCeiling",),
     RefusalCause.NOT_FREELEECH: ("onTrackers",),
     RefusalCause.NOT_BETTER: ("none",),
+    RefusalCause.BETTER_OFF_PROFILE: ("setAside",),
     RefusalCause.HELD_COPY: ("only",),
     RefusalCause.YEAR: ("notStated",),
 }

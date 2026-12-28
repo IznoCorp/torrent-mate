@@ -96,3 +96,11 @@ it("says it on the chip of a followed medium's panel too", () => {
   expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition", undefined, [follow])?.puce?.[1]).toBe(said);
   expect(panelOf(cardHeldBy(), "acquisition", undefined, [follow])?.puce?.[1]).not.toBe(said);
 });
+
+it("names everything a shared folder holds, on both sheets of its card", () => {
+  const said = i18next.t("surfaces.card.folderHolds", { held: "S01E01, S01E02" });
+  const shared = { ...cardHeldBy(), folderHolds: ["S01E01", "S01E02"] };
+  expect(notesOf(shared)).toContain(said);
+  expect(notesOf(shared, "acquisition")).toContain(said);
+  expect(notesOf(cardHeldBy())).not.toContain(said);
+});

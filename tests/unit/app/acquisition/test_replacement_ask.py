@@ -14,7 +14,10 @@ from unittest.mock import patch
 
 import pytest
 
-from personalscraper.acquire.desired import HeldCopy, held_copy_of
+from personalscraper.acquire.desired import (
+    HeldCopy,
+    held_copy_of,
+)
 from personalscraper.acquire.domain import SeedObligation, WantedItem
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed
 from personalscraper.app.acquisition.held_films import HeldFilm

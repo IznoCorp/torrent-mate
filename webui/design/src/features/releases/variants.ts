@@ -29,3 +29,12 @@ export const releaseScore = cva(
 
 /** One group of the quality profile. */
 export const qualityGroup = cva("qgroup flex flex-col gap-4");
+
+/** The choices of one criterion, two by two: every one of the same width, half as long to scroll as one a line. */
+export const optionGrid = cva("optlist grid grid-cols-2 gap-3 [&>.opt]:px-4 [&>.opt]:gap-3");
+
+/** What a criterion's fold holds. */
+export const choiceFold = cva("flex flex-col gap-3 pt-3 pb-5");
+
+/** What a title changes of a criterion, beside its name. */
+export const changesValue = cva("text-2 font-normal text-muted-foreground [overflow-wrap:anywhere]");

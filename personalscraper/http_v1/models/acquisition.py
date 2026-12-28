@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Final, Literal, get_args
 
-from pydantic import Field, WithJsonSchema
+from pydantic import Field, SerializerFunctionWrapHandler, WithJsonSchema, model_serializer
 
 from personalscraper.app.acquisition.completeness import (
     Completeness,
@@ -23,12 +23,14 @@ from personalscraper.app.acquisition.completeness import (
 from personalscraper.app.acquisition.follows import (
     AccountRef,
     AskCounts,
+    ChosenProfile,
     FollowView,
+    ProfileOverride,
     RefusalCause,
     RefusedSearch,
     binary_gigabytes,
 )
-from personalscraper.app.acquisition.model import QualityFloor
+from personalscraper.app.acquisition.model import UNSET, QualityFloor
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
@@ -42,12 +44,18 @@ FRESH_WINDOW_SECONDS: Final = 24 * 60 * 60
 #: The wire's names of the quality floors the contract's profile enum lists.
 QualityProfile = Literal["720p", "1080p", "2160p"]
 
-#: The contract's ``setAcquisitionQuality`` profile: a floor, or ``null`` for the default — ``null`` is a MEMBER
+#: The contract's ``ChosenProfile`` floor: a floor, or ``null`` for the default — ``null`` is a MEMBER
 #: of its enum, which pydantic writes as a second branch.
 ProfileOrDefault = Annotated[
     QualityProfile | None,
     WithJsonSchema({"type": ["string", "null"], "enum": ["720p", "1080p", "2160p", None]}),
 ]
+
+
+#: What one acquisition may keep to or prefer, as ``acquire/desired.py`` offers it (a test holds the two together).
+SourceName = Literal["BluRay", "WEB-DL", "WEBRip", "HDTV", "DVDRip"]
+CodecName = Literal["x265", "x264", "AV1"]
+TrackName = Literal["MULTI", "VFF", "VFQ", "VF"]
 
 
 def floor_of(profile: QualityProfile | None) -> QualityFloor | None:
@@ -104,7 +112,7 @@ _AUDIO_TIERS: Final = frozenset(get_args(AudioTierName))
 
 
 #: The contract's ``HeldPick``: why the release a person picked was not taken, while its row is held for that pick.
-HeldPick = Literal["gone", "failed", "over_size", "not_freeleech", "not_better"]
+HeldPick = Literal["gone", "failed", "over_size", "not_freeleech", "not_better", "off_profile"]
 #: The contract's ``GrabFailure``: why a request still waits after a grab.
 GrabFailure = Literal[
     "fetch_failed",
@@ -118,6 +126,71 @@ GrabFailure = Literal[
     "switched",
     "failed",
 ]
+
+
+class _SetAlone(ContractModel):
+    """A body that holds only what is set."""
+
+    @model_serializer(mode="wrap")
+    # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
+    def _omit_unset(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
+        """Leave a field nothing sets out of the body: the contract names no null there.
+
+        Args:
+            handler: Pydantic's own serialisation of the model.
+
+        Returns:
+            The body, its values alone.
+        """
+        return {name: value for name, value in handler(self).items() if value is not None}
+
+
+class PreferencesModel(_SetAlone):
+    """The contract's ``ProfilePreferences``: the value one acquisition puts first, by criterion.
+
+    Attributes:
+        resolution: The resolution put first.
+        source: The source put first.
+        codec: The video codec put first.
+        language: The French audio track put first.
+    """
+
+    resolution: QualityProfile | None = None
+    source: SourceName | None = None
+    codec: CodecName | None = None
+    language: TrackName | None = None
+
+
+class ProfileOverrideModel(_SetAlone):
+    """The contract's ``ProfileOverride``: what one acquisition changes in the quality profile, for itself alone.
+
+    A field left out follows the profile, its later edits included.
+
+    Attributes:
+        sources: The sources kept.
+        codecs: The video codecs kept.
+        tracks: The French audio tracks kept.
+        prefers: The values put first, by criterion.
+    """
+
+    sources: Annotated[list[SourceName], Field(min_length=1)] | None = None
+    codecs: Annotated[list[CodecName], Field(min_length=1)] | None = None
+    tracks: Annotated[list[TrackName], Field(min_length=1)] | None = None
+    prefers: PreferencesModel | None = None
+
+    def to_engine(self) -> ProfileOverride:
+        """The override as the engine reads it.
+
+        Returns:
+            The override; the empty one for a body that changes nothing.
+        """
+        prefers = {} if self.prefers is None else self.prefers.model_dump(exclude_none=True)
+        return ProfileOverride(
+            sources=frozenset(self.sources or ()),
+            codecs=frozenset(self.codecs or ()),
+            tracks=frozenset(self.tracks or ()),
+            prefers=prefers,
+        )
 
 
 class RefusalCountModel(ContractModel):
@@ -313,6 +386,8 @@ class FollowModel(ContractModel):
             paused or not (row 813); left out otherwise.
         release_undated: The provider announces the film and names no date; left out otherwise.
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
+        profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
+        refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
         rule: The follow rule that asked for it; left out when a person did.
     """
@@ -347,6 +422,8 @@ class FollowModel(ContractModel):
     release_date: str | None = None
     release_undated: bool | None = None
     subtitles_accepted: bool | None = None
+    profile_override: ProfileOverrideModel | None = None
+    refused_by_profile: int | None = None
     grab_failed: GrabFailure | None = None
     rule: FollowRuleRefModel | None = None
 
@@ -404,6 +481,10 @@ class FollowModel(ContractModel):
             awaited["release_undated"] = True
         # Left out, not false, where the acquisition keeps the common rule: the same reading.
         exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
+        if not view.profile_override.empty:
+            exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
+        if view.refused_by_profile > 0:
+            exception["refused_by_profile"] = view.refused_by_profile
         return cls(
             **held,
             **awaited,
@@ -435,6 +516,34 @@ class FollowModel(ContractModel):
         )
 
 
+class ChosenProfileModel(ContractModel):
+    """The contract's ``ChosenProfile``: what a person chose of one acquisition's quality profile, in one write.
+
+    A part left out changes nothing; ``null`` clears the floor, an empty override goes back to the profile.
+
+    Attributes:
+        floor: Their own resolution floor, ``null`` for none.
+        subtitles_accepted: Whether the acquisition also takes a release subtitled in French.
+        override: Everything the acquisition changes in the profile for itself.
+    """
+
+    floor: ProfileOrDefault = None
+    subtitles_accepted: bool = False
+    override: ProfileOverrideModel = Field(default_factory=lambda: ProfileOverrideModel())
+
+    def chosen(self) -> ChosenProfile:
+        """The choice as the service takes it.
+
+        Returns:
+            The choice.
+        """
+        return ChosenProfile(
+            floor=floor_of(self.floor) if "floor" in self.model_fields_set else UNSET,
+            subtitles_accepted=self.subtitles_accepted if "subtitles_accepted" in self.model_fields_set else None,
+            override=self.override.to_engine() if "override" in self.model_fields_set else None,
+        )
+
+
 class CreateFollowBody(ContractModel):
     """The contract's ``createFollow`` body: the medium to follow, identified by one provider pair.
 
@@ -447,6 +556,7 @@ class CreateFollowBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
+        profile: What the caller chose of its quality profile, in force from its first search.
     """
 
     title: str
@@ -454,6 +564,7 @@ class CreateFollowBody(ContractModel):
     year: int | None = None
     provider: str | None = None
     provider_id: int | None = None
+    profile: ChosenProfileModel | None = None
 
 
 class AskReplacementBody(ContractModel):
@@ -484,26 +595,6 @@ class UpdateFollowBody(ContractModel):
     """
 
     status: Literal["disabled", "pending", "up_to_date"]
-
-
-class SetQualityBody(ContractModel):
-    """The contract's ``setAcquisitionQuality`` body.
-
-    Attributes:
-        profile: The resolution floor the caller sets, ``None`` to follow the default.
-    """
-
-    profile: ProfileOrDefault
-
-
-class SetAudioBody(ContractModel):
-    """The contract's ``setAcquisitionAudio`` body.
-
-    Attributes:
-        subtitles_accepted: Whether this acquisition also takes a release subtitled in French.
-    """
-
-    subtitles_accepted: bool
 
 
 class SetEpisodeAsideBody(ContractModel):
