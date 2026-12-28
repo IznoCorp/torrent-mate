@@ -501,8 +501,8 @@ def test_an_item_whose_videos_became_anothers_is_retired(
         (root / "movies" / "Vina (2008)").mkdir()
     if why == "a repair names it":
         conn.execute(
-            "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at, status) VALUES ('item', ?, 'x', 1, 'pending')",
-            (former,),
+            "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at, status) VALUES ('item', ?, 'x', 1, ?)",
+            (former, "pending"),
         )
     status = DiskMountStatus.NO_SENTINEL if why == "the disk is not proven" else _MOUNTED
 
