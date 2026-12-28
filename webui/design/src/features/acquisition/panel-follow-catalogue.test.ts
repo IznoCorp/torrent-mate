@@ -37,7 +37,7 @@ await import("./panel-follow");
 const { followFacts } = await import("./follow-facts");
 const { followsQuery, incompleteShowsQuery } = await import("./queries");
 const { queueKey } = await import("../../lib/queue");
-const { membershipQuery } = await import("../../lib/membership");
+const { membershipByRefQuery, membershipQuery } = await import("../../lib/membership");
 const { completenessQuery, seasonsQuery } = await import("../../lib/season-rows");
 const { mediaSheetQuery } = await import("../../lib/media-sheet");
 
@@ -166,6 +166,7 @@ describe("the follow panel of that series", () => {
 
     it("asks nothing more of it", async () => {
       const client = held.client as QueryClient;
+      client.setQueryData(membershipByRefQuery({ provider: "tvdb", providerId: TVDB }).queryKey, { inLibrary: false, kind: "show" });
       const descriptor = producerFor("follow")?.(`tvdb:${TVDB}`, cacheOf(client));
       held.shown = { address: descriptor?.address };
       await vi.waitFor(() => expect(asks()).toBe(1));
