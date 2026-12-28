@@ -478,6 +478,9 @@ def test_what_a_person_put_or_edited_is_kept(chain: Callable[[str], _Chain]) -> 
 
     Args:
         chain: What stages the film.
+
+    Design: docs/reference/scraping.md#corrected-identity
+    Contract: Only what the application is proved to have written for the former medium is removed.
     """
     film = _identified(chain)
     sheet = film.folder / "Autumn Quarry.nfo"
