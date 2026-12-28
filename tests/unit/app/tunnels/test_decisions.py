@@ -1419,7 +1419,8 @@ class TestAReopenHoldsAStagedTunnel:
         service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
 
         correction = _tunnel(store, "opened-1")
-        assert (correction.media_key, correction.filed_path) == ("movie:tmdb:64956", str(library))
+        assert (correction.state, correction.filed_path) == (TunnelState.QUEUED, str(library))
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 64956
         assert _tunnel(store, "filed-1").state is TunnelState.DONE
         assert _requests(store, "filed-1") == []
 
