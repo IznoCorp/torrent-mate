@@ -125,6 +125,17 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readRecommendationSources: ["acquisition.request", "system.view", "configuration.view"],
   rejectSuggestion: "acquisition.request",
   undoSuggestionRejection: "acquisition.request",
+  // THE FOLLOW RULES ARE THEIR ACCOUNT'S OWN: stating one is following ahead of time, asking for a proposal is « Suivre ».
+  readFollowRules: "acquisition.request",
+  readFollowRuleMatches: "acquisition.request",
+  searchRuleSubjects: "acquisition.request",
+  previewFollowRule: "acquisition.request",
+  createFollowRule: "acquisition.follow",
+  updateFollowRule: "acquisition.follow",
+  deleteFollowRule: "acquisition.follow",
+  requestRuleMatches: "acquisition.request",
+  refuseRuleMatch: "acquisition.request",
+  undoRuleMatchRefusal: "acquisition.request",
   searchProviders: "acquisition.request",
   searchProviderById: "acquisition.request",
   readReleases: PILOT,
@@ -144,8 +155,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // operator, 2026-10-03) — the read-only instance's server refuses it.
   dismissClosure: null,
   rescrapeJourney: PILOT,
-  setAcquisitionQuality: "acquisition.quality.own",
-  setAcquisitionAudio: "acquisition.quality.own",
+  setAcquisitionProfile: "acquisition.quality.own",
   setAcquisitionPause: "acquisition.pause.own",
   reassignRequester: "acquisition.reassign",
 

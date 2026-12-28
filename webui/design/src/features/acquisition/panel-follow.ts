@@ -45,6 +45,7 @@ import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type Acquis
 import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
+import { overrideWords } from "../../lib/profile-override";
 import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence } from "../../lib/follow-outcome";
 
 /**
@@ -228,9 +229,12 @@ function followPanel(
   const address = typeof addressed === "string" ? addressed : addressed(facts);
   // AND A MEDIUM STILL BEING IDENTIFIED — a queued folder, never a follow since
   // B-366 — waits for its identity to arrive and redraws when it does.
-  if (!facts.hasSheet) redrawOnIdentityArrival(address, target);
+  // ONLY WHILE IT HAS NONE: an identity held that opens no sheet (an IMDb id alone) waits for nothing, and a wait set
+  // again by the redraw it caused never ended: the cache tells the event it is telling to a listener added meanwhile.
+  if (!facts.hasSheet && identityOf(target) == null) redrawOnIdentityArrival(address, target);
   // A SERIES WITH NO SEASON TO DRAW asks for its sheet too, once: see `pendingSeasons`.
-  else if (facts.seasonsPending || (!facts.isFilm && facts.seasons.length === 0 && facts.catalogue === null))
+  else if (facts.hasSheet && (facts.seasonsPending
+    || (!facts.isFilm && facts.seasons.length === 0 && facts.catalogue === null)))
     askForSeasons(address, target);
   // AND A JOURNEY STILL OPEN may close under the panel: see `redrawOnClosure`.
   if (facts.closure === null) redrawOnClosure(address, target);
@@ -325,8 +329,16 @@ function followPanel(
       facts.isFollowed && setAside ? { type: "note", text: setAside } : null,
       // A FILM'S FOLLOW UNDER A REPLACEMENT SAYS SO: the copy in place stays until the new one is filed.
       follow.replacing === true ? { type: "note", text: translate("panels.follow.replacing") } : null,
+      // WHAT IT ALONE CHANGES IN THE PROFILE, in full: its card says « Profil adapté ».
+      follow.profileOverride === undefined ? null : { type: "note",
+        text: translate("panels.follow.profileOverride", { changes: overrideWords(follow.profileOverride, i18next.t) }) },
       // THE EXCEPTION ASKED FOR IT ALONE, in full: its card says « VOSTFR acceptée ».
       follow.subtitlesAccepted === true ? { type: "note", text: translate("panels.follow.subtitlesAccepted") } : null,
+      // WHICH RULE ASKED FOR IT (torrent-mate#193), kept even once the rule is deleted.
+      follow.rule == null ? null : {
+        type: "note",
+        text: translate(follow.rule.automatic ? "screens.rules.askedByRuleItself" : "screens.rules.askedByRule", { label: follow.rule.label }),
+      },
       // WHAT IS HELD AND THE FRACTION DOES NOT COUNT, said apart (row 754, § 13): files past the catalogue or with no
       // air date. The sheet's « Hors catalogue ou sans date » line, in the panel's words.
       !isFilm && facts.apart > 0 ? { type: "note", text: translate("panels.follow.apart", { count: facts.apart }) } : null,

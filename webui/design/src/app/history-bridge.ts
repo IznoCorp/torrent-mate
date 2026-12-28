@@ -14,7 +14,7 @@ import {
   type CarriedIdentity,
   type LayerRecord,
 } from "../lib/navigation-entry";
-import { kindSearch, providerAddress } from "../lib/held-identity";
+import { kindSearch, providerAddress, type MediaKind } from "../lib/held-identity";
 import { createBrowserHistory } from "@tanstack/react-router";
 import { go } from "../lib/navigate";
 import { firstStuckFolder } from "../lib/queue";
@@ -51,7 +51,7 @@ type Bridge = {
 // its old `openX(...)` function. `title` crosses the bridge as a plain
 // string — normalisation and encoding are this file's job, not the caller's.
 type Screens = {
-  profile: (title: string) => void;
+  profile: (title: string, adding?: { title: string; kind: MediaKind }) => void;
   // The media sheet — the centre of the product. `carried` is what the tapped
   // item knows of its medium, its identity first; without one there is no sheet.
   mediaSheet: (title: string, carried?: CarriedIdentity) => void;
@@ -76,6 +76,10 @@ type Screens = {
   run: (runUid: string) => void;
   // The ranking editor, under the settings page.
   ranking: () => void;
+  // The follow rules: their list, one of them, and a new one's page. A rule just made takes its form's place.
+  rules: () => void;
+  rule: (id: number, replace?: boolean) => void;
+  newRule: () => void;
   // A role's and an account's creation pages, under « Comptes ».
   newRole: () => void;
   newAccount: () => void;
@@ -239,9 +243,9 @@ const leavePanel = () => {
 fillScreensDoor({
   // A screen opened from another STACKS (§ 16 rule 1, DECIDED 2 = A): the
   // release screen's own « profile » lands over it, and Retour gives it back.
-  profile: (title: string) =>
+  profile: (title: string, adding?: { title: string; kind: MediaKind }) =>
     go(
-      { to: "/quality/$name", params: { name: title.normalize("NFC") } },
+      { to: "/quality/$name", params: { name: title.normalize("NFC") }, search: adding ?? {} },
       leavePanel,
     ),
   // The sheet is addressed by PROVIDER ID (DOIT-11), the one the tapped item
@@ -367,6 +371,9 @@ fillScreensDoor({
   run: (runUid: string) => go({ to: "/run/$runUid", params: { runUid } }, leavePanel),
   // A PANEL OPENS IT TOO, the criteria's own: it leaves with the page under it.
   ranking: () => go({ to: "/settings/ranking" }, leavePanel),
+  rules: () => go({ to: "/acquisition/rules" }),
+  rule: (id: number, replace?: boolean) => go({ to: "/acquisition/rules/$ruleId", params: { ruleId: String(id) }, replace }),
+  newRule: () => go({ to: "/acquisition/rules/new" }),
   newRole: () => go({ to: "/accounts/roles/new" }),
   newAccount: () => go({ to: "/accounts/new" }),
   devLots: () => go({ to: "/dev/lots" }),

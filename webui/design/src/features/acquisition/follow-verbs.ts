@@ -21,10 +21,13 @@
 // dismissed suggestion leaves the deck only if it is told again. A `write`
 // would have given both for free; a Set mutated in place does not.
 import i18next from "i18next";
+import { profileWords, sameOverride } from "../../lib/profile-override";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
+import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
 import { store } from "../../lib/store-access";
 import { collapseOpenRow, openRow } from "../../lib/swipe-arbitration";
+import { forgetDraft } from "../../lib/screen-draft";
 import { panel, toast } from "../../lib/shell-doors";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { undoable, type Undoable } from "../../lib/undo";
@@ -36,7 +39,10 @@ import { followedAlready } from "./followed-already";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
-import { onceHeldSent } from "../../lib/query-client";
+import { onceHeldSent, onReplayed } from "../../lib/query-client";
+
+/** What a person chose of the quality profile while adding a medium. */
+type ChosenProfile = Schemas["ChosenProfile"];
 
 /** A suggestion as the reserve holds it — the two fields this act reads. */
 type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
@@ -66,6 +72,29 @@ function identityOn(element: HTMLElement): Follow["ids"] | null {
     return null;
   }
 }
+
+/**
+ * What the act changes in the quality profile for the medium, as its page wrote it beside the identity.
+ *
+ * @param element The element the tap was answered on.
+ * @returns The choices, or undefined: the medium then follows the profile.
+ */
+function profileOn(element: HTMLElement): ChosenProfile | undefined {
+  const written = element.dataset.followProfile;
+  return written === undefined ? undefined : (JSON.parse(written) as ChosenProfile);
+}
+
+/**
+ * Drops what was ticked on the page a title's profile is chosen on before it is added.
+ *
+ * @param ids The title's identity; the page is addressed by one of them.
+ */
+function forgetAddDraft(ids: Follow["ids"] | null | undefined): void {
+  for (const [provider, id] of Object.entries(ids ?? {})) forgetDraft(`/quality/${provider}:${id}`);
+}
+
+/** Where a medium is followed. */
+const FOLLOWED = "/api/v1/acquisition/followed";
 
 /** How long a dismissed row takes to collapse, in milliseconds. */
 const COLLAPSE = 320;
@@ -99,6 +128,39 @@ function takeSuggestionOutOfTheDeck(id: string, position: number): void {
 }
 
 /**
+ * What is said when the medium was already asked for and keeps the profile it had.
+ *
+ * WHOSE IT IS IS NEVER SAID: the account may not see who asks for what. Which profile applies is, since the choices
+ * just made do not.
+ *
+ * @param title The medium.
+ * @param sent What the add chose, if anything.
+ * @param now The follow the server answered.
+ * @returns The sentence, or undefined when the choices were taken, or none was made.
+ */
+function profileKept(title: string, sent: ChosenProfile | undefined, now: Partial<Follow> | undefined): string | undefined {
+  if (sent === undefined || now === undefined) return undefined;
+  const overrides = sent.override === undefined || sameOverride(sent.override, now.profileOverride ?? {});
+  const excepts = sent.subtitlesAccepted === undefined || sent.subtitlesAccepted === (now.subtitlesAccepted === true);
+  if (overrides && excepts) return undefined;
+  // THE FLOOR IN FORCE IS OF THE PROFILE TOO: « celui par défaut » was said beside a 1080p another account asked.
+  const changes = profileWords({
+    floor: now.quality ?? null, subtitlesAccepted: now.subtitlesAccepted === true, override: now.profileOverride ?? {},
+  }, i18next.t);
+  return changes === "" ? i18next.t("verbs.follows.profileKeptPlain", { title })
+    : i18next.t("verbs.follows.profileKept", { title, changes });
+}
+
+// AN ADD MADE OFFLINE IS ANSWERED ONCE THE NETWORK IS BACK: a title others follow keeps its profile then too, and the
+// choices sent with the add are lost. Said from the write itself, which outlives the page that made it.
+onReplayed(({ path, body, answer }) => {
+  if (path !== FOLLOWED || answer === undefined) return;
+  const { title, profile } = body as { title: string; profile?: ChosenProfile };
+  const message = profileKept(title, profile, answer as Partial<Follow>);
+  if (message !== undefined) toast?.show({ message });
+});
+
+/**
  * Follows a medium, and says which of the two things it did.
  *
  * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says that: nothing was
@@ -112,12 +174,13 @@ function takeSuggestionOutOfTheDeck(id: string, position: number): void {
  *         indefinitely and a film is not, so a kind nobody supplied errs
  *         towards the state that keeps looking.
  *     ids: The medium's provider identifiers, when the emitter holds them.
+ *     profile: What was chosen of its quality profile, sent with the create.
  *
  * Returns:
  *     What became of the create, or « already » when nothing was asked.
  */
 async function follow(title: string, kind: string,
-                      ids?: Follow["ids"] | null): Promise<FollowOutcome | "already"> {
+                      ids?: Follow["ids"] | null, profile?: ChosenProfile): Promise<FollowOutcome | "already"> {
   // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
   // emits — the same literal, compared where it arrives; a suggestion and a
   // search result carry the contract's own value (K3-G7, K3-G8)
@@ -131,6 +194,7 @@ async function follow(title: string, kind: string,
   // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands. ONE THE OUTBOX KEEPS is not followed
   // yet: the message says that it waits.
   if (followedAlready(followActions?.all() ?? [], medium)) {
+    forgetAddDraft(ids);
     if (isAddKept(medium)) sayWriteHeld();
     else sayFollowed(title);
     return "already";
@@ -151,6 +215,7 @@ async function follow(title: string, kind: string,
   const asked = { ...medium, kind: film ? "movie" : "show" };
   const answered = addLeft(asked);
   let outcome: FollowOutcome | undefined;
+  let answeredFollow: Partial<Follow> | undefined;
   try {
     const answer = followActions?.add({
       title,
@@ -160,12 +225,17 @@ async function follow(title: string, kind: string,
       // THE IDENTITY TRAVELS WITH THE ACT when its caller holds one: a follow
       // with none has no sheet, and the layer refuses to record one (B-366).
       ...(ids ? { ids } : {}),
-    });
+    }, profile);
     store.touch();
-    outcome = await answer;
+    const came = await answer;
+    outcome = came?.came;
+    answeredFollow = came?.follow;
   } finally {
     answered();
   }
+  // THE ADD WAS TAKEN: its choices are nobody's changes any more. Left there, the page of the title now followed offered
+  // them to be saved over the profile everyone who asked for it shares. REFUSED, they stay ticked for the next try.
+  if (outcome !== "refused") forgetAddDraft(ids);
   if (outcome === "refused") {
     toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });
     // AND WHAT THE ACT WROTE IN PLACE IS PUT BACK by whoever wrote it: the
@@ -186,8 +256,8 @@ async function follow(title: string, kind: string,
   }
   store.touch();
   toast?.show({
-    message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
-                       { title }),
+    message: profileKept(title, profile, answeredFollow)
+      ?? i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed", { title }),
   });
   return "added";
 }
@@ -367,7 +437,7 @@ function removeFollow(key: string): Promise<void> | undefined {
 type FollowVerbs = {
   /** Follows a medium, and answers what became of the create: « already » when nothing was asked. */
   follow: (title: string, kind: string,
-           ids?: Follow["ids"] | null) => Promise<FollowOutcome | "already">;
+           ids?: Follow["ids"] | null, profile?: ChosenProfile) => Promise<FollowOutcome | "already">;
   pause: (key: string) => Promise<void> | undefined;
   removeFollow: (key: string) => Promise<void> | undefined;
 };
@@ -419,7 +489,7 @@ registerVerb("follow", (title, element) => {
   // below asks whether it is a film, so the empty string answers « series »
   // without this file holding a second interface word to keep in step.
   const followed = follow(title, suggestion?.kind ?? element.dataset.fkind ?? "",
-              suggestion?.ids ?? identityOn(element))
+              suggestion?.ids ?? identityOn(element), profileOn(element))
     // A REFUSED « AJOUTER » BRINGS ITS CARD BACK: the medium is not followed, and the card gone took it out of reach
     // until the page was loaded again.
     .then((outcome) => {

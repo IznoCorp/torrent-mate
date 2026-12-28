@@ -5,11 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
+from datetime import date, datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
 from personalscraper.acquire.delete_authority import StrictDeletePermit
+from personalscraper.acquire.follow_rules import FollowRule
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.plex import PlexClient, PlexMatchCandidate
@@ -21,6 +25,7 @@ from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.plex_sign_in import PRODUCTS
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.accounts.sign_in_notice import SignInNotifier
+from personalscraper.app.acquisition.follows import ChosenProfile
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.composition import ONE_ATTEMPT, LazyProviders, build_app_services, build_provider_registry
 from personalscraper.app.library.listing import LibrarySort
@@ -31,6 +36,9 @@ from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from tests.acquire.test_follow_rules import PosedCatalogue, film
 from tests.unit.app.library.world import FixtureIndex
 
 
@@ -110,7 +118,7 @@ def test_the_built_follows_listen_to_the_rights_on_the_services_bus(test_config:
         )
         follows = services.acquisition.follows
         follows.create(actor, key, title="Breaking Bad", kind="show", year=2008)
-        assert follows.set_quality(actor, key, QualityFloor.P2160).quality is QualityFloor.P2160
+        assert follows.set_profile(actor, key, ChosenProfile(floor=QualityFloor.P2160)).quality is QualityFloor.P2160
 
         services.app_store.roles.update_role(
             member, name=None, rights=rights - {Right.ACQUISITION_QUALITY_OWN}, now=2.0
@@ -124,6 +132,70 @@ def test_the_built_follows_listen_to_the_rights_on_the_services_bus(test_config:
             store.close()
         assert row.quality_profile_json is not None
         assert json.loads(row.quality_profile_json)["min_resolution"] is None  # the row the engine reads
+    finally:
+        services.close()
+
+
+def test_a_rule_asks_by_itself_as_the_account_it_is_of_while_that_one_may_sign_in(
+    test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The daily job over the composed services: the actor is the account of now, and one whose access is cut asks none.
+
+    The provider alone is posed, and the library said to be scanned whole.
+    """
+    config = test_config
+    assert config.indexer.db_path is not None
+    config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    FixtureIndex(config.indexer.db_path).conn.close()
+    monkeypatch.setattr(IndexerOwnershipChecker, "_require_known", lambda _self, _conn: None)
+    now = int(time.time())
+    out = datetime.fromtimestamp(now).date().isoformat()
+    catalogue = PosedCatalogue(film(1, released=out), film(2, released=out))
+    services = build_app_services(config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    accounts = {name: AccountId(f"account-{name}") for name in ("alice", "bob")}
+    try:
+        services.app_store.roles.insert_role(
+            Role(
+                id=RoleId("role-member"),
+                name="Member",
+                kind=RoleKind.ORDINARY,
+                rights=frozenset({Right.ACQUISITION_REQUEST, Right.ACQUISITION_FOLLOW}),
+            ),
+            now=1.0,
+        )
+        store = build_acquire_store(config.acquire)
+        for name, account in accounts.items():
+            services.app_store.accounts.insert_account(
+                Account(
+                    id=account,
+                    name=name,
+                    email=f"{name}@example.org",
+                    avatar="",
+                    role_id=RoleId("role-member"),
+                    password_hash=None,
+                    created_at=1.0,
+                    updated_at=1.0,
+                )
+            )
+            store.rules.add(
+                FollowRule(account, "studio", "1", "A24", "movie", now, auto_per_week=1, auto_since=now - 5 * 86_400)
+            )
+        store.close()
+        services.app_store.accounts.set_sign_in_allowed(accounts["bob"], allowed=False, now=2.0)
+        rules = services.acquisition.rules
+        monkeypatch.setattr(rules, "_catalogue", lambda: catalogue)
+        monkeypatch.setattr(services.acquisition.follows, "_film_release", lambda _key: None)
+        done = rules.refresh()
+        assert (done.matched, done.failed, done.requested) == (1, 0, 1)
+        store = build_acquire_store(config.acquire)
+        try:
+            (row,) = store.follow.list_all()
+            assert row.id is not None
+            assert store.requesters.follows_of([accounts["alice"]]) == [row.id]
+            (asked,) = store.rules.requests_of(accounts["alice"])
+            assert (asked.automatic, store.rules.requests_of(accounts["bob"])) == (True, [])
+        finally:
+            store.close()
     finally:
         services.close()
 
@@ -313,6 +385,30 @@ def test_without_a_registry_the_services_build_their_own_lazily(test_config: Con
     services.close()
     assert closed == [True]
     original_close()
+
+
+def test_a_follow_rule_counts_a_show_s_seasons_through_the_process_registry(
+    test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By TVDB's own list, as the show's follow reads it; unknown when TVDB does not answer."""
+    services = build_app_services(test_config, Settings(_env_file=None), event_bus=EventBus())  # type: ignore[call-arg]
+    try:
+        tvdb = services.sheets._providers.get("tvdb")
+        seasons = [SimpleNamespace(season_number=number) for number in (1, 2)]
+        monkeypatch.setattr(tvdb, "get_tv", lambda _id: SimpleNamespace(seasons=seasons, series_status=None))
+        aired = SimpleNamespace(episode_number=1, air_date="2026-01-01", title="")
+        monkeypatch.setattr(tvdb, "get_episodes", lambda _id, _season: [aired])
+        count = services.acquisition.rules._seasons_out
+        assert count(MediaRef(tvdb_id=5, tmdb_id=6), "Show", date(2026, 2, 1)) == 2
+
+        def down(_id: int) -> None:
+            """Fail."""
+            raise RuntimeError("down")
+
+        monkeypatch.setattr(tvdb, "get_tv", down)
+        assert count(MediaRef(tvdb_id=5, tmdb_id=6), "Show", date(2026, 2, 1)) is None
+    finally:
+        services.close()
 
 
 def test_the_lazy_registry_and_the_plex_door_are_on_the_process_bus(test_config: Config) -> None:

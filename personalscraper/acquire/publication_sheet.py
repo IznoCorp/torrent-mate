@@ -84,6 +84,7 @@ _FORCED_TOKENS: Final = frozenset({"forced", "forces", "forc\u00e9", "forc\u00e9
 _NAMED_CODECS: Final = {
     "x264": "avc",
     "h264": "avc",
+    "avc": "avc",
     "x265": "hevc",
     "h265": "hevc",
     "hevc": "hevc",
@@ -480,7 +481,7 @@ def _codec_holds(codec: str, readings: Sequence[Sequence[StreamTrack] | None]) -
     Returns:
         ``True`` only when no video bears another codec; a track that names none contradicts nothing.
     """
-    promised = _NAMED_CODECS[codec.lower().replace(".", "")]
+    promised = _NAMED_CODECS[re.sub(r"[-. ]", "", codec.lower())]
     for tracks in readings:
         if tracks is None:
             return False

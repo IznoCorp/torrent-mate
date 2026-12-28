@@ -1116,16 +1116,14 @@
       "inForce": "En vigueur : {{floor}} — la plus haute qualité demandée par ceux qui peuvent la choisir.",
       "inForceDefault": "le profil par défaut",
       "audioHint": "Une release doit porter au moins une des pistes cochées. Une piste au moins reste cochée.",
-      "followNote": "Ce suivi règle deux choses : votre résolution minimale, et une exception à la règle du français. Les pistes audio de tous les autres suivis se règlent dans le profil par défaut (Réglages).",
+      "followNote": "Ce suivi part du profil par défaut et n'en change que ce que vous choisissez ici, pour lui seul : le profil lui-même ne bouge pas, et ce que vous ne changez pas le suit.",
       "defaultNote": "Le profil par défaut règle les pistes audio qu'une release doit porter, pour tous les suivis. La résolution minimale se règle suivi par suivi.",
-      "savedFollow": "Enregistré. En vigueur : {{floor}}.",
       "exceptionHeading": "Exception VOSTFR",
-      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que celui-ci accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
+      "exceptionHint": "Le français reste la règle de tous les suivis. Cochez pour que ce titre accepte aussi une version originale sous-titrée en français ; une version française passe toujours avant.",
       "acceptSubtitles": "Accepter la VOSTFR",
-      "acceptSubtitlesHint": "Pour ce suivi seulement",
-      "exceptionInForce": "VOSTFR acceptée pour ce suivi.",
-      "savedException": "Enregistré. VOSTFR acceptée pour ce suivi : ses demandes en attente vont être recherchées de nouveau.",
-      "savedNoException": "Enregistré. Ce suivi n'accepte plus que le français.",
+      "acceptSubtitlesHint": "Pour ce titre seulement",
+      "savedException": "Ce titre accepte aussi la VOSTFR.",
+      "savedNoException": "Ce titre n'accepte plus que le français.",
       "savedDefault": "Enregistré : la prochaine recherche automatique l'appliquera.",
       "restartOwed": "Le reste du service l'appliquera après un redémarrage, proposé dans Réglages.",
       "held": "Pas encore enregistré : l'écriture partira au retour du réseau.",
@@ -1140,8 +1138,49 @@
       "acceptedNow": "Pistes acceptées : {{audio}}.",
       "readOnlyDefault": "Votre rôle ne modifie pas la configuration.",
       "audioSubject": "le réglage des pistes audio",
-      "savedExceptionIdle": "Enregistré. VOSTFR acceptée pour ce suivi : aucune de ses demandes n'est en attente, les prochaines l'accepteront.",
-      "name": "Profil de qualité"
+      "name": "Profil de qualité",
+      "applied": "Profil appliqué",
+      "titleChanges": "Ce titre y change",
+      "changesNothing": "rien",
+      "only": "{{values}} seulement",
+      "first": "{{value}} d'abord",
+      "criteria": {
+        "resolution": "Résolution",
+        "source": "Source",
+        "codec": "Codec vidéo",
+        "language": "Piste française"
+      },
+      "asProfile": "comme le profil",
+      "asRanking": "Comme le classement",
+      "keepOnly": "Ne garder que",
+      "keepOnlyHint": "Rien de coché : toutes, comme le profil. Une release dont le nom ne le dit pas est écartée dès qu'un choix est coché.",
+      "passesFirst": "Passe en premier",
+      "trackHints": {
+        "MULTI": "Plusieurs langues, dont le français",
+        "VFF": "Doublage de France (VFF, TRUEFRENCH)",
+        "VFQ": "Doublage du Québec",
+        "VF": "Française, sans précision (VF, FRENCH)"
+      },
+      "overrideHeading": "Pour ce titre seulement",
+      "overrideHint": "« Ne garder que » écarte tout le reste. « Passe en premier » ne refuse rien : le classement général départage le reste. Le français, la taille maximale, le freeleech et les ratios restent ceux des réglages.",
+      "backToProfile": "Revenir au profil par défaut",
+      "savedOverride": "Ce titre change : {{changes}}.",
+      "savedNoOverride": "Ce titre suit de nouveau le profil et le classement.",
+      "searchedAgain": "Ce que le profil lui avait refusé est recherché de nouveau, et téléchargé si une version convient.",
+      "countedAtSearch": "comptés par la recherche, pas ici",
+      "addFilmNote": "Ce film sera demandé avec le profil par défaut, et ce que vous y changez ici pour lui seul. Sa première recherche en tiendra compte.",
+      "addShowNote": "Cette série sera suivie avec le profil par défaut, et ce que vous y changez ici pour elle seule. Sa première recherche en tiendra compte.",
+      "addFilm": "Ajouter avec ce profil",
+      "followShow": "Suivre avec ce profil",
+      "addNotOwn": "Votre rôle ne choisit pas la qualité d'une demande.",
+      "saved": "Enregistré.",
+      "savedFloor": "Résolution minimale en vigueur : {{floor}}.",
+      "startsSearch_one": "À l'enregistrement, la demande que le profil avait refusée est recherchée de nouveau tout de suite, et téléchargée si une version convient. Les autres gardent leur heure.",
+      "startsSearch_other": "À l'enregistrement, les {{count}} demandes que le profil avait refusées sont recherchées de nouveau tout de suite, et téléchargées si une version convient. Les autres gardent leur heure.",
+      "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
+      "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
+      "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
+      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Si la qualité de la version en place n'a pas pu être lue, la nouvelle ne lui est pas comparée et peut être de qualité inférieure ou identique. Le profil de ce titre peut écarter des versions, jamais en faire accepter d'autres : ce qui passe en premier et l'exception VOSTFR n'y changent rien."
     },
     "add": {
       "back": "Retour",
@@ -2033,6 +2072,22 @@
         "year": {
           "notStated_one": "{{count}} conforme au profil, mais son nom ne dit pas l'année et un autre film porte ce titre",
           "notStated_other": "{{count}} conformes au profil, mais aucun nom ne dit l'année et un autre film porte ce titre"
+        },
+        "source": {
+          "notKept_one": "{{count}} trouvée, pas d'une source gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune d'une source gardée pour ce titre"
+        },
+        "codec": {
+          "notKept_one": "{{count}} trouvée, pas dans un codec gardé pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune dans un codec gardé pour ce titre"
+        },
+        "track": {
+          "notKept_one": "{{count}} trouvée, pas avec une piste française gardée pour ce titre",
+          "notKept_other": "{{count}} trouvées, aucune avec une piste française gardée pour ce titre"
+        },
+        "better_off_profile": {
+          "setAside_one": "{{count}} meilleure que la version en place, écartée par le profil de ce titre",
+          "setAside_other": "{{count}} meilleures que la version en place, écartées par le profil de ce titre"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -2054,7 +2109,8 @@
         "not_freeleech": "La release que vous avez choisie n'est pas en freeleech sur un tracker réglé « freeleech uniquement » : elle n'a pas été prise. Choisissez-en une autre.",
         "not_better": "La release que vous avez choisie n'est pas meilleure que la version en place, ou c'est la même release : elle n'a pas été prise. Choisissez-en une autre.",
         "gone": "La release que vous avez choisie n'est plus proposée par les trackers : elle n'a pas été prise. Choisissez-en une autre.",
-        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche."
+        "failed": "La release que vous avez choisie n'a pas pu être prise. Choisissez-en une autre, ou relancez la recherche.",
+        "off_profile": "La release que vous avez choisie n'est plus acceptée par le profil de ce titre : elle n'a pas été prise. Choisissez-en une autre, ou changez son profil."
       },
       "searchInconclusive": "La dernière recherche n'a rien conclu.",
       "searchKeyRefused": "Les trackers refusent l'identifiant qui leur est donné : rien ne peut être cherché tant qu'il n'est pas corrigé, dans Trackers.",
@@ -3097,6 +3153,142 @@
       "datesUntil": "→ {{end}}",
       "datesEstimated": "≈ {{dates}}",
       "duration": "Durée : {{duration}}"
+    },
+    "rules": {
+      "back": "Retour",
+      "title": "Règles de suivi",
+      "one": "Règle de suivi",
+      "subject": "les règles de suivi",
+      "subjectOne": "la règle",
+      "lead": "Une règle suit un studio, un réalisateur, une saga ou un titre. Ce qui correspond vous est proposé : rien n'est téléchargé sans votre accord.",
+      "new": "Nouvelle règle",
+      "emptyTitle": "Aucune règle.",
+      "emptyBody": "Créez-en une : vous verrez les titres correspondants avant de l'enregistrer.",
+      "toAnswer_one": "{{count}} à voir",
+      "toAnswer_other": "{{count}} à voir",
+      "entry": "Règles de suivi",
+      "entryNone": "Suivre un studio, un réalisateur, une saga ou un titre",
+      "entryFailed": "Vos règles n'ont pas pu être lues",
+      "entryCount_one": "{{count}} règle",
+      "entryCount_other": "{{count}} règles",
+      "criteria": {
+        "studio": "Studio",
+        "director": "Réalisateur",
+        "collection": "Saga",
+        "title": "Titre",
+        "imdb": "Identifiant IMDb"
+      },
+      "kinds": {
+        "both": "Films et séries",
+        "movie": "Films",
+        "show": "Séries"
+      },
+      "since": "à partir de {{year}}",
+      "pausedMark": "en pause",
+      "readAt": "Titres lus le {{when}}.",
+      "neverRead": "Titres pas encore lus en entier : ils le seront à la prochaine actualisation quotidienne.",
+      "partOf_one": "{{count}} titre lu sur {{total}} : les plus populaires et les prochaines sorties.",
+      "partOf_other": "{{count}} titres lus sur {{total}} : les plus populaires et les prochaines sorties.",
+      "partOfWords_one": "{{count}} titre lu sur {{total}} trouvés par TMDB : précisez les mots si un titre manque.",
+      "partOfWords_other": "{{count}} titres lus sur {{total}} trouvés par TMDB : précisez les mots si un titre manque.",
+      "unread_one": "{{count}} série n'a pas pu être lue chez TMDB et manque à cette liste : elle sera relue à la prochaine actualisation quotidienne.",
+      "unread_other": "{{count}} séries n'ont pas pu être lues chez TMDB et manquent à cette liste : elles seront relues à la prochaine actualisation quotidienne.",
+      "possessionUnknown": "La médiathèque n'a pas pu être lue : un titre proposé est peut-être déjà chez vous. Rien n'est demandé automatiquement en attendant.",
+      "failure": {
+        "refused": "TMDB refuse notre clé : les nouveautés ne sont plus lues. La clé est à remplacer dans Configuration.",
+        "unreachable": "TMDB n'a pas répondu à la dernière actualisation : elle sera refaite demain.",
+        "gone": "TMDB ne connaît plus ce studio, ce réalisateur ou cette saga : la règle ne trouve plus rien. Supprimez-la et créez-en une autre."
+      },
+      "proposals_one": "{{count}} titre proposé",
+      "proposals_other": "{{count}} titres proposés",
+      "sizeAbout": "environ {{size}}",
+      "sizeUnknown": "Taille inconnue : la médiathèque ne donne pas de repère.",
+      "sizeLeavesOut_one": "(sans compter {{count}} titre de taille inconnue)",
+      "sizeLeavesOut_other": "(sans compter {{count}} titres de taille inconnue)",
+      "nothingProposed": "Rien à proposer.",
+      "nothingProposedBody": "La règle reste active : une nouveauté apparaîtra ici.",
+      "nothingProposedPaused": "La règle est en pause : elle ne cherche plus de nouveautés.",
+      "undated": "date inconnue",
+      "releasedOn": "sortie prévue le {{date}}",
+      "openSheet": "Voir la fiche de {{title}}",
+      "askedByItself": "Demandé automatiquement par la règle",
+      "waiting": "En attente d'une place dans la limite de la semaine",
+      "seasonsBeyond_one": "{{count}} saison déjà sortie, plus que la limite de la semaine : à demander vous-même",
+      "seasonsBeyond_other": "{{count}} saisons déjà sorties, plus que la limite de la semaine : à demander vous-même",
+      "autoFailure": {
+        "no_tvdb_id": "Demande automatique impossible : TMDB ne donne pas l'identifiant TVDB de cette série. À demander vous-même.",
+        "ids_unread": "Demande automatique échouée : TMDB n'a pas répondu. Nouvel essai demain.",
+        "seasons_unread": "Demande automatique échouée : les saisons déjà sorties n'ont pas pu être lues. Nouvel essai demain.",
+        "request_failed": "Demande automatique échouée : le suivi n'a pas pu être créé. Nouvel essai demain.",
+        "not_out": "Aucun épisode n'est encore sorti : la demande automatique partira une fois la série commencée.",
+        "not_allowed": "Demande automatique arrêtée : votre compte n'a plus le droit de créer des suivis par une règle."
+      },
+      "request": "Demander",
+      "refuse": "Refuser",
+      "proposeAgain": "Proposer à nouveau",
+      "requestAll_one": "Demander ce titre",
+      "requestAll_other": "Tout demander ({{count}})",
+      "requesting": "Demande en cours : {{done}} sur {{total}}",
+      "requested": "Déjà demandés",
+      "held": "Déjà en médiathèque",
+      "refused": "Refusés",
+      "settings": "Réglages de la règle",
+      "pause": "Mettre en pause",
+      "automatic": "Demander automatiquement",
+      "automaticHint": "Seulement les titres qui sortiront à partir de maintenant, une fois sortis, et dans la limite choisie. Vos plafonds de taille, de freeleech, de ratio et de langue s'appliquent toujours.",
+      "weekly": "Au plus, par semaine",
+      "unit": "Un film compte pour un ; une série, pour un par saison déjà sortie, puis à chaque saison qui commence. La limite vaut pour toutes vos règles ensemble. Une série demandée est ensuite suivie comme les autres : une nouvelle saison compte, mais n'attend pas.",
+      "perWeek_one": "{{count}} par semaine",
+      "perWeek_other": "{{count}} par semaine",
+      "thisWeek_one": "{{count}} sur {{bound}} ces sept derniers jours, toutes vos règles comptées.",
+      "thisWeek_other": "{{count}} sur {{bound}} ces sept derniers jours, toutes vos règles comptées.",
+      "kindsLabel": "Films, séries ou les deux",
+      "yearLabel": "À partir de l'année",
+      "yearInvalid": "Une année s'écrit en quatre chiffres.",
+      "yearSave": "Enregistrer l'année",
+      "saving": "Enregistrement…",
+      "delete": "Supprimer la règle",
+      "create": {
+        "title": "Nouvelle règle",
+        "lead": "Dites ce que vous voulez suivre, puis regardez les titres trouvés.",
+        "criterion": "Suivre par",
+        "hints": {
+          "studio": "Les films et séries produits par ce studio.",
+          "director": "Les films réalisés par cette personne.",
+          "collection": "Les films de cette saga, les annoncés compris.",
+          "title": "Les titres qui contiennent tous ces mots, en français ou en version originale.",
+          "imdb": "Un seul titre, même s'il n'est pas encore annoncé : la règle l'attend."
+        },
+        "typed": {
+          "studio": "Nom du studio",
+          "director": "Nom du réalisateur",
+          "collection": "Nom de la saga",
+          "title": "Mots du titre",
+          "imdb": "Identifiant ou lien IMDb"
+        },
+        "find": "Chercher",
+        "see": "Voir les titres",
+        "choose": "Résultats à choisir",
+        "change": "Toucher pour en choisir un autre",
+        "noSubject": "Vérifiez l'orthographe, ou essayez le nom d'origine.",
+        "yearHint": "Facultatif. Les titres sans date restent proposés.",
+        "previewSubject": "l'aperçu",
+        "noneNow": "Aucun titre à proposer pour l'instant",
+        "unread_one": "{{count}} série n'a pas pu être lue chez TMDB et manque à cet aperçu. Réessayez dans un moment, ou créez la règle : elle la relira.",
+        "unread_other": "{{count}} séries n'ont pas pu être lues chez TMDB et manquent à cet aperçu. Réessayez dans un moment, ou créez la règle : elle les relira.",
+        "answered_one": "{{count}} titre déjà demandé, possédé ou refusé",
+        "answered_other": "{{count}} titres déjà demandés, possédés ou refusés",
+        "asksNothing": "Créer la règle ne télécharge rien : vous choisirez ensuite.",
+        "asksLater_one": "Créer la règle ne télécharge rien maintenant. Ensuite, elle demandera seule les titres qui sortiront, au plus {{count}} par semaine.",
+        "asksLater_other": "Créer la règle ne télécharge rien maintenant. Ensuite, elle demandera seule les titres qui sortiront, au plus {{count}} par semaine.",
+        "exists": "Vous avez déjà une règle sur ce critère : modifiez-la plutôt.",
+        "whole_one": "Voir le titre",
+        "whole_other": "Voir les {{count}} titres",
+        "go": "Créer la règle",
+        "going": "Création…"
+      },
+      "askedByRule": "Demandé par la règle {{label}}",
+      "askedByRuleItself": "Demandé automatiquement par la règle {{label}}"
     }
   },
   "surfaces": {
@@ -3174,7 +3366,8 @@
         "kept_for_seeding": "Gardé pour le partage seul : il ne sera pas rangé dans la médiathèque.",
         "not_own": "Ce torrent n'appartient plus à cette instance : il ne sera pas rangé dans sa médiathèque.",
         "shared": "Son torrent reste en partage."
-      }
+      },
+      "profileOverridden": "Profil adapté"
     },
     "error": {
       "lead": "Impossible de charger {{subject}}.",
@@ -4010,7 +4203,8 @@
       "ownedFilm": "Ce film est déjà dans votre médiathèque.",
       "seeSheet": "Voir la fiche",
       "replace": "Remplacer…",
-      "replacementAsked": "Remplacement demandé"
+      "replacementAsked": "Remplacement demandé",
+      "chooseProfile": "Choisir son profil de qualité"
     },
     "follow": {
       "film": "Film",
@@ -4057,7 +4251,8 @@
       "pauseWaitsForOthers": "Votre pause est notée ; l'acquisition continue tant que les autres demandeurs ne l'ont pas mise en pause.",
       "folderAmbiguous": "Plusieurs dossiers de la médiathèque portent ce titre : ce panneau ne peut pas savoir lequel ouvrir.",
       "subtitlesAccepted": "VOSTFR acceptée pour cette acquisition : une version française passe toujours avant. L'exception se règle dans son profil de qualité.",
-      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée."
+      "replacing": "Remplacement demandé : la version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée.",
+      "profileOverride": "Profil adapté pour cette acquisition : {{changes}}. Le reste suit le profil par défaut."
     },
     "reassign": {
       "act": "Réaffecter…",
@@ -4328,7 +4523,9 @@
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
       "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
-      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé."
+      "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé.",
+      "profileKept": "« {{title}} » était déjà demandé : son profil en place s'applique ({{changes}}), vos choix ne le remplacent pas.",
+      "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, celui par défaut, s'applique, vos choix ne le remplacent pas."
     },
     "deck": {
       "loaded": "{{count}} suggestions de plus — la réserve en compte {{total}}.",
@@ -4549,6 +4746,49 @@
       "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'à ce que la nouvelle soit rangée.",
       "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
       "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
+    },
+    "rules": {
+      "refused": "Rien n'a été changé : la demande a été refusée.",
+      "cancel": "Annuler",
+      "one": {
+        "requested": "{{title}} est demandé.",
+        "already_requested": "{{title}} était déjà demandé.",
+        "held": "{{title}} est déjà en médiathèque.",
+        "failed": "{{title}} n'a pas pu être demandé : il reste proposé.",
+        "unknown": "Le serveur n'a pas confirmé : on ne sait pas si {{title}} a été demandé. La règle est relue."
+      },
+      "all": {
+        "done_one": "{{count}} titre demandé.",
+        "done_other": "{{count}} titres demandés.",
+        "already_one": "{{count}} titre était déjà demandé.",
+        "already_other": "{{count}} titres étaient déjà demandés.",
+        "held_one": "{{count}} titre est déjà en médiathèque.",
+        "held_other": "{{count}} titres sont déjà en médiathèque.",
+        "unknown_one": "Pour {{count}} titre, le serveur n'a pas confirmé : on ne sait pas s'il a été demandé. La règle est relue.",
+        "unknown_other": "Pour {{count}} titres, le serveur n'a pas confirmé : on ne sait pas s'ils ont été demandés. La règle est relue.",
+        "left_one": "{{count}} titre n'a pas pu l'être et reste proposé.",
+        "left_other": "{{count}} titres n'ont pas pu l'être et restent proposés."
+      },
+      "confirmAll": {
+        "heading_one": "Demander {{count}} titre ?",
+        "heading_other": "Demander {{count}} titres ?",
+        "body": "Ils rejoignent vos suivis et seront cherchés aux prochains passages planifiés, dans la limite de vos plafonds de taille, de freeleech, de ratio et de langue.",
+        "go_one": "Demander",
+        "go_other": "Demander les {{count}} titres"
+      },
+      "refusedOne": "{{title}} est refusé.",
+      "proposedAgain": "{{title}} est proposé à nouveau.",
+      "changed": "Règle {{label}} modifiée.",
+      "changeUnknown": "Le serveur n'a pas confirmé : on ne sait pas si la règle {{label}} a changé. Elle est relue : vérifiez ses réglages.",
+      "paused": "Règle {{label}} en pause.",
+      "resumed": "Règle {{label}} reprise.",
+      "created": "Règle {{label}} créée.",
+      "deleted": "Règle {{label}} supprimée.",
+      "confirmDelete": {
+        "heading": "Supprimer la règle {{label}} ?",
+        "body": "Ses propositions disparaissent. Ce qu'elle a déjà demandé reste dans vos suivis.",
+        "go": "Supprimer"
+      }
     }
   },
   "acts": {
@@ -4972,6 +5212,11 @@
     "act": {
       "unknown": "Cette demande n'est plus en file : elle a été annulée, ou elle n'est plus gardée.",
       "started": "Trop tard pour annuler : cette demande a déjà commencé."
+    },
+    "rule": {
+      "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
+      "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt.",
+      "too_many": "Vous avez déjà {{count}} règles, le maximum : supprimez-en une pour en créer une autre."
     }
   },
   "push": {

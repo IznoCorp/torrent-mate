@@ -182,8 +182,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "OffCatalogueAnswered": ("readOffCatalogue",),
         # Acquisition.
         "AcquisitionChanged": ("readFollows", "readAcquisitionQueue"),
-        "SeriesFollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue"),
-        "SeriesUnfollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue"),
+        "SeriesFollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue", "readFollowRules"),
+        "SeriesUnfollowed": ("readFollows", "readSuggestions", "readAcquisitionQueue", "readFollowRules"),
         "FilmAcquired": (
             "readFollows",
             "readAcquisitionQueue",

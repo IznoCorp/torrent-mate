@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.jobs import (
     backfill_ids,
@@ -36,6 +37,7 @@ from personalscraper.app.supervisor.model import RunKind, RunRequest, RunTrigger
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 
 _INDEX_FULL = {"mode": "full", "no_budget": True, "wait_for_lock": 600}
@@ -186,6 +188,60 @@ def test_each_job_runs_its_body_and_records_its_pass(
         "success",
     )
     assert [(step["name"], step["status"], step["counts"]) for step in steps] == [(command, "success", {"done": 3})]
+
+
+@pytest.mark.parametrize(
+    ("job", "module"),
+    [
+        ("index-full", index),
+        ("index-enrich", index),
+        ("backfill-ids", backfill_ids),
+        ("suggestions-refresh", suggestions),
+        ("health-check", health_check),
+        ("seed-sweep", seed_sweep),
+        ("seed-purge", seed_purge),
+        ("library-catalogue-refresh", catalogue),
+        ("cross-seed-sweep", cross_seed_sweep),
+    ],
+)
+def test_what_a_job_says_reaches_the_open_applications_once(
+    store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, job: str, module: ModuleType
+) -> None:
+    """The worker streams the job's bus while the body runs, and closes the stream after.
+
+    ``seed-sweep`` streams its own bus: streamed here too, each of its events would be told twice.
+    """
+    streamed: list[object] = []
+
+    class Publisher:
+        """Records what the bus carries, until it is closed."""
+
+        def __init__(self, bus: EventBus) -> None:
+            """Listen to *bus*."""
+            self._subscription = bus.subscribe(Event, streamed.append)
+            self._bus = bus
+
+        def close(self) -> None:
+            """Listen no more, and say so."""
+            self._bus.unsubscribe(self._subscription)
+            streamed.append("closed")
+
+    def build(bus: EventBus, _web: object, *, origin: str) -> Publisher:
+        """Stand for ``build_redis_publisher``."""
+        streamed.append(origin)
+        return Publisher(bus)
+
+    monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", build)
+    said = SuggestionsChanged(account_ids=("account-a",))
+
+    def run(_config: object, _settings: object, *, event_bus: EventBus, **_more: object) -> JobResult:
+        """Say one thing."""
+        event_bus.emit(said)
+        return JobResult(0)
+
+    monkeypatch.setattr(module, "run", run)
+    assert _run(store, config, job)[0] == 0
+    assert streamed == ([] if job == "seed-sweep" else ["worker", said, "closed"])
 
 
 @pytest.mark.parametrize("job_code", [1, 2, 3])

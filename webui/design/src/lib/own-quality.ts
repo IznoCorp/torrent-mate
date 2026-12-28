@@ -2,19 +2,21 @@
 // (§ 17; round 10 Q6), and the default profile's accepted audio. The screen belongs to the releases feature and
 // may import neither the acquisition feature nor the settings one (invariant 7), so both live here.
 //
-// THE SERVER HOLDS THREE THINGS, and the screen offers no control beyond them: a follow's floor, per requester
-// (`setAcquisitionQuality`), the VOSTFR exception of one acquisition (`setAcquisitionAudio`), and the audio every
-// other accepts (`acquire.accepted_audio`, a configuration setting written as Réglages writes any other).
+// THE SERVER HOLDS TWO THINGS, and the screen offers no control beyond them: what one acquisition changes in the
+// profile, in one write (`setAcquisitionProfile`: the caller's own floor, the VOSTFR exception, the override), and the
+// audio every other accepts (`acquire.accepted_audio`, a configuration setting written as Réglages writes any other).
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 
 import { followKeyOf, followSegment } from "./follow-key";
 import { pendingEdits } from "./pending-edits-door";
-import { HELD, read, send } from "./query-client";
+import { HELD, heldBody, read, send, useHeldWrites } from "./query-client";
 import { failureWords, refusalWords } from "./refusal";
 import { useUiState } from "./store-access";
 import type { Schemas } from "./contract-schemas";
 import { neverHeldWords } from "./unsent-words";
+import type { ProfileOverride } from "./profile-override";
 
 // The follows' own read — the key the acquisition feature reads them under.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
@@ -100,28 +102,50 @@ export type QualitySaved =
   | { kind: "held" }
   | { kind: "refused"; words: string };
 
+/** What one save writes of an acquisition's profile. A part left out is left as it is; null clears the floor. */
+export type ProfileParts = { floor?: string | null; subtitlesAccepted?: boolean; override?: ProfileOverride };
+
+/** Where one acquisition's profile is written. */
+const profileAddress = (key: string) => `/api/v1/acquisition/followed/${followSegment(key)}/profile`;
+
 /**
- * Writes the caller's own quality floor on one of its follows, and answers what the server said.
+ * The parts of one acquisition's profile a save made without network still carries.
  *
- * @param client The cache the follows are read from again.
- * @param key The follow's key (`<provider>:<providerId>`), never a title.
- * @param floor The resolution floor, or null to follow the default profile.
- * @returns The follow as the server answered it, « held » when the outbox keeps the write, or the refusal's words.
+ * @param key The follow's key.
+ * @returns Them, or undefined when none waits.
  */
-export async function saveOwnQuality(client: QueryClient, key: string, floor: string | null): Promise<QualitySaved> {
-  return saveOn(client, `/api/v1/acquisition/followed/${followSegment(key)}/quality`, { profile: floor });
+export const heldProfile = (key: string): Promise<ProfileParts | undefined> => heldBody<ProfileParts>("PUT", profileAddress(key));
+
+/**
+ * What a save made without network still carries for one acquisition: the next change is made OVER it, or the override,
+ * which is written whole, would take the first save's choices back and say nothing.
+ *
+ * @param key The follow's key, or null while there is none.
+ * @returns The parts that wait, undefined when none does, and what reads them again after a save.
+ */
+export function useHeldProfile(key: string | null): [ProfileParts | undefined, () => Promise<void>] {
+  const waiting = useHeldWrites();
+  const [held, setHeld] = useState<ProfileParts>();
+  const reread = useCallback(async () => {
+    setHeld(key === null ? undefined : await heldProfile(key));
+  }, [key]);
+  useEffect(() => void reread(), [reread, waiting]);
+  return [held, reread];
 }
 
 /**
- * Asks, or withdraws, the VOSTFR exception of one acquisition, and answers what the server said.
+ * Writes what one acquisition changes in the quality profile, never the profile itself, and answers what the server said.
+ *
+ * ONE WRITE FOR EVERYTHING CHANGED: written one after the other, the first already queued the search the next ones were
+ * meant to be read by.
  *
  * @param client The cache the follows are read from again.
  * @param key The follow's key (`<provider>:<providerId>`), never a title.
- * @param accepted Whether a release subtitled in French is accepted for it.
+ * @param parts What changed, and nothing else.
  * @returns The follow as the server answered it, « held » when the outbox keeps the write, or the refusal's words.
  */
-export async function saveSubtitlesAccepted(client: QueryClient, key: string, accepted: boolean): Promise<QualitySaved> {
-  return saveOn(client, `/api/v1/acquisition/followed/${followSegment(key)}/audio`, { subtitlesAccepted: accepted });
+export async function saveProfile(client: QueryClient, key: string, parts: ProfileParts): Promise<QualitySaved> {
+  return saveOn(client, profileAddress(key), parts);
 }
 
 /**

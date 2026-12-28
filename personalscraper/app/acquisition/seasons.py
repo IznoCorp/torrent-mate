@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.acquire.desired import ProfileOverride
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import (
     AcquisitionChanged,
@@ -427,8 +428,9 @@ class SeasonAsk:
             revived = follow.removed_at is not None
             asked = follow.requested_by(actor.account_id, now, owner=owner)
             if revived:
-                # The VOSTFR exception belonged to the ask that ended.
+                # The VOSTFR exception and the profile's override belonged to the ask that ended.
                 store.follow.set_subtitles_accepted(int(asked.id), False)
+                store.follow.set_profile_override(int(asked.id), ProfileOverride())
                 abandoned = self._narrow(store, asked.id, season)
             started = repository.save(asked, asked.in_force(account_rights(self._app_store)))
             joined = revived or all(one.account_id != actor.account_id for one in follow.requesters_or_owner(owner))

@@ -120,6 +120,18 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         ),
         "rejectSuggestion": holds(Right.ACQUISITION_REQUEST),
         "undoSuggestionRejection": holds(Right.ACQUISITION_REQUEST),
+        # The follow rules are their account's own. Stating one is following ahead of time: the follow's right. Asking
+        # for a proposal makes the follow « Suivre » makes: its right, and the reads' and the refusal's too.
+        "readFollowRules": holds(Right.ACQUISITION_REQUEST),
+        "readFollowRuleMatches": holds(Right.ACQUISITION_REQUEST),
+        "searchRuleSubjects": holds(Right.ACQUISITION_REQUEST),
+        "previewFollowRule": holds(Right.ACQUISITION_REQUEST),
+        "createFollowRule": holds(Right.ACQUISITION_FOLLOW),
+        "updateFollowRule": holds(Right.ACQUISITION_FOLLOW),
+        "deleteFollowRule": holds(Right.ACQUISITION_FOLLOW),
+        "requestRuleMatches": holds(Right.ACQUISITION_REQUEST),
+        "refuseRuleMatch": holds(Right.ACQUISITION_REQUEST),
+        "undoRuleMatchRefusal": holds(Right.ACQUISITION_REQUEST),
         "searchProviders": holds(Right.ACQUISITION_REQUEST),
         "searchProviderById": holds(Right.ACQUISITION_REQUEST),
         "readReleases": _PILOT,
@@ -139,8 +151,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         # a write, refused on a read-only instance (the account's own writes, ruling of 2026-10-03).
         "dismissClosure": SignedIn(write=True),
         "rescrapeJourney": _PILOT,
-        "setAcquisitionQuality": holds(Right.ACQUISITION_QUALITY_OWN),
-        "setAcquisitionAudio": holds(Right.ACQUISITION_QUALITY_OWN),
+        "setAcquisitionProfile": holds(Right.ACQUISITION_QUALITY_OWN),
         "setAcquisitionPause": holds(Right.ACQUISITION_PAUSE_OWN),
         "reassignRequester": holds(Right.ACQUISITION_REASSIGN),
         "runDetection": holds(Right.PIPELINE_CONTROL),

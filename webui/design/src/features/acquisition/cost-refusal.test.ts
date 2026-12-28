@@ -119,7 +119,7 @@ describe("the follow panel of a film a cost limit refused", () => {
     follow: { title: "LOLA", kind: "movie", status: "pending" }, isFilm: true, isFollowed: true, incomplete: false,
     toTake: false, toResolve: toProfile, toProfile, costDoor: { label: "Raise it", setting: CEILING }, plexMatch: false,
     plexNotFound: false, tunnelError: false, closure: null, setAside: false, hasSheet: true, resolveMedium: null,
-    errorMedium: null, setAsideMedium: null, inLibrary: false, followOffer: null,
+    errorMedium: null, setAsideMedium: null, inLibrary: false, followOffer: null, followKey: "tmdb:19",
   }) as unknown as FollowFacts;
   const doors = (held: FollowFacts) => [primaryAction(held), ...secondaryActions(held)]
     .filter((one) => one?.target?.["open-setting"] !== undefined);
@@ -132,7 +132,7 @@ describe("the follow panel of a film a cost limit refused", () => {
 
   it("stands beside the profile's where the two refused the releases between them", () => {
     const both = { ...facts(true), costDoor: null, costDoorBeside: { label: "Raise it", setting: CEILING } } as FollowFacts;
-    expect(primaryAction(both)?.target).toEqual({ profile: "LOLA" });
+    expect(primaryAction(both)?.target).toEqual({ profile: "LOLA", "follow-key": "tmdb:19" });
     expect(doors(both)).toHaveLength(1);
   });
 

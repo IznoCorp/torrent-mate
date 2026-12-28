@@ -26,6 +26,7 @@ import { queueActions, queueNow, type TakeTarget } from "../../lib/queue";
 import { whileTaken } from "../../lib/act-taken";
 import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
+import { asMediaKind } from "../../lib/held-identity";
 import { releases } from "./queries";
 import { baseTitle } from "../../lib/titles";
 
@@ -188,4 +189,10 @@ registerVerb("releases", (title, element) => screens.releases(title, idOn(elemen
 // Retour gives it back, and over a panel's entry.
 // ADDRESSED BY THE FOLLOW'S KEY the act carries beside its verb (`data-follow-key`), never by the title two media
 // may share; an act that carries none — the default profile, a card no identity names — opens at its value.
-registerVerb("profile", (profile, element) => screens.profile(idOn(element, "followKey") ?? profile));
+// A MEDIUM NOT FOLLOWED YET says its kind beside its key (`data-kind`): the page chooses the profile it is added with.
+registerVerb("profile", (profile, element) => {
+  const key = idOn(element, "followKey");
+  const kind = asMediaKind(element.dataset.kind);
+  if (key === null || kind === null) return screens.profile(key ?? profile);
+  return screens.profile(key, { title: profile, kind });
+});

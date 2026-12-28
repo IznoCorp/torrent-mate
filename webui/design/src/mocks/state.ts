@@ -12,6 +12,7 @@
 // only literals are the identifiers of the seeds themselves.
 import BLOCKED from "./seeds/blocked.json" with { type: "json" };
 import FOLLOWS from "./seeds/follows.json" with { type: "json" };
+import FOLLOW_RULES from "./seeds/follow-rules.json" with { type: "json" };
 import IN_FLIGHT from "./seeds/in-flight.json" with { type: "json" };
 import STUCK_LOADED from "./seeds/stuck-loaded.json" with { type: "json" };
 import SETTLED_LOADED from "./seeds/settled-loaded.json" with { type: "json" };
@@ -126,6 +127,8 @@ export type MockState = {
    * rejection hides nothing from the other accounts.
    */
   rejectedSuggestions: Record<string, string[]>;
+  /** The follow rules of every account, and what each asked for (torrent-mate#193). */
+  followRules: { account: string; rule: Omit<Schemas["FollowRule"], "counts" | "total" | "read" | "unread" | "possessionUnknown">; requested: string[] }[];
   /** The push tokens devices registered (K5), in arrival order. */
   pushDevices: Schemas["PushDevice"][];
   /**
@@ -306,6 +309,7 @@ const seeded = (): MockState => ({
   deletionKept: {},
   notificationsOff: {},
   rejectedSuggestions: {},
+  followRules: copyOf<MockState["followRules"]>(FOLLOW_RULES),
   pushDevices: [],
   stuck: copyOf<HeldCard[]>(STUCK),
   stuckLoaded: copyOf<HeldCard[]>(STUCK_LOADED),

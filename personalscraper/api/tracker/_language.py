@@ -138,6 +138,24 @@ def _tags(name: str) -> list[str]:
     return tokens[start:]
 
 
+def language_marks(name: str) -> frozenset[str]:
+    """Read every language mark of a release's name (« MULTi.VFF » carries two).
+
+    Args:
+        name: The release's name.
+
+    Returns:
+        The marks found after the medium's title, as UPPERCASE tokens of :data:`LANGUAGE_PRIORITY`. A MULTI
+        followed by a subtitles word (« Multi-Subs ») is no mark.
+    """
+    tags = [token.upper() for token in _tags(name)]
+    return frozenset(
+        token
+        for i, token in enumerate(tags)
+        if token in _TOKEN_TIERS and not (token == "MULTI" and i + 1 < len(tags) and tags[i + 1] in _SUBTITLE_WORDS)
+    )
+
+
 def parse_language(name: str) -> str | None:
     """Read a release's language mark from its name.
 
@@ -149,12 +167,7 @@ def parse_language(name: str) -> str | None:
         :data:`LANGUAGE_PRIORITY`; ``None`` when the name carries none. A MULTI followed by a
         subtitles word (« Multi-Subs ») is no mark.
     """
-    tags = [token.upper() for token in _tags(name)]
-    found = {
-        token
-        for i, token in enumerate(tags)
-        if not (token == "MULTI" and i + 1 < len(tags) and tags[i + 1] in _SUBTITLE_WORDS)
-    }
+    found = language_marks(name)
     return next((token for token in LANGUAGE_PRIORITY if token in found), None)
 
 
@@ -212,6 +225,7 @@ __all__ = [
     "AudioTier",
     "label_text",
     "label_tier",
+    "language_marks",
     "parse_language",
     "tier_of",
 ]

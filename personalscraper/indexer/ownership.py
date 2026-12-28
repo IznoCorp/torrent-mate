@@ -23,7 +23,7 @@ from typing import Literal
 
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import SAMPLE_MAX_BYTES, SIDE_FILE_EXTENSIONS, VIDEO_EXTENSIONS
-from personalscraper.core.ownership import OwnershipUnknown
+from personalscraper.core.ownership import LiveTitles, OwnershipUnknown
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.ownership")
@@ -356,6 +356,21 @@ def _is_owned_episode(
     return False
 
 
+#: Every title of the library with a live video, and the ids it is known by.
+_LIVE_TITLES_SQL = (
+    "SELECT mi.kind,"
+    " json_extract(mi.external_ids_json, '$.tvdb.series_id'),"
+    " json_extract(mi.external_ids_json, '$.tmdb.series_id'),"
+    " json_extract(mi.external_ids_json, '$.imdb.series_id')"
+    " FROM media_item mi WHERE mi.external_ids_json IS NOT NULL AND ("
+    "(mi.kind = 'movie' AND EXISTS (SELECT 1 FROM media_release mr JOIN media_file mf ON mf.release_id = mr.id"
+    " WHERE mr.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + "))"
+    " OR (mi.kind = 'show' AND EXISTS (SELECT 1 FROM season s JOIN episode e ON e.season_id = s.id"
+    " JOIN media_release mr ON mr.episode_id = e.id JOIN media_file mf ON mf.release_id = mr.id"
+    " WHERE s.item_id = mi.id AND mf.deleted_at IS NULL AND " + _HELD_VIDEO_SQL + ")))"
+)
+
+
 # ---------------------------------------------------------------------------
 # Port implementation — IndexerOwnershipChecker (Phase 3)
 # ---------------------------------------------------------------------------
@@ -610,6 +625,33 @@ class IndexerOwnershipChecker:
             if self._strict:
                 raise OwnershipUnknown("unreadable") from exc
             return set()
+
+    def live_titles(self) -> LiveTitles:
+        """Read every title held at once, and whether the library could be read whole.
+
+        For a reader of many titles, which one lookup each would hold up. Whatever the checker's mode, an index
+        that is missing, unreadable or never scanned whole is SAID in the answer: what it does name is held, and
+        nothing tells of the rest.
+
+        Returns:
+            The titles; never raises.
+        """
+        ids: set[tuple[str, str, str]] = set()
+        try:
+            if not self._db_path.exists():
+                return LiveTitles(unknown="index_missing")  # never let sqlite create an empty index
+            conn = self._ensure_open()
+            for kind, *known in conn.execute(_LIVE_TITLES_SQL):
+                ids.update(
+                    (kind, name, str(one)) for name, one in zip(("tvdb", "tmdb", "imdb"), known, strict=True) if one
+                )
+            self._require_known(conn)
+        except OwnershipUnknown as exc:
+            return LiveTitles(frozenset(ids), unknown=exc.reason)
+        except Exception as exc:  # noqa: BLE001 — said in the answer, never raised into the caller
+            log.warning("indexer.ownership.live_titles_failed", db_path=str(self._db_path), error=str(exc))
+            return LiveTitles(frozenset(ids), unknown="unreadable")
+        return LiveTitles(frozenset(ids))
 
     def close(self) -> None:
         """Close the connection if one was opened (fail-soft, idempotent).

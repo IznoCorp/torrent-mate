@@ -26,6 +26,9 @@ import { qualityRoute } from "../routes/quality";
 import { rankingRoute } from "../routes/ranking";
 import { roleCreateRoute } from "../routes/role-create";
 import { accountCreateRoute } from "../routes/account-create";
+import { rulesRoute } from "../routes/rules";
+import { ruleCreateRoute } from "../routes/rule-create";
+import { ruleRoute } from "../routes/rule";
 import { releasesRoute } from "../routes/releases";
 import { resolutionRoute } from "../routes/resolution";
 import { devLotsRoute } from "../routes/dev-lots";
@@ -90,6 +93,9 @@ export const router = createRouter({
     runRoute,
     addRoute,
     mediaRoute,
+    rulesRoute,
+    ruleCreateRoute,
+    ruleRoute,
     releasesRoute,
     resolutionRoute,
     // The development pages, in the builds that carry them (see the route).
