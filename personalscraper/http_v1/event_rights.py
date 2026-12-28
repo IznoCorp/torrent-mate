@@ -64,6 +64,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readFollows",
             "readStaging",
             "readLibraryItems",
+            "readLibraryIndex",
             "readLibraryCategories",
             "readLibraryIncomplete",
             "readLibraryMembership",
@@ -134,6 +135,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "RegistryBootValidated": ("readIndexHealth", "readServices"),
         "LibraryScanCompleted": (
             "readLibraryItems",
+            "readLibraryIndex",
             "readLibraryCategories",
             "readLibraryIncomplete",
             "readLibraryMembership",
@@ -155,6 +157,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "StagingChanged": ("readStaging", "readDeletionJournal"),
         "LibraryItemsDeleted": (
             "readLibraryItems",
+            "readLibraryIndex",
             "readLibraryCategories",
             "readLibraryIncomplete",
             "readLibraryMembership",

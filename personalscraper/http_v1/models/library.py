@@ -24,6 +24,8 @@ from personalscraper.app.library.reads import (
     IncompleteEntry,
     LibraryEntry,
     LibraryPage,
+    LibrarySort,
+    ListingIndex,
     Membership,
     UnidentifiedItem,
 )
@@ -203,6 +205,51 @@ class LibraryItemsPage(ContractModel):
             loaded=page.loaded,
             items=[LibraryItem.from_entry(entry) for entry in page.items],
             unidentified=[UnidentifiedFolder.from_item(item) for item in unidentified],
+        )
+
+
+class LibraryIndexMark(ContractModel):
+    """The contract's ``LibraryIndexMark``: where one letter or month starts in the listing.
+
+    Attributes:
+        value: ``A`` to ``Z``, ``#`` for a title no Latin letter opens, or a month ``YYYY-MM``.
+        position: The rank of its first entry in the listing, zero based.
+    """
+
+    value: str
+    position: int
+
+
+class LibraryIndex(ContractModel):
+    """``readLibraryIndex``'s answer: the marks of the listing the same question pages.
+
+    Attributes:
+        by: What the marks are; ``null`` for an order no landmark serves.
+        matching: How many entries the question matches; ``null`` when nothing is marked.
+        marks: The marks, in the listing's order.
+    """
+
+    by: Literal["letter", "month"] | None
+    matching: int | None
+    marks: list[LibraryIndexMark]
+
+    @classmethod
+    def from_index(cls, index: ListingIndex | None, sort: LibrarySort) -> LibraryIndex:
+        """Map the service's marks.
+
+        Args:
+            index: The marks, or ``None`` for an order that has none.
+            sort: The order asked.
+
+        Returns:
+            The body.
+        """
+        if index is None:
+            return cls(by=None, matching=None, marks=[])
+        return cls(
+            by="letter" if sort is LibrarySort.AZ else "month",
+            matching=index.matching,
+            marks=[LibraryIndexMark(value=mark.value, position=mark.position) for mark in index.marks],
         )
 
 

@@ -33,3 +33,27 @@ export const surfaceError = cva(
     defaultVariants: { tone: "danger" },
   },
 );
+
+// AN OFFER, said once over the page's foot: a question and its two answers. It takes the
+// install proposal's place and measure (`index.html`, `#installbar`), and is never drawn with it:
+// that one is for a browser tab, this one for the installed application.
+
+/** Where it stands: above the tab bar, whole, clear of the floating « + ». */
+export const offerBar = cva(
+  "absolute left-0 right-0 z-[54] flex justify-center py-0 px-7 " +
+    "bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--tm-fab-clearance,0px)+var(--spacing-6))] desk:left-[var(--tm-rail-w)]",
+);
+
+/** The card. */
+export const offerCard = cva(
+  "w-full max-w-[420px] flex flex-col gap-3 p-7 border border-border rounded-4 bg-card [box-shadow:var(--mq-shadow-card)]",
+);
+
+/** Its question. */
+export const offerTitle = cva("m-0 text-5 font-semibold");
+
+/** What answering yes brings. */
+export const offerText = cva("m-0 text-3 leading-[1.45] text-muted-foreground");
+
+/** Its two answers, side by side. */
+export const offerActions = cva("mt-3 flex gap-4");

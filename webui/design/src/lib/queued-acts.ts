@@ -174,7 +174,7 @@ export function endedSince(before: readonly QueuedAct[] | undefined, now: readon
 
 /** The reads an act's end moves: what left the library or the staging, and what was filed. */
 const MOVED: readonly string[] = [
-  "/api/v1/library/items", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
+  "/api/v1/library/items", "/api/v1/library/index", "/api/v1/library/categories", "/api/v1/library/incomplete", "/api/v1/library/membership",
   "/api/v1/library/duplicates", "/api/v1/media", "/api/v1/acquisition/to-handle", "/api/v1/acquisition/releases",
   "/api/v1/staging/media", "/api/v1/decisions/",
 ];

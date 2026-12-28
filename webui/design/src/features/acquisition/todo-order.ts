@@ -10,6 +10,7 @@
 import type { QueueCard } from "../../lib/engine-queue";
 import { leftByTheTriage, type TrackerOutage } from "../../lib/arrival-slots";
 import type { TriggerHold } from "./trigger-wait";
+import { monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { titleMatches } from "./title-search";
 
 /** The filter's choices, in the order its panel offers them. */
@@ -252,4 +253,15 @@ export function todoCounts(
     if (cause !== undefined) counts[cause] += 1;
   }
   return counts;
+}
+
+/**
+ * Where each month starts in the items as a sort orders them.
+ *
+ * @param ordered The items, in the order drawn.
+ * @param sort The sort in force.
+ * @returns The months an item stopped in; none for « Urgence », ordered by cause.
+ */
+export function todoMarks(ordered: readonly TodoItem[], sort: TodoSort): ScrollMarks {
+  return sort === "urgency" ? NO_MARKS : monthMarks(ordered.map(stoppedAtItem));
 }

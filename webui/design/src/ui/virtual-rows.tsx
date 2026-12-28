@@ -51,6 +51,7 @@
 // the rows are strings somebody else composed.
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, type ReactElement } from "react";
+import type { RowInView } from "./row-in-view";
 import { observeViewport } from "./observe-viewport";
 import { useReaderPlace } from "./reader-place";
 import { useWindowGeometry } from "./window-geometry";
@@ -86,7 +87,14 @@ export type VirtualRowsProperties = {
   readonly part: string;
   /** Remounts the container when the surface says the draw is a new one. */
   readonly drawKey: number | string;
+  /** Told the first row on screen as it moves — what a scroll index reads. */
+  readonly inView?: RowInView;
+  /** A row to take the reader to: each turn is one journey, made once. */
+  readonly jump?: RowJump | null;
 };
+
+/** One journey to one row, asked from outside the window. */
+export type RowJump = { readonly row: number; readonly turn: number };
 
 /** Builds one row's element from the markup the surface composed. */
 function elementFor(markup: string): Element | null {
@@ -188,8 +196,9 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
   // fifth.
   const offset = virtualizer.scrollOffset ?? 0;
   const firstSeen = lines.find((line) => line.end - activeGap > offset + 1);
+  const firstRow = (firstSeen ? firstSeen.index : firstLine) * activeLanes;
   place.remember({
-    item: (firstSeen ? firstSeen.index : firstLine) * activeLanes,
+    item: firstRow,
     scrolled: offset > scrollMargin + 1,
   });
 
@@ -385,6 +394,18 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
     if (held.item > 0 || held.scrolled) {
       virtualizer.scrollToIndex(Math.floor(held.item / activeLanes), { align: "start" });
     }
+  });
+
+  const { inView, jump } = properties;
+  useLayoutEffect(() => inView?.say(firstRow), [inView, firstRow]);
+
+  // A JOURNEY IS MADE AFTER THE DRAW, for the reason the restore is: the rows it goes to may have
+  // entered the count in this very commit, and the spacer that stands for them is written above.
+  const lastTurn = useRef(jump?.turn ?? 0);
+  useLayoutEffect(() => {
+    if (!jump || jump.turn === lastTurn.current) return;
+    lastTurn.current = jump.turn;
+    virtualizer.scrollToIndex(Math.floor(jump.row / activeLanes), { align: "start" });
   });
 
 

@@ -78,6 +78,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "updateRole": holds(Right.ACCOUNTS_MANAGE),
         "deleteRole": holds(Right.ACCOUNTS_MANAGE),
         "readLibraryItems": holds(Right.LIBRARY_READ),
+        "readLibraryIndex": holds(Right.LIBRARY_READ),
         "readLibraryCategories": holds(Right.LIBRARY_READ),
         "readLibraryRecent": holds(Right.LIBRARY_READ),
         "readLibraryIncomplete": holds(Right.LIBRARY_READ),

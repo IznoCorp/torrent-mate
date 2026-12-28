@@ -1977,7 +1977,8 @@
         "keptAll": "Aucun fichier n'a été supprimé.",
         "keptPartly": "Une partie des fichiers a été supprimée avant l'échec.",
         "close": "Fermer"
-      }
+      },
+      "farLoadError": "Ces titres n'ont pas pu être chargés."
     },
     "acquisition": {
       "nowNoteLead": "Vue « En cours » — ce qui bouge, seul.",
@@ -3384,7 +3385,13 @@
       "undated": "sans date de diffusion ({{count}})",
       "uncounted": "non comptés ({{count}})"
     },
-    "reading": "Lecture en cours…"
+    "reading": "Lecture en cours…",
+    "scrollIndex": {
+      "letters": "Aller à une lettre de la liste",
+      "months": "Aller à un mois de la liste",
+      "noLetter": "Chiffres et symboles",
+      "noDate": "Sans date"
+    }
   },
   "states": {
     "active": "actif",
@@ -5260,6 +5267,18 @@
       "stepAdd": "Choisissez « Sur l'écran d'accueil », puis « Ajouter ».",
       "action": "Installer TorrentMate",
       "dismiss": "Masquer"
+    },
+    "pushOffer": {
+      "region": "Proposition d'activer les notifications",
+      "title": "Recevoir les notifications sur cet appareil ?",
+      "text": "Un film rangé, une décision à prendre, un problème : TorrentMate vous prévient ici, même fermé. Les types se choisissent dans Profil.",
+      "yes": "Activer",
+      "no": "Non merci",
+      "again": "Réessayer",
+      "granted": "Notifications activées sur cet appareil. Les types se choisissent dans Profil.",
+      "denied": "Le navigateur a refusé les notifications : elles se rétablissent dans les réglages de l'application sur cet appareil.",
+      "unanswered": "Rien n'est activé : la demande a été fermée sans réponse. Profil permet de la refaire.",
+      "declined": "D'accord, rien n'est activé. Vous pourrez le faire dans Profil."
     }
   },
   "reasons": {

@@ -352,3 +352,19 @@ def test_the_lists_give_the_synopsis_of_the_metadata_language(world: World, test
     assert {entry.title: entry.overview for entry in library.read_recent(world.actor)} == said
     assert [one.entry.overview for one in library.read_incomplete(world.actor)] == ["Localized synopsis."]
     services.close()
+
+
+def test_the_index_marks_the_listing_asked_and_nothing_for_the_missing_order(world: World) -> None:
+    """The letters of the filtered listing; « missing » counts episodes, which no reader looks a title up by."""
+    for number, title in enumerate(("Le Kid", "Alien", "Zodiac"), start=1):
+        _movie(world, title, str(number))
+
+    def read(sort: LibrarySort, query: str | None = None) -> object:
+        """Read the marks as pairs, or ``None``."""
+        got = world.library.read_index(world.actor, category=None, sort=sort, reversed_=False, query=query)
+        return got and [(mark.value, mark.position) for mark in got.marks]
+
+    assert read(LibrarySort.AZ) == [("A", 0), ("K", 1), ("Z", 2)]
+    assert read(LibrarySort.AZ, "i") == [("A", 0), ("K", 1), ("Z", 2)]
+    assert read(LibrarySort.AZ, "zod") == [("Z", 0)]
+    assert read(LibrarySort.MISSING) is None

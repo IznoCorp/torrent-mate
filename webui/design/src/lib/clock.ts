@@ -234,3 +234,22 @@ export function dateLabel(iso: string | null | undefined): string | null {
   const names = i18next.t("common.monthsShort", { returnObjects: true }) as string[];
   return `${day} ${names[month - 1]} ${year}`;
 }
+
+/** One format per language: building one costs more than using it, and a drag says a month at every step. */
+const monthFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A month as it is said: its name and its year.
+ *
+ * @param month The month, as `YYYY-MM`.
+ * @returns The words, in the interface's language.
+ */
+export function monthOf(month: string): string {
+  const [year, rank] = month.split("-").map(Number);
+  let format = monthFormats.get(i18next.language);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(i18next.language, { month: "long", year: "numeric" });
+    monthFormats.set(i18next.language, format);
+  }
+  return format.format(new Date(year, rank - 1, 1));
+}

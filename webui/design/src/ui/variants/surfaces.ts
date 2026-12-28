@@ -407,6 +407,15 @@ export const loadError = cva(
     "rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
 );
 
+/**
+ * The same, for rows met in the middle of a list: said over the port's foot, where the reader is,
+ * on an opaque ground, since the list passes under it.
+ */
+export const farLoadError = cva(
+  "sticky z-10 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--spacing-4))] mt-5 " +
+    "border border-danger bg-popover rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
+);
+
 /** Its retry. */
 export const loadErrorAction = cva(
   "mt-4 w-full border border-border bg-transparent text-foreground text-3 font-semibold p-4 rounded-2",
