@@ -98,6 +98,28 @@ async function forget(ruleId: number): Promise<void> {
     (queryKey) => sharedQueryClient?.resetQueries({ queryKey, exact: true })));
 }
 
+/** Forgets the account's rules and every preview, and reads them again: whether a rule stands is not known. */
+async function forgetWhichStand(): Promise<void> {
+  await Promise.all([
+    sharedQueryClient?.resetQueries({ queryKey: followRulesQuery.queryKey, exact: true }),
+    sharedQueryClient?.resetQueries({ queryKey: [PREVIEWS_KEY] }),
+  ]);
+}
+
+/**
+ * Says why a rule was not created, or that it is not known whether it was.
+ *
+ * THE FORM'S BUTTON CLOSES UNTIL ITS PREVIEW IS READ AGAIN, which says whether the account now has the rule.
+ *
+ * @param failure What `send()` threw.
+ * @returns The words for the form, and whether it is known that nothing was created.
+ */
+export async function creationFailure(failure: unknown): Promise<{ words: string; known: boolean }> {
+  if (isRefusal(failure)) return { words: neverHeldWords(failure, "verbs.rules.refused"), known: true };
+  await forgetWhichStand();
+  return { words: say("createUnknown"), known: false };
+}
+
 /** Reads again what an answer to a proposal changed: the rules, the follows, the queue and the suggestions. */
 function readAgain(): Promise<unknown> | undefined {
   return sharedQueryClient?.invalidateQueries({
@@ -216,7 +238,8 @@ function askBeforeAll(ruleId: number): void {
 }
 
 /**
- * Refuses a proposal, or proposes a refused title again: moved at the tap, put back when the server refuses.
+ * Refuses a proposal, or proposes a refused title again: moved at the tap, put back when the server refuses, read
+ * again when its answer was lost.
  *
  * @param ruleId The rule.
  * @param matchId The title.
@@ -231,8 +254,13 @@ async function answer(ruleId: number, matchId: string, refused: boolean): Promis
       ? { message: say("refusedOne", { title }), undo: () => void answer(ruleId, matchId, false) }
       : { message: say("proposedAgain", { title }) });
   } catch (failure) {
-    move(ruleId, [matchId], refused ? "proposed" : "refused");
-    toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    if (isRefusal(failure)) {
+      move(ruleId, [matchId], refused ? "proposed" : "refused");
+      toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    } else {
+      toast?.show({ message: say(refused ? "refuseUnknown" : "proposeUnknown", { title }) });
+      await forget(ruleId);
+    }
   }
   void readAgain();
 }
@@ -294,7 +322,9 @@ function askBeforeDelete(ruleId: number): void {
           try {
             await send("DELETE", `${RULES_ADDRESS}/${ruleId}`);
           } catch (failure) {
-            toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+            const known = isRefusal(failure);
+            toast?.show({ message: known ? neverHeldWords(failure, "verbs.rules.refused") : say("deleteUnknown", { label }) });
+            if (!known) await Promise.all([forget(ruleId), forgetWhichStand()]);
             return;
           }
           // OFF THE LIST FIRST: the way back would otherwise draw it for the time of a read.
