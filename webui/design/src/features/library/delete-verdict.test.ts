@@ -66,7 +66,7 @@ const SAMBRE = { title: "Sambre", ref: { provider: "tvdb", providerId: "421555" 
 
 /** One medium's verdict, going from one folder unless told otherwise. */
 function verdict(one: { ref: MediaRef }, over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { ref: one.ref, verdict: "deletes", reason: null, owedUntil: null, tracker: null, folders: ["films/One (2023)"], foldersGone: 0, foldersOfAnotherMedium: [], ...over };
+  return { ref: one.ref, verdict: "deletes", reason: null, owedUntil: null, tracker: null, folders: ["films/One (2023)"], foldersGone: 0, foldersOfAnotherMedium: [], state: null, ...over };
 }
 
 // THE SENTENCES, WRITTEN OUT: reading them from the catalogue would make the test agree with the code.
@@ -155,7 +155,7 @@ describe("the delete dialog over the server's verdict", () => {
   });
 
   it("lists each folder of a medium filed in several, and tells the deletion their count", async () => {
-    preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"] })];
+    preview = [verdict(YANNICK, { folders: ["films/Yannick (2023)", "films/Yannick (2023) [1080p]"], state: "as-read" })];
     deleted = [{ ref: YANNICK.ref, outcome: "deleted", reason: null, owedUntil: null, tracker: null, foldersDeleted: 2, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [] }];
 
     await openDeleteDialog([YANNICK]);
@@ -163,7 +163,7 @@ describe("the delete dialog over the server's verdict", () => {
     expect(body()).toContain("films/Yannick (2023) [1080p]");
     await opened[0].actions.find((action) => action.text === DELETE)?.run?.();
 
-    expect(sent).toEqual([{ ...YANNICK, folders: 2 }]);
+    expect(sent).toEqual([{ ...YANNICK, folders: 2, state: "as-read" }]);
   });
 
   // ONE MEDIUM IN TWO FOLDERS IS ONE (replayed on dev, 2026-12-26: « — 2 médias ? », « 2 entrées », « Entrée Plex : 2 »).

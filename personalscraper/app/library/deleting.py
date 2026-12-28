@@ -190,6 +190,43 @@ def _state_of(plan: _DeletionPlan) -> str:
     return hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32]
 
 
+def _refuse_unreadable(plan: _DeletionPlan) -> None:
+    """Refuse a deletion of a folder that cannot be read whole.
+
+    Two unreadable looks are equal and say nothing: what is there may be more than what was shown.
+
+    Args:
+        plan: What it touches.
+
+    Raises:
+        AppConflict: ``library.folder_unreadable``.
+    """
+    if any(read_folder(folder) is None for _root, folder in plan.targets):
+        raise AppConflict("A folder cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE)
+
+
+def _refuse_unseen(plans: Sequence[_DeletionPlan], seen: Mapping[tuple[str, str], str]) -> None:
+    """Refuse a deletion whose folders do not hold what its asker was shown.
+
+    Args:
+        plans: What it touches.
+        seen: The state shown for a medium, by ``(provider, provider id)``; one with none was shown none.
+
+    Raises:
+        AppConflict: ``library.folders_changed``, or ``library.folder_unreadable`` when what a folder holds cannot
+            be compared. Nothing is deleted.
+    """
+    for plan in plans:
+        provider, provider_id = ref_key(plan.ref)
+        shown = seen.get((provider.value, provider_id))
+        if shown is None:
+            continue
+        if shown != _state_of(plan):
+            log.warning("app.library.delete_unseen", item_id=plan.item_id)
+            raise AppConflict("The folders changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
+        _refuse_unreadable(plan)
+
+
 @dataclass(frozen=True)
 class _CopyPlan(_DeletionPlan):
     """The deletion of a medium's lesser copies: its targets are their folders, and its row stays.
@@ -621,6 +658,7 @@ class LibraryDeletion:
         refs: Sequence[MediaRef],
         *,
         known_folders: Mapping[tuple[str, str], int] | None = None,
+        seen: Mapping[tuple[str, str], str] | None = None,
         wait_s: float = LIBRARY_FOLDER_WAIT_S,
     ) -> DeletionReport:
         """Delete media everywhere: their folders on the disks, their index rows, their Plex entries.
@@ -648,6 +686,8 @@ class LibraryDeletion:
                 by ``(provider, provider id)``: what :meth:`preview_deletion` listed. One row
                 whose deletion would remove several folders goes whole only when the count named
                 is theirs; any other request is refused ``media.ambiguous``, as it always was (O-5 B).
+            seen: The state :meth:`preview_deletion` answered for a medium, by ``(provider, provider id)``: it goes
+                only while its folders hold exactly that.
             wait_s: How long it waits for a folder a dispatch holds, before ``library.locked``.
 
         Returns:
@@ -673,6 +713,7 @@ class LibraryDeletion:
         plans = self._deletion_plans(refs, known_folders or {})
         with ExitStack() as held:
             self._hold(held, plans, wait_s=wait_s)
+            _refuse_unseen(plans, seen or {})
             decided = _Decided.read(permit, plans)
             done = [self._delete_one(actor, plan, decided) for plan in plans]
             self._drain_outbox()
@@ -683,7 +724,12 @@ class LibraryDeletion:
 
     @requires("deleteLibraryItems")
     def confirm(
-        self, actor: Actor, refs: Sequence[MediaRef], *, known_folders: Mapping[tuple[str, str], int]
+        self,
+        actor: Actor,
+        refs: Sequence[MediaRef],
+        *,
+        known_folders: Mapping[tuple[str, str], int],
+        seen: Mapping[tuple[str, str], str] | None = None,
     ) -> tuple[ConfirmedDeletion | MediaDeletion, ...]:
         """Judge a deletion that cannot run now, and hand back what its turn will be judged against.
 
@@ -694,6 +740,7 @@ class LibraryDeletion:
             actor: Who deletes; authorised by ``@requires`` (``library.delete``).
             refs: The media.
             known_folders: As :meth:`delete_media` takes it.
+            seen: As :meth:`delete_media` takes it.
 
         Returns:
             Per distinct medium, in request order: what was confirmed, or the medium kept and why.
@@ -707,6 +754,7 @@ class LibraryDeletion:
         del actor  # authorised by ``@requires``; nothing is deleted here
         permit = self._required_permit()
         plans = self._deletion_plans(refs, known_folders)
+        _refuse_unseen(plans, seen or {})
         decided = _Decided.read(permit, plans)
         with open_reader(self._index) as reader:
             titles = {plan.item_id: self._title_of(reader, plan) for plan in plans}
@@ -799,9 +847,7 @@ class LibraryDeletion:
         if int(plan.item_id) != confirmed.item_id or _state_of(plan) != confirmed.fingerprint:
             log.warning("app.library.delete_confirmed_changed", item_id=plan.item_id)
             raise AppConflict("The folders changed since they were shown.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED)
-        if any(read_folder(folder) is None for _root, folder in plan.targets):
-            # Two unreadable looks are equal and say nothing: what is there may be more than what was shown.
-            raise AppConflict("A folder cannot be read whole.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE)
+        _refuse_unreadable(plan)
         return plan
 
     def _required_permit(self) -> DeletePermit:
@@ -873,6 +919,7 @@ class LibraryDeletion:
             owed_until=judged.owed_until if reason is KeptReason.SEED_OWED else None,
             tracker=judged.rules_unwritten_tracker if reason is KeptReason.SEED_RULES_UNWRITTEN else None,
             folders_of_another=plan.of_another,
+            state=_state_of(plan) if reason is None else None,
         )
 
     def _judged(self, plan: _DeletionPlan, decided: _Decided) -> tuple[MediaDeletion, KeptReason | None]:

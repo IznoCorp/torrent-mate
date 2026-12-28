@@ -28,6 +28,14 @@ function card(more: Partial<QueueCard>): MediumCard {
   } as unknown as MediumCard;
 }
 
+describe("the card of a folder several journeys share", () => {
+  it("names everything the folder holds, not this journey's episode", () => {
+    const said = words(mediumCardMarkup(card({ title: "Silo", folderHolds: ["S01E01", "S01E02"], secondaryLine: undefined })));
+
+    expect(said).toContain("S01E01, S01E02");
+  });
+});
+
 describe("a card says its own request", () => {
   it.each(["over_size", "not_freeleech", "not_better", "gone", "failed"] as const)("says why the release picked was not taken: %s", (pickHeld) => {
     const said = words(mediumCardMarkup(card({ pickHeld })));

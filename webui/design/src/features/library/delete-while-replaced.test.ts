@@ -12,6 +12,11 @@ const toasts: string[] = [];
 const sent: string[] = [];
 const reread: string[] = [];
 let queue: unknown;
+/** What each write carried. */
+const bodies: unknown[] = [];
+/** What the new copy's folder holds, or null for a read that fails. */
+let staged: unknown = null;
+const STAGED = { label: "Yannick (2023)", case: "only_copy", videos: [{ name: "Yannick.2160p.mkv", sizeBytes: 9_000 }], holdsOthers: false };
 let refusal: unknown = null;
 let discarded: unknown = {};
 let plexFollows = false;
@@ -27,8 +32,12 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   quietWhenCancelled: () => undefined,
   isRequestFailure: () => true,
-  read: async () => undefined,
-  send: async (method: string, address: string) => {
+  read: async (address: string) => {
+    if (!address.endsWith("/copies") || staged === null) throw { status: 503, code: "library.unavailable" };
+    return staged;
+  },
+  send: async (method: string, address: string, body: unknown) => {
+    bodies.push(body);
     sent.push(`${method} ${address}`);
     if (refusal !== null) throw refusal;
     if (sent.length === refusalAt) throw { status: 409, code: "nothing.known" };
@@ -89,7 +98,8 @@ async function confirm(aside: boolean): Promise<void> {
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  for (const held of [opened, toasts, sent, reread]) held.length = 0;
+  for (const held of [opened, toasts, sent, reread, bodies]) held.length = 0;
+  staged = STAGED;
   [queue, refusal, discarded, plexFollows, mayAct, ending, refusalAt] = [holding(), null, {}, false, true, undefined, 0];
 });
 
@@ -109,6 +119,25 @@ describe("deleting a medium whose new copy is on its way", () => {
 
     expect(sent).toEqual(["POST /api/v1/staging/media/medium-7/discard", "delete"]);
     expect(toasts.at(-1)).toContain("La nouvelle version est en quarantaine, dans Maintenance.");
+  });
+
+  it("lists the videos it would set aside, and asks for those very ones", async () => {
+    await openDeleteDialog([YANNICK]);
+    expect(JSON.stringify(opened[0].body)).toContain("Yannick.2160p.mkv");
+    await confirm(true);
+
+    expect(bodies).toEqual([{ videos: STAGED.videos }]);
+  });
+
+  it.each([
+    ["cannot be read", null],
+    ["holds a video that cannot be read", { ...STAGED, videos: null }],
+    ["holds files another account asked for", { ...STAGED, holdsOthers: true }],
+  ])("offers no setting aside of a folder that %s, and says the new copy all the same", async (_what, folder) => {
+    staged = folder;
+    await openDeleteDialog([YANNICK]);
+    expect(warning()?.strong).toContain("est en route");
+    expect(choice()).toBeUndefined();
   });
 
   it("says it waits its turn when the filing holds it", async () => {

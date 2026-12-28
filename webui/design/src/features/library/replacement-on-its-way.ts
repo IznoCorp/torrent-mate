@@ -11,6 +11,7 @@ import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { sayQueued } from "../../lib/queued-acts";
 import { currentQueueQuery, stagedMediaAddress, type AcquisitionQueue } from "../../lib/queue";
 import { dialog, toast } from "../../lib/shell-doors";
+import { listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
 
@@ -22,6 +23,8 @@ export type OnItsWay = {
   mediaId: string | null;
   /** Whether its copy to the disk has begun: it is never cut, and goes to its end. */
   copying: boolean;
+  /** The videos its folder holds, read for a copy that could be set aside; null where they cannot be shown whole. */
+  videos: StagedFolder["videos"];
 };
 
 /** What a deletion names of a medium. */
@@ -69,15 +72,39 @@ export async function readOnTheirWay(doomed: readonly Doomed[]): Promise<OnItsWa
   const cards = [...(queue.arrivals ?? []), ...(queue.inFlight ?? []), ...(queue.blocked ?? [])];
   const found = doomed.flatMap((one) => cards.filter((card) => brings(card, one)).map((card): OnItsWay => {
     const filing = (card.ladder ?? []).find((rung) => rung.filing != null)?.filing;
-    return { title: one.title, mediaId: card.mediaId, copying: filing != null && filing.state !== "waiting" };
+    return { title: one.title, mediaId: card.mediaId, copying: filing != null && filing.state !== "waiting", videos: null };
   }));
   // ONE FOLDER IS SAID ONCE, whichever lists carry its card.
-  return found.filter((one, at) => one.mediaId === null || found.findIndex((other) => other.mediaId === one.mediaId) === at);
+  const ways = found.filter((one, at) => one.mediaId === null || found.findIndex((other) => other.mediaId === one.mediaId) === at);
+  return Promise.all(ways.map(async (one) => (movable(one) ? { ...one, videos: await videosOf(one.mediaId) } : one)));
 }
 
-/** Those the reader may set aside: a staged folder whose copy has not begun, for an account that holds the pipeline. */
+/**
+ * Whether a new copy could be set aside: a staged folder, its copy to the disk not begun.
+ *
+ * @param one It.
+ * @returns Whether it could, for an account that holds the pipeline.
+ */
+function movable(one: OnItsWay): one is OnItsWay & { mediaId: string } {
+  return one.mediaId !== null && !one.copying && heldRights().holds("pipeline.control");
+}
+
+/**
+ * The videos a staged folder holds, all of them.
+ *
+ * WHAT CANNOT BE LISTED CANNOT BE CONFIRMED: the server moves the folder only on the list of what it holds.
+ *
+ * @param mediaId The staged medium.
+ * @returns Them; null when they cannot be read, or belong to an account the reader does not see.
+ */
+async function videosOf(mediaId: string): Promise<StagedFolder["videos"]> {
+  const answer = await readStagedFolder(mediaId);
+  return "folder" in answer && !answer.folder.holdsOthers ? answer.folder.videos : null;
+}
+
+/** Those the reader may set aside: the ones that could be, every video they hold being shown. */
 export function settable(ways: readonly OnItsWay[]): OnItsWay[] {
-  return heldRights().holds("pipeline.control") ? ways.filter((one) => one.mediaId !== null && !one.copying) : [];
+  return ways.filter((one) => movable(one) && one.videos !== null);
 }
 
 /**
@@ -100,7 +127,11 @@ export function onTheirWayBlocks(ways: readonly OnItsWay[] | null, toggle: (chec
       strong: say("lead", { count: titles.length, title: titles[0] }),
       text: say(copying ? "copying" : "text"),
     },
-    ...(offered.length === 0 ? [] : [{ type: "check" as const, label: say("choice", { count: offered.length }), checked: false, toggle }]),
+    ...(offered.length === 0 ? [] : [
+      { type: "check" as const, label: say("choice", { count: offered.length }), checked: false, toggle },
+      { type: "paragraph" as const, runs: [{ text: say("files") }] },
+      ...listed(offered.flatMap((one) => one.videos ?? [])),
+    ]),
   ];
 }
 
@@ -131,7 +162,7 @@ export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<SetAside
   for (const one of ways) {
     if (one.mediaId === null) continue;
     try {
-      const answer = await send<{ act?: unknown }>("POST", stagedMediaAddress(one.mediaId, "discard"));
+      const answer = await send<{ act?: unknown }>("POST", stagedMediaAddress(one.mediaId, "discard"), { videos: one.videos });
       const act = answer !== HELD && typeof answer?.act === "string" ? answer.act : null;
       if (act !== null) {
         waits = true;

@@ -93,6 +93,12 @@ def _dir(config: Config, file_type: str | None, *, role: str | None = None) -> s
     return folder_name(entry)
 
 
+#: What the copies read says of the folder ``_folder`` lays, and the ask that takes it whole.
+_VIDEOS: Final = [{"name": "video.mkv", "sizeBytes": 1}]
+_SHOWN: Final = {"label": "Dune", "videos": _VIDEOS, "holdsOthers": False}
+_WHOLE: Final[dict[str, Any]] = {"videos": _VIDEOS}
+
+
 def _folder(config: Config, category: str, name: str) -> tuple[Path, str]:
     """Drop a medium's folder into the staging, one file in it.
 
@@ -409,7 +415,7 @@ class TestDestinationsAndCopies:
 
         response = v1_client(rights=_READER).get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {"case": "unknown"})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": "unknown"})
 
     @pytest.mark.parametrize(
         ("action", "held", "case"),
@@ -438,7 +444,7 @@ class TestDestinationsAndCopies:
 
         response = client.get(f"/staging/media/{media_id}/copies")
 
-        assert (response.status_code, response.json()) == (200, {"case": case})
+        assert (response.status_code, response.json()) == (200, {**_SHOWN, "case": case})
 
     def test_the_copies_of_a_medium_the_reader_has_no_card_of_are_not_found(
         self, v1_client: Callable[..., TestClient], test_config: Config
@@ -718,7 +724,7 @@ class TestDiscardAndDelete:
         """200 with ``quarantine_path`` spelt as the contract spells it; the folder is there, the move journaled."""
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
 
-        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard")
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard", json=_WHOLE)
 
         assert response.status_code == 200
         body = response.json()
@@ -733,7 +739,7 @@ class TestDiscardAndDelete:
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
         _tunnel_on(client, folder, TunnelState.RUNNING)
 
-        response = client.post(f"/staging/media/{media_id}/discard")
+        response = client.post(f"/staging/media/{media_id}/discard", json=_WHOLE)
 
         assert response.status_code == 202
         assert folder.is_dir()
@@ -745,7 +751,7 @@ class TestDiscardAndDelete:
         """200 ``journaled``; the folder is gone, the deletion in the journal."""
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
 
-        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
+        response = v1_client(rights=_CONTROL).request("DELETE", f"/staging/media/{media_id}", json=_WHOLE)
 
         assert (response.status_code, response.json()) == (200, {"ok": True, "journaled": True})
         assert not folder.exists()
@@ -758,14 +764,16 @@ class TestDiscardAndDelete:
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
         ceiling = InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True)
 
-        response = v1_client(role="admin", ceiling=ceiling).delete(f"/staging/media/{media_id}")
+        response = v1_client(role="admin", ceiling=ceiling).request("DELETE", f"/staging/media/{media_id}", json=_WHOLE)
 
         assert _problem(response) == (403, "instance.forbidden_write")
         assert (folder / "video.mkv").is_file()
 
     def test_delete_of_an_unknown_id_is_not_found(self, v1_client: Callable[..., TestClient]) -> None:
         """No staged folder has the id: 404 ``media.not_found``."""
-        assert _problem(v1_client(rights=_CONTROL).delete("/staging/media/0123456789abcdef")) == (
+        assert _problem(
+            v1_client(rights=_CONTROL).request("DELETE", "/staging/media/0123456789abcdef", json=_WHOLE)
+        ) == (
             404,
             "media.not_found",
         )
@@ -888,9 +896,9 @@ class TestReclassify:
 #: The six writes, each ``(method, path under the medium, body)``.
 _WRITES: Final = (
     ("POST", "/continue", None),
-    ("POST", "/discard", None),
+    ("POST", "/discard", _WHOLE),
     ("POST", "/enqueue", None),
-    ("DELETE", "", None),
+    ("DELETE", "", _WHOLE),
     ("POST", "/reclassify", {"destination": "ebooks"}),
     ("DELETE", "/reclassify", None),
 )
@@ -909,7 +917,7 @@ class TestRights:
         test_config: Config,
         method: str,
         suffix: str,
-        body: dict[str, str] | None,
+        body: dict[str, Any] | None,
     ) -> None:
         """A reader: 403 ``right.missing`` naming ``pipeline.control``; the folder intact."""
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
@@ -927,7 +935,7 @@ class TestRights:
         test_config: Config,
         method: str,
         suffix: str,
-        body: dict[str, str] | None,
+        body: dict[str, Any] | None,
     ) -> None:
         """The read-only instance (the staging clone): 403 ``instance.forbidden_write`` even to an Admin."""
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
@@ -976,7 +984,7 @@ class TestRefusalsOfTheDisk:
         monkeypatch.setattr(staging_module, "assert_all_within_sandbox", outside)
         folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
 
-        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard")
+        response = v1_client(rights=_CONTROL).post(f"/staging/media/{media_id}/discard", json=_WHOLE)
 
         assert _problem(response) == (403, "instance.forbidden_write")
         assert (folder / "video.mkv").is_file()
@@ -989,7 +997,7 @@ class TestRefusalsOfTheDisk:
         with sqlite3.connect(str(test_config.app_db_path)) as conn:
             conn.execute("DROP TABLE destructive_op")
 
-        response = v1_client(rights=_CONTROL).delete(f"/staging/media/{media_id}")
+        response = v1_client(rights=_CONTROL).request("DELETE", f"/staging/media/{media_id}", json=_WHOLE)
 
         assert _problem(response) == (503, "library.unavailable")
         assert (folder / "video.mkv").is_file()
@@ -1023,7 +1031,7 @@ class TestRefusalsOfTheDisk:
         client = v1_client(rights=_CONTROL)
 
         with logged_events() as logs:
-            response = client.post(f"/staging/media/{media_id}/discard")
+            response = client.post(f"/staging/media/{media_id}/discard", json=_WHOLE)
 
         assert _problem(response) == (500, "internal")
         assert "app.tunnels.staging.move_failed" in [one["event"] for one in logs]

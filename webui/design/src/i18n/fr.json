@@ -3155,6 +3155,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
+      "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -4181,6 +4182,7 @@
           "text": " Une fois rangée, elle le remettra dans la médiathèque, même supprimé maintenant.",
           "copying": " Sa copie vers le disque a commencé et ira à son terme : le média reviendra dans la médiathèque. Pour qu'il disparaisse, supprimez-le une fois cette copie rangée.",
           "choice_one": "Mettre aussi la nouvelle version en quarantaine",
+          "files": "Ce qui serait mis de côté :",
           "choice_other": "Mettre aussi les {{count}} nouvelles versions en quarantaine",
           "aside": " La nouvelle version est en quarantaine, dans Maintenance.",
           "asideNamed": "La nouvelle version de « {{title}} » est en quarantaine, dans Maintenance.",
@@ -4289,8 +4291,10 @@
         "confirm": "Mettre en quarantaine",
         "cancel": "Annuler",
         "done": "« {{title}} » mis en quarantaine : rien n'est supprimé.",
+        "unreadable": " Son contenu n'a pas pu être lu en entier.",
         "refused": "La mise en quarantaine a été refusée : le dossier n'a pas bougé.",
         "held": "Hors connexion : la mise en quarantaine de « {{title}} » partira au retour du réseau, le dossier n'a pas bougé.",
+        "unconfirmed": "Le réseau n'a pas répondu : la mise en quarantaine de « {{title}} » n'est pas confirmée.",
         "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été mis en quarantaine."
       },
       "episodeSetAside": {
@@ -4321,6 +4325,11 @@
         "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
+      "stagedRemoval": {
+        "others": "Voir les {{count}} autres vidéos",
+        "othersFold": "Replier la liste",
+        "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."
+      },
       "deleteStaged": {
         "heading": "Supprimer « {{title}} » du disque ?",
         "bodyBefore": "Le dossier ",
@@ -4331,9 +4340,10 @@
         "confirm": "Supprimer",
         "cancel": "Annuler",
         "done": "« {{title}} » supprimé du disque.",
+        "unread": "Le contenu de ce dossier n'a pas pu être lu : rien ne peut être supprimé sans dire quoi. Réessayez dans un instant.",
         "refused": "La suppression a été refusée : le dossier est toujours sur le disque.",
         "held": "Hors connexion : la suppression de « {{title}} » partira au retour du réseau, le dossier est toujours sur le disque.",
-        "failed": "Le réseau n'a pas répondu : le dossier est toujours sur le disque."
+        "failed": "Le réseau n'a pas répondu : la suppression de « {{title}} » n'est pas confirmée."
       },
       "leaving": "Mise de côté de « {{title}} » prise en compte : elle est en cours.",
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",
@@ -5506,6 +5516,7 @@
         "seed_rules_unwritten": "{{name}} : pas rangé, le dossier en place sert au partage d'un torrent dont les règles de partage du tracker ne sont pas renseignées ; renseignez-les dans Réglages ou retirez le torrent",
         "seed_client_unread": "{{name}} : pas encore rangé, le client de téléchargement n'a pas pu être lu : rien ne dit que le dossier en place ne sert plus au partage dû d'un torrent ; nouvel essai au prochain passage",
         "aside_left": "{{name}} : pas rangé, le dossier {{aside}} mis de côté par un passage précédent est toujours là",
+        "removal_unfinished": "{{name}} : pas rangé, un retrait de fichiers de ce dossier s'est arrêté en cours de route ; refaites-le, ou relancez le parcours concerné pour garder ses fichiers",
         "superseded": "{{name}} : écarté au profit de {{winner}}",
         "destination_refused": "{{name}} : pas rangé, son dossier ou sa destination est hors des dossiers de cet environnement",
         "failed": "{{name}} : rangement échoué",

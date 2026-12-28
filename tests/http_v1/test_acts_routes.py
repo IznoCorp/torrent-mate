@@ -7,6 +7,7 @@ started. What the lane admits is proved in ``tests/unit/app/supervisor/test_acts
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import os
 import threading
@@ -14,15 +15,17 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 import pytest
 from fastapi.testclient import TestClient
 
 from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
+from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
-from personalscraper.app.accounts.ids import AccountId
+from personalscraper.app.accounts.ids import AccountId, RoleId
+from personalscraper.app.accounts.model import Role
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.acts.service import HandActs
@@ -44,8 +47,8 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
 from personalscraper.app.tunnels import staging as staging_module
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia, media_id_for
 from personalscraper.app.tunnels.steps import TunnelRunContext, _take_along
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
@@ -331,6 +334,36 @@ class TestAQueuedDeletion:
         [act] = _acts(client)
         assert (act["outcome"], act["reason"]) == ("refused", "library.folders_changed")
 
+    @pytest.mark.parametrize("when", ["before it queues", "while it waits", "unreadable"])
+    def test_what_the_preview_showed_is_what_a_queued_deletion_takes(
+        self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, when: str
+    ) -> None:
+        """``state`` in the request: compared before the act is queued, and what is confirmed again at its turn."""
+        client = v1_client(rights=_DELETE)
+        if when == "unreadable":
+            (shelf.folder / "extras").symlink_to(shelf.root, target_is_directory=True)
+        shown = client.get("/library/deletion-preview", params={"media": ["tmdb:949"]})
+        assert shown.status_code == 200, shown.text
+        body = {"media": [{**_FILM, "state": shown.json()["media"][0]["state"]}]}
+        if when == "before it queues":
+            (shelf.folder / "late.mkv").write_bytes(b"yy")
+        with shelf.held():
+            answer = client.request("DELETE", "/library/items", json=body)
+
+        if when != "while it waits":
+            code = "library.folder_unreadable" if when == "unreadable" else "library.folders_changed"
+            assert (answer.status_code, answer.json()["code"]) == (409, code)
+            assert _acts(client) == []
+            answer = client.request("DELETE", "/library/items", json=body)
+            assert (answer.status_code, answer.json()["code"]) == (409, code)
+        else:
+            assert answer.status_code == 200, answer.text
+            (shelf.folder / "late.mkv").write_bytes(b"yy")
+            assert _run(client, test_config, answer.json()["media"][0]["act"]) == FAILED_EXIT
+            assert _acts(client)[0]["reason"] == "library.folders_changed"
+
+        assert (shelf.folder / "movie.mkv").is_file()
+
     def test_a_folder_that_cannot_be_compared_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, tmp_path: Path
     ) -> None:
@@ -556,7 +589,10 @@ class _Carried:
         folder: The medium's folder.
         media_id: Its id.
         uid: The tunnel's admitted request.
+        WHOLE: The ask that takes the whole folder, as its confirmation showed it.
     """
+
+    WHOLE: ClassVar[dict[str, Any]] = {"videos": [{"name": "video.mkv", "sizeBytes": 1}]}
 
     def __init__(self, client: TestClient, config: Config) -> None:
         """Lay it.
@@ -629,7 +665,7 @@ class TestAStagedMediumItsTunnelCarries:
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
 
-        response = client.request(method, f"/staging/media/{carried.media_id}{suffix}")
+        response = client.request(method, f"/staging/media/{carried.media_id}{suffix}", json=carried.WHOLE)
 
         assert response.status_code == 202
         assert carried.folder.is_dir()
@@ -653,7 +689,7 @@ class TestAStagedMediumItsTunnelCarries:
         store.runs.insert(batch)
         media_id = media_id_for(f"{folder_name(entry)}/Heat (1995)")
 
-        response = client.request(method, f"/staging/media/{media_id}{suffix}")
+        response = client.request(method, f"/staging/media/{media_id}{suffix}", json=_Carried.WHOLE)
 
         assert response.status_code == 202, response.text
         assert (folder / "video.mkv").is_file()
@@ -668,7 +704,7 @@ class TestAStagedMediumItsTunnelCarries:
         """The mark is withdrawn: the tunnel goes on as it was."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
 
         assert client.delete(f"/acts/{act}").status_code == 200
 
@@ -680,7 +716,7 @@ class TestAStagedMediumItsTunnelCarries:
         """The act had stopped it: cancelling resumes it."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
         carried.stops(client, staging)
 
         assert client.delete(f"/acts/{act}").status_code == 200
@@ -695,7 +731,7 @@ class TestAStagedMediumItsTunnelCarries:
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
         mark_killed(staging.paths.data_dir, carried.uid)
-        act = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
 
         assert client.delete(f"/acts/{act}").status_code == 200
 
@@ -707,7 +743,7 @@ class TestAStagedMediumItsTunnelCarries:
         """What destroys is compared with what was shown: nothing is deleted, and the tunnel goes on."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        act = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        act = client.request("DELETE", f"/staging/media/{carried.media_id}", json=carried.WHOLE).json()["act"]
         carried.stops(client, staging)
         (carried.folder / "second.mkv").write_bytes(b"yy")
 
@@ -726,7 +762,7 @@ class TestAStagedMediumItsTunnelCarries:
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
         (carried.folder / "locked.txt").write_bytes(b"x")
-        act = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        act = client.request("DELETE", f"/staging/media/{carried.media_id}", json=carried.WHOLE).json()["act"]
         carried.stops(client, staging)
 
         def fails_part_way(folder: Path) -> None:
@@ -749,8 +785,8 @@ class TestAStagedMediumItsTunnelCarries:
         """The tunnel goes on once the last act that waits on it is taken back, never before."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
-        delete = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        discard = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
+        delete = client.request("DELETE", f"/staging/media/{carried.media_id}", json=carried.WHOLE).json()["act"]
         mark = kill_mark(staging.paths.data_dir, carried.uid)
         tunnels = _services(client).app_store.tunnels
         if stop_read:
@@ -774,13 +810,16 @@ class TestAStagedMediumItsTunnelCarries:
         """A deletion asked while « Abandonner » lets the tunnel go: the tunnel stops for it, and goes on after it."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        discard = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
         mark = kill_mark(staging.paths.data_dir, carried.uid)
         acts = _services(client).acts
         waiting_on = acts._waiting_on
         answers: list[Any] = []
         asking = threading.Thread(
-            target=lambda: answers.append(client.delete(f"/staging/media/{carried.media_id}")), daemon=True
+            target=lambda: answers.append(
+                client.request("DELETE", f"/staging/media/{carried.media_id}", json=carried.WHOLE)
+            ),
+            daemon=True,
         )
 
         def asked_meanwhile(tunnel_id: str | None, *, but: RunUid | None = None) -> tuple[RunRequest, ...]:
@@ -808,8 +847,8 @@ class TestAStagedMediumItsTunnelCarries:
         """The deletion is refused, its request not settled yet: the « Abandonner » taken back lets the tunnel go."""
         client = v1_client(rights=_CONTROL)
         carried = _Carried(client, staging)
-        delete = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
-        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        delete = client.request("DELETE", f"/staging/media/{carried.media_id}", json=carried.WHOLE).json()["act"]
+        discard = client.post(f"/staging/media/{carried.media_id}/discard", json=carried.WHOLE).json()["act"]
         carried.stops(client, staging)
         (carried.folder / "second.mkv").write_bytes(b"yy")
         services = _services(client)
@@ -832,9 +871,13 @@ class _LeftFolder:
         folder: The folder.
         media_id: Its id.
         decision_id: Its dismissed decision.
+        WHOLE: The ask that takes the whole folder, as its confirmation showed it.
     """
 
     JOURNEYS = ("episode-1", "episode-2")
+    WHOLE: ClassVar[dict[str, Any]] = {
+        "videos": [{"name": f"Silo.S01E0{episode}.mkv", "sizeBytes": episode} for episode in (1, 2)],
+    }
 
     def __init__(self, client: TestClient, config: Config) -> None:
         """Lay it, each episode waiting on the show's identity, then leave it as it is.
@@ -903,11 +946,11 @@ class TestAFolderLeftAsItIsUnderAnAct:
         left = _LeftFolder(client, staging)
         batch = self._batch(client)
         address = f"/staging/media/{left.media_id}{suffix}"
-        act = client.request(method, address).json()["act"]
+        act = client.request(method, address, json=left.WHOLE).json()["act"]
 
         assert client.post(f"/staging/media/{left.media_id}/continue").status_code == 200
         assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
-        assert client.request(method, address).json()["act"] == act
+        assert client.request(method, address, json=left.WHOLE).json()["act"] == act
         batch.settle(acts_module.Settlement.SUCCESS, time.time())
         left.store.runs.save(batch)
 
@@ -922,7 +965,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         client = v1_client(rights=_CONTROL)
         left = _LeftFolder(client, staging)
         self._batch(client)
-        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE).json()["act"]
         client.post(f"/staging/media/{left.media_id}/continue")
 
         assert client.delete(f"/acts/{act}").status_code == 200
@@ -940,7 +983,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         client.post(f"/staging/media/{left.media_id}/continue")
         uid = left.runs("episode-1")
 
-        response = client.post(f"/staging/media/{left.media_id}/discard")
+        response = client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE)
 
         assert response.status_code == 202, response.text
         assert left.folder.is_dir()
@@ -967,7 +1010,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         """The folder they were left on is gone: a later one of that name is another medium."""
         client = v1_client(rights=_CONTROL)
         left = _LeftFolder(client, staging)
-        assert client.post(f"/staging/media/{left.media_id}/discard").status_code == 200
+        assert client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE).status_code == 200
         left.lay()
 
         assert client.post(f"/staging/media/{left.media_id}/continue").status_code == 409
@@ -983,7 +1026,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         client = v1_client(rights=_CONTROL)
         left = _LeftFolder(client, staging)
         batch = self._batch(client)
-        act = client.request(method, f"/staging/media/{left.media_id}{suffix}").json()["act"]
+        act = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=left.WHOLE).json()["act"]
         batch.settle(acts_module.Settlement.SUCCESS, time.time())
         left.store.runs.save(batch)
         third = self._third(left)
@@ -1005,7 +1048,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         client = v1_client(rights=_CONTROL)
         left = _LeftFolder(client, staging)
         batch = self._batch(client)
-        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE).json()["act"]
         batch.settle(acts_module.Settlement.SUCCESS, time.time())
         left.store.runs.save(batch)
         moved = left.folder.rename(left.folder.with_name("Elsewhere (2023)"))
@@ -1024,7 +1067,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         client = v1_client(rights=_CONTROL)
         left = _LeftFolder(client, staging)
         batch = self._batch(client)
-        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        act = client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE).json()["act"]
         client.post(f"/staging/media/{left.media_id}/continue")
         batch.settle(acts_module.Settlement.SUCCESS, time.time())
         left.store.runs.save(batch)
@@ -1053,7 +1096,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         left = _LeftFolder(client, staging)
         self._third(left)
 
-        assert client.post(f"/staging/media/{left.media_id}/discard").status_code == 200
+        assert client.post(f"/staging/media/{left.media_id}/discard", json=left.WHOLE).status_code == 200
 
         found = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
         assert [one is not None and one.folder_left_at is not None for one in found] == [True, True]
@@ -1098,6 +1141,274 @@ class TestAFolderLeftAsItIsUnderAnAct:
         assert answered.status_code == 200, answered.text
         assert [one.id for one in left.store.tunnels.listed()] == list(left.JOURNEYS)
         assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
+
+
+def _with_rights(v1_client: Callable[..., TestClient], rights: frozenset[Right]) -> TestClient:
+    """A second client, on a role of its own.
+
+    Args:
+        v1_client: The client factory.
+        rights: What the role carries.
+
+    Returns:
+        It.
+    """
+    store = _services(v1_client(role=LISTED_ROLE_ID)).app_store
+    store.roles.insert_role(Role(id="role-own", name="Own", kind=RoleKind.ORDINARY, rights=rights), now=1.0)
+    return v1_client(role="role-own")
+
+
+class TestAFolderSeveralJourneysShare:
+    """Two episodes left aside in one show folder: what is confirmed is exactly what goes."""
+
+    @pytest.fixture
+    def client(self, v1_client: Callable[..., TestClient]) -> TestClient:
+        """A client of an account that pilots the pipeline."""
+        return v1_client(rights=_CONTROL)
+
+    @pytest.fixture
+    def left(self, client: TestClient, staging: Config) -> _LeftFolder:
+        """The folder, each journey named after its episode, with its companions."""
+        left = _LeftFolder(client, staging)
+        for at, one in enumerate(left.JOURNEYS, start=1):
+            tunnel = left.store.tunnels.get(TunnelId(one))
+            assert tunnel is not None
+            tunnel.release_name = f"Silo.S01E0{at}.1080p.WEB-GRP"
+            left.store.tunnels.save(tunnel)
+        for name in ("Silo.S01E01.fr.srt", "Silo.S01E02.fr.srt", "Silo.S01E02-thumb.jpg", "tvshow.nfo", "poster.jpg"):
+            (left.folder / name).write_bytes(b"x")
+        return left
+
+    @staticmethod
+    def _names(folder: Path) -> list[str]:
+        """The names of a folder's files."""
+        return sorted(one.name for one in folder.rglob("*") if one.is_file())
+
+    def test_the_card_and_the_read_name_the_show_and_every_video(self, client: TestClient, left: _LeftFolder) -> None:
+        """The confirmation said « S01E02 » and one copy, of a folder that held two episodes."""
+        [card] = client.get("/staging/media").json()["stuck"]
+        shown = client.get(f"/staging/media/{left.media_id}/copies").json()
+
+        assert (card["title"], card["folderHolds"]) == ("Silo", ["S01E01", "S01E02"])
+        assert shown == {
+            "label": "Silo · S01E01, S01E02",
+            "case": "only_copy",
+            "videos": left.WHOLE["videos"],
+            "holdsOthers": False,
+        }
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_the_queued_act_names_every_video_and_ends_every_journey(
+        self, client: TestClient, left: _LeftFolder, staging: Config, method: str, suffix: str
+    ) -> None:
+        """What was confirmed goes at its turn, under the name it was confirmed under."""
+        batch = TestAFolderLeftAsItIsUnderAnAct()._batch(client)
+        client.post(f"/staging/media/{left.media_id}/continue")
+        act = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=left.WHOLE).json()["act"]
+        assert [one["title"] for one in _acts(client)] == ["Silo · S01E01, S01E02"]
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+
+        assert _run(client, staging, act) == 0
+
+        assert not left.folder.exists()
+        assert left.states() == [TunnelState.DONE, TunnelState.DONE]
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    @pytest.mark.parametrize("change", ["one more", "one less", "another in its place"])
+    @pytest.mark.parametrize("waits", [False, True])
+    def test_what_is_not_what_was_shown_is_refused(
+        self, client: TestClient, left: _LeftFolder, method: str, suffix: str, change: str, waits: bool
+    ) -> None:
+        """Compared by the server, at once and before it queues: the screen's list was never sent before."""
+        if waits:
+            batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
+            batch.admit(os.getpid(), time.time())
+            left.store.runs.insert(batch)
+        if change != "one less":
+            (left.folder / "Silo.S01E03.mkv").write_bytes(b"x" * 2)
+        if change != "one more":
+            (left.folder / "Silo.S01E02.mkv").unlink()
+        held = self._names(left.folder)
+
+        response = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=left.WHOLE)
+
+        assert (response.status_code, response.json()["code"]) == (409, "library.folders_changed")
+        assert self._names(left.folder) == held
+        assert client.get("/acts").json()["acts"] == []
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_a_removal_that_names_no_video_is_refused(
+        self, client: TestClient, left: _LeftFolder, method: str, suffix: str
+    ) -> None:
+        """No body, or a folder said unreadable that is not: nothing goes."""
+        address = f"/staging/media/{left.media_id}{suffix}"
+
+        assert client.request(method, address).status_code == 400
+        unread = client.request(method, address, json={"videos": None})
+
+        assert (unread.status_code, unread.json()["code"]) == (409, "library.folders_changed")
+        assert "Silo.S01E01.mkv" in self._names(left.folder)
+
+    @pytest.mark.parametrize("change", ["one more", "one less"])
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_a_video_gone_or_come_while_the_act_waited_refuses_it_at_its_turn(
+        self, client: TestClient, left: _LeftFolder, staging: Config, method: str, suffix: str, change: str
+    ) -> None:
+        """One less passed, and a quarantine compared nothing at all."""
+        batch = TestAFolderLeftAsItIsUnderAnAct()._batch(client)
+        act = client.request(method, f"/staging/media/{left.media_id}{suffix}", json=left.WHOLE).json()["act"]
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+        if change == "one more":
+            (left.folder / "Silo.S01E03.mkv").write_bytes(b"xxx")
+        else:
+            (left.folder / "Silo.S01E02.mkv").unlink()
+        held = self._names(left.folder)
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        assert self._names(left.folder) == held
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "library.folders_changed")
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_a_staged_folder_that_is_a_link_loses_nothing_of_what_it_points_to(
+        self, client: TestClient, left: _LeftFolder, tmp_path: Path, method: str, suffix: str
+    ) -> None:
+        """Neither of them goes through it, out of the staging: not even confirmed as a folder that cannot be read."""
+        library = left.folder.rename(tmp_path / "library copy")
+        left.folder.symlink_to(library, target_is_directory=True)
+        held = self._names(library)
+
+        shown = client.get(f"/staging/media/{left.media_id}/copies").json()
+        refused = client.request(method, f"/staging/media/{left.media_id}{suffix}", json={"videos": None})
+
+        assert shown["videos"] is None
+        assert left.folder.is_symlink()
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        assert self._names(library) == held
+
+    def test_an_unreadable_folder_is_not_deleted(self, client: TestClient, left: _LeftFolder) -> None:
+        """What would go cannot be listed."""
+        locked = left.folder / "Season 02"
+        locked.mkdir()
+        locked.chmod(0)
+        try:
+            shown = client.get(f"/staging/media/{left.media_id}/copies").json()
+            refused = client.request("DELETE", f"/staging/media/{left.media_id}", json={"videos": None})
+        finally:
+            locked.chmod(0o755)
+
+        assert shown["videos"] is None
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+        assert "Silo.S01E01.mkv" in self._names(left.folder)
+
+    @pytest.fixture
+    def shared(self, left: _LeftFolder) -> _LeftFolder:
+        """The folder, where a journey stopped before its filing also left the file of a torrent the owner added."""
+        left.store.tunnels.save(
+            Tunnel(
+                id=TunnelId("stopped"),
+                created_at=500,
+                updated_at=500,
+                info_hash="e" * 40,
+                release_name="Silo.S01E02",
+                staging_path=str(left.folder),
+                state=TunnelState.CLOSED,
+                closure_reason=ClosureReason.SUPERSEDED,
+                closure_winner="Silo.S01E02.REPACK",
+                closed_at=600,
+            )
+        )
+        return left
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_a_folder_holding_another_account_s_files_is_not_removed_nor_named(
+        self,
+        v1_client: Callable[..., TestClient],
+        shared: _LeftFolder,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        suffix: str,
+    ) -> None:
+        """Without the right to see others': told that the folder holds more, and no name nor size of it."""
+        client = _with_rights(v1_client, frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_REQUEST}))
+        self._asked_by_me(client, monkeypatch)
+        address = f"/staging/media/{shared.media_id}"
+
+        shown = client.get(f"{address}/copies").json()
+        refused = client.request(method, f"{address}{suffix}", json=shared.WHOLE)
+
+        assert shown == {"label": "Silo", "case": "unknown", "videos": None, "holdsOthers": True}
+        assert (refused.status_code, refused.json()["code"]) == (403, "right.missing")
+        assert refused.json()["params"] == {"rights": ["acquisition.see.others"]}
+        assert "Silo.S01E01.mkv" in self._names(shared.folder)
+        assert _acts(client) == []
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_an_account_that_no_longer_sees_the_others_is_refused_at_the_acts_turn(
+        self,
+        v1_client: Callable[..., TestClient],
+        shared: _LeftFolder,
+        staging: Config,
+        monkeypatch: pytest.MonkeyPatch,
+        method: str,
+        suffix: str,
+    ) -> None:
+        """The act was queued with the right; it is judged on the one the account has when it runs."""
+        client = _with_rights(v1_client, _CONTROL)
+        self._asked_by_me(client, monkeypatch)
+        batch = TestAFolderLeftAsItIsUnderAnAct()._batch(client)
+        act = client.request(method, f"/staging/media/{shared.media_id}{suffix}", json=shared.WHOLE).json()["act"]
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        shared.store.runs.save(batch)
+        fewer = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_REQUEST})
+        shared.store.roles.update_role(RoleId("role-own"), name=None, rights=fewer, now=2.0)
+        held = self._names(shared.folder)
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        assert self._names(shared.folder) == held
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "right.missing")
+
+    def test_an_act_taken_back_sets_no_neighbour_going_that_another_act_waits_for(
+        self, client: TestClient, left: _LeftFolder, staging: Config
+    ) -> None:
+        """The journey it names is over: the other one would file the folder before the act that waits for it."""
+        TestAFolderLeftAsItIsUnderAnAct()._batch(client)
+        client.post(f"/staging/media/{left.media_id}/continue")
+        uid = left.runs("episode-1")
+        address = f"/staging/media/{left.media_id}"
+        discard = client.post(f"{address}/discard", json=left.WHOLE).json()["act"]
+        carrier = left.store.tunnels.get(TunnelId("episode-2"))
+        assert carrier is not None
+        for request in left.store.runs.open_for_tunnel(carrier.id):
+            request.abandon(time.time())
+            left.store.runs.save(request)
+        carrier.done(1500)
+        left.store.tunnels.save(carrier)
+        delete = client.request("DELETE", address, json=left.WHOLE).json()["act"]
+        mark = kill_mark(staging.paths.data_dir, uid)
+        assert mark.exists() and delete != discard
+
+        assert client.delete(f"/acts/{discard}").status_code == 200
+        assert mark.exists()
+
+    @staticmethod
+    def _asked_by_me(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Make the signed-in account the asker of the journeys left on the folder, never of the stopped one."""
+        me = client.get("/auth/me").json()["id"]
+        build = CardReads._tunnel_card
+
+        def card(self: CardReads, tunnel: Tunnel, *args: Any, **kwargs: Any) -> Any:
+            """The card, asked for by this account unless its journey is the stopped one."""
+            asker = CardRequester(AccountId(me), "Me", RequesterVia.REQUEST)
+            one = build(self, tunnel, *args, **kwargs)
+            return one if tunnel.id == "stopped" else dataclasses.replace(one, requesters=(asker,))
+
+        monkeypatch.setattr(CardReads, "_tunnel_card", card)
 
 
 class _Tunnels:

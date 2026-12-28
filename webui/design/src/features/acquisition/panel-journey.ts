@@ -455,6 +455,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
       }]),
+      // ITS FOLDER IS NOT ITS ALONE: everything there is named, in the card's own sentence.
+      ...(own?.folderHolds === undefined ? [] : [{
+        type: "note" as const, text: translate("surfaces.card.folderHolds", { held: own.folderHolds.join(", ") }),
+      }]),
       // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
       ...(own?.releaseCost === undefined ? [] : [{
         type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),

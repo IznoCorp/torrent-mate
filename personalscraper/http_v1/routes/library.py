@@ -161,7 +161,8 @@ def delete_library_items(
             ``providerId``), before anything is read.
         AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.
         AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several
-            folders whose count the request does not name; nothing deleted.
+            folders whose count the request does not name; ``library.folders_changed`` when a medium's folders
+            no longer hold what its ``state`` names; nothing deleted.
         AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot
             be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot
             be read; nothing deleted.
@@ -172,7 +173,12 @@ def delete_library_items(
         for medium in body.media
         if medium.folders is not None
     }
-    return DeleteLibraryItemsResult.from_answers(app_services.acts.delete_library(signed_in, refs, known_folders=known))
+    seen = {
+        (medium.provider.value, medium.provider_id): medium.state for medium in body.media if medium.state is not None
+    }
+    return DeleteLibraryItemsResult.from_answers(
+        app_services.acts.delete_library(signed_in, refs, known_folders=known, seen=seen)
+    )
 
 
 @router.get(
