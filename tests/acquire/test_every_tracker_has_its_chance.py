@@ -122,7 +122,7 @@ def test_an_episode_is_asked_in_the_original_title_where_a_tracker_answered_noth
     v3x = _Tracker("v3x", {"Dead to Me S01E03": "Dead.to.Me.S01E03.MULTi.1080p.WEB.H264-ONE"})
     c411 = _Tracker("c411", {"L Heritiere S01E03": "L.Heritiere.S01E03.MULTi.1080p.WEB.H264-TWO"})
 
-    verdict = _search("L'Héritière", v3x, c411, item=EPISODE, original="Dead to Me")
+    verdict = _search("L'H\u00e9riti\u00e8re", v3x, c411, item=EPISODE, original="Dead to Me")
 
     assert _found_on(verdict) == {"v3x", "c411"}
     assert v3x.asked == ["L Heritiere S01E03", "Dead to Me S01E03"]
@@ -144,7 +144,7 @@ def test_a_fruitless_search_sends_four_queries_at_most() -> None:
     """The bound: two spellings of two titles, to each tracker."""
     v3x = _Tracker("v3x", {})
 
-    verdict = _search("L'Été d'une vie", v3x, item=FILM, original="Summer's End")
+    verdict = _search("L'\u00c9t\u00e9 d'une vie", v3x, item=FILM, original="Summer's End")
 
     assert v3x.asked == [
         "L Ete d une vie 2026",

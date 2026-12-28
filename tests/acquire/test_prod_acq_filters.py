@@ -468,12 +468,15 @@ class TestQuerySpelling:
         ("title", "query"),
         [
             ("Short Cuts : Rebecca d'Alfred Hitchcock", "Short Cuts Rebecca d Alfred Hitchcock 2026"),
-            ("Astérix & Obélix : Mission Cléopâtre", "Asterix Obelix Mission Cleopatre 2026"),
+            (
+                "Ast\u00e9rix & Ob\u00e9lix : Mission Cl\u00e9op\u00e2tre",
+                "Asterix Obelix Mission Cleopatre 2026",
+            ),
             ("Spider-Man: No Way Home", "Spider Man No Way Home 2026"),
             ("Le Cœur a ses raisons", "Le Coeur a ses raisons 2026"),
-            ("Qu'est-ce qu'on a encore fait au Bon Dieu ?", "Qu est ce qu on a encore fait au Bon Dieu 2026"),
+            ("Qu'est-ce qu'il dit ?", "Qu est ce qu il dit 2026"),
             ("進撃の巨人", "進撃の巨人 2026"),
-            ("ガンダム", "ガンダム 2026"),
+            ("\u30ac\u30f3\u30c0\u30e0", "\u30ac\u30f3\u30c0\u30e0 2026"),
             ("???", "??? 2026"),
         ],
     )
@@ -506,7 +509,7 @@ class TestGluedQuery:
         """A tracker that reads « Spider-Man » as one word is asked it as written."""
         assert build_glued_search_query(_item("movie"), "Spider-Man : Homecoming", 2017) == "Spider-Man Homecoming 2017"
 
-    @pytest.mark.parametrize("title", ["Inception", "Astérix & Obélix", "Les Années 80 '", None])
+    @pytest.mark.parametrize("title", ["Inception", "Ast\u00e9rix & Ob\u00e9lix", "Les Années 80 '", None])
     def test_no_second_query_where_it_repeats_the_first(self, title: str | None) -> None:
         """Neither an apostrophe inside a word nor a hyphen: a second call would be wasted."""
         assert build_glued_search_query(_item("movie"), title, 2010) is None

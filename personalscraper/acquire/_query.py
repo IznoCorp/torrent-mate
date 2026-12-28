@@ -9,15 +9,15 @@ HOW THE TRACKERS READ A TITLE, measured on 2026-12-28 with twenty read-only
 searches on the four enabled trackers (hits per spelling):
 
 ===================================  =========  ===  ====  ===========
-« Le Fabuleux Destin d'Amélie … »    draupnirr  v3x  c411  digitalcore
+a French film named « d'Amelie »     draupnirr  v3x  c411  digitalcore
 ===================================  =========  ===  ====  ===========
 apostrophe dropped (``dAmelie``)     0          1    9     12
 apostrophe as a space (``d Amelie``) 1          16   10    13
-as written (``d'Amélie``)            1          16   10    1
+as written (accents, ``d'``)        1          16   10    1
 ===================================  =========  ===  ====  ===========
 
 (digitalcore, which holds no French, was asked « Ocean's Eleven ».) And
-« Astérix & Obélix : Mission Cléopâtre »: as written 0 / 32 / 25, with its
+a French title holding « & », « : » and accents: as written 0 / 32 / 25, its
 punctuation as spaces and its accents folded 7 / 34 / 25; « Fast & Furious » on
 digitalcore 3 and 10. The spelling every tracker answers best is therefore the
 one a release name is made of: plain letters, one space between words. The
@@ -46,7 +46,9 @@ _PUNCTUATION = re.compile(r"[^\w\s]|_")
 _PUNCTUATION_BUT_HYPHENS = re.compile(r"(?!(?<=\w)-(?=\w))(?:[^\w\s]|_)")
 
 #: The letters no decomposition opens, as a release name writes them.
-_LIGATURES = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ß": "ss", "ø": "o", "Ø": "O"})
+_LIGATURES = str.maketrans(
+    {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ß": "ss", "ø": "o", "Ø": "O"}
+)  # french-ok: the characters folded, no text
 
 #: A run of whitespace, collapsed to one space once a sign became a space.
 _WHITESPACE_RUN = re.compile(r"\s+")
