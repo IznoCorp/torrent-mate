@@ -25,11 +25,10 @@
 // account too, since a registration is the account's (`push-device.ts`). On a granted permission it also
 // waits for the registration to be checked: it names no support from a memory not yet confirmed.
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { read } from "../../lib/query-client";
 import { useFlights } from "../../lib/acts-in-flight";
-import { PREFERENCES_KEY, preferenceAct, togglePreference, type NotificationType, type Preferences } from "./preference-toggle";
+import { preferenceAct, togglePreference, type NotificationType } from "./preference-toggle";
 import { Switch } from "../../ui/switch";
 import { actionButton, factsPanel, guidance, keyValueRow, qualityHint, section, sectionHeading, settingRow } from "../../ui/variants";
 import { chipTone } from "../../ui/fact-rows";
@@ -46,36 +45,9 @@ import {
   type DeviceSupport,
   type ServedPushConfiguration,
 } from "./push-device";
+import { usePreferences, usePushConfiguration } from "./push-queries";
 import { useAccount } from "./queries";
 import { actionRow } from "./variants";
-import type { components } from "../../contract/types";
-
-
-const PUSH_CONFIGURATION_KEY = ["/api/v1/notifications/web-config"];
-
-/**
- * The account's switches, read from the server.
- *
- * @returns The query.
- */
-function usePreferences() {
-  return useQuery({
-    queryKey: PREFERENCES_KEY,
-    queryFn: () => read<Preferences>("/api/v1/notifications/preferences"),
-  });
-}
-
-/**
- * The deployment's public Web push configuration, read from the server.
- *
- * @returns The query.
- */
-function usePushConfiguration() {
-  return useQuery({
-    queryKey: PUSH_CONFIGURATION_KEY,
-    queryFn: () => read<components["schemas"]["PushConfiguration"]>("/api/v1/notifications/web-config"),
-  });
-}
 
 /**
  * The words key of one type, under `notifications.types`.

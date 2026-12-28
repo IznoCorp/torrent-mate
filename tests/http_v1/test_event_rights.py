@@ -48,6 +48,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/staging/quarantine": ("readQuarantine",),
     "/api/v1/decisions/": ("readDecisions",),
     "/api/v1/library/items": ("readLibraryItems",),
+    "/api/v1/library/index": ("readLibraryIndex",),
     "/api/v1/library/categories": ("readLibraryCategories",),
     "/api/v1/library/incomplete": ("readLibraryIncomplete",),
     "/api/v1/library/membership": ("readLibraryMembership",),

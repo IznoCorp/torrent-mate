@@ -50,8 +50,11 @@
 // imperatively, which is what preserving identity across a scroll requires when
 // the rows are strings somebody else composed.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useLayoutEffect, useRef, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactElement } from "react";
+import { lineHeightsOf } from "./line-heights";
+import type { RowInView } from "./row-in-view";
 import { observeViewport } from "./observe-viewport";
+import { stickyHead } from "./sticky-head";
 import { useReaderPlace } from "./reader-place";
 import { useWindowGeometry } from "./window-geometry";
 
@@ -86,7 +89,16 @@ export type VirtualRowsProperties = {
   readonly part: string;
   /** Remounts the container when the surface says the draw is a new one. */
   readonly drawKey: number | string;
+  /** The rows' own question, when the list wants the heights it measured kept for a return to it. */
+  readonly question?: string;
+  /** Told the first row on screen as it moves — what a scroll index reads. */
+  readonly inView?: RowInView;
+  /** A row to take the reader to: each turn is one journey, made once. */
+  readonly jump?: RowJump | null;
 };
+
+/** One journey to one row, asked from outside the window. */
+export type RowJump = { readonly row: number; readonly turn: number };
 
 /** Builds one row's element from the markup the surface composed. */
 function elementFor(markup: string): Element | null {
@@ -140,14 +152,21 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
     { count, drawKey: properties.drawKey });
   const lineCount = Math.ceil(count / activeLanes);
 
+  // HOW FAR BELOW THE PORT'S TOP A JOURNEY STOPS. Set by a journey and cleared by a restore, which
+  // puts a row back where it was read.
+  const stopsBelow = useRef(0);
+  const journey = useRef<number | null>(null);
+  const knownHeights = () => properties.question === undefined ? null
+    : lineHeightsOf(`${properties.question}:${properties.drawKey}:${activeLanes}:${scrollElement()?.clientWidth ?? 0}`);
   const virtualizer = useVirtualizer({
     count: lineCount,
     getScrollElement: scrollElement,
-    estimateSize: () => lineHeight,
+    estimateSize: (index) => knownHeights()?.get(index) ?? lineHeight,
     // A LINE'S SIZE IS KEYED BY ITS DRAWING: a size measured in one drawing
     // (a selection row, a card) is never read back in another.
     getItemKey: (index) => `${properties.drawKey}:${index}`,
     scrollMargin,
+    scrollPaddingStart: stopsBelow.current,
     // Enough rendered beyond the viewport that a fast flick never shows a gap,
     // and few enough that the node count stays a small constant.
     overscan: 4,
@@ -188,8 +207,9 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
   // fifth.
   const offset = virtualizer.scrollOffset ?? 0;
   const firstSeen = lines.find((line) => line.end - activeGap > offset + 1);
+  const firstRow = (firstSeen ? firstSeen.index : firstLine) * activeLanes;
   place.remember({
-    item: (firstSeen ? firstSeen.index : firstLine) * activeLanes,
+    item: firstRow,
     scrolled: offset > scrollMargin + 1,
   });
 
@@ -350,12 +370,16 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
     // as one-row lines, each resized as a line, and the virtualiser moved the
     // port — and the reader's place with it — by the difference.
     if (measuredFor !== properties.drawKey) return;
+    const heights = knownHeights();
     for (let line = firstLine; line <= lastLine; line += 1) {
       let drawnHeight = 0;
+      let awaited = false;
       for (let index = line * activeLanes; index < Math.min(count, (line + 1) * activeLanes); index += 1) {
         const held = live.get(index);
         if (held) drawnHeight = Math.max(drawnHeight, held.node.getBoundingClientRect().height);
+        if (held?.node.hasAttribute("data-skeleton")) awaited = true;
       }
+      if (drawnHeight && !awaited) heights?.set(line, drawnHeight + activeGap);
       const known = virtualizer.measurementsCache[line]?.size;
       if (drawnHeight && known !== undefined && Math.abs(known - (drawnHeight + activeGap)) > 0.5) {
         virtualizer.resizeItem(line, drawnHeight + activeGap);
@@ -381,13 +405,48 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
   // machinery nobody can later justify deleting, so it is not kept.
   useLayoutEffect(() => {
     const held = place.take();
-    if (held === null) return;
+    if (held === null || journey.current !== null) return;
     if (held.item > 0 || held.scrolled) {
+      stopsBelow.current = 0;
+      virtualizer.options.scrollPaddingStart = 0;
       virtualizer.scrollToIndex(Math.floor(held.item / activeLanes), { align: "start" });
     }
   });
 
+  const { inView, jump } = properties;
+  // THE ROW THE READER WAS TAKEN TO, until they touch anything else. The rows around it are often still
+  // being read: as they land, the lines take their real heights and the pitch is measured again, and each
+  // of those moved the row away from where it was put.
+  useEffect(() => {
+    const end = (event: Event): void => {
+      if (!(event.target instanceof Element && event.target.closest('[data-part="scroll-index"]'))) journey.current = null;
+    };
+    const acts = ["pointerdown", "wheel", "keydown", "popstate"] as const;
+    acts.forEach((act) => window.addEventListener(act, end, { capture: true, passive: true }));
+    return () => acts.forEach((act) => window.removeEventListener(act, end, { capture: true }));
+  }, []);
+  useLayoutEffect(() => {
+    if (!inView) return;
+    const read = offset + stickyHead(scrollElement());
+    const first = lines.find((line) => line.end - activeGap > read + 1);
+    inView.say(first ? first.index * activeLanes : firstRow, [start, end]);
+  });
 
+  // A JOURNEY IS MADE AFTER THE DRAW, for the reason the restore is: the rows it goes to may have
+  // entered the count in this very commit, and the spacer that stands for them is written above.
+  const lastTurn = useRef(jump?.turn ?? 0);
+  useLayoutEffect(() => {
+    if (jump && jump.turn !== lastTurn.current) {
+      lastTurn.current = jump.turn;
+      journey.current = jump.row;
+      stopsBelow.current = stickyHead(scrollElement()) + activeGap;
+    } else if (journey.current === null) return;
+    virtualizer.options.scrollPaddingStart = stopsBelow.current;
+    const line = Math.floor(journey.current / activeLanes);
+    const [landing] = virtualizer.getOffsetForIndex(line, "start") ?? [];
+    if (landing === undefined || Math.abs(landing - (scrollElement()?.scrollTop ?? 0)) <= 1) return;
+    virtualizer.scrollToIndex(line, { align: "start" });
+  });
 
   // NO `key` ON THE CONTAINER, and removing it is what put the scroll position
   // back. The key existed so a new draw got a NEW node, discarding the inline

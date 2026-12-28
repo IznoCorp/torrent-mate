@@ -287,6 +287,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where each letter, or month, starts in the library listing
+         * @description The scroll index of `readLibraryItems`: the same rows in the same order, so a mark's position is a rank in its pages, and a reader is taken to a letter without the pages before it. `az` marks letters, one leading French article and the accents ignored as the order ignores them; the most recent first marks months; `missing` marks nothing (`by` null). 503 `library.unavailable` when the library index cannot be read.
+         */
+        get: operations["readLibraryIndex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/acts": {
         parameters: {
             query?: never;
@@ -2476,6 +2496,25 @@ export interface components {
              * @enum {string}
              */
             kind: "movie" | "show";
+        };
+        /** @description The landmarks of an ordered listing. */
+        LibraryIndex: {
+            /**
+             * @description what the marks are; null for an order no landmark serves
+             * @enum {string|null}
+             */
+            by: "letter" | "month" | null;
+            /** @description how many media the question matches, which the positions are ranks in; null when nothing is marked */
+            matching: number | null;
+            /** @description the marks, in the listing's own order */
+            marks: components["schemas"]["LibraryIndexMark"][];
+        };
+        /** @description Where one letter or one month starts. */
+        LibraryIndexMark: {
+            /** @description `A` to `Z`, `#` for a title no Latin letter opens (it may open and close the listing), or a month `YYYY-MM` */
+            value: string;
+            /** @description the rank of its first medium in the listing, zero based */
+            position: number;
         };
         /** @description One ENGINE LEAF category and how many media it holds (K2-G5 = A). The interface groups the leaves into its lenses and names them in its own words; the engine knows neither the grouping nor a label. */
         LibraryCategory: {
@@ -5394,6 +5433,41 @@ export interface operations {
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readLibraryIndex: {
+        parameters: {
+            query?: {
+                /** @description the engine LEAF category ids to keep, repeated (`category=movies_animation&category=tv_shows_animation`) — the interface sends its lens' leaves; absent, every category */
+                category?: string[];
+                /** @description the order: `az` alphabetical, `missing` the most incomplete first; ABSENT, the most recently added first */
+                sort?: "az" | "missing";
+                /** @description whether the sort runs the other way — present and « 1 », or absent. Declared `boolean` at first, while both ends spoke the string « 1 »: a query parameter is a string on the wire, and a contract that says otherwise describes an encoding nobody implements. */
+                reversed?: "1";
+                /** @description the search text */
+                query?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the marks of the listing the same question pages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryIndex"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             500: components["responses"]["Problem"];
             503: components["responses"]["Problem"];

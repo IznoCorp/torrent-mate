@@ -91,6 +91,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   keepLibraryFolder: "library.delete",
   reidentifyLibraryFolder: "pipeline.control",
   readLibraryItems: "library.read",
+  readLibraryIndex: "library.read",
   readLibraryCategories: "library.read",
   readLibraryRecent: "library.read",
   readLibraryIncomplete: "library.read",
