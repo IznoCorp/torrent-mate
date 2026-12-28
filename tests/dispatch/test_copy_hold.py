@@ -58,7 +58,7 @@ def _rsyncs(dest: Path) -> list[int]:
     """
     said = subprocess.run(["ps", "-axww", "-o", "pid=,stat=,command="], capture_output=True, text=True).stdout
     # ps escapes an accent, or not, with the locale: the path is looked for up to its first one.
-    written = str(dest).split("É")[0]
+    written = str(dest).split("\u00e9")[0]
     return [
         int(line.split()[0])
         for line in said.splitlines()
@@ -156,7 +156,7 @@ def _library(act: str, tmp_path: Path) -> Path:
     Returns:
         The folder.
     """
-    dest = tmp_path / "disk" / "movies" / "Les Évadés (1994)"
+    dest = tmp_path / "disk" / "movies" / "Am\u00e9lie (2001)"
     dest.parent.mkdir(parents=True)
     if act == "replace":
         _staged(dest, b"the old copy")
