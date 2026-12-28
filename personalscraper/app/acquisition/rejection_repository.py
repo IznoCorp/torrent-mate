@@ -97,28 +97,31 @@ class SuggestionRejectionRepository:
         Returns:
             The keys among ``keys`` the account rejected.
         """
-        return self.every(account_id).intersection(keys) if keys else set()
+        return {key for one in self.refusals(account_id) for key in one}.intersection(keys) if keys else set()
 
     @serialised
-    def every(self, account_id: str) -> set[SuggestionKey]:
-        """Name every title an account rejected, under each id it is known by.
+    def refusals(self, account_id: str) -> list[tuple[SuggestionKey, ...]]:
+        """Read every title an account rejected, each under every id it is known by.
 
         Args:
             account_id: The account.
 
         Returns:
-            The keys.
+            The keys of each title, the one it was rejected under first.
         """
         rows = self._conn.execute(
             "SELECT provider, provider_id, kind, also_ids FROM suggestion_rejection WHERE account_id = ?",
             (account_id,),
         ).fetchall()
-        named: set[SuggestionKey] = set()
+        named: list[tuple[SuggestionKey, ...]] = []
         for provider, provider_id, kind, also in rows:
-            named.add((str(provider), str(provider_id), str(kind)))
-            for one in str(also).split():
-                other, _, its_id = one.partition(":")
-                named.add((other, its_id, str(kind)))
+            others = (one.partition(":") for one in str(also).split())
+            named.append(
+                (
+                    (str(provider), str(provider_id), str(kind)),
+                    *((other, its_id, str(kind)) for other, _, its_id in others),
+                )
+            )
         return named
 
 
@@ -147,16 +150,16 @@ class AccountRejections:
         """
         return self._app_store.suggestion_rejections.rejected(actor.account_id, keys)
 
-    def every(self, actor: Actor) -> Collection[SuggestionKey]:
-        """Name every title the actor's own account rejected, under each id it is known by.
+    def refusals(self, actor: Actor) -> Sequence[tuple[SuggestionKey, ...]]:
+        """Read every title the actor's own account rejected, each under every id it is known by.
 
         Args:
             actor: The reader.
 
         Returns:
-            The keys.
+            The keys of each title, the one it was rejected under first.
         """
-        return self._app_store.suggestion_rejections.every(actor.account_id)
+        return self._app_store.suggestion_rejections.refusals(actor.account_id)
 
     def reject(self, actor: Actor, key: SuggestionKey, also: Collection[SuggestionKey] = ()) -> bool:
         """Record that the actor's account rejected a title.

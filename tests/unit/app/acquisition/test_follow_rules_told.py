@@ -17,7 +17,7 @@ import pytest
 
 from personalscraper.acquire.follow_rules import FollowRule
 from personalscraper.api._contracts import ApiError, CircuitOpenError
-from personalscraper.api.metadata._tmdb_catalogue import ShowFacts
+from personalscraper.api.metadata._tmdb_catalogue import FilmFacts, ShowFacts
 from personalscraper.app.acquisition import follow_rules
 from personalscraper.app.acquisition.follow_rules import MatchView, RuleChange, RuleDraft
 from personalscraper.app.acquisition.model import AcquisitionKey
@@ -26,7 +26,7 @@ from personalscraper.core.identity import MediaRef
 from tests.acquire.test_follow_rules import PosedCatalogue, film, show
 from tests.unit.app.acquisition.follow_world import ALICE, ASKER, BOB, DAVE, actor
 from tests.unit.app.acquisition.test_follow_rules import _DAY, RulesWorld, _id, _iso
-from tests.unit.app.acquisition.test_follow_rules_automatic import _facts, _films_out, _run, _shows, _waiting
+from tests.unit.app.acquisition.test_follow_rules_automatic import _facts, _films_out, _run, _shows, _titles, _waiting
 
 _STOPS = [
     ApiError(provider="tmdb", http_status=401, message="key"),
@@ -182,11 +182,11 @@ class TestWhyNot:
         world.catalogue = PosedCatalogue(film(1, released=_iso(1)))
         rule_id = world.made(auto_per_week=2)
 
-        def down(_movie_id: int) -> dict[str, str]:
+        def down(_movie_id: int) -> FilmFacts:
             """Fail this once."""
             raise ApiError(provider="tmdb", http_status=503, message="down")
 
-        world.catalogue.film_ids = down  # type: ignore[method-assign]
+        world.catalogue.film_facts = down  # type: ignore[method-assign]
         assert _run(world) == 0
         assert _title(world, rule_id, 1).auto_failure == "ids_unread"
 
@@ -226,14 +226,52 @@ class TestWhyNot:
         world.made(auto_per_week=5)
         calls: list[int] = []
 
-        def stopped(movie_id: int) -> dict[str, str]:
+        def stopped(movie_id: int) -> FilmFacts:
             """Fail as the provider does for every ask."""
             calls.append(movie_id)
             raise failure
 
-        world.catalogue.film_ids = stopped  # type: ignore[method-assign]
+        world.catalogue.film_facts = stopped  # type: ignore[method-assign]
         assert _run(world) == 0
         assert len(calls) == 1
+
+
+class TestNotOut:
+    """What the lists dated and is not out after all is not asked for by itself."""
+
+    def test_a_show_nothing_of_which_is_out_waits_and_says_so(self, world: RulesWorld) -> None:
+        """Followed ahead, it would download the day it starts, whatever the week holds; it holds nothing back."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), film(2, released=_iso(2)), facts=_facts(1))
+        world.seasons[1] = 0
+        rule_id = _shows(world, auto_per_week=1, kinds="both")
+        assert _run(world, 2) == 1
+        assert _titles(world) == ["Film 2"]
+        read = _title(world, rule_id, 1)
+        assert (read.state, read.waiting, read.auto_failure) == ("proposed", False, "not_out")
+        world.seasons[1] = 1
+        assert _run(world, 8) == 1
+        assert _titles(world) == ["Film 2", "Show 1"]
+
+    def test_a_film_whose_date_was_withdrawn_is_not_asked_for_at_the_former_one(self, world: RulesWorld) -> None:
+        """A studio's late reading leaves out a film with no date: its own record is read before it is asked for."""
+        world.catalogue = PosedCatalogue(film(1, released=_iso(3)))
+        rule_id = world.made(auto_per_week=2)
+        world.catalogue.titles = (film(1, released=None),)
+        assert _run(world, 6) == 0
+        assert world.followed() == []
+        read = _title(world, rule_id, 1)
+        assert (read.state, read.match.release_date, read.auto_failure) == ("proposed", None, None)
+        world.catalogue.titles = (film(1, released=_iso(9)),)
+        assert (_run(world, 2), _run(world)) == (0, 1)
+
+    def test_a_film_put_off_since_is_asked_for_on_its_new_date(self, world: RulesWorld) -> None:
+        """Its ids known already, its record is read all the same."""
+        world.catalogue = PosedCatalogue(film(1, released=_iso(3)))
+        world.catalogue.ids[1] = {"imdb": "tt42"}
+        world.catalogue.dates[1] = _iso(6)
+        rule_id = world.made(auto_per_week=2)
+        assert _run(world, 3) == 0
+        assert _title(world, rule_id, 1).match.release_date == _iso(6)
 
 
 class TestSharedWeek:

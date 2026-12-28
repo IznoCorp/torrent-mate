@@ -3153,6 +3153,7 @@
         "ids_unread": "Demande automatique échouée : TMDB n'a pas répondu. Nouvel essai demain.",
         "seasons_unread": "Demande automatique échouée : les saisons déjà sorties n'ont pas pu être lues. Nouvel essai demain.",
         "request_failed": "Demande automatique échouée : le suivi n'a pas pu être créé. Nouvel essai demain.",
+        "not_out": "Aucun épisode n'est encore sorti : la demande automatique partira une fois la série commencée.",
         "not_allowed": "Demande automatique arrêtée : votre compte n'a plus le droit de créer des suivis par une règle."
       },
       "request": "Demander",
@@ -4672,7 +4673,8 @@
         "requested": "{{title}} est demandé.",
         "already_requested": "{{title}} était déjà demandé.",
         "held": "{{title}} est déjà en médiathèque.",
-        "failed": "{{title}} n'a pas pu être demandé : il reste proposé."
+        "failed": "{{title}} n'a pas pu être demandé : il reste proposé.",
+        "unknown": "Le serveur n'a pas confirmé : on ne sait pas si {{title}} a été demandé. La règle est relue."
       },
       "all": {
         "done_one": "{{count}} titre demandé.",
@@ -4681,6 +4683,8 @@
         "already_other": "{{count}} titres étaient déjà demandés.",
         "held_one": "{{count}} titre est déjà en médiathèque.",
         "held_other": "{{count}} titres sont déjà en médiathèque.",
+        "unknown_one": "Pour {{count}} titre, le serveur n'a pas confirmé : on ne sait pas s'il a été demandé. La règle est relue.",
+        "unknown_other": "Pour {{count}} titres, le serveur n'a pas confirmé : on ne sait pas s'ils ont été demandés. La règle est relue.",
         "left_one": "{{count}} titre n'a pas pu l'être et reste proposé.",
         "left_other": "{{count}} titres n'ont pas pu l'être et restent proposés."
       },
@@ -4694,6 +4698,7 @@
       "refusedOne": "{{title}} est refusé.",
       "proposedAgain": "{{title}} est proposé à nouveau.",
       "changed": "Règle {{label}} modifiée.",
+      "changeUnknown": "Le serveur n'a pas confirmé : on ne sait pas si la règle {{label}} a changé. Elle est relue : vérifiez ses réglages.",
       "paused": "Règle {{label}} en pause.",
       "resumed": "Règle {{label}} reprise.",
       "created": "Règle {{label}} créée.",

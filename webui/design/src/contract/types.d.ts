@@ -5063,10 +5063,10 @@ export interface components {
             /** @description the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise */
             seasonsBeyond: number | null;
             /**
-             * @description why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed
+             * @description why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_out`, no episode of the show is out yet; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed
              * @enum {string|null}
              */
-            autoFailure: "no_tvdb_id" | "ids_unread" | "seasons_unread" | "request_failed" | "not_allowed" | null;
+            autoFailure: "no_tvdb_id" | "ids_unread" | "seasons_unread" | "request_failed" | "not_out" | "not_allowed" | null;
             /** @description about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed */
             estimatedBytes: number | null;
         };

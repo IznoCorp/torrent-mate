@@ -3153,6 +3153,7 @@
         "ids_unread": "Automatic request failed: TMDB did not answer. Trying again tomorrow.",
         "seasons_unread": "Automatic request failed: the seasons already out could not be read. Trying again tomorrow.",
         "request_failed": "Automatic request failed: the follow could not be created. Trying again tomorrow.",
+        "not_out": "No episode is out yet: the automatic request will go once the show has started.",
         "not_allowed": "Automatic requests stopped: your account may no longer create follows through a rule."
       },
       "request": "Request",
@@ -4672,7 +4673,8 @@
         "requested": "{{title}} is requested.",
         "already_requested": "{{title}} was already requested.",
         "held": "{{title}} is already in the library.",
-        "failed": "{{title}} could not be requested: it stays proposed."
+        "failed": "{{title}} could not be requested: it stays proposed.",
+        "unknown": "The server did not confirm: it is not known whether {{title}} was requested. The rule is being read again."
       },
       "all": {
         "done_one": "{{count}} title requested.",
@@ -4681,6 +4683,8 @@
         "already_other": "{{count}} titles were already requested.",
         "held_one": "{{count}} title is already in the library.",
         "held_other": "{{count}} titles are already in the library.",
+        "unknown_one": "For {{count}} title, the server did not confirm: it is not known whether it was requested. The rule is being read again.",
+        "unknown_other": "For {{count}} titles, the server did not confirm: it is not known whether they were requested. The rule is being read again.",
         "left_one": "{{count}} title could not be and stays proposed.",
         "left_other": "{{count}} titles could not be and stay proposed."
       },
@@ -4694,6 +4698,7 @@
       "refusedOne": "{{title}} is refused.",
       "proposedAgain": "{{title}} is proposed again.",
       "changed": "Rule {{label}} changed.",
+      "changeUnknown": "The server did not confirm: it is not known whether the rule {{label}} changed. It is being read again: check its settings.",
       "paused": "Rule {{label}} paused.",
       "resumed": "Rule {{label}} resumed.",
       "created": "Rule {{label}} created.",

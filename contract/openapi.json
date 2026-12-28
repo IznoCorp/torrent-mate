@@ -19195,10 +19195,11 @@
               "ids_unread",
               "seasons_unread",
               "request_failed",
+              "not_out",
               "not_allowed",
               null
             ],
-            "description": "why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed"
+            "description": "why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_out`, no episode of the show is out yet; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed"
           },
           "estimatedBytes": {
             "type": [

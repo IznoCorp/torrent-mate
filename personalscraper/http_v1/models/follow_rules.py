@@ -35,11 +35,11 @@ _Failure = Annotated[
 
 #: ``RuleMatch.autoFailure``, likewise.
 _AutoFailure = Annotated[
-    Literal["no_tvdb_id", "ids_unread", "seasons_unread", "request_failed", "not_allowed"] | None,
+    Literal["no_tvdb_id", "ids_unread", "seasons_unread", "request_failed", "not_out", "not_allowed"] | None,
     WithJsonSchema(
         {
             "type": ["string", "null"],
-            "enum": ["no_tvdb_id", "ids_unread", "seasons_unread", "request_failed", "not_allowed", None],
+            "enum": ["no_tvdb_id", "ids_unread", "seasons_unread", "request_failed", "not_out", "not_allowed", None],
         }
     ),
 ]

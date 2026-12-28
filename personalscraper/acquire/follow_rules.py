@@ -29,7 +29,13 @@ import requests
 
 from personalscraper.acquire.domain import FollowKind
 from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
-from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitle, CatalogueTitles, NamedSubject, ShowFacts
+from personalscraper.api.metadata._tmdb_catalogue import (
+    CatalogueTitle,
+    CatalogueTitles,
+    FilmFacts,
+    NamedSubject,
+    ShowFacts,
+)
 from personalscraper.core.identity import MediaRef
 from personalscraper.logger import get_logger
 
@@ -124,8 +130,8 @@ class Catalogue(Protocol):
         """Read a show's other ids and its number of episodes."""
         ...
 
-    def film_ids(self, movie_id: int) -> dict[str, str]:
-        """Read a film's other ids."""
+    def film_facts(self, movie_id: int) -> FilmFacts:
+        """Read a film's other ids and its release date."""
         ...
 
     def find_studios(self, name: str) -> list[NamedSubject]:

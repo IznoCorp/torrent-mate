@@ -19,7 +19,7 @@ from personalscraper.api.metadata._tmdb_parsers import POSTER_SIZE, _build_image
 if TYPE_CHECKING:
     from personalscraper.api.transport._http import HttpTransport
 
-__all__ = ["CatalogueTitle", "CatalogueTitles", "NamedSubject", "ShowFacts", "TmdbCatalogueReads"]
+__all__ = ["CatalogueTitle", "CatalogueTitles", "FilmFacts", "NamedSubject", "ShowFacts", "TmdbCatalogueReads"]
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,19 @@ class NamedSubject:
     name: str
     detail: str = ""
     image: str | None = None
+
+
+@dataclass(frozen=True)
+class FilmFacts:
+    """What a film's own record says as it stands: a list read before may hold a date withdrawn since.
+
+    Attributes:
+        external_ids: ``"tvdb"`` / ``"imdb"`` → the id as text, for those TMDB knows.
+        release_date: Its release date, ISO ``YYYY-MM-DD``; ``None`` when TMDB gives none.
+    """
+
+    external_ids: dict[str, str] = field(default_factory=dict)
+    release_date: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,19 +327,24 @@ class TmdbCatalogueReads:
         )
         return CatalogueTitles(titles, len(titles))
 
-    def film_ids(self, movie_id: int) -> dict[str, str]:
-        """Read a film's ids at the other providers, in one call.
+    def film_facts(self, movie_id: int) -> FilmFacts:
+        """Read a film's ids at the other providers and its release date, in one call.
 
         Args:
             movie_id: The film's TMDB id.
 
         Returns:
-            ``"imdb"`` / ``"tvdb"`` → the id as text, for those TMDB knows.
+            The facts.
 
         Raises:
             ApiError: The call failed.
         """
-        return parse_external_ids(self._object(f"/movie/{movie_id}/external_ids"))
+        raw = self._object(f"/movie/{movie_id}", {"append_to_response": "external_ids"})
+        appended = raw.get("external_ids")
+        return FilmFacts(
+            external_ids=parse_external_ids(appended) if isinstance(appended, dict) else {},
+            release_date=_text(raw.get("release_date")) or None,
+        )
 
     def show_facts(self, tv_id: int) -> ShowFacts:
         """Read a show's other ids and its number of episodes, in one call.

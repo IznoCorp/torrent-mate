@@ -14,7 +14,13 @@ from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.follow_rules import FollowRule, RuleMatch, RuleRequest, find_matches
 from personalscraper.acquire.store import _MIGRATIONS_DIR, ConcreteAcquireStore, build_acquire_store
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitle, CatalogueTitles, NamedSubject, ShowFacts
+from personalscraper.api.metadata._tmdb_catalogue import (
+    CatalogueTitle,
+    CatalogueTitles,
+    FilmFacts,
+    NamedSubject,
+    ShowFacts,
+)
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.sqlite import apply_migrations
@@ -30,6 +36,7 @@ class PosedCatalogue:
         titles: What every criterion finds.
         facts: Each show's record; a show absent from it fails.
         ids: Each film's other ids.
+        dates: Each film's release date on its own record, when it is no longer the one the lists gave.
         calls: What was asked, in order.
     """
 
@@ -43,6 +50,7 @@ class PosedCatalogue:
         self.titles = titles
         self.facts = facts or {}
         self.ids: dict[int, dict[str, str]] = {}
+        self.dates: dict[int, str | None] = {}
         self.calls: list[tuple[object, ...]] = []
 
     def _of(self, media_type: MediaType) -> CatalogueTitles:
@@ -96,10 +104,11 @@ class PosedCatalogue:
             raise ApiError(provider="tmdb", http_status=500, message="down")
         return self.facts[tv_id]
 
-    def film_ids(self, movie_id: int) -> dict[str, str]:
-        """Answer a film's other ids."""
+    def film_facts(self, movie_id: int) -> FilmFacts:
+        """Answer a film's record: its other ids, and the date the lists give unless the test poses another."""
         self.calls.append(("film", movie_id))
-        return self.ids.get(movie_id, {})
+        listed = next((one.release_date for one in self.titles if one.tmdb_id == movie_id), None)
+        return FilmFacts(self.ids.get(movie_id, {}), self.dates.get(movie_id, listed))
 
     def find_studios(self, name: str) -> list[NamedSubject]:
         """Answer one studio."""

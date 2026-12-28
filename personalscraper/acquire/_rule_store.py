@@ -28,16 +28,19 @@ _REQUEST = "rule_id, kind, tmdb_id, automatic, requested_at, places"
 #: How far ahead of now a rule's last try may be read as another run's; further, the clock was set back since.
 _CLOCK_SLACK_S = 3600
 
-#: The week's places taken: what each title took when it was asked for, or, when they are more, the seasons of a show
-#: that started since. A season dated ahead of now was dated under a clock set back since: it counts with its request.
+#: The week's places taken: what each title took when it was asked for, and one for each season of a show that started
+#: since then. A season starts the day its first episode airs, a date no search resets: the queue's own is set back to
+#: now by a copy rejected or a search taken up again. It counts once something of it is asked for.
 _USED_SQL = """
 SELECT COALESCE(SUM(CASE q.kind
     WHEN 'movie' THEN q.requested_at > :since
-    ELSE MAX(q.places * (q.requested_at > :since), (
+    ELSE q.places * (q.requested_at > :since) + (
         SELECT COUNT(*) FROM (
-            SELECT IIF(MIN(w.enqueued_at) > :now, q.requested_at, MIN(w.enqueued_at)) AS started FROM wanted w
-            WHERE w.followed_id = q.followed_id AND w.season IS NOT NULL GROUP BY w.season
-        ) WHERE started > :since AND started >= q.requested_at))
+            SELECT CAST(strftime('%s', MIN(a.air_date), 'utc') AS INTEGER) AS started FROM aired_episode a
+            WHERE a.followed_id = q.followed_id AND EXISTS (
+                SELECT 1 FROM wanted w WHERE w.followed_id = a.followed_id AND w.season = a.season)
+            GROUP BY a.season
+        ) WHERE started > :since AND started > q.requested_at AND started <= :now)
     END), 0)
 FROM follow_rule_request q JOIN follow_rule r ON r.id = q.rule_id
 WHERE r.account_id = :account AND q.automatic = 1
@@ -397,8 +400,8 @@ class _RuleSubStore:
             found.setdefault(int(row[0]), []).append(RuleMatch(*tuple(row)[1:]))
         return found
 
-    def set_ids(self, rule_id: int, match: RuleMatch) -> None:
-        """Keep the ids and the numbers of episodes and seasons read of a match since it was found.
+    def set_facts(self, rule_id: int, match: RuleMatch) -> None:
+        """Keep the ids, the date and the numbers of episodes and seasons read of a match since it was found.
 
         Args:
             rule_id: The rule.
@@ -406,9 +409,17 @@ class _RuleSubStore:
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                "UPDATE follow_rule_match SET tvdb_id = ?, imdb_id = ?, episodes = ?, seasons = ?"
+                "UPDATE follow_rule_match SET tvdb_id = ?, imdb_id = ?, release_date = ?, episodes = ?, seasons = ?"
                 " WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
-                (match.tvdb_id, match.imdb_id, match.episodes, match.seasons, rule_id, match.kind, match.tmdb_id),
+                (
+                    match.tvdb_id,
+                    match.imdb_id,
+                    match.release_date,
+                    match.episodes,
+                    match.seasons,
+                    rule_id,
+                    *match.key,
+                ),
             )
 
     def mark_failed(self, rule_id: int, key: tuple[FollowKind, int], failure: AskFailure, *, at: int) -> None:

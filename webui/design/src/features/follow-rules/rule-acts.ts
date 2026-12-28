@@ -71,6 +71,33 @@ function move(ruleId: number, ids: readonly string[], state: State): void {
   });
 }
 
+/** The first status by which a server says IT failed, maybe after it wrote. */
+const SERVER_ERROR = 500;
+
+/**
+ * Whether the server answered that it wrote nothing.
+ *
+ * @param failure What `send()` threw.
+ * @returns True for its refusal; false when no answer came or it broke down: what it did is not known.
+ */
+function isRefusal(failure: unknown): boolean {
+  const status = (failure as { status?: unknown } | null | undefined)?.status;
+  return typeof status === "number" && status < SERVER_ERROR;
+}
+
+/**
+ * Forgets a rule whose last write is not known to have been done, and reads it again.
+ *
+ * NOTHING OF IT IS DRAWN UNTIL IT IS READ: the rule as it was would show « Demander automatiquement » off while it is
+ * on. A read that fails too leaves the screen saying so, with its retry.
+ *
+ * @param ruleId The rule.
+ */
+async function forget(ruleId: number): Promise<void> {
+  await Promise.all([ruleMatchesQuery(ruleId).queryKey, followRulesQuery.queryKey].map(
+    (queryKey) => sharedQueryClient?.resetQueries({ queryKey, exact: true })));
+}
+
 /** Reads again what an answer to a proposal changed: the rules, the follows, the queue and the suggestions. */
 function readAgain(): Promise<unknown> | undefined {
   return sharedQueryClient?.invalidateQueries({
@@ -108,7 +135,9 @@ async function requestOne(ruleId: number, matchId: string): Promise<void> {
     const [outcome] = await ask(ruleId, [matchId]);
     toast?.show({ message: say(`one.${outcome?.result ?? "failed"}`, { title }) });
   } catch (failure) {
-    toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    const known = isRefusal(failure);
+    toast?.show({ message: known ? neverHeldWords(failure, "verbs.rules.refused") : say("one.unknown", { title }) });
+    if (!known) await forget(ruleId);
   }
   void readAgain();
 }
@@ -117,7 +146,8 @@ async function requestOne(ruleId: number, matchId: string): Promise<void> {
  * Asks for every proposal of a rule, a few at a time, and says how many were asked for.
  *
  * A CALL THAT FAILS ENDS IT: what was asked for before it stays asked for, and the sentence counts both. WHAT WAS NOT
- * ASKED FOR IS NOT COUNTED SO: a title the library holds by now, or asked for elsewhere meanwhile, is told apart.
+ * ASKED FOR IS NOT COUNTED SO: a title the library holds by now, or asked for elsewhere meanwhile, is told apart; and
+ * the titles of a call whose answer was lost are said not known, then read again.
  *
  * @param ruleId The rule.
  * @param matchIds The proposals, as they were counted in the question.
@@ -126,27 +156,33 @@ export async function requestAll(ruleId: number, matchIds: readonly string[]): P
   if (requestingOf(ruleId) !== undefined || matchIds.length === 0) return;
   const came = { requested: 0, already_requested: 0, held: 0, failed: 0 };
   let reason: string | null = null;
+  let sent = 0;
+  let unknown = 0;
   sayRequesting(ruleId, { done: 0, total: matchIds.length });
   try {
     for (let from = 0; from < matchIds.length; from += REQUESTS_PER_CALL) {
+      sent = Math.min(REQUESTS_PER_CALL, matchIds.length - from);
       const outcomes = await ask(ruleId, matchIds.slice(from, from + REQUESTS_PER_CALL));
       for (const { result } of outcomes) came[result] += 1;
       sayRequesting(ruleId, { done: Math.min(from + REQUESTS_PER_CALL, matchIds.length), total: matchIds.length });
     }
   } catch (failure) {
-    reason = neverHeldWords(failure, "verbs.rules.refused");
+    if (isRefusal(failure)) reason = neverHeldWords(failure, "verbs.rules.refused");
+    else unknown = sent;
   } finally {
     sayRequesting(ruleId, undefined);
   }
-  const left = matchIds.length - came.requested - came.already_requested - came.held;
+  const left = matchIds.length - came.requested - came.already_requested - came.held - unknown;
   const words = [
     came.requested === 0 ? null : say("all.done", { count: came.requested }),
     came.already_requested === 0 ? null : say("all.already", { count: came.already_requested }),
     came.held === 0 ? null : say("all.held", { count: came.held }),
+    unknown === 0 ? null : say("all.unknown", { count: unknown }),
     left === 0 ? null : say("all.left", { count: left }),
     reason,
   ];
   toast?.show({ message: words.filter((one) => one !== null).join(" ") });
+  if (unknown > 0) await forget(ruleId);
   void readAgain();
 }
 
@@ -202,7 +238,7 @@ async function answer(ruleId: number, matchId: string, refused: boolean): Promis
 }
 
 /**
- * Changes a rule: drawn at the gesture, put back when the server refuses. ONE AT A TIME: a second is not sent while the
+ * Changes a rule: drawn at the gesture, put back when the server refuses, read again when its answer was lost. ONE AT A TIME: a second is not sent while the
  * first is being written.
  *
  * @param rule The rule as it stands.
@@ -227,8 +263,13 @@ export async function changeRule(
     // WHAT IT COVERS MOVED: its titles are read again before its controls are given back.
     await sharedQueryClient?.invalidateQueries({ queryKey: ruleMatchesQuery(rule.id).queryKey });
   } catch (failure) {
-    draw(rule);
-    toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    if (isRefusal(failure)) {
+      draw(rule);
+      toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    } else {
+      toast?.show({ message: say("changeUnknown", { label: rule.label }) });
+      await forget(rule.id);
+    }
   } finally {
     saySaving(rule.id, false);
   }

@@ -24,7 +24,7 @@ from personalscraper.api.metadata._tmdb_catalogue import CatalogueTitle, Catalog
 from personalscraper.app.acquisition.follow_rules import RuleChange, RuleDraft
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.rejection_repository import AccountRejections
-from personalscraper.app.errors import AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.core.identity import MediaRef
 from tests.acquire.test_follow_rules import PosedCatalogue, film, show
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, actor
@@ -226,11 +226,25 @@ class TestTheWeek:
         world.clock += 60 * _DAY
         assert _used(world, rule_id) == 0
         (followed_id,) = _follow_ids(world)
+        world.aired(followed_id, [(1, 1, _iso(2)), *((2, number, _iso(62)) for number in (1, 2, 3))])
+        assert _used(world, rule_id) == 0  # none of it is asked for yet
         for number in (1, 2, 3):
             world.episode(followed_id, 2, number, "pending")
-        with closing(sqlite3.connect(world.acquire_db)) as conn, conn:
-            conn.execute("UPDATE wanted SET enqueued_at = ?", (int(world.clock),))
         assert _used(world, rule_id) == 1
+
+    def test_a_season_searched_again_takes_no_place_again(self, world: RulesWorld) -> None:
+        """A copy rejected, or a search taken up again, dates its row anew: the season started long before."""
+        world.catalogue = PosedCatalogue(show(1, released=_iso(1)), facts=_facts(1))
+        rule_id = _shows(world, auto_per_week=2)
+        assert _run(world) == 1
+        (followed_id,) = _follow_ids(world)
+        world.aired(followed_id, [(1, 1, _iso(1)), (2, 1, _iso(20))])
+        again = world.episode(followed_id, 1, 1, "grabbed")
+        left = world.episode(followed_id, 2, 1, "abandoned")
+        world.clock += 40 * _DAY
+        assert world.store.wanted.requeue_for_reswitch(again, f"{again:040x}", int(world.clock))
+        assert world.store.wanted.resurrect(left, int(world.clock))
+        assert _used(world, rule_id) == 0
 
     def test_a_show_counts_the_seasons_out_before_it_is_asked_for(self, world: RulesWorld) -> None:
         """Two of two leave no place for the film out after it; both places are freed together."""
@@ -313,11 +327,12 @@ class TestTheWeek:
         (followed_id,) = _follow_ids(world)
         for season in (1, 2):
             world.episode(followed_id, season, 1, "pending")
-        _enqueued(world, int(world.clock) + 60)
+        world.aired(followed_id, [(1, 1, _iso(-400)), (2, 1, _iso(1))])
         world.clock += 120
         assert _used(world, rule_id) == 2
+        world.next_day()
         world.episode(followed_id, 3, 1, "pending")
-        _enqueued(world, int(world.clock), season=3)
+        world.aired(followed_id, [(1, 1, _iso(-400)), (2, 1, _iso(1)), (3, 1, _iso(2))])
         assert _used(world, rule_id) == 3
         assert _run(world, 4) == 0
         assert _waiting(world, rule_id) == [5, 6]
@@ -336,16 +351,19 @@ class TestTheWeek:
         assert _run(world) == 2
 
     def test_a_season_started_under_a_clock_set_forward_holds_no_place_until_then(self, world: RulesWorld) -> None:
-        """It counts with the request of its show, which leaves the week seven days after."""
+        """Asked for under it, it takes its place the day it comes out."""
         world.catalogue = PosedCatalogue(show(1, released=_iso(1)), facts=_facts(1))
         rule_id = _shows(world, auto_per_week=2)
         assert _run(world) == 1
         (followed_id,) = _follow_ids(world)
-        world.episode(followed_id, 1, 1, "pending")
-        _enqueued(world, int(world.clock) + 300 * _DAY)
+        for season in (1, 2):
+            world.episode(followed_id, season, 1, "pending")
+        world.aired(followed_id, [(1, 1, _iso(1)), (2, 1, _iso(300))])
         assert _used(world, rule_id) == 1
         world.clock += 8 * _DAY
         assert _used(world, rule_id) == 0
+        world.clock += 291 * _DAY
+        assert _used(world, rule_id) == 1
 
     def test_titles_that_always_fail_block_none_of_the_newer(self, world: RulesWorld) -> None:
         """Forty that cannot be told held or not are tried in one run; the next begins with the others."""
@@ -472,6 +490,37 @@ class TestEveryId:
         world.rules.undo_refusal(actor(ALICE), rule_id, "movie:tmdb:1")
         world.rules.undo_refusal(actor(ALICE), rule_id, "movie:tmdb:2")
         assert world.states(rule_id) == {1: "proposed", 2: "proposed"}
+
+    def test_a_namesake_of_a_refused_show_is_not_refused(self, world: RulesWorld) -> None:
+        """An id that differs settles it: the slug without a year is the British show's, refused under its number."""
+        world.catalogue = PosedCatalogue(show(1, "Shameless"), show(2, "Shameless"), facts=_facts(1, 2))
+        store = AccountRejections(world.app_store)
+        store.reject(actor(ALICE), ("trakt", "shameless", "show"), (("tmdb", "1", "show"),))
+        rule_id = _shows(world, auto_per_week=2)
+        assert world.states(rule_id) == {1: "refused", 2: "proposed"}
+        world.rules.refuse(actor(ALICE), rule_id, "show:tmdb:2")
+        world.rules.undo_refusal(actor(ALICE), rule_id, "show:tmdb:2")
+        assert world.states(rule_id) == {1: "refused", 2: "proposed"}
+        with pytest.raises(AppNotFound):
+            world.rules.undo_refusal(actor(ALICE), rule_id, "show:tmdb:2")
+
+    def test_a_namesake_of_a_refused_show_is_asked_for(self, world: RulesWorld) -> None:
+        """The refusal is read again in the transaction of the follow: it is still the other's."""
+        world.catalogue = PosedCatalogue(show(2, "Shameless", released=_iso(1)), facts=_facts(2))
+        AccountRejections(world.app_store).reject(
+            actor(ALICE), ("trakt", "shameless", "show"), (("tvdb", "100", "show"),)
+        )
+        _shows(world, auto_per_week=2)
+        assert _run(world) == 1
+
+    def test_a_show_refused_by_its_slug_alone_is_refused(self, world: RulesWorld) -> None:
+        """No id is known of the refusal: the slug is all there is."""
+        world.catalogue = PosedCatalogue(show(1, "Shameless"), facts=_facts(1))
+        AccountRejections(world.app_store).reject(actor(ALICE), ("trakt", "shameless", "show"))
+        rule_id = _shows(world, auto_per_week=2)
+        assert world.states(rule_id) == {1: "refused"}
+        world.rules.undo_refusal(actor(ALICE), rule_id, "show:tmdb:1")
+        assert world.states(rule_id) == {1: "proposed"}
 
     def test_a_library_that_cannot_be_read_asks_for_nothing(self, world: RulesWorld) -> None:
         """What is held is unknown, and said so."""
@@ -688,12 +737,6 @@ def _shows(world: RulesWorld, *, auto_per_week: int, kinds: RuleKinds = "show") 
     """State a studio's rule of Alice's that asks for shows by itself."""
     draft = RuleDraft("studio", "1", kinds=kinds, auto_per_week=auto_per_week)
     return _id(world.rules.create(actor(ALICE), draft))
-
-
-def _enqueued(world: RulesWorld, at: int, *, season: int | None = None) -> None:
-    """Date the episodes awaited, of one season or of all."""
-    with closing(sqlite3.connect(world.acquire_db)) as conn, conn:
-        conn.execute("UPDATE wanted SET enqueued_at = ? WHERE season = COALESCE(?, season)", (at, season))
 
 
 def _used(world: RulesWorld, rule_id: int) -> int:

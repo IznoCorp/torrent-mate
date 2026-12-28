@@ -143,14 +143,14 @@ class RejectionFilter(Protocol):
 class RejectionStore(RejectionFilter, Protocol):
     """The rejections, read and written for the actor's own account."""
 
-    def every(self, actor: Actor) -> Collection[SuggestionKey]:
-        """Name every title the actor's own account rejected, under each id it is known by.
+    def refusals(self, actor: Actor) -> Sequence[tuple[SuggestionKey, ...]]:
+        """Read every title the actor's own account rejected, each under every id it is known by.
 
         Args:
             actor: The reader.
 
         Returns:
-            The keys.
+            The keys of each title, the one it was rejected under first.
         """
         ...
 

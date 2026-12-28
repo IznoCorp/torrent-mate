@@ -116,8 +116,9 @@ type MatchState = Literal["proposed", "requested", "refused", "held"]
 #: What asking for one proposal came to.
 type RequestResult = Literal["requested", "already_requested", "held", "failed"]
 
-#: Why a rule allowed to ask for a title by itself did not: what failed, or its account may no longer have it ask.
-type AutoFailure = Literal[AskFailure, "not_allowed"]
+#: Why a rule allowed to ask for a title by itself did not: what failed, nothing of the show is out after all, or its
+#: account may no longer have it ask.
+type AutoFailure = Literal[AskFailure, "not_out", "not_allowed"]
 
 #: The most rules an account has at once: each is read from the provider every day.
 MAX_RULES: Final[int] = 30
@@ -142,6 +143,9 @@ _MAX_TRIES: Final[int] = 40
 #: How long, and how many, answers of the provider are kept for the preview, the creation and the edits.
 _CACHE_TTL_S: Final[int] = 600
 _CACHE_ENTRIES: Final[int] = 32
+
+#: The providers whose ids number one title, the surest first: one known on both sides says whether two are the same.
+_NUMBERED_BY: Final = ("tmdb", "tvdb", "imdb")
 
 _IMDB_ID = re.compile(r"tt\d{5,12}")
 _NUMBER = re.compile(r"[1-9]\d{0,11}")
@@ -426,7 +430,7 @@ class _Standing:
     """What places any number of titles for one account, each store read once.
 
     Attributes:
-        refused: Every title the account refused, under each id it is known by.
+        refused: Every title the account refused.
         asked: The titles its rules asked for, and whether a rule did so by itself.
         follows: The follows holding an id: ``(kind, provider, id)`` → their rows.
         library: What the library holds.
@@ -434,7 +438,7 @@ class _Standing:
         reads: Whether the account reads a follow, by its row.
     """
 
-    refused: Collection[SuggestionKey]
+    refused: _Refusals
     asked: dict[tuple[FollowKind, int], bool]
     follows: dict[tuple[str, str, str], list[FollowedSeries]]
     library: LiveTitles
@@ -1017,7 +1021,8 @@ class FollowRules:
 
         Returns:
             Those that never failed first, then the ones that failed the longest ago; among them the oldest release
-            first, a show with no id of the library's last, since it is asked for only once the provider gives one.
+            first, a show with no id of the library's or none of whose seasons was out last, since it is asked for only
+            once the provider gives one.
         """
         today = self._today()
         asking = [
@@ -1033,7 +1038,7 @@ class FollowRules:
             asking,
             key=lambda one: (
                 one[1].match.failed_at or 0,
-                one[1].match.kind == "show" and one[1].match.tvdb_id is None,
+                one[1].match.kind == "show" and (one[1].match.tvdb_id is None or one[1].match.seasons == 0),
                 one[1].match.release_date or "",
             ),
         )
@@ -1063,7 +1068,7 @@ class FollowRules:
                 held = max(held, week)
                 continue
             tried += 1
-            known, failure, stop = self._ready(actor, rule.id, view.match, now)
+            known, failure, stop = self._ready(actor, rule, view.match, now)
             if known is not None and known.match.places > week:
                 log.info("app.follow_rules.auto_beyond_week", rule_id=rule.id, match=view.match_id)
             elif known is not None and known.match.places > week - used:
@@ -1097,13 +1102,13 @@ class FollowRules:
                 store.rules.mark_failed(rule_id, key, failure, at=now)
 
     def _ready(
-        self, actor: Actor, rule_id: int, match: RuleMatch, now: int
+        self, actor: Actor, rule: FollowRule, match: RuleMatch, now: int
     ) -> tuple[MatchView | None, AskFailure | None, bool]:
         """Read what a title lacks to be asked for, a defect of ours kept from the titles after it.
 
         Args:
             actor: The rule's account.
-            rule_id: The rule.
+            rule: The rule.
             match: The title.
             now: Epoch seconds.
 
@@ -1112,29 +1117,30 @@ class FollowRules:
             stops every ask, the ones after it too.
         """
         try:
-            read = self._identified(actor, rule_id, match, now)
+            read = self._identified(actor, rule, match, now)
         except (*TRANSPORT_FAILURES, AppUnavailable) as exc:
-            log.warning("app.follow_rules.ids_unread", rule_id=rule_id, tmdb_id=match.tmdb_id, error=str(exc))
+            log.warning("app.follow_rules.ids_unread", rule_id=rule.id, tmdb_id=match.tmdb_id, error=str(exc))
             return None, "ids_unread", _stops_every_ask(exc)
         except Exception:
-            log.exception("app.follow_rules.auto_failed", rule_id=rule_id, tmdb_id=match.tmdb_id)
+            log.exception("app.follow_rules.auto_failed", rule_id=rule.id, tmdb_id=match.tmdb_id)
             return None, "request_failed", False
         return (None, read, False) if isinstance(read, str) else (read, None, False)
 
-    def _identified(self, actor: Actor, rule_id: int, match: RuleMatch, now: int) -> MatchView | AskFailure | None:
+    def _identified(self, actor: Actor, rule: FollowRule, match: RuleMatch, now: int) -> MatchView | AskFailure | None:
         """Read the ids a title lacks, then place it again: held, asked for or refused under one of them, or not.
 
-        The seasons of a show still proposed are read too, each time: one may have started since.
+        What is out is read too, each time: a film's date may have been withdrawn or put off, which a studio's late
+        reading leaves unsaid, and a season of a show may have started since.
 
         Args:
             actor: The rule's account.
-            rule_id: The rule.
+            rule: The rule.
             match: The title.
             now: Epoch seconds.
 
         Returns:
-            The title, still proposed; ``None`` when it is not, or when the library cannot be read; or why what is
-            held cannot be told: the provider knows no TVDB id for a show, or its seasons could not be read.
+            The title, still proposed and out; ``None`` when it is not, or when the library cannot be read; or why
+            what is held cannot be told: the provider knows no TVDB id for a show, or its seasons could not be read.
 
         Raises:
             ApiError: The provider did not give the ids.
@@ -1142,35 +1148,61 @@ class FollowRules:
             requests.RequestException: It could not be reached.
             AppUnavailable: Its client is not built.
         """
-        known = match
-        if match.kind == "movie" and match.imdb_id is None:
-            ids = self._client().film_ids(match.tmdb_id)
-            tvdb = ids.get("tvdb", "")
-            known = replace(match, imdb_id=ids.get("imdb"), tvdb_id=int(tvdb) if tvdb.isdecimal() else None)
-        elif match.kind == "show" and match.tvdb_id is None:
-            facts = self._client().show_facts(match.tmdb_id)
-            tvdb = facts.external_ids.get("tvdb", "")
-            known = replace(
-                match,
-                tvdb_id=int(tvdb) if tvdb.isdecimal() else None,
-                imdb_id=facts.external_ids.get("imdb") or match.imdb_id,
-                episodes=facts.episodes or match.episodes,
-            )
+        assert rule.id is not None  # read from the store
+        known = self._read_now(match)
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             if known != match:
-                store.rules.set_ids(rule_id, known)
+                store.rules.set_facts(rule.id, known)
             standing = self._standing(actor, store, ownership)
             (view,) = self._states(standing, [known])
             if view.state == "held":
-                store.rules.mark_held(rule_id, [known.key], at=now)
+                store.rules.mark_held(rule.id, [known.key], at=now)
         if view.state != "proposed" or standing.library.unknown is not None:
             return None
+        if not _asks_by_itself(rule, known, self._today()):
+            log.info("app.follow_rules.auto_date_moved", rule_id=rule.id, tmdb_id=known.tmdb_id, on=known.release_date)
+            return None
         if known.kind == "show" and known.tvdb_id is None:
-            log.info("app.follow_rules.auto_no_tvdb_id", rule_id=rule_id, tmdb_id=known.tmdb_id)
+            log.info("app.follow_rules.auto_no_tvdb_id", rule_id=rule.id, tmdb_id=known.tmdb_id)
             return "no_tvdb_id"
-        return view if known.kind == "movie" else self._with_seasons(rule_id, view)
+        return view if known.kind == "movie" else self._with_seasons(rule.id, view)
 
-    def _with_seasons(self, rule_id: int, view: MatchView) -> MatchView | AskFailure:
+    def _read_now(self, match: RuleMatch) -> RuleMatch:
+        """Read a title's own record: a film's ids and date, and a show's ids while the library's is missing.
+
+        Args:
+            match: The title, as the lists gave it.
+
+        Returns:
+            The title with what the provider says of it now.
+
+        Raises:
+            ApiError: The provider did not give them.
+            CircuitOpenError: Its circuit is open.
+            requests.RequestException: It could not be reached.
+            AppUnavailable: Its client is not built.
+        """
+        if match.kind == "movie":
+            film = self._client().film_facts(match.tmdb_id)
+            tvdb = film.external_ids.get("tvdb", "")
+            return replace(
+                match,
+                imdb_id=film.external_ids.get("imdb") or match.imdb_id,
+                tvdb_id=int(tvdb) if tvdb.isdecimal() else match.tvdb_id,
+                release_date=film.release_date,
+            )
+        if match.tvdb_id is not None:
+            return match
+        facts = self._client().show_facts(match.tmdb_id)
+        tvdb = facts.external_ids.get("tvdb", "")
+        return replace(
+            match,
+            tvdb_id=int(tvdb) if tvdb.isdecimal() else None,
+            imdb_id=facts.external_ids.get("imdb") or match.imdb_id,
+            episodes=facts.episodes or match.episodes,
+        )
+
+    def _with_seasons(self, rule_id: int, view: MatchView) -> MatchView | AskFailure | None:
         """Read how many seasons of a show its follow would ask for, and keep the number.
 
         Args:
@@ -1178,7 +1210,8 @@ class FollowRules:
             view: The show.
 
         Returns:
-            The show with its seasons; why not when they could not be read.
+            The show with its seasons; ``None`` when none is out: followed ahead, it would download the day it starts,
+            whatever the week holds. Why not when they could not be read.
         """
         known = view.match
         seasons = self._seasons_out(known.ref, known.title, self._today())
@@ -1188,7 +1221,10 @@ class FollowRules:
         counted = replace(known, seasons=seasons)
         if counted != known:
             with closing(self._open_store()) as store:
-                store.rules.set_ids(rule_id, counted)
+                store.rules.set_facts(rule_id, counted)
+        if seasons == 0:
+            log.info("app.follow_rules.auto_not_out", rule_id=rule_id, tmdb_id=known.tmdb_id)
+            return None
         return replace(view, match=counted)
 
     # ── pieces ───────────────────────────────────────────────────────────
@@ -1223,7 +1259,7 @@ class FollowRules:
 
         def refused(title: RuleMatch) -> bool:
             """Whether the account refuses a title, under one of its ids."""
-            return not set(_refusal_keys(title)).isdisjoint(self._rejections.every(actor))
+            return bool(_Refusals(self._rejections.refusals(actor)).of(title))
 
         guard = _RuleGuard(rule_id, actor.account_id, match, automatic, now, today, standing, refused)
         try:
@@ -1274,7 +1310,7 @@ class FollowRules:
         return any(one.rule_id == guard.rule_id and (one.kind, one.tmdb_id) == guard.match.key for one in kept)
 
     def _take_back(self, actor: Actor, match: RuleMatch) -> bool:
-        """Forget the account's refusals of a title, under every id it is known by.
+        """Forget the account's refusals of a title, whichever of its ids each was made under; a namesake's stay.
 
         Args:
             actor: The account.
@@ -1283,7 +1319,8 @@ class FollowRules:
         Returns:
             Whether it had refused it.
         """
-        return any([self._rejections.undo(actor, key) for key in _refusal_keys(match)])
+        refused = _Refusals(self._rejections.refusals(actor)).of(match)
+        return any([self._rejections.undo(actor, key) for key in refused])
 
     def _today(self) -> date:
         """Today, on the machine's own calendar.
@@ -1411,7 +1448,7 @@ class FollowRules:
             return read[row.id]
 
         return _Standing(
-            refused=self._rejections.every(actor),
+            refused=_Refusals(self._rejections.refusals(actor)),
             asked={(one.kind, one.tmdb_id): one.automatic for one in store.rules.requests_of(actor.account_id)},
             follows=follows,
             library=ownership.live_titles(),
@@ -1438,7 +1475,7 @@ class FollowRules:
                 state = "requested"
             elif match.held_at is not None or standing.library.holds(match.kind, match.ref):
                 state = "held"
-            elif standing.refused and not set(_refusal_keys(match)).isdisjoint(standing.refused):
+            elif standing.refused.of(match):
                 state = "refused"
             views.append(MatchView(match, state, automatic=standing.asked.get(match.key, False)))
         return views
@@ -1476,6 +1513,8 @@ class FollowRules:
                 return view
             if not _may_automate(actor):
                 return replace(view, auto_failure="not_allowed")
+            if view.match.kind == "show" and view.match.seasons == 0 and view.match.failure is None:
+                return replace(view, auto_failure="not_out")
             if view.match.places > (rule.auto_per_week or 0):
                 return replace(view, seasons_beyond=view.match.places)
             return replace(view, waiting=(rule.id, view.match.key) in waiting, auto_failure=view.match.failure)
@@ -1663,20 +1702,57 @@ def _match_key(match_id: str, field: str) -> tuple[FollowKind, int]:
     return cast("FollowKind", read["kind"]), int(read["tmdb_id"])
 
 
-def _refusal_keys(match: RuleMatch) -> tuple[SuggestionKey, ...]:
-    """Name a title in every way a refusal of it may be kept.
+class _Refusals:
+    """The titles an account refused, looked up by any id each is known by."""
+
+    def __init__(self, refusals: Sequence[tuple[SuggestionKey, ...]]) -> None:
+        """Index them.
+
+        Args:
+            refusals: The keys of each refused title, the one it was refused under first.
+        """
+        self._by_key: dict[SuggestionKey, list[tuple[SuggestionKey, ...]]] = {}
+        for one in refusals:
+            for key in one:
+                self._by_key.setdefault(key, []).append(one)
+
+    def of(self, match: RuleMatch) -> list[SuggestionKey]:
+        """Find the refusals of a title.
+
+        AN ID THAT DIFFERS SETTLES IT: two shows of one name share a slug, and refusing one refuses not the other.
+        The slug Trakt makes of a title speaks only for a refusal no other id is known of.
+
+        Args:
+            match: The title.
+
+        Returns:
+            What each was refused under; empty when it is not refused.
+        """
+        if not self._by_key:
+            return []
+        ids = {provider: one for provider, one, _kind in rejection_keys(match.ref, match.kind)}
+        found: dict[SuggestionKey, None] = {}
+        for key in (*rejection_keys(match.ref, match.kind), *_slugs(match)):
+            for refusal in self._by_key.get(key, ()):
+                known = {provider: one for provider, one, _kind in refusal if provider in _NUMBERED_BY}
+                shared = next((provider for provider in _NUMBERED_BY if provider in known and provider in ids), None)
+                if ids[shared] == known[shared] if shared is not None else not known:
+                    found[refusal[0]] = None
+        return list(found)
+
+
+def _slugs(match: RuleMatch) -> list[SuggestionKey]:
+    """Name a title by the slugs Trakt makes of its titles.
 
     Args:
         match: The title.
 
     Returns:
-        Its ids, then the slugs Trakt makes of its titles: a card refused before its other ids were kept beside it
-        is known by its slug alone.
+        The keys a card refused before its other ids were kept beside it may be known by.
     """
     slugs = {"-".join(title_words(title)) for title in (match.title, match.original_title)} - {""}
     dated = {f"{slug}-{match.year}" for slug in slugs if match.year is not None}
-    named = dated | slugs if match.kind == "show" else dated
-    return (*rejection_keys(match.ref, match.kind), *(("trakt", slug, match.kind) for slug in sorted(named)))
+    return [("trakt", slug, match.kind) for slug in sorted(dated | slugs if match.kind == "show" else dated)]
 
 
 def _failure_of(failure: BaseException) -> RuleFailure:

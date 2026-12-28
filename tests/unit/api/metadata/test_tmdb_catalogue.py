@@ -159,11 +159,19 @@ def test_a_list_read_to_its_end_counts_what_was_kept() -> None:
     assert reads.studio_titles(9, MediaType.MOVIE).total == 1
 
 
-def test_a_film_s_other_ids_are_read_in_one_call() -> None:
-    """Those the library or a refusal may know it by."""
-    reads, transport = _reads({"/movie/603/external_ids": {"id": 603, "imdb_id": "tt0133093", "tvdb_id": None}})
-    assert reads.film_ids(603) == {"imdb": "tt0133093"}
+def test_a_film_s_record_is_read_in_one_call() -> None:
+    """The ids the library or a refusal may know it by, and its date as it stands."""
+    ids = {"imdb_id": "tt0133093", "tvdb_id": None}
+    reads, transport = _reads({"/movie/603": {"id": 603, "release_date": "1999-03-31", "external_ids": ids}})
+    facts = reads.film_facts(603)
+    assert (facts.external_ids, facts.release_date) == ({"imdb": "tt0133093"}, "1999-03-31")
     assert len(transport.asked) == 1
+
+
+def test_a_film_whose_date_was_withdrawn_has_none() -> None:
+    """TMDB empties the field."""
+    reads, _ = _reads({"/movie/603": {"id": 603, "release_date": ""}})
+    assert (reads.film_facts(603).external_ids, reads.film_facts(603).release_date) == ({}, None)
 
 
 @pytest.mark.parametrize(

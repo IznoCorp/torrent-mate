@@ -3,7 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. The verbs run as the delegation runs them, over a server the test answers for: an ask
 // refused half-way keeps what was asked, a refusal is put back when the server says no, and nothing is asked for before
 // the question « Tout demander » opens was answered.
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Sent = { method: string; address: string; body: unknown };
@@ -42,9 +42,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
 
 const { default: i18next } = await import("../../i18n");
 await import("./rule-acts");
-const { changeRule } = await import("./rule-acts");
+const { changeRule, requestAll } = await import("./rule-acts");
 const { ruleMatchesQuery, rulePreviewQuery } = await import("./queries");
 const { isSaving, requestingOf } = await import("./requesting");
+const { followRulesQuery } = await import("../../lib/follow-rules");
 
 const RULE = {
   id: 7, criterion: "studio", value: "1", label: "A24", kinds: "both", sinceYear: null, paused: false, autoPerWeek: null,
@@ -61,6 +62,12 @@ const matches = () => Array.from({ length: 12 }, (_, n) => ({
 const held = () => net.client!.getQueryData(ruleMatchesQuery(7).queryKey)!;
 const stateOf = (n: number) => held().matches.find((one) => one.id === id(n))!.state;
 const tap = (verb: string, value: string) => net.verbs.get(verb)!(value, null as never);
+/** What leaves the outcome unknown: no answer at all, or a server that broke down, maybe after it wrote. */
+const LOST: [string, unknown][] = [
+  ["no answer", new TypeError("Failed to fetch")], ["a proxy's 502", { status: 502 }], ["a breakdown", { status: 500, code: "internal" }],
+];
+/** A refusal the server did answer: nothing was written. */
+const REFUSED = { status: 409, code: "rule.not_found" };
 const asked = (sent: Sent) => (sent.body as { matchIds: string[] }).matchIds;
 
 beforeEach(async () => {
@@ -71,6 +78,7 @@ beforeEach(async () => {
     rule: RULE, matches: matches(), estimate: { bytes: 11_000, unknown: 1 },
   } as never);
   vi.spyOn(net.client!, "invalidateQueries").mockResolvedValue();
+  net.client!.setQueryData(followRulesQuery.queryKey, [RULE] as never);
 });
 
 describe("« Tout demander »", () => {
@@ -116,7 +124,7 @@ describe("« Tout demander »", () => {
 
   it("says both counts when a call fails half-way, and leaves the rest proposed", async () => {
     const answer = net.answer;
-    net.answer = (sent) => { if (net.sent.length === 2) throw new Error("down"); return answer(sent); };
+    net.answer = (sent) => { if (net.sent.length === 2) throw REFUSED; return answer(sent); };
     tap("rule-request-all", "7");
     await net.asked!.actions[0].run!();
 
@@ -124,6 +132,33 @@ describe("« Tout demander »", () => {
     expect(stateOf(0)).toBe("requested");
     expect(stateOf(11)).toBe("proposed");
     expect(held().estimate).toEqual({ bytes: 1_000, unknown: 1 });
+  });
+});
+
+describe("an ask whose answer was lost", () => {
+  it.each(LOST)("%s: the call's titles are not known, those never sent are left, and the rule is read again", async (_how, lost) => {
+    const many = Array.from({ length: 25 }, (_, n) => id(n));
+    const answer = net.answer;
+    net.answer = (sent) => { if (net.sent.length === 2) throw lost; return answer(sent); };
+    await requestAll(7, many);
+
+    const said = (key: string, count: number) => i18next.t(`verbs.rules.all.${key}`, { count });
+    expect(net.toasts[0].message).toBe([said("done", 10), said("unknown", 10), said("left", 5)].join(" "));
+    expect(held()).toBeUndefined();
+  });
+
+  it.each(LOST)("%s: one title is not said to be left, and is read again", async (_how, lost) => {
+    net.answer = () => { throw lost; };
+    await tap("rule-request", `7|${id(3)}`);
+    expect(net.toasts[0].message).toBe(i18next.t("verbs.rules.one.unknown", { title: "Film 3" }));
+    expect(net.toasts[0].message).toContain("Film 3");
+    expect(held()).toBeUndefined();
+  });
+
+  it("a refusal is known: the title stays proposed", async () => {
+    net.answer = () => { throw REFUSED; };
+    await tap("rule-request", `7|${id(3)}`);
+    expect(stateOf(3)).toBe("proposed");
   });
 });
 
@@ -169,11 +204,33 @@ describe("the rule itself", () => {
   });
 
   it("draws a change at the gesture, and puts it back when the server refuses it", async () => {
-    net.answer = () => { throw new Error("down"); };
+    net.answer = () => { throw REFUSED; };
     const changing = changeRule(RULE as never, { autoPerWeek: 2 });
     expect(held().rule.autoPerWeek).toBe(2);
     await changing;
     expect(held().rule.autoPerWeek).toBeNull();
+  });
+
+  it.each(LOST)("%s: neither the change nor the former rule is drawn, on its screen nor in the list", async (_how, lost) => {
+    net.answer = () => { throw lost; };
+    await changeRule(RULE as never, { autoPerWeek: 2 });
+    expect(held()).toBeUndefined();
+    expect(net.client!.getQueryData(followRulesQuery.queryKey)).toBeUndefined();
+    expect(net.toasts[0].message).toBe(i18next.t("verbs.rules.changeUnknown", { label: "A24" }));
+    expect(net.toasts[0].message).toContain("A24");
+    expect(isSaving(7)).toBe(false);
+  });
+
+  it("a change whose answer was lost is drawn as the server read again tells it", async () => {
+    const query = ruleMatchesQuery(7);
+    const watched = new QueryObserver(net.client!, {
+      ...query, refetchOnMount: false, queryFn: async () => ({ rule: { ...RULE, autoPerWeek: 2 }, matches: [], estimate: { bytes: 0, unknown: 0 } }) as never,
+    });
+    const leave = watched.subscribe(() => {});
+    net.answer = () => { throw new TypeError("Failed to fetch"); };
+    await changeRule(RULE as never, { autoPerWeek: 2 });
+    leave();
+    expect(held().rule.autoPerWeek).toBe(2);
   });
 
   it("deleted, no longer keeps the form from stating it again: its previews are read anew", async () => {
