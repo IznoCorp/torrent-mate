@@ -173,9 +173,6 @@ def make_settings(**overrides: Any) -> Any:
     defaults: dict[str, Any] = {
         "tmdb_api_key": "dummy_tmdb_key",
         "tvdb_api_key": "dummy_tvdb_key",
-        "qbit_host": "",
-        "qbit_port": 0,
-        "qbit_username": "",
         "qbit_password": "",
     }
     defaults.update(overrides)

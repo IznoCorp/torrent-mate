@@ -56,7 +56,6 @@ const SETTING_CONTAINERS = new Set([
   "clients",
   "categories",
   "priorities",
-  "defaults",
   "genre_mapping",
   "cadence",
   "jobs",
@@ -141,8 +140,8 @@ export function settingLabel(setting: Setting): string {
 /**
  * The unit a setting's figure is counted in.
  *
- * A FULL KEY WINS OVER A SUFFIX, as a label does: `timeout_per_tracker` and `circuit_breaker_cooldown` are seconds
- * and their name does not say so.
+ * A FULL KEY WINS OVER A SUFFIX, as a label does: `circuit_breaker_cooldown` is in seconds
+ * and its name does not say so.
  *
  * @param setting The setting.
  * @returns The unit's word, or null when the setting has none.

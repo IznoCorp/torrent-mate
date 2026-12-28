@@ -8,20 +8,16 @@ def test_settings_defaults(monkeypatch):
     for key in ("TMDB_API_KEY", "TVDB_API_KEY", "YOUTUBE_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     settings = Settings(_env_file=None)
-    assert settings.qbit_host == "localhost"
-    assert settings.qbit_port == 8081
     assert settings.tmdb_api_key == ""
     assert settings.tvdb_api_key == ""
     assert settings.youtube_api_key == ""
 
 
 def test_settings_from_env(tmp_path, monkeypatch):
-    """Settings reads and converts values from environment variables."""
-    monkeypatch.setenv("QBIT_HOST", "192.168.1.100")
-    monkeypatch.setenv("QBIT_PORT", "9090")
+    """Settings reads values from environment variables."""
+    monkeypatch.setenv("PLEX_URL", "http://192.168.1.100:32400")
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
-    assert settings.qbit_host == "192.168.1.100"
-    assert settings.qbit_port == 9090
+    assert settings.plex_url == "http://192.168.1.100:32400"
 
 
 def test_pipeline_tunables_are_ignored_by_settings(monkeypatch):
@@ -44,6 +40,7 @@ def test_rich_repr_masks_secrets(monkeypatch):
     ``__rich_repr__`` leaks qbit_password / API keys into any crash report.
     """
     monkeypatch.setenv("QBIT_PASSWORD", "supersecret")
+    monkeypatch.delenv("PLEX_URL", raising=False)
     monkeypatch.setenv("TMDB_API_KEY", "tmdb-secret-key")
     monkeypatch.setenv("TVDB_API_KEY", "tvdb-secret-key")
     s = Settings(_env_file=None)  # type: ignore[call-arg]
@@ -53,7 +50,7 @@ def test_rich_repr_masks_secrets(monkeypatch):
     assert rendered["tmdb_api_key"] == "<masked>"
     assert rendered["tvdb_api_key"] == "<masked>"
     # Non-secret fields must still be visible
-    assert rendered["qbit_host"] == "localhost"
+    assert rendered["plex_url"] == "http://localhost:32400"
 
 
 def test_repr_masks_secret_fields(monkeypatch):
@@ -66,6 +63,7 @@ def test_repr_masks_secret_fields(monkeypatch):
     installed, secrets never appear in ``repr()`` output.
     """
     monkeypatch.setenv("QBIT_PASSWORD", "supersecret")
+    monkeypatch.delenv("PLEX_URL", raising=False)
     monkeypatch.setenv("TMDB_API_KEY", "tmdb-key")
     monkeypatch.setenv("PLEX_TOKEN", "jwt12345:abc")
     s = Settings(_env_file=None)  # type: ignore[call-arg]
@@ -78,4 +76,4 @@ def test_repr_masks_secret_fields(monkeypatch):
     assert "tmdb-key" not in r
     assert "jwt12345" not in r
     # Non-secret fields visible
-    assert "qbit_host='localhost'" in r or "qbit_host=localhost" in r
+    assert "plex_url='http://localhost:32400'" in r

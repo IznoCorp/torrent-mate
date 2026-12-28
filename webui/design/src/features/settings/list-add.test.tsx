@@ -182,7 +182,7 @@ describe("a duration setting's field", () => {
   it("keeps a number's unit beside its input, on one line", async () => {
     await i18next.changeLanguage("fr");
     await import("./panel-field");
-    const hours = { file: "web", key: "web.session_ttl_hours", type: "number", raw: 720 };
+    const hours = { file: "watch_seed", key: "watch.safety_net_hours", type: "number", raw: 720 };
     const drawn = renderToStaticMarkup(rendererFor("field")!({ type: "field", setting: hours } as never) as never);
     const field = /<div class="([^"]*)"[^>]*data-part="field"/.exec(drawn)?.[1].split(" ") ?? [];
     const unit = /<span class="([^"]*)">heures/.exec(drawn)?.[1].split(" ") ?? []; // french-ok: the unit the field draws

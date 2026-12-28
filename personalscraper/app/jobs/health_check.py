@@ -46,14 +46,6 @@ _REQUIRED_DAEMONS: Final[dict[Environment, tuple[str, ...]]] = {
     Environment.DEV: ("torrentmate-supervisor-dev",),
 }
 
-# Events that are noise, not failures, and must not trigger an alert.
-_BENIGN_EVENTS = frozenset(
-    {
-        "indexer.spotlight.flag_ignored_macfuse",  # macFUSE ghost inodes — operator directive: ignore
-    }
-)
-
-
 #: The push codes of what a run found: a service that does not answer, or something in the log.
 _SERVICE_DOWN: Final = "system.service_down"
 _LOG_ERRORS: Final = "system.service_down.log_errors"
@@ -152,8 +144,6 @@ def check_recent_errors(lookback_minutes: int, logs_dir: Path) -> list[str]:
         if d.get("level") != "error":
             continue
         event = d.get("event", "")
-        if event in _BENIGN_EVENTS:
-            continue
         ts_raw = d.get("timestamp", "")
         try:
             ts = datetime.fromisoformat(ts_raw.replace("Z", ""))

@@ -211,8 +211,6 @@ class ScanRequest:
         backfill_streams: Targeted stream-column backfill in enrich mode.
         max_workers: Max concurrent per-disk worker threads.
         read_rate_mb_per_sec: Shared read-rate ceiling in MB/s; ``None`` = no throttle.
-        staging_dir: Staging dir probed for Spotlight in addition to disk mounts.
-        spotlight_enabled: Whether the Spotlight change detector may attach.
         paranoia_window_seconds: Quick-mode paranoia look-back window (seconds).
         no_enqueue: Verify mode walks every file but never enqueues repairs.
         fs_type_overrides: Stable-label → canonical ``fs_type`` override map.
@@ -237,8 +235,6 @@ class ScanRequest:
     backfill_streams: bool = False
     max_workers: int = 4
     read_rate_mb_per_sec: float | None = None
-    staging_dir: str | None = None
-    spotlight_enabled: bool = False
     paranoia_window_seconds: int = 86400
     no_enqueue: bool = False
     fs_type_overrides: dict[str, str] | None = None

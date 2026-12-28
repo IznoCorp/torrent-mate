@@ -3,15 +3,8 @@
 All importers in indexer/ and conf/ continue to use
 ``personalscraper.indexer._fs_probe`` via the re-export shim.
 
-Consolidates the three independent ``mount`` parsers that previously lived in
-``db.py``, ``scanner/_spotlight.py``, and ``scanner/__init__.py``.  A single
-10-second ``mount`` shell-out is cached for the process lifetime (mounts do not
-change mid-run).
-
-Intentional behaviour change vs the pre-consolidation code:
-- ``db.py`` used a 5-second timeout; this module uses 10 seconds (matching the
-  two scanner parsers).  The difference only matters on a hung ``mount`` binary
-  — acceptable trade-off for a single, shared shell-out.
+The one ``mount`` parser. A single 10-second ``mount`` shell-out is cached for the
+process lifetime (mounts do not change mid-run).
 """
 
 from __future__ import annotations
@@ -57,8 +50,7 @@ def canonical_fs_type(raw: str) -> str:
     Recognises NTFS-via-macFUSE under every known driver spelling
     (``ufsd_ntfs``, ``ntfs``, ``fuse_osxfuse``, ``osxfuse``, ``macfuse``,
     ``fuse-t``) via **substring** matching so that ``ufsd_NTFS`` (the real
-    production token) is correctly detected.  This fixes the exact-token
-    asymmetry that caused the ``_spotlight.py`` dead branch.
+    production token) is correctly detected.
 
     Canonical keys:
     - ``"ntfs_macfuse"`` — NTFS via macFUSE (any of the known driver spellings)
@@ -166,8 +158,6 @@ def _run_mount() -> str:
     Note:
         Result is cached via :func:`functools.lru_cache`.  Mounts do not
         change mid-run; a single shell-out per process is acceptable.
-        The 10-second timeout consolidates the former 5s (db.py) and 10s
-        (spotlight, scanner) budgets.
     """
     if platform.system() != "Darwin":
         return ""
