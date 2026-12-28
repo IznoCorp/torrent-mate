@@ -830,15 +830,15 @@ def test_a_part_left_out_changes_nothing_and_one_emptied_does(v1_client: ClientF
     assert (emptied["quality"], emptied["subtitlesAccepted"], "profileOverride" in emptied) == (None, True, False)
 
 
-def test_an_account_that_joins_reads_the_profile_in_force_and_not_whose_it_is(v1_client: ClientFactory) -> None:
-    """The first requester's override stands; the joiner, who may not see requesters, is told no name."""
+def test_an_account_that_joins_reads_the_profile_in_force_attributed_to_nobody(v1_client: ClientFactory) -> None:
+    """The first requester's override stands; the requesters are named, never with what each chose."""
     first, second = v1_client(role="admin"), v1_client(rights=MEMBER_WITH_QUALITY)
     _follow(first, {**SILO, "profile": {"override": {"codecs": ["x264"]}}})
 
     joined = _follow(second, {**SILO, "profile": {"override": {"codecs": ["x265"]}}})
 
     assert joined["profileOverride"] == {"codecs": ["x264"]}
-    assert _account_id(first) not in str(joined)
+    assert [set(one) for one in joined["requesters"]] == [{"id", "name"}] * 2
 
 
 def test_the_vostfr_exception_is_served_while_it_holds(v1_client: ClientFactory) -> None:
