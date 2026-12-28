@@ -1,9 +1,8 @@
 // The pipeline's levers: what governs ALL media at once.
 //
-// ONE BUTTON, NEVER TWO. Pause and resume are one question — is this run to be
-// held? — so the section offers the one the machine's state admits, and when
-// nothing runs it offers neither AND SAYS WHY. A control that is simply absent
-// leaves the reader looking for it; §8 asks for the reason instead.
+// ONE BUTTON, NEVER TWO. Pause and resume are one question — is the filing to be
+// held? — so the section offers the one the machine's state admits, and says
+// beside it when nothing runs.
 //
 // THE BOUND IS A PATH, NOT A CONTROL. A setting is edited where settings are
 // edited: the row says what it is worth and leads to its own panel. That is the
@@ -91,22 +90,22 @@ export function Levers(): ReactElement {
         }]} />
       </ol>
 
-      {/* THE ONE THE STATE ADMITS. Pause while a run is going, resume while it
-          is held, and when nothing runs the reason rather than a dead control. */}
+      {/* THE ONE THE STATE ADMITS: resume while it is held, else pause. AT REST TOO: whoever wants nothing filed for
+          an hour asks it before the download lands, not in the seconds it is being filed. */}
       {control && paused ? (
         <button className={actionButton({ kind: "cardFoot" })} data-part="levers/resume" data-pipeline-resume=""
           disabled={busy} aria-busy={asked === "resume" || undefined}>
           {t(asked === "resume" ? "screens.system.leverAsked.resume" : "screens.system.resumeAll")}
         </button>
       ) : null}
-      {control && (running || queued) && !paused ? (
+      {control && !paused ? (
         <button className={actionButton({ kind: "cardFoot" })} data-part="levers/pause" data-pipeline-pause=""
           disabled={busy} aria-busy={asked === "pause" || undefined}>
           {t(asked === "pause" ? "screens.system.leverAsked.pause" : "screens.system.pauseAll")}
         </button>
       ) : null}
       {/* WHAT THE PAUSE HOLDS, AND WHAT IT DOES NOT: a film added under it is still searched and downloaded. */}
-      {paused || (control && (running || queued)) ? (
+      {paused || control ? (
         <div className={guidance()} data-part="levers/pause-scope">
           {t(paused ? "screens.system.pausedScope" : "screens.system.pauseScope")}
         </div>

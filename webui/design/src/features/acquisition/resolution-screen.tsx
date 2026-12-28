@@ -44,7 +44,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
-import { openedMedium, pendingDecisionOf } from "./pending-decision";
+import { leftDecisionOf, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
@@ -105,7 +105,9 @@ export function ResolutionScreen() {
     ...(queue?.blocked ?? []),
     ...(queue?.inFlight ?? []),
   ]);
-  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium);
+  // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
+  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium) ??
+    leftDecisionOf(decisions?.settled ?? [], medium);
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
   const settledHere = decision || held ? undefined
@@ -123,7 +125,7 @@ export function ResolutionScreen() {
   // cards count too: a decision is found through the medium they carry.
   const unread = !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
-  const otherSettled = settledDecisions.filter((one) => one !== settledHere);
+  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== decision);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
   // the decision is found through that very `folder` — so the two legacy branches
@@ -232,7 +234,8 @@ export function ResolutionScreen() {
                 </button>
               </div>
               <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-leave={folder || undefined}>
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action"
+                  data-leave={folder || undefined} data-staged-medium={medium ?? undefined}>
                   <Icon paths={icons.check} />
                   {t("screens.resolution.leaveAsIs")}
                 </button>

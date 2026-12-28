@@ -290,7 +290,9 @@ function followPanel(
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
     puce: target.libraryFolder !== undefined ? null : [facts.closure !== null || facts.triageWait != null ? CLOSED_TONE
       : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
-      facts.stage ?? followStatusLabel(follow)],
+      // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
+      facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"
+        ? translate(`surfaces.ladder.causeShort.${facts.heldUp}`) : followStatusLabel(follow))],
     blocs: [
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, above the acts that answer it (row 949): its card says the step
       // and a short cause; this panel, which its body opens, says each whole sentence with its way out, one note each.
@@ -298,6 +300,9 @@ function followPanel(
       // « Voir pourquoi elle n'est pas rangée » opens this panel, which owes the reason it promises.
       ...(facts.triageWait == null ? []
         : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${facts.triageWait}`) }]),
+      // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
+      ...(facts.heldUp == null ? []
+        : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${facts.heldUp}`) }]),
       // ANOTHER FILM THAN THE ONE ASKED FOR WAS TAKEN: its card's own sentence, before any act.
       ...(facts.acquisitionCard?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: facts.acquisitionCard.takenInstead }),

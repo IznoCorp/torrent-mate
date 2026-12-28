@@ -62,6 +62,16 @@ export function pageNow(): Date {
 }
 
 /**
+ * Whether an instant falls on the reader's present day.
+ *
+ * @param epoch The instant, epoch seconds.
+ * @returns True when it does, in the reader's own time zone.
+ */
+export function isToday(epoch: number): boolean {
+  return new Date(epoch * 1000).toDateString() === new Date().toDateString();
+}
+
+/**
  * The time of day an instant falls on, as a sentence names it.
  *
  * @param epoch The instant, epoch seconds.

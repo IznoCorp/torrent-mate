@@ -46,9 +46,11 @@ keep, no reading to owe, no rule to add.
 4. **Few pull requests, large, by area of the application.** One agent, one area, one pull request
    into `develop`, with a regression test seen red for each defect fixed. Never one pull request per
    defect, never a chain of small follow-ups.
-5. **CI is the gate.** A pull request merges when its checks are green (about a quarter of an hour;
-   nobody waits in front of it). An independent reading before merge is asked ONLY for a diff that
-   can delete or overwrite a file, or that writes seeding obligations; one round, real defects only.
+5. **CI is the gate, and only its required checks.** A pull request merges as soon as they are green
+   (11 to 14 minutes). An independent reading is asked ONLY for a diff that can delete,
+   rename or overwrite a file, that spends the ratio, or that writes seeding obligations; one round,
+   real defects only, and it runs while the checks run, never after them. A display or a dependency
+   change merges on its checks and its screenshots.
 6. **The interface is checked on the real application**, by the journeys. In CI: vitest, the guards,
    and `tests/app_e2e`, the built application against a real v1 server (every main screen at 390 px).
    What a finger or an eye judges is read on tm-design.
@@ -56,6 +58,10 @@ keep, no reading to owe, no rule to add.
    there is no orchestrator, auditor, coordinator round or review session to wait for. A delegated
    job comes back with what was changed and what was seen, and the session that delegated it answers
    for it.
+8. **One replay for a group.** dev is a single environment and restarts at every merge: nothing
+   merges while a replay runs on it. The pull requests that are ready merge together when it ends,
+   one replay covers them all, and the preprod is deployed at once when it holds (the operator,
+   2026-12-28: « passe en staging dès que possible »).
 
 ## The environments
 
@@ -109,7 +115,7 @@ squash-merged keeps its `rebase --onto`.
 | Before a push | `make lint` · maquette `npm run typecheck && npm test` · pytest of the touched modules | 1–2 min |
 | Push (hook) | ruff, mypy | < 1 min |
 | Before a pull request | `make check`: lint, the cheap guards, frontend (typecheck, eslint, vitest, build, OpenAPI and contract-type drift) | ~2 min |
-| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after every merge | 1–20 min |
+| CI | lint, mypy, pytest, guards + no-French, frontend, pip-audit, licenses, gitleaks, the built application in Chromium against a real v1 server (`app-e2e`); all of it again on `develop` after every merge | 11–14 min |
 
 A pull request runs only the Python tests in relation with its diff, plus the cheap pins
 (`scripts/choose-tests.py`; the map: `docs/reference/testing.md` « CI: the related tests »); an

@@ -14,7 +14,7 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs } from "./follow-verbs";
 import { identifying, isAsking, markAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
-import { carriedMedium, resolveMedium } from "./resolution-verbs";
+import { carriedMedium, resolveMedium, sayResolved } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
 import type { SearchResult } from "./types";
@@ -58,15 +58,7 @@ function identify(result: SearchResult): void {
   redraw();
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
   // the folder back, and a folder no decision waited on was only continued — its own sentence says so.
-  void Promise.resolve(answered).then((outcome) => {
-    const say = (key: string, options: Record<string, string>) => toast?.show({ message: i18next.t(key, options) });
-    if (outcome === "refused") return say("verbs.acquisition.identifyRefused", { target: baseTitle(target) });
-    // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
-    if (outcome === "held") return;
-    if (outcome === "continued") return say("verbs.acquisition.continuedNotIdentified", { target: baseTitle(target), title });
-    say("verbs.acquisition.resolved", { choice: title });
-    say("verbs.acquisition.identified", { target: baseTitle(target), title });
-  });
+  void Promise.resolve(answered).then((outcome) => sayResolved(outcome, target, title));
 }
 
 /**

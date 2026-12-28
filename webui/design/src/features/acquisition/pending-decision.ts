@@ -6,7 +6,7 @@
 // made them one — while `PendingDecision.mediaId` is, by the contract, the very id `QueueCard.mediaId`
 // serves for that folder.
 import type { QueueCard } from "../../lib/engine-queue";
-import type { PendingDecision } from "./types";
+import type { PendingDecision, SettledDecision } from "./types";
 
 /**
  * The staged medium a screen opened on a folder is about.
@@ -53,4 +53,16 @@ export function pendingDecisionOf(
     pending.find((entry) => entry.folder === folder) ??
     null
   );
+}
+
+/**
+ * The decision of a folder left as it is (« Laisser tel quel »), which a choice answers still.
+ *
+ * @param settled The settled decisions.
+ * @param medium The staged medium the screen is about, or null.
+ * @returns The decision, or null where the folder was not left.
+ */
+export function leftDecisionOf(settled: readonly SettledDecision[], medium: string | null): SettledDecision | null {
+  if (medium === null) return null;
+  return settled.find((entry) => entry.state === "dismissed" && entry.mediaId === medium) ?? null;
 }

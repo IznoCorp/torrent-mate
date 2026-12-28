@@ -30,13 +30,14 @@ import { createHeldActions } from "./held-actions";
 import { followSegment } from "./follow-key";
 import i18next from "i18next";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "./query-client";
-import { refusalWords } from "./refusal";
+import { failureWords, refusalWords } from "./refusal";
 import { sayWriteHeld } from "./say-write-failure";
 import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { setAsideInQueue } from "./set-aside";
+import { DECISIONS_KEY, decisionHeldWaits, resolutionOf, type Identity, type Resolution } from "./decision-resolution";
+import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
 /** The staging queue, as Arrivées and the deck both read it. */
@@ -531,26 +532,6 @@ function putOneBack(
 // between edges, so an undo on its last frame still finds the act unsent.
 const UNDO_WINDOW_MILLISECONDS = 7000;
 
-/** How an identity was reached: one the decision offered, or one a search found (`resolveDecision`'s `via`). */
-type IdentityRoute = Schemas["DecisionRoute"];
-
-/**
- * The identity a folder is answered with: the provider's id of the chosen medium.
- *
- * It is what `resolveDecision` applies; a title alone applies nothing (`continueStagedMedia` logs it
- * `choice_not_applied`).
- */
-export type Identity = { provider: string; providerId: number; via: IdentityRoute };
-
-/** The key the decisions are cached under (the address, deliberately: `features/acquisition/decision-queries.ts`). */
-const DECISIONS_KEY = ["/api/v1/decisions/"];
-
-/** The one send that applies a choice: the decision's resolve, and what it carries. */
-type Resolution = { address: string; body: Identity };
-
-/** What the decisions read answers with, as the interface's own query shapes it. */
-type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["SettledDecision"][] };
-
 /**
  * What a take names: the follow it grabs for and the card it takes out of the queue, each by the id its
  * act carried. The follow's key is empty where the act carried none, which refuses it; an acquisition id
@@ -558,69 +539,16 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
  */
 export type TakeTarget = { followKey: string; acquisitionId: string | null };
 
-/** What a resolve act came to: identified, only continued (no decision waited), or refused. */
-export type ResolveOutcome = "identified" | "continued" | "held" | "refused";
+export type { Identity };
+
+/** What a resolve act came to: identified, only continued (no decision waited), kept, or refused — with its reason when one was given. */
+export type ResolveOutcome = "identified" | "continued" | "held" | "refused" | { refused: string };
 
 /** What « Laisser tel quel » came to: the server set the folder aside, the outbox keeps the act, or it was refused. */
 export type LeaveOutcome = "left" | "held" | "refused";
 
 /** What a take came to: the server took it, the outbox keeps it, or it was refused. */
 export type TakeOutcome = "taken" | "held" | "refused";
-
-/**
- * The pending decision that waits on a staged medium.
- *
- * THE CACHE IS ASKED FIRST, THEN THE SERVER: the decisions read is cached for good and refreshed by
- * events, so a cache that is empty, not loaded yet or behind holds no proof that none waits. Only the
- * server's answer says so; one that fails says nothing, and the folder is then only continued.
- *
- * @param queryClient The cache.
- * @param mediaId The staged medium.
- * @returns The decision, or undefined where none waits on the medium.
- */
-async function decisionWaitingOn(
-  queryClient: QueryClient,
-  mediaId: string,
-): Promise<Schemas["PendingDecision"] | undefined> {
-  const waiting = (answer: Partial<DecisionsRead> | undefined) =>
-    answer?.pending?.find((decision) => decision.mediaId === mediaId);
-  const known = waiting(queryClient.getQueryData<DecisionsRead>(DECISIONS_KEY));
-  if (known !== undefined) return known;
-  try {
-    return waiting(
-      await queryClient.fetchQuery({
-        queryKey: DECISIONS_KEY,
-        queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
-        staleTime: 0,
-      }),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * What applies the choice of a staged medium, when a decision waits on it and its identity is known.
- *
- * THE IDENTITY IS WHAT THE TAP CARRIED — a search result's ids, a candidate's provider and id — and
- * never a title looked up in the decision: two candidates can share a title.
- *
- * @param queryClient The cache.
- * @param mediaId The staged medium, or null where the card names none.
- * @param identity The identity the tap carried, if any.
- * @returns The resolve to send; undefined where no identity was carried or no decision waits, and the
- *   folder is then only continued.
- */
-async function resolutionOf(
-  queryClient: QueryClient,
-  mediaId: string | null,
-  identity: Identity | undefined,
-): Promise<Resolution | undefined> {
-  if (mediaId === null || identity === undefined) return undefined;
-  const waiting = await decisionWaitingOn(queryClient, mediaId);
-  if (waiting === undefined) return undefined;
-  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: identity };
-}
 
 // THE TWO ADDRESSES THIS MODULE'S OPTIMISTIC WRITE SPANS.
 //
@@ -697,6 +625,22 @@ export const REPLAY_REFRESHES: readonly {
     lists: ["/api/v1/decisions/"],
   },
 ];
+
+/**
+ * What a resolve act came to, off its send.
+ *
+ * @param sending The send.
+ * @returns The outcome; a refusal carries its reason's words where the server gave one.
+ */
+function resolveOutcome(sending: Promise<"resolved" | "continued" | "held">): Promise<ResolveOutcome> {
+  return sending.then(
+    (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
+    (refusal): ResolveOutcome => {
+      const reason = isRequestFailure(refusal) ? failureWords(refusal) : undefined;
+      return reason === undefined ? "refused" : { refused: reason };
+    },
+  );
+}
 
 /**
  * Says why an act was refused, in the refusal's own words: a card coming back with no reason says nothing.
@@ -835,15 +779,13 @@ export function installQueueActions(queryClient: QueryClient): void {
     // IT ANSWERS WHAT THE ACT CAME TO, so the caller says « identifié » only where a decision was
     // resolved: a refusal has put the folder back, and a folder no decision waited on was only continued.
     resolve: (title, choice, carried, identity) =>
-      settle(title, "resolved", choice, carried, identity).then(
-        (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
-        (): ResolveOutcome => "refused",
-      ),
+      resolveOutcome(settle(title, "resolved", choice, carried, identity)),
     // A PICK ON THE CANDIDATE CARD, whose send WAITS: a gesture can be wrong and
     // the contract cannot put a resolve back, so the folder leaves both lists at
     // once and its send leaves when the undo window closes. Its undo puts back
     // THIS card, never the snapshot, which would bring back a later pick too.
-    pick: (title, choice, carried, identity) => {
+    // WHAT THE SEND CAME TO IS HANDED BACK, seconds after the tap: a refusal put the card back in silence.
+    pick: (title, choice, carried, identity, landed) => {
       const scenario = scenarioNow();
       const mediaId = mediumOf(scenario, title, carried);
       const card = ofMedium(mediaId);
@@ -853,7 +795,7 @@ export function installQueueActions(queryClient: QueryClient): void {
         // THE FOLDER'S OWN ID, which two cards of one title do not share; a card naming none is refused at the send.
         key: mediaId ?? "",
         scope: scenario,
-        send: () => void deliver(scenario, mediaId, "resolved", restore, choice, identity),
+        send: () => void resolveOutcome(deliver(scenario, mediaId, "resolved", restore, choice, identity)).then((outcome) => landed?.(outcome)),
         putBack: () => {
           restore();
           store.touch();
@@ -878,8 +820,10 @@ export function installQueueActions(queryClient: QueryClient): void {
       const queued = [
         ...(staging?.stuck ?? []),
         ...(queue?.blocked ?? []),
-      ].some(ofMedium(mediaId));
-      if (!queued) return null;
+        ...(queue?.arrivals ?? []),
+      ].some((card) => ofMedium(mediaId)(card) && !isSetAside(card));
+      // NOR IS A LIST NOT READ YET a proof that nothing waits: the decision the arbitration draws is one.
+      if (!queued && !decisionHeldWaits(queryClient, mediaId)) return null;
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), ofMedium(mediaId)),
       };
@@ -976,7 +920,9 @@ declare global {
         identity?: Identity,
       ) => Promise<ResolveOutcome>;
       /** Picks a candidate at once and sends it when the undo window closes. */
-      pick: (title: string, choice?: string, carried?: string | null, identity?: Identity) => () => void;
+      pick: (
+        title: string, choice?: string, carried?: string | null, identity?: Identity, landed?: (outcome: ResolveOutcome) => void,
+      ) => () => void;
       /** Sets a folder aside, and answers what came of it; null at once where no list holds the folder. */
       leave: (title: string, carried?: string | null) => Promise<LeaveOutcome> | null;
       /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */

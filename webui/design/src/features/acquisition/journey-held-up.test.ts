@@ -20,6 +20,7 @@ vi.mock("../../lib/store-access", () => ({
 const { producerFor } = await import("../../ui/panel/contract");
 const { mediumCardMarkup } = await import("./card-markup");
 await import("./panel-journey");
+await import("./panel-follow");
 
 const ID = "acquisition-88";
 
@@ -29,18 +30,35 @@ const cardHeldBy = (reason?: string) => ({
   ladder: [{ rung: "downloading", state: "done" }, { rung: "arrived", state: "waiting", ...(reason ? { reason } : {}) }],
 });
 
-/** The notes of the sheet drawn over that card. */
-function notesOf(card: ReturnType<typeof cardHeldBy>): string[] {
+/**
+ * The panel of a kind drawn over that card.
+ *
+ * @param card The card the queue serves.
+ * @param kind The panel's kind.
+ * @param journey The rungs the journey's own read holds; the card's when absent.
+ * @param follows The follows the cache holds.
+ */
+function panelOf(
+  card: ReturnType<typeof cardHeldBy>, kind: string, journey: unknown = card.ladder, follows: unknown[] = [],
+) {
   const cache: PanelCache = {
     held: <Result>(key: readonly unknown[]) => {
-      if (key[0] === "/api/v1/acquisition/journeys") return card.ladder as Result;
+      if (key[0] === "/api/v1/acquisition/journeys") return journey as Result;
       if (key[0] === "/api/v1/decisions/") return { pending: [], settled: [] } as Result;
       if (key[0] === "/api/v1/acquisition/to-handle")
         return { arrivals: [], inFlight: [card], blocked: [], takeable: [] } as Result;
+      if (key[0] === "/api/v1/acquisition/followed") return (key[2] === "completeness" ? undefined : follows) as Result;
+      if (String(key[0]).includes("incomplete")) return [] as Result;
+      if (String(key[0]).includes("membership")) return { inLibrary: false, kind: "movie" } as Result;
       return undefined;
     },
   };
-  const blocks = producerFor("ladder")!(ID, cache)?.blocs ?? [];
+  return producerFor(kind)!(ID, cache);
+}
+
+/** The notes of a panel drawn over that card, the journey's sheet unless another kind is named. */
+function notesOf(card: ReturnType<typeof cardHeldBy>, kind = "ladder", journey: unknown = card.ladder): string[] {
+  const blocks = panelOf(card, kind, journey)?.blocs ?? [];
   return blocks.flatMap((block) => (block?.type === "note" ? [(block as { text: string }).text] : []));
 }
 
@@ -54,4 +72,27 @@ it.each(["pipeline_paused", "medium_held"])("says what holds it, on its card and
   expect(notesOf(card)).toContain(said);
   expect(mediumCardMarkup(card as never).replaceAll("&#39;", "'").replaceAll("&#x27;", "'")).toContain(said);
   expect(notesOf(cardHeldBy())).not.toContain(said);
+});
+
+it("says it in the journey whose own read is from before the pause", () => {
+  const said = i18next.t("surfaces.ladder.reasons.pipeline_paused");
+  expect(notesOf(cardHeldBy("pipeline_paused"), "ladder", cardHeldBy().ladder)).toContain(said);
+});
+
+it("says it in the panel the card opens, and never « en cours » over it", () => {
+  const said = i18next.t("surfaces.ladder.reasons.pipeline_paused");
+  expect(notesOf(cardHeldBy("pipeline_paused"), "acquisition")).toContain(said);
+  expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition")?.puce?.[1])
+    .toBe(i18next.t("surfaces.ladder.causeShort.pipeline_paused"));
+  expect(notesOf(cardHeldBy(), "acquisition")).not.toContain(said);
+});
+
+it("says it on the chip of a followed medium's panel too", () => {
+  const follow = {
+    title: "An Invented Film", kind: "movie", status: "acquiring", ids: { tmdb: 88 }, addedAt: 1, searches: 0,
+    fresh: false, poster: null, year: 2026, nextAirDate: null, showStatus: null,
+  };
+  const said = i18next.t("surfaces.ladder.causeShort.pipeline_paused");
+  expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition", undefined, [follow])?.puce?.[1]).toBe(said);
+  expect(panelOf(cardHeldBy(), "acquisition", undefined, [follow])?.puce?.[1]).not.toBe(said);
 });

@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
-import { dayOf } from "../../lib/clock";
+import { dayOf, timeOfDay } from "../../lib/clock";
 import type { Follow } from "./types";
 
 const held = vi.hoisted(() => ({ follows: [] as unknown[] }));
@@ -65,6 +65,13 @@ describe("the next search a follow's card names", () => {
     const text = await textOf(show(THE_25TH));
     expect(text).toContain(i18next.t("screens.acquisition.nextSearchOn", { day: dayOf(THE_25TH) }));
     expect(text).not.toContain(i18next.t("screens.acquisition.nextSearch", { at: "3 h 40" }));
+  });
+
+  it("names the hour of the follow's own date when it is today", async () => {
+    vi.setSystemTime(new Date(2026, 11, 25, 0, 5));
+    const text = await textOf(show(THE_25TH));
+    expect(text).not.toContain(i18next.t("screens.acquisition.nextSearchOn", { day: dayOf(THE_25TH) }));
+    expect(text).toContain(i18next.t("screens.acquisition.nextSearch", { at: timeOfDay(THE_25TH) }).replace(/\s+/g, " "));
   });
 
   it("names the fire's slot when the follow's rows are due by then, or the engine names no date", async () => {

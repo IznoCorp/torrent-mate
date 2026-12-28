@@ -121,6 +121,20 @@ export function triageWait(card: Laddered): string | null {
   return rung?.reason ?? null;
 }
 
+/** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */
+const HELD_UP: ReadonlySet<string> = new Set(["pipeline_paused", "medium_held"]);
+
+/**
+ * What holds a card's journey up without a hand to lift it: the pipeline's pause, or its folder taken by another.
+ *
+ * @param card A card of any list of the queue's answer, or any list of rungs.
+ * @returns The reason its waiting rung carries, or null when nothing holds it.
+ */
+export function heldUp(card: Laddered): string | null {
+  const rung = (card.ladder ?? []).find((one) => one.state === "waiting" && HELD_UP.has(one.reason ?? ""));
+  return rung?.reason ?? null;
+}
+
 /** One tracker's outage, as the queue serves it (the contract's `TrackerOutage`). */
 export type TrackerOutage = components["schemas"]["TrackerOutage"];
 

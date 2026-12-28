@@ -8,7 +8,7 @@ import type { LeaveOutcome } from "../../lib/queue";
 import type { Message } from "../../ui/toast";
 
 const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLElement) => unknown>());
-const layer = vi.hoisted(() => ({ asked: 0, land: null as ((outcome: string) => void) | null, holds: true }));
+const layer = vi.hoisted(() => ({ asked: 0, land: null as ((outcome: string) => void) | null, holds: true, cards: [] as unknown[] }));
 
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => unknown) => void verbs.set(name, act),
@@ -18,7 +18,7 @@ vi.mock("../../lib/store-access", () => ({
 }));
 vi.mock("../../lib/queue", () => ({
   stagedMediumOf: () => undefined,
-  queueNow: () => ({ takeable: [], blocked: [], stuck: [] }),
+  queueNow: () => ({ takeable: [], blocked: [], stuck: [], arrivals: layer.cards }),
   queueActions: {
     leave: () => {
       layer.asked += 1;
@@ -87,10 +87,18 @@ describe("« Laisser tel quel » on a slow server", () => {
     await land("left");
   });
 
-  it("says nothing for a folder no list holds", async () => {
+  it("says that nothing waits on a folder no list holds, never nothing at all", async () => {
     layer.holds = false;
     verbs.get("leave")?.("");
     await settled();
-    expect(shown).toBe(null);
+    expect(shown).toMatchObject({ message: i18next.t("verbs.acquisition.leftNothing", { title: "Lucky" }) });
+  });
+
+  it("says a folder left before is already set aside", async () => {
+    layer.holds = false;
+    layer.cards = [{ title: "Lucky", mediaId: "aaaaaaaaaaaaaaaa", ladder: [{ rung: "scrape", state: "aside" }] }];
+    verbs.get("leave")?.("");
+    await settled();
+    expect(shown).toMatchObject({ message: i18next.t("verbs.acquisition.leftAlready", { title: "Lucky" }) });
   });
 });

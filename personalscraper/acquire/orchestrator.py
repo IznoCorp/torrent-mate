@@ -79,7 +79,7 @@ from personalscraper.acquire._filters import (
     season_year_window,
     states_a_year,
 )
-from personalscraper.acquire._query import build_search_query, build_spaced_search_query
+from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import held_copy_of
@@ -93,7 +93,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
-from personalscraper.acquire.held_copy import above_held
+from personalscraper.acquire.held_copy import above_held, is_held_release, serving_trackers
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -269,6 +269,18 @@ class _SearchChainResult:
     sure: int = 0
 
 
+def _release_key(release: TrackerResult) -> tuple[str, str, str]:
+    """Say which release of which tracker one result is, whatever the query that found it.
+
+    Args:
+        release: The tracker's result.
+
+    Returns:
+        The tracker, its id of the release, and the release's name.
+    """
+    return (release.provider, release.tracker_id, release.title)
+
+
 @dataclass(frozen=True)
 class _QueryAttempt:
     """Outcome of ONE tracker query + kind-specific narrowing (#435).
@@ -290,6 +302,8 @@ class _QueryAttempt:
             (row 970); ``0`` for every kind but a film.
         partly_unread: A tracker of the query errored or is held off while another answered
             (row 709): what the query holds is known in part only.
+        raw: The releases the trackers returned, before any narrowing (``raw_hits`` counts them).
+        answered: The names of the trackers that were asked and answered, errored ones left out.
     """
 
     hard_stop: _SearchChainResult | None = None
@@ -298,6 +312,31 @@ class _QueryAttempt:
     raw_hits: int = 0
     identity_dropped: int = 0
     partly_unread: bool = False
+    raw: tuple[TrackerResult, ...] = ()
+    answered: frozenset[str] = frozenset()
+
+    def joined(self, later: _QueryAttempt) -> _QueryAttempt:
+        """Add a later spelling's answer to this one's, each release counted once.
+
+        Args:
+            later: The attempt made with another spelling.
+
+        Returns:
+            Both attempts' releases together, with the counts that go with them.
+        """
+        kept = {_release_key(one) for one in self.results}
+        results = [*self.results, *(one for one in later.results if _release_key(one) not in kept)]
+        seen = {_release_key(one) for one in self.raw}
+        raw = (*self.raw, *(one for one in later.raw if _release_key(one) not in seen))
+        named_other = self.identity_dropped or later.identity_dropped
+        return _QueryAttempt(
+            results=results,
+            raw_hits=len(raw),
+            identity_dropped=len(raw) - len(results) if named_other else 0,
+            partly_unread=self.partly_unread or later.partly_unread,
+            raw=raw,
+            answered=self.answered | later.answered,
+        )
 
     @property
     def own_hits(self) -> int:
@@ -1058,12 +1097,13 @@ class GrabOrchestrator:
         title: str | None,
         original_title: str | None,
         year: int | None,
+        *,
+        only: frozenset[str] | None = None,
     ) -> _QueryAttempt:
         """Run ONE tracker query and the kind-specific identity narrowing.
 
         The seam that lets :meth:`_search_chain` play the same
-        search→narrow stage twice — once with the display-title query, once
-        with the original-title query (#435) — without duplicating the exit
+        search→narrow stage once per spelling (:func:`search_spellings`) — without duplicating the exit
         taxonomy. Three shapes come back:
 
         * ``hard_stop`` set — outage/auth/circuit/degraded: a verdict that a
@@ -1083,6 +1123,7 @@ class GrabOrchestrator:
             title: The follow's display title (movie identity filter).
             original_title: The follow's original-language title (idem).
             year: The follow's release year.
+            only: The trackers to ask, or ``None`` for every one.
 
         Returns:
             The :class:`_QueryAttempt` for this query.
@@ -1094,7 +1135,11 @@ class GrabOrchestrator:
         # cover a raise OUTSIDE the registry's per-tracker loop; inside it, the
         # failures come back as taxa on the outcome — see _search_chain.
         try:
-            outcome: SearchOutcome = self._tracker_registry.search_candidates(query, media_type, year)
+            outcome: SearchOutcome = (
+                self._tracker_registry.search_candidates(query, media_type, year)
+                if only is None
+                else self._tracker_registry.search_candidates(query, media_type, year, only=only)
+            )
         except CircuitOpenError:
             return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="circuit_open", ranked=[], top=None))
         except TrackerAuthError:
@@ -1119,7 +1164,10 @@ class GrabOrchestrator:
             # A tracker the engine holds off was not asked: what it holds is as unknown (row 709).
             if outcome.partly_unread:
                 return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="trackers_degraded", ranked=[], top=None))
-            return _QueryAttempt(empty_verdict=_SearchChainResult(exit_path="no_candidates", ranked=[], top=None))
+            return _QueryAttempt(
+                empty_verdict=_SearchChainResult(exit_path="no_candidates", ranked=[], top=None),
+                answered=frozenset(outcome.queried_names),
+            )
 
         # --- Kind-specific identity narrowing (BEFORE hard-filter): the title
         # query returns fuzzy matches (other episodes, season packs, other
@@ -1127,6 +1175,8 @@ class GrabOrchestrator:
         # ranking cannot pick the wrong one. ---
         results = outcome.results
         raw_hits = len(results)
+        raw = tuple(results)
+        answered = frozenset(outcome.queried_names) - frozenset(outcome.errored_names)
         partly_unread = outcome.partly_unread
         year_window = (
             self._season_years_resolver(item)
@@ -1158,6 +1208,8 @@ class GrabOrchestrator:
                     ),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
+                    raw=raw,
+                    answered=answered,
                 )
         elif item.kind == "season" and item.season is not None:
             # F4 — coverage against the aired-episode count; None rejects any episode-marker release.
@@ -1178,6 +1230,8 @@ class GrabOrchestrator:
                     empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
+                    raw=raw,
+                    answered=answered,
                 )
         elif item.kind == "movie" and title is not None:
             # #28 — a movie title query pulls the WRONG « Wicker* » films; keep
@@ -1194,9 +1248,13 @@ class GrabOrchestrator:
                 raw_hits=raw_hits,
                 identity_dropped=len(results) - len(narrowed),
                 partly_unread=partly_unread,
+                raw=raw,
+                answered=answered,
             )
 
-        return _QueryAttempt(results=results, raw_hits=raw_hits, partly_unread=partly_unread)
+        return _QueryAttempt(
+            results=results, raw_hits=raw_hits, partly_unread=partly_unread, raw=raw, answered=answered
+        )
 
     def _search_chain(
         self,
@@ -1350,7 +1408,8 @@ class GrabOrchestrator:
         # --- First attempt: the display-title query. Hard failures (outage,
         # auth, circuit, degraded) state their verdict immediately — retrying
         # them with another spelling would muddle an honest diagnosis. ---
-        first_query = build_search_query(item, title, year)
+        spellings = search_spellings(item, title, original_title, year)
+        first_query = spellings[0][1]
         first = self._query_and_narrow(item, first_query, title, original_title, year)
         if first.hard_stop is not None:
             return first.hard_stop
@@ -1378,51 +1437,64 @@ class GrabOrchestrator:
                 seed_time_of=self._seed_time_resolver,
             )
 
+        def _served(attempt: _QueryAttempt) -> frozenset[str]:
+            # The trackers that hold a release this want could take. One whose every release is the copy in
+            # place, was tried already or has too few seeders holds nothing: its next spelling may. Read before
+            # the dedup, which keeps one tracker's copy and would call the others unserved.
+            screened = screen(
+                attempt.results,
+                profile,
+                media_ref,
+                original_language=original_language,
+                accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
+            )
+            return serving_trackers(
+                screened.survivors,
+                held_copy_of(item.criteria_json),
+                self._ranking,
+                exclude_hashes=exclude_hashes,
+                media_kind=item.kind,
+            )
+
+        # EVERY TRACKER HAS ITS CHANCE BEFORE THE SEARCH CONCLUDES (the replay of 2026-12-28). A spelling one
+        # tracker answers another does not (« dAlfred »: c411 yes, v3x no), and a search that stopped at the
+        # first takeable release never let the ranking see the copy of the tracker the operator prefers. A
+        # tracker is sent the next spelling while it holds nothing to take, one that errored excepted once
+        # another answered: at most :func:`search_spellings`' four queries each, what a fruitless search
+        # already sent. A failure of a later spelling never overwrites the first attempt's honest verdict.
         chosen = first
-        chosen_rank = _rank(first) if first.results else None
-        # #435 — some trackers only match what the release NAME carries (the
-        # original language): one retry with the original-title query, same
-        # narrowing, when the first attempt left nothing to take — no release
-        # named the wanted media, or none survived the hard filters (a book or
-        # a soundtrack of the same title, which the identity guard keeps since
-        # it reads titles case- and punctuation-blind, 2026-12-12). A hard
-        # failure here must not overwrite the first attempt's honest verdict,
-        # so it degrades to the first attempt.
-        # The first query drops the apostrophe, which a release that
-        # spells the elision « D.un » never matches (« Au nom dun autre » found 1
-        # hit, « Au nom d un autre » 25, measured 2026-12-16): a title holding an
-        # apostrophe gets the same stage once more with the apostrophe as a
-        # space, after the original-title retry. Same retry rules.
-        retries: list[tuple[str, str]] = []
-        if original_title and original_title != title:
-            retries.append(("acquire.search.retry_original_title", build_search_query(item, original_title, year)))
-        for spaced_title in (title, original_title):
-            spaced_query = build_spaced_search_query(item, spaced_title, year)
-            if spaced_query is not None and all(spaced_query != sent for _event, sent in retries):
-                retries.append(("acquire.search.retry_spaced_apostrophe", spaced_query))
-        for event, retry_query in retries:
-            if chosen_rank is not None and chosen_rank[0]:
+        served = _served(first)
+        answered = first.answered
+        for kind, retry_query in spellings[1:]:
+            waiting = answered - served
+            if served and not waiting:
                 break
             log.info(
-                event,
+                f"acquire.search.retry_{kind}",
                 kind=item.kind,
                 title=title,
                 original_title=original_title,
                 first_query=first_query,
                 first_raw_hits=first.raw_hits,
                 query=retry_query,
+                trackers=sorted(waiting) if served else None,
             )
-            retried = self._query_and_narrow(item, retry_query, title, original_title, year)
+            retried = self._query_and_narrow(
+                item, retry_query, title, original_title, year, only=waiting if served else None
+            )
             if retried.hard_stop is not None:
                 # The retry could not be read: the first attempt's verdict is not overwritten, and
                 # what this spelling holds is not known either (row 709).
                 unread.append(retried.hard_stop)
-            elif retried.partly_unread:
+                continue
+            if retried.partly_unread:
                 unread.append(degraded)
-            if retried.hard_stop is None and retried.results:
-                # Nothing was takeable from the earlier attempts: this one's
-                # outcome stands (all_filtered either way when it has none).
-                chosen, chosen_rank = retried, _rank(retried)
+            answered |= retried.answered
+            if retried.results:
+                chosen = chosen.joined(retried) if chosen.results else retried
+                served |= _served(retried)
+        chosen_rank = _rank(chosen) if chosen.results else None
 
         if chosen_rank is None:
             if chosen.empty_verdict is not None:
@@ -1485,14 +1557,20 @@ class GrabOrchestrator:
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
             )
-            starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
+            # THE COPY IN PLACE, found alone, is no dead swarm (the replay of 2026-12-28): its hash is excluded, and
+            # the replacement's search said « no seeders » of a release eighty people shared.
+            in_place = self._held_among(item, screened.survivors)
+            others = [survivor for survivor in screened.survivors if survivor not in in_place]
+            starved = sum(1 for survivor in others if survivor.seeders < self._ranking.min_seeders)
             refusals = dict(screened.refusals)
             if starved:
                 refusals[RefusalCause.SEEDERS] = starved
+            if in_place:
+                refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
-                exit_path="no_seeders",
+                exit_path="all_filtered" if in_place and not others else "no_seeders",
                 ranked=[],
                 top=None,
                 raw_count=chosen.own_hits,
@@ -1504,7 +1582,10 @@ class GrabOrchestrator:
         # A REPLACEMENT TAKES ONLY WHAT IS BETTER THAN THE COPY IN PLACE (row 1012): its want carries the held
         # copy's facts, and a release the ranking does not score strictly above that copy is refused here,
         # for the search and for the grab alike. Nothing better: the search concluded, with its cause.
+        held_ranked = len(self._held_among(item, [one for one, _score in ranked]))
         ranked, not_better = self._above_held(item, ranked)
+        # The copy in place itself is counted apart: it is not a worse release, it is the same one.
+        not_better -= held_ranked
         if not ranked:
             log.info("acquire.search.nothing_above_held", kind=item.kind, raw_hits=chosen.raw_hits, refused=not_better)
             # The cost limits filtered before the floor: what they refused is counted beside it, with its figure.
@@ -1517,7 +1598,10 @@ class GrabOrchestrator:
                 cost_limits=self._cost_limits,
             )
             refusals = dict(screened.refusals)
-            refusals[RefusalCause.NOT_BETTER] = not_better
+            if not_better:
+                refusals[RefusalCause.NOT_BETTER] = not_better
+            if in_place := self._held_among(item, screened.survivors):
+                refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1558,6 +1642,8 @@ class GrabOrchestrator:
             refusals[RefusalCause.SEEDERS] = starved
         if not_better:
             refusals[RefusalCause.NOT_BETTER] = not_better
+        if in_place := self._held_among(item, screened.survivors):
+            refusals[RefusalCause.HELD_COPY] = len(in_place)
         if doubtful:
             log.info("acquire.search.no_year_stated", title=title, kept_for_a_pick=doubtful)
             refusals[RefusalCause.YEAR] = doubtful
@@ -1622,6 +1708,21 @@ class GrabOrchestrator:
         if not causes or not causes <= {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}:
             return None
         return CHOSEN_RELEASE_OVER_SIZE if RefusalCause.OVER_SIZE in causes else CHOSEN_RELEASE_NOT_FREELEECH
+
+    def _held_among(
+        self, item: WantedItem, releases: list[TrackerResult] | tuple[TrackerResult, ...]
+    ) -> list[TrackerResult]:
+        """The releases that are the very copy a replacement would replace.
+
+        Args:
+            item: The wanted item; its criteria name the held copy when it is a replacement's.
+            releases: The releases found.
+
+        Returns:
+            Those that are the copy in place, on whatever tracker; none for a want that replaces nothing.
+        """
+        held = held_copy_of(item.criteria_json)
+        return [] if held is None else [one for one in releases if is_held_release(one, held)]
 
     def _above_held(
         self, item: WantedItem, ranked: list[tuple[TrackerResult, int]]
@@ -2178,8 +2279,9 @@ __all__ = [
     "CHOSEN_RELEASE_GONE",
     "DEFAULT_ACCEPTED_AUDIO",
     "GrabOrchestrator",
+    "build_glued_search_query",
     "build_search_query",
-    "build_spaced_search_query",
+    "search_spellings",
     "GrabOutcome",
     "SearchDisposition",
     "SearchVerdict",

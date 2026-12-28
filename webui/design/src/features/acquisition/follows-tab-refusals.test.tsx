@@ -209,6 +209,18 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(notBetter)).not.toContain("data-profile=");
   });
 
+  it("says the only release found is the copy already in place, never an outage nor the profile", async () => {
+    const text = await textOf(refusedFor(1, [{ cause: "held_copy", count: 1 }]));
+    // french-ok: the sentence, refused.held_copy.only_one
+    expect(text).toContain("1 conforme au profil : c'est la version déjà en place.");
+  });
+
+  it("says the releases kept for a pick, never the copy in place found beside them", async () => {
+    const kept = await textOf(refusedFor(3, [{ cause: "held_copy", count: 1 }, { cause: "year", count: 2 }]));
+    // french-ok: the sentence, refused.year.notStated
+    expect(kept).toContain("2 conformes au profil, mais aucun nom ne dit l'ann\u00e9e");
+  });
+
   it("says it of the releases the profile kept, whatever the profile refused beside them (row 1012)", async () => {
     // Five found: three without French, two the profile keeps and the ranking does not score above the copy.
     const mixed = refusedFor(5, [{ cause: "language", count: 3 }, { cause: "not_better", count: 1 }]);

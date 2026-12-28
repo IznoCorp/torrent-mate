@@ -624,12 +624,11 @@ def test_grab_dry_run_retries_original_title_after_a_book_only_query(tmp_path: P
     test_store.close()
 
 
-def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypatch) -> None:
-    """The preview mirrors the real grab's spaced-apostrophe retry.
+def test_grab_dry_run_retries_the_apostrophe_glued(tmp_path: Path, monkeypatch) -> None:
+    """The preview mirrors the real grab's glued-apostrophe retry.
 
-    « Au nom d'un autre » is first searched as ``Au nom dun autre 2026`` (nothing
-    takeable on C411); the release the wanted row needs, ``Au.Nom.D.un.Autre…``,
-    answers only ``Au nom d un autre 2026``.
+    « Soixante 80's » is first searched as ``Soixante 80 s 2026`` (nothing on C411);
+    the release the wanted row needs, ``Soixante.80s…``, answers only ``Soixante 80s 2026``.
     """
     db_path = tmp_path / "acquire.db"
     cfg = AcquireConfig(db_path=db_path)
@@ -638,7 +637,7 @@ def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypa
     follow_id = seed_store.follow.add(
         FollowedSeries(
             media_ref=media_ref,
-            title="Au nom d'un autre",
+            title="Soixante 80's",
             year=2026,
             added_at=int(time.time()),
             active=True,
@@ -659,7 +658,7 @@ def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypa
     film = TrackerResult(
         provider="c411",
         tracker_id="fm",
-        title="Au.Nom.D.un.Autre.2026.MULTi.VFF.1080p.WEB.EAC3.5.1.H265-GL0P",
+        title="Soixante.80s.2026.MULTi.VFF.1080p.WEB.EAC3.5.1.H265-GL0P",
         size=ByteSize(6_000_000_000),
         seeders=200,
         leechers=0,
@@ -667,7 +666,7 @@ def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypa
         info_hash="d00d0004",
         download_url="https://c411.test/t/film",
     )
-    by_query = {"Au nom d un autre 2026": [film]}
+    by_query = {"Soixante 80s 2026": [film]}
     mock_registry = MagicMock()
     mock_registry.search_candidates.side_effect = lambda q, _t, _y: SearchOutcome(
         results=by_query.get(q, []), trackers_queried=1, trackers_errored=0
@@ -688,7 +687,89 @@ def test_grab_dry_run_retries_the_apostrophe_as_a_space(tmp_path: Path, monkeypa
 
     result = runner.invoke(app, ["grab", "--dry-run"])
     assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
-    assert "Retry (apostrophe as a space)" in result.output, f"the preview must retry; got:\n{result.output}"
-    assert "Au.Nom.D.un.Autre.2026" in result.output, f"the film must be the Top; got:\n{result.output}"
+    assert "Retry (apostrophe dropped)" in result.output, f"the preview must retry; got:\n{result.output}"
+    assert "Soixante.80s.2026" in result.output, f"the film must be the Top; got:\n{result.output}"
+
+    test_store.close()
+
+
+def test_grab_dry_run_asks_on_past_the_copy_in_place(tmp_path: Path, monkeypatch) -> None:
+    """The preview asks the original title too where the display title finds the copy in place alone."""
+    from personalscraper.acquire.desired import HeldCopy, SourceCriteria, source_criteria_to_json
+
+    held = "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE"
+    db_path = tmp_path / "acquire.db"
+    cfg = AcquireConfig(db_path=db_path)
+    seed_store = build_acquire_store(cfg)
+    media_ref = MediaRef(tmdb_id=1)
+    follow_id = seed_store.follow.add(
+        FollowedSeries(
+            media_ref=media_ref,
+            title="Havre Calme",
+            original_title="Quiet Harbour",
+            year=2026,
+            added_at=int(time.time()),
+            active=True,
+            kind="movie",
+        )
+    )
+    seed_store.wanted.add(
+        WantedItem(
+            media_ref=media_ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_id,
+            criteria_json=source_criteria_to_json(
+                SourceCriteria(held_copy=HeldCopy(release=held, size_bytes=6_000_000_000))
+            ),
+        )
+    )
+    seed_store.close()
+
+    in_place = TrackerResult(
+        provider="c411",
+        tracker_id="held",
+        title=held,
+        size=ByteSize(6_000_000_000),
+        seeders=100,
+        leechers=0,
+        resolution="1080p",
+        info_hash="d00d0005",
+        download_url="https://c411.test/t/held",
+    )
+    film = TrackerResult(
+        provider="c411",
+        tracker_id="fm",
+        title="Quiet.Harbour.2026.MULTi.VFF.2160p.WEB.H265-GL0P",
+        size=ByteSize(6_000_000_000),
+        seeders=200,
+        leechers=0,
+        resolution="1080p",
+        info_hash="d00d0004",
+        download_url="https://c411.test/t/film",
+    )
+    by_query = {"Havre Calme 2026": [in_place], "Quiet Harbour 2026": [film]}
+    mock_registry = MagicMock()
+    mock_registry.search_candidates.side_effect = lambda q, _t, _y, only=None: SearchOutcome(
+        results=by_query.get(q, []), trackers_queried=1, trackers_errored=0
+    )
+    mock_registry.ranking = _SEEDER_RANKING
+
+    test_store = build_acquire_store(cfg)
+    from personalscraper.acquire.context import AcquireContext
+
+    mock_acquire = AcquireContext(tracker_registry=mock_registry, store=test_store, grab=None)
+    mock_app_ctx = _make_mock_app_context(acquire=mock_acquire)
+
+    @contextmanager
+    def _fake_boundary(config, settings, *, build_torrent_client=False):
+        yield mock_app_ctx
+
+    monkeypatch.setattr("personalscraper.commands.grab.per_step_boundary", _fake_boundary)
+
+    result = runner.invoke(app, ["grab", "--dry-run"])
+    assert result.exit_code == 0, f"expected exit 0; got {result.exit_code}:\n{result.output}"
+    assert "Quiet.Harbour.2026" in result.output, f"the better copy must be the Top; got:\n{result.output}"
 
     test_store.close()
