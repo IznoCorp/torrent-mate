@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from personalscraper.dispatch.filing_progress import announce_copied, reading_copy
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.logger import get_logger
 from personalscraper.text_utils import _NTFS_ILLEGAL
@@ -259,17 +260,21 @@ def rsync(
 
     log.info("rsync_start", source=source.name, dest=str(dest))
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            encoding="utf-8",
-            errors="replace",
-        )
+        # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
+        with reading_copy(cmd, source, dest, resume=resume) as (followed, stdout):
+            proc = subprocess.run(
+                followed,
+                stdout=stdout,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3600,
+                encoding="utf-8",
+                errors="replace",
+            )
         if proc.returncode != 0:
             log.error("rsync_failed", returncode=proc.returncode, stderr=proc.stderr)
             return False
+        announce_copied()
         return True
     except subprocess.TimeoutExpired:
         log.error("rsync_timeout", source=source.name)
@@ -305,17 +310,21 @@ def rsync_merge(
 
     log.info("rsync_merge_start", source=source.name, dest=str(dest), backup=str(backup_dir))
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            encoding="utf-8",
-            errors="replace",
-        )
+        # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
+        with reading_copy(cmd, source, dest) as (followed, stdout):
+            proc = subprocess.run(
+                followed,
+                stdout=stdout,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=3600,
+                encoding="utf-8",
+                errors="replace",
+            )
         if proc.returncode != 0:
             log.error("rsync_merge_failed", returncode=proc.returncode, stderr=proc.stderr)
             return False
+        announce_copied()
         return True
     except subprocess.TimeoutExpired:
         log.error("rsync_merge_timeout", source=source.name)

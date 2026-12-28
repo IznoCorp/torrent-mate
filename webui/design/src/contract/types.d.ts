@@ -3145,6 +3145,8 @@ export interface components {
             steps?: components["schemas"]["JourneyStage"][];
             /** @description on « downloading » while it runs, when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954). Absent on every other rung, and on a download no pass holds back */
             replacementWithheld?: components["schemas"]["ReplacementWithheld"];
+            /** @description on « rangé » while its dispatch runs: where the copy stands. Absent on every other rung, and before the destination is known */
+            filing?: components["schemas"]["FilingProgress"];
         };
         /**
          * @description WHY THE RELEASE A PERSON PICKED WAS NOT TAKEN, while the row is held for that pick (no automatic grab takes another in its place until a new pick or the hold's term): `over_size` (above the size ceiling `acquire.max_release_size_gb`, or of a size its tracker does not state), `not_freeleech` (its tracker is listed freeleech-only and does not state it freeleech), `not_better` (it would replace a held copy and is no better: scored no higher, or the very release that copy was filed from), `gone` (the trackers no longer offer it), `failed` (its grab ended another way: the fetch, the client).
@@ -3307,6 +3309,8 @@ export interface components {
             season?: number | null;
             /** @description for one medium's passage, its release's name; null otherwise */
             release?: string | null;
+            /** @description while the run copies a medium onto its disk, where that copy stands; null otherwise */
+            filing?: components["schemas"]["FilingProgress"] | null;
         };
         /** @description One passage in full: what triggered it, how it ended, its steps with their counts and their reasons, and its raw output. */
         RunDetail: {
@@ -3344,6 +3348,8 @@ export interface components {
             subject?: string | null;
             /** @description for one medium's passage, the journey it climbed: the id its card serves in `journeyId`, by which the page points at that card in « À traiter » (row 906); null for any other run, and for a passage whose request is gone */
             journeyId?: string | null;
+            /** @description while the run copies a medium onto its disk, where that copy stands; null otherwise */
+            filing?: components["schemas"]["FilingProgress"] | null;
         };
         /** @description A page of the history. */
         RunHistory: {
@@ -4724,6 +4730,32 @@ export interface components {
             folders: components["schemas"]["SameIdFolder"][];
             /** @description the state of the folders and of their videos, given back by an act on them */
             seen: string;
+        };
+        /** @description WHERE A COPY ONTO A DISK STANDS, read from the copy itself while it runs (« Le pipeline en cours ne finit jamais. »). Facts: the interface words them and draws the bar. Served again after each `FilingProgressed`, at most every ten seconds for a copy that only moves on */
+        FilingProgress: {
+            /** @description the staged folder's name: what is being copied, on a run that files several media */
+            item: string;
+            /** @description the destination disk, known before the copy starts */
+            disk: string;
+            /** @description the destination folder, relative to the disk's root */
+            folder: string;
+            /**
+             * @description `waiting`, another copy holds the disk; `resuming`, an interrupted copy is taken up again and what it left is being checked; `copying`; `stalled`, no byte was copied for a minute; `finishing`, every byte is there and the copy is being put in place
+             * @enum {string}
+             */
+            state: "waiting" | "resuming" | "copying" | "stalled" | "finishing";
+            /** @description since when it is in that state, epoch seconds; for `stalled`, when the last byte was copied */
+            since: number;
+            /** @description the bytes copied; null when the copy cannot say it */
+            bytesDone?: number | null;
+            /** @description the bytes to copy; null when unknown */
+            bytesTotal?: number | null;
+            /** @description the time left at the rate measured over the last stretch; null while nothing founds it (a copy that just began, one that does not move), and the interface then says so */
+            etaSeconds?: number | null;
+            /** @description its rank: among the copies that asked for this disk while it waits, among the media of a run that files several; null when it is alone */
+            position?: number | null;
+            /** @description how many that queue holds; null when it is alone */
+            queueLength?: number | null;
         };
     };
     responses: {

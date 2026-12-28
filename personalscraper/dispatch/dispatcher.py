@@ -31,6 +31,7 @@ from personalscraper.dispatch import _movie, _transfer, _tv
 from personalscraper.dispatch._types import DispatchError, DispatchResult, ExistingCopyUnknown, FilingPrecedencePort
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
+from personalscraper.dispatch.filing_progress import announce_turn
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability, resolve_capability
@@ -163,7 +164,8 @@ class Dispatcher:
         """
         results: list[DispatchResult] = []
 
-        for vr in verified:
+        for position, vr in enumerate(verified, start=1):
+            announce_turn(position, len(verified))
             # F8 real lifecycle: emit ``started`` from INSIDE the per-item loop,
             # BEFORE this item's dispatch work runs. The terminal ``ItemProgressed``
             # (+ counters) is recorded by ``run_dispatch`` from the returned results.

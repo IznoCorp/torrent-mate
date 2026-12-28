@@ -1,6 +1,7 @@
 """Dispatch event catalog.
 
-Hosts :class:`ItemDispatched`, emitted by
+Hosts :class:`FilingProgressed`, emitted while an item is being filed, and
+:class:`ItemDispatched`, emitted by
 :mod:`personalscraper.dispatch._movie` and
 :mod:`personalscraper.dispatch._tv` after every successful real transfer
 (``moved`` / ``merged`` / ``replaced``). Dry-run dispatches never emit —
@@ -66,4 +67,27 @@ class ItemDispatched(Event):
     adds_media: bool = True
 
 
-__all__ = ["ItemDispatched"]
+@dataclass(frozen=True, kw_only=True)
+class FilingProgressed(Event):
+    """Emitted while an item is being filed: its destination known, its copy moving, stalled or over.
+
+    Bounded: at most one every ten seconds for a copy that only moves on, plus one per change of state
+    (:mod:`personalscraper.dispatch.filing_progress`). Emitted once the report it speaks of is kept, and
+    only by a dispatch someone reports (a tunnel's, a pipeline run's).
+
+    Attributes:
+        item: Source folder basename.
+        disk: The destination disk's id.
+        state: ``waiting``, ``resuming``, ``copying``, ``stalled`` or ``finishing``.
+        bytes_done: The bytes copied; ``None`` when the copy cannot say it.
+        bytes_total: The bytes to copy.
+    """
+
+    item: str
+    disk: str
+    state: str
+    bytes_done: int | None = None
+    bytes_total: int | None = None
+
+
+__all__ = ["FilingProgressed", "ItemDispatched"]

@@ -735,7 +735,7 @@ def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
 
 
 @contextmanager
-def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
+def dispatch_disk_lock(disk_id: str, data_dir: Path, *, on_wait: Callable[[], None] | None = None) -> Iterator[None]:
     """Hold the dispatch lock of one disk for the ``with`` block, waiting for it if held.
 
     Two tunnels filing onto the same disk serialise here; tunnels filing onto two
@@ -748,6 +748,7 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
     Args:
         disk_id: The configured id of the destination disk.
         data_dir: The configured pipeline data directory (``paths.data_dir``).
+        on_wait: Called once when the disk is found held, before the wait: the only place that knows it.
 
     Yields:
         ``None`` — the disk is held for the duration of the ``with`` block.
@@ -760,6 +761,8 @@ def dispatch_disk_lock(disk_id: str, data_dir: Path) -> Iterator[None]:
         except SqliteLockError:
             # Held by another tunnel's dispatch: say who waits for what, then wait for it.
             log.info("dispatch.disk_lock_waiting", disk_id=disk_id)
+            if on_wait is not None:
+                on_wait()
             held.enter_context(db_lock(disk_locks_dir / disk_id, timeout=math.inf))
         yield
 

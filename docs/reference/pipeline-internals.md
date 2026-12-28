@@ -66,13 +66,40 @@ chosen are in [`storage.md`](storage.md); this section is the machinery.
 the merge; `_item.py` holds the template both share (`_dispatch_item`, parameterised by a `DispatchSpec`); `_transfer.py`
 holds rsync, the size verification and the removal primitives; `_identity.py` the identity guard; `disk_scanner.py` the
 disks' status; `media_index.py` the index write-through; `crash_recovery.py` the orphan sweep; `post_maintenance.py` the
-maintenance after a move; `events.py` the `ItemDispatched` event.
+maintenance after a move; `filing_progress.py` what is read of a copy while it runs; `events.py` the `ItemDispatched` and
+`FilingProgressed` events.
 
 ### rsync flags
 
 The flags come from the destination's `FilesystemCapability`; an NTFS-via-macFUSE or unknown volume gets `-a --no-perms
 --no-owner --no-group --no-times --omit-dir-times --inplace --partial --exclude=.DS_Store --exclude=._*`. The table and
 the reasons are in [`storage.md`](storage.md#capability-table).
+
+### The progress of a copy
+
+A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reporting_filings`, a context); the
+`personalscraper dispatch` command alone is not, and its rsync command is then exactly the one above.
+
+- **Read from the copy itself.** rsync is given `--info=progress2` and writes its figures on a pipe one thread reads, about
+  one line a second; neither disk is read again. The figures are grouped by the locale (`5.341.184`), so only their digits
+  count; rsync 3.5 ends them with a `B`. rsync never counts the files a resumed copy skips: those already whole in the stage are added. macOS's own
+  `openrsync`, and an rsync older than 3.1, refuse the option: the version is asked once per process, and without it the
+  copy runs as before, its bytes said unknown.
+- **The transfer is untouched**: the same `subprocess.run`, its 3600 s limit, its kill and its exit code; the stage, the
+  locks, the journal and the resume know nothing of it. A report that cannot be kept is logged and the copy goes on; the
+  pipe is drained to its end whatever happens to what is read.
+- **A copy taken up again.** rsync counts the start of a cut file while it checks it on the fast source, and its receiver
+  then reads the same bytes on the slow disk: until its figure passes what was kept (and 4 MiB, more than its pipes hold),
+  the copy is `resuming`, with no rate and no stall. A kept start found wrong is sent again whole, which rsync counts past
+  the total: the copy is `copying` again, from what the other files hold.
+- **States**: `waiting` (said by the lock itself when it finds the disk held; the destination is already known), `resuming`
+  (what an interrupted copy left is being checked), `copying`, `stalled` (no byte for 60 s, dated from the last one), `finishing` (every byte is
+  there: verified, put in place, the library brought up to date).
+- **The time left** is the rate of the last two minutes over what is left, said only once 30 s of figures founded it, and
+  forgotten at a stall.
+- **The rate of the reports**: a change of state at once, else one every 10 s. Each is kept in `filing_progress` (`app.db`,
+  migration 034, one row per tunnel and one for the run), then said by `FilingProgressed`. A killed worker leaves its row:
+  it is read only while its tunnel runs its dispatch, or when written since the running run began.
 
 ### Staging→commit pattern
 

@@ -34,6 +34,7 @@ from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure,
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
+from personalscraper.http_v1.models.filing import FilingProgressModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.pipeline import StepReason
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
@@ -209,6 +210,7 @@ class JourneyStageModel(ContractModel):
         steps: The steps it carries, in order.
         replacement_withheld: On « downloading » while it runs: why the replacement of this dead download is held
             back, and since when (row 954); ``None`` otherwise.
+        filing: On « rangé » while its dispatch runs: where the copy stands; ``None`` otherwise.
     """
 
     rung: Literal[
@@ -240,6 +242,7 @@ class JourneyStageModel(ContractModel):
     kept_newer: list[str] | None = None
     steps: list[JourneyStageModel] | None = None
     replacement_withheld: ReplacementWithheldModel | None = None
+    filing: FilingProgressModel | None = None
 
     @classmethod
     def from_stage(cls, stage: Stage) -> JourneyStageModel:
@@ -266,6 +269,8 @@ class JourneyStageModel(ContractModel):
             values["steps"] = [cls.from_stage(step) for step in stage.steps]
         if stage.replacement_withheld is not None:
             values["replacement_withheld"] = ReplacementWithheldModel.from_record(stage.replacement_withheld)
+        if stage.filing is not None:
+            values["filing"] = FilingProgressModel.of(stage.filing)
         return cls(**values)
 
 

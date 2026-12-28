@@ -23,7 +23,7 @@ from personalscraper.core.circuit import (
     CircuitBreakerOpened,
 )
 from personalscraper.core.event_bus import Event
-from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.events import FilingProgressed, ItemDispatched
 from personalscraper.indexer.events import (
     DiskFullWarning,
     LibraryScanCompleted,
@@ -184,6 +184,18 @@ def make_disk_full_warning() -> DiskFullWarning:
         disk_path=Path("/Volumes/Disk1"),
         free_bytes=1_000_000_000,
         threshold_bytes=10_000_000_000,
+    )
+
+
+@register_factory(FilingProgressed)
+def make_filing_progressed() -> FilingProgressed:
+    """Realistic :class:`FilingProgressed` factory."""
+    return FilingProgressed(
+        item="Inception (2010)",
+        disk="Disk1",
+        state="copying",
+        bytes_done=5_000_000_000,
+        bytes_total=12_000_000_000,
     )
 
 

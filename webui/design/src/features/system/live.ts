@@ -99,6 +99,14 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "its passage, and between the two only its rung moves",
   },
   {
+    types: ["FilingProgressed"],
+    keys: [HISTORY_KEY],
+    because:
+      "a copy onto a disk moved on, stalled or ended: the running line of the "
+      + "history and the run's page say its bytes and its time left. The engine "
+      + "sends it at most every ten seconds for a copy that only moves on",
+  },
+  {
     types: ["TunnelResumed"],
     keys: [DEPENDENCIES_KEY],
     because:

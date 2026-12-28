@@ -40,6 +40,7 @@ from personalscraper.app.idempotency.repository import IdempotencyRepository
 from personalscraper.app.store.boot_repository import BootRepository
 from personalscraper.app.store.component_repository import ComponentRepository
 from personalscraper.app.store.errors import AppMigrationError
+from personalscraper.app.store.filing_board import FilingRepository
 from personalscraper.app.store.schedule_repository import ScheduleRepository
 from personalscraper.app.store.setting_repository import SettingRepository
 from personalscraper.app.supervisor.lease_repository import LeaseRepository
@@ -89,6 +90,7 @@ class AppStore:
         self._schedules: ScheduleRepository | None = None
         self._components: ComponentRepository | None = None
         self._boots: BootRepository | None = None
+        self._filings: FilingRepository | None = None
         self._closed = False
         # ``db_lock`` serialises open + migrate across processes only; this one serialises
         # the threads of one process, so concurrent first accesses open a single connection.
@@ -370,6 +372,18 @@ class AppStore:
             self._boots = BootRepository(conn, lock=self._conn_lock)
         return self._boots
 
+    @property
+    def filings(self) -> FilingRepository:
+        """Where each filing in progress stands (opens, and migrates, the store on first access).
+
+        Returns:
+            The filing repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._filings is None:
+            self._filings = FilingRepository(conn, lock=self._conn_lock)
+        return self._filings
+
     def close(self) -> None:
         """Close the connection if it was opened; idempotent and fail-soft."""
         # Under the open lock: a first access still opening finishes first, and its
@@ -392,6 +406,7 @@ class AppStore:
             self._schedules = None
             self._components = None
             self._boots = None
+            self._filings = None
             if self._conn is None:
                 return
             try:
