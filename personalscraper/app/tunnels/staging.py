@@ -987,7 +987,8 @@ class StagedMedia:
             media_id: The medium.
 
         Returns:
-            It; ``None`` when no journey that carries its folder names it.
+            It; ``None`` when no journey names it that carries its folder, or that a person ended leaving it as it
+            is: that one still says where it was once it is seen gone, never once it was moved away.
         """
         root = self._config.paths.staging_dir
         return next(
@@ -995,7 +996,7 @@ class StagedMedia:
                 Path(one.staging_path)
                 for one in self._store.tunnels.listed()
                 if one.staging_path is not None
-                and one.carries_staged_folder
+                and (one.carries_staged_folder or (one.set_aside and one.folder_taken_by is None))
                 and staging_media_id(one.staging_path, root) == media_id
             ),
             None,

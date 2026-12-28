@@ -87,7 +87,7 @@ def _blocked_tunnel(tunnel_id: str = "t-1", *, info_hash: str | None = "a" * 40)
         info_hash=info_hash,
         wanted_id=7,
         followed_id=3,
-        media_key="show:tvdb:81189",
+        media_key="tvdb:81189",
         kind=TunnelKind.EPISODE,
         season=2,
         episode=5,
@@ -262,15 +262,15 @@ def test_a_closure_is_seen_per_account(repository: TunnelRepository) -> None:
 
 def test_a_unit_never_filed_has_no_record(repository: TunnelRepository) -> None:
     """``filed`` of a unit with no record is ``None``."""
-    assert repository.filed(FilingUnit("movie:tmdb:1")) is None
+    assert repository.filed(FilingUnit("tmdb:1")) is None
 
 
 def test_a_filed_unit_reads_back_and_a_later_filing_replaces_it(repository: TunnelRepository) -> None:
     """``record_filed`` then ``filed``; a film (no season nor episode) and an episode are distinct units."""
     repository.save(_blocked_tunnel("t-1"))
     repository.save(_blocked_tunnel("t-2", info_hash="b" * 40))
-    film = FilingUnit("movie:tmdb:1")
-    episode = FilingUnit("show:tvdb:2", season=1, episode=3)
+    film = FilingUnit("tmdb:1")
+    episode = FilingUnit("tvdb:2", season=1, episode=3)
     first = FiledRelease(film, TunnelId("t-1"), "a" * 40, "Film.1080p", chosen_at=50, filed_at=60)
     other = FiledRelease(episode, TunnelId("t-1"), "a" * 40, "Show.S01E03", chosen_at=50, filed_at=60)
     repository.record_filed(first)
@@ -282,7 +282,7 @@ def test_a_filed_unit_reads_back_and_a_later_filing_replaces_it(repository: Tunn
     repository.record_filed(later)
 
     assert repository.filed(film) == later
-    assert repository.filed(FilingUnit("show:tvdb:2", season=1)) is None
+    assert repository.filed(FilingUnit("tvdb:2", season=1)) is None
 
 
 def test_listed_reads_every_tunnel_oldest_first(repository: TunnelRepository) -> None:
@@ -297,14 +297,14 @@ def test_listed_reads_every_tunnel_oldest_first(repository: TunnelRepository) ->
 def test_filed_of_reads_every_unit_of_a_medium(repository: TunnelRepository) -> None:
     """``filed_of`` reads the records of one medium, every season and episode, by season then episode."""
     repository.save(_blocked_tunnel("t-1"))
-    later = FiledRelease(FilingUnit("show:tvdb:2", 1, 4), TunnelId("t-1"), "a" * 40, "Show.S01E04", 50, 60)
-    earlier = FiledRelease(FilingUnit("show:tvdb:2", 1, 3), TunnelId("t-1"), "a" * 40, "Show.S01E03", 50, 60)
-    elsewhere = FiledRelease(FilingUnit("movie:tmdb:1"), TunnelId("t-1"), "a" * 40, "Film.1080p", 50, 60)
+    later = FiledRelease(FilingUnit("tvdb:2", 1, 4), TunnelId("t-1"), "a" * 40, "Show.S01E04", 50, 60)
+    earlier = FiledRelease(FilingUnit("tvdb:2", 1, 3), TunnelId("t-1"), "a" * 40, "Show.S01E03", 50, 60)
+    elsewhere = FiledRelease(FilingUnit("tmdb:1"), TunnelId("t-1"), "a" * 40, "Film.1080p", 50, 60)
     for release in (later, earlier, elsewhere):
         repository.record_filed(release)
 
-    assert repository.filed_of("show:tvdb:2") == [earlier, later]
-    assert repository.filed_of("show:tvdb:9") == []
+    assert repository.filed_of("tvdb:2") == [earlier, later]
+    assert repository.filed_of("tvdb:9") == []
 
 
 def test_a_record_replaced_by_a_later_filing_is_kept_with_its_replacement_date(repository: TunnelRepository) -> None:
@@ -312,7 +312,7 @@ def test_a_record_replaced_by_a_later_filing_is_kept_with_its_replacement_date(r
     repository.save(_blocked_tunnel("t-1"))
     repository.save(_blocked_tunnel("t-2", info_hash="b" * 40))
     repository.save(_blocked_tunnel("t-3", info_hash="c" * 40))
-    episode = FilingUnit("show:tvdb:2", season=1, episode=3)
+    episode = FilingUnit("tvdb:2", season=1, episode=3)
     first = FiledRelease(episode, TunnelId("t-1"), "a" * 40, "Show.S01E03.720p", chosen_at=50, filed_at=60)
     second = FiledRelease(episode, TunnelId("t-2"), "b" * 40, "Show.S01E03.1080p", chosen_at=70, filed_at=80)
     third = FiledRelease(episode, TunnelId("t-3"), "c" * 40, "Show.S01E03.2160p", chosen_at=90, filed_at=95)
@@ -320,8 +320,8 @@ def test_a_record_replaced_by_a_later_filing_is_kept_with_its_replacement_date(r
         repository.record_filed(release)
 
     assert repository.filed(episode) == third
-    assert repository.replaced_of("show:tvdb:2") == [ReplacedRelease(first, 80), ReplacedRelease(second, 95)]
-    assert repository.replaced_of("movie:tmdb:1") == []
+    assert repository.replaced_of("tvdb:2") == [ReplacedRelease(first, 80), ReplacedRelease(second, 95)]
+    assert repository.replaced_of("tmdb:1") == []
 
 
 def _blocked_on(tunnel_id: str, reason: BlockReason, since: int) -> Tunnel:

@@ -39,8 +39,8 @@ from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE
 from tests._provider_ids import seed_entry, write_id_nfo
 
-_FILM = "movie:tmdb:438631"
-_SHOW = "show:tvdb:403245"
+_FILM = "tmdb:438631"
+_SHOW = "tvdb:403245"
 _SEASON = "Saison 01"
 
 

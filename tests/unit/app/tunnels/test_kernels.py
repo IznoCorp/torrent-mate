@@ -1190,7 +1190,7 @@ def _chosen(**fields: object) -> Tunnel:
         "created_at": 900,
         "updated_at": 900,
         "info_hash": _HASH,
-        "media_key": "movie:tmdb:438631",
+        "media_key": "tmdb:438631",
         "release_name": "Dune.2021.1080p",
         "chosen_at": 100,
     }
@@ -1203,9 +1203,7 @@ def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_th
 ) -> None:
     """The dispatch gets the rule bound to the tunnel's key and choice date; the film filed is recorded."""
     medium = _folder(config, "001-MOVIES", "Dune (2021)")
-    filings = _Filings(
-        FiledRelease(FilingUnit("show:tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210)
-    )
+    filings = _Filings(FiledRelease(FilingUnit("tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210))
     handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
     kernels = replace(_kernels(config), filings=filings)
 
@@ -1213,11 +1211,11 @@ def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_th
 
     (precedence,) = handed
     assert isinstance(precedence, ReleasePrecedence)
-    assert (precedence.media_key, precedence.chosen_at) == ("movie:tmdb:438631", 100)
+    assert (precedence.media_key, precedence.chosen_at) == ("tmdb:438631", 100)
     assert [
         (record.unit, record.tunnel_id, record.info_hash, record.release_name, record.chosen_at)
         for record in filings.recorded
-    ] == [(FilingUnit("movie:tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
+    ] == [(FilingUnit("tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
 
 
 def test_a_pack_records_every_episode_it_filed_and_none_it_left(
@@ -1230,13 +1228,13 @@ def test_a_pack_records_every_episode_it_filed_and_none_it_left(
     )
     filings = _Filings()
     _filing(monkeypatch, result, media_type="tvshow")
-    tunnel = _chosen(media_key="show:tvdb:403245", release_name="Silo.S01.1080p")
+    tunnel = _chosen(media_key="tvdb:403245", release_name="Silo.S01.1080p")
 
     replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
 
     assert [record.unit for record in filings.recorded] == [
-        FilingUnit("show:tvdb:403245", 1, 1),
-        FilingUnit("show:tvdb:403245", 1, 3),
+        FilingUnit("tvdb:403245", 1, 1),
+        FilingUnit("tvdb:403245", 1, 3),
     ]
 
 
@@ -1270,7 +1268,7 @@ def test_the_filing_tells_the_tunnel_what_its_release_carried(
     """A tunnel opened with no kind (a direct add) learns it from its filing: the card's « rangé » reads it (BK4)."""
     medium = _folder(config, "001-MOVIES", "Silo (2023)")
     _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
-    tunnel = _chosen(media_key="show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631")
+    tunnel = _chosen(media_key="tvdb:403245" if media_type == "tvshow" else "tmdb:438631")
     assert (tunnel.kind, tunnel.season, tunnel.episode) == (None, None, None)
 
     replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
@@ -1323,7 +1321,7 @@ def test_the_filing_keeps_what_the_tunnel_holds_and_names_no_season_over_several
     """A kind, season or episode the tunnel already holds is kept; a filing over several seasons leaves it intact."""
     medium = _folder(config, "001-MOVIES", "Silo (2023)")
     _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
-    key = "show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631"
+    key = "tvdb:403245" if media_type == "tvshow" else "tmdb:438631"
     tunnel = _chosen(media_key=key, **held)
 
     with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):
