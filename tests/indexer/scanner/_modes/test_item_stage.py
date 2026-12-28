@@ -1316,6 +1316,36 @@ def test_stage_library_purges_stale_seasons_without_dirs(tmp_path: Path) -> None
     assert ep_count == 1, "their phantom episodes must cascade away"
 
 
+@pytest.mark.parametrize(
+    ("files", "filed_elsewhere", "rows"),
+    [
+        pytest.param(["S09E01 - Un.mkv"], (2, 3), 3, id="episodes-on-another-disk"),
+        pytest.param(["Bonus.mkv", "Interview.mkv"], (), 0, id="files-with-no-episode-number"),
+    ],
+)
+def test_a_scan_never_writes_a_season_count_its_rows_do_not_hold(
+    tmp_path: Path, files: list[str], filed_elsewhere: tuple[int, ...], rows: int
+) -> None:
+    """A second full scan leaves the count equal to the rows: it used to write what this one folder holds.
+
+    ``library-fix-season-counts`` corrected the count, the next full scan made it wrong again, and its dry run said
+    zero or one according to which had come last.
+    """
+    conn = _make_db()
+    config = _seed_show_with_season(tmp_path, files)
+    stage_library_items(conn, config, now_s=1000)
+    season_id = conn.execute("SELECT id FROM season WHERE number = 9").fetchone()[0]
+    for number in filed_elsewhere:
+        cur = conn.execute("INSERT INTO episode (season_id, number, title) VALUES (?, ?, NULL)", (season_id, number))
+        conn.execute("INSERT INTO media_release (episode_id) VALUES (?)", (cur.lastrowid,))
+
+    stage_library_items(conn, config, now_s=2000)
+
+    held = conn.execute("SELECT COUNT(*) FROM episode WHERE season_id = ?", (season_id,)).fetchone()[0]
+    count = conn.execute("SELECT episode_count FROM season WHERE id = ?", (season_id,)).fetchone()[0]
+    assert (held, count) == (rows, rows)
+
+
 def test_stage_library_stale_season_with_release_survives(tmp_path: Path) -> None:
     """A dir-less season whose episodes hold releases is NEVER purged.
 

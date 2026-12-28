@@ -152,3 +152,16 @@ describe("the follow panel of that series", () => {
     expect(held.read).not.toHaveBeenCalled();
   });
 });
+
+describe("the follow panel of a film", () => {
+  it("asks for no season and no completeness, however often it is drawn", async () => {
+    const client = held.client as QueryClient;
+    client.setQueryData(followsQuery().queryKey, [{ ...FOLLOW, kind: "movie", ids: { tmdb: 8195 } }]);
+    client.setQueryData(membershipQuery(SERIES).queryKey, { inLibrary: false, kind: "movie" });
+    words(client);
+    words(client);
+    await Promise.resolve();
+    expect(held.read).not.toHaveBeenCalled();
+    expect(followFacts(SERIES, cacheOf(client))?.seasonsPending).toBe(false);
+  });
+});

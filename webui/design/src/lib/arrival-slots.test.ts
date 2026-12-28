@@ -32,6 +32,28 @@ describe("a card set aside in flight", () => {
   });
 });
 
+describe("a folder several episodes share, beside other episodes of its show", () => {
+  /** One episode of the show, as the server answers it: its season and episode, and what its folder holds. */
+  const episodeOf = (episode: number, state: string, holds?: string[]): QueueCard => ({
+    ...card("Silo", state), secondaryLine: undefined, ids: { tvdb: 403245 }, season: 1, episode,
+    ...(holds === undefined ? {} : { folderHolds: holds }),
+  } as unknown as QueueCard);
+
+  // THE FOLDER'S CARD STANDS FOR NO OTHER EPISODE: read as « any card of the show », it took the place of both.
+  it.each([
+    ["En cours", "now", inFlightCards], // french-ok: a tab's name
+    ["À traiter", "blocked", todoCards], // french-ok: a tab's name
+    ["Mis de côté", "aside", setAsideCards], // french-ok: a section's name
+  ] as const)("« %s » draws each of them once", (_list, state, drawn) => {
+    const shared = episodeOf(2, state, ["S01E01", "S01E02"]);
+    const others = [episodeOf(3, state), episodeOf(4, state)];
+    const cards = drawn({ blocked: [], arrivals: [shared], inFlight: others });
+
+    expect(cards).toHaveLength(3);
+    expect(new Set(cards)).toEqual(new Set([shared, ...others]));
+  });
+});
+
 describe("a tunnel stopped by an unreachable tracker", () => {
   // Ruling A of 2026-12-10: the outage is ONE card in « À traiter »; the media
   // it holds stay in « En cours », the reason on their card — a grab whose

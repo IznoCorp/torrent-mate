@@ -10035,6 +10035,159 @@
         },
         "x-unseeded": "invented: the layer adds a pending decision on that folder"
       }
+    },
+    "/library/off-catalogue": {
+      "get": {
+        "operationId": "readOffCatalogue",
+        "x-rights": "library.rescrape",
+        "summary": "The episode files the catalogue does not know",
+        "description": "An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misnumbered. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show with no TVDB nor TMDB id, or whose catalogue was never fetched or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).",
+        "tags": [
+          "library"
+        ],
+        "responses": {
+          "200": {
+            "description": "the queue, by show title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shows": {
+                      "items": {
+                        "$ref": "#/components/schemas/OffCatalogueShow"
+                      },
+                      "type": "array",
+                      "description": "the shows with a file nobody answered"
+                    },
+                    "accepted": {
+                      "items": {
+                        "$ref": "#/components/schemas/OffCatalogueShow"
+                      },
+                      "type": "array",
+                      "description": "the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back"
+                    },
+                    "uncompared": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many shows with files have no catalogue to be compared with: none of their files is listed"
+                    }
+                  },
+                  "required": [
+                    "shows",
+                    "accepted",
+                    "uncompared"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer answers an empty queue unless a dial gives it one"
+      }
+    },
+    "/library/off-catalogue/accept": {
+      "post": {
+        "operationId": "acceptOffCatalogue",
+        "x-rights": "library.rescrape",
+        "summary": "These episodes are right: never ask again",
+        "description": "No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. Every file shown under the numbers answered is named as it was shown: 409 `library.folders_changed`, and none is taken, when one is not what is there now, waits no more, or was not named.",
+        "tags": [
+          "library"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accepted": {
+                    "type": "boolean",
+                    "description": "true when they are right as they are; false takes that back"
+                  },
+                  "episodes": {
+                    "items": {
+                      "$ref": "#/components/schemas/OffCatalogueEpisode"
+                    },
+                    "maxItems": 2000,
+                    "minItems": 1,
+                    "type": "array",
+                    "description": "the files answered"
+                  }
+                },
+                "required": [
+                  "accepted",
+                  "episodes"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "what was taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "episodes": {
+                      "type": "integer",
+                      "description": "how many were taken"
+                    }
+                  },
+                  "required": [
+                    "episodes"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "invented: the layer takes the episodes out of its queue"
+      }
     }
   },
   "components": {
@@ -10262,7 +10415,7 @@
             "items": {
               "type": "string"
             },
-            "description": "every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. The card then names the show, and no episode. Left out otherwise"
+            "description": "every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. `season` and `episode` stay those of this card's journey. Left out otherwise"
           }
         },
         "required": [
@@ -16393,7 +16546,7 @@
           "system.supervisor_down",
           "account.sign_in"
         ],
-        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id\n- `acquisition.to_handle` — right `acquisition.todo.view`; meant for an acquisition entering « À traiter » — it waits on an operator's decision (an identification, a release to choose); no code sends it yet, so the served switches leave it out until its sender exists; lands on `/acquisition?tab=todo`\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
+        "description": "ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.\n\n- `obligation.met` — right `trackers.view`; raised by `SeedObligationSatisfied` (K0 P8, written by the obligation sweep), carrying `satisfied_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.released` — right `trackers.view`; raised by `SeedObligationReleased` — a new event: the sweep's confirmed absence (`goneFromClient`) or `removeDownload` (`removedHere`), carrying `released_by`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `obligation.breached` — right `trackers.view`; raised by `SeedObligationBreached`; lands on `/trackers?panel=torrent:<infoHash>:<tracker>`\n- `tracker.ratio_low` — right `trackers.view`; raised by `RatioMeasured` under the tracker's `economy.alert_threshold` (§ 18, Q10; the trigger and its hysteresis are K5's); lands on `/trackers?list=trackers`\n- `tracker.disabled` — right `trackers.view`; raised by `TrackerDisabled` (E7) — the engine switched a tracker off for a failure (a refused identifier, an unreachable host), once, at the switch; never `TrackerAuthFailed`, which fires on every grab that is refused and never says « switched off »; never the operator's own switch; lands on `/trackers?list=trackers`\n- `crossseed.failed` — right `trackers.view`; raised by `CrossSeedSearched`, when a pair enters a failure of the two FAILURE families only (OPEN 8 = A), not again while it stays there — never a mismatch, never « sans correspondance »; and by `CrossSeedRejected` with `creation_failed` or `publish_failed`, once per publication; lands on `/trackers?panel=torrent:<infoHash>:<tracker> (the origin entry)`\n- `acquisition.arrived` — right `acquisition.follow`; raised by `ItemDispatched` of a filing that added media to the library — a film or a show filed new, or a show merged with an episode it did not hold — once per medium and run, named by its filed folder; never a film replacing its own filed copy, a merge of episodes already there, a re-scrape or a scan; lands on `/media/<provider>/<providerId>?kind=<kind>`, or `/media` when the medium's NFO names no id\n- `acquisition.to_handle` — right `acquisition.todo.view`; raised by the supervisor's reading of « À traiter »: an acquisition stopped until a person answers it (a medium to identify, a match of Plex to judge, a failed step) and still there after five minutes; never what the engine resumes itself, nor a closure; once for an item and an account, to the accounts the list shows the item to; several arriving together make one push, `acquisition.to_handle.several`; lands on `/acquisition?tab=todo&panel=journey:<journeyId>`, or on `/acquisition?tab=todo` for several or for a folder no journey carries\n- `system.run_failed` — right `system.view`; raised by `StepErrored` — a pipeline step failed; lands on `/system`\n- `system.disk_full` — right `system.view`; raised by `DiskFullWarning` — a disk under its free-space threshold; lands on `/system`\n- `system.service_down` — right `system.view`; raised by `CircuitBreakerOpened` — a provider or a service stopped answering — and by the health check's anomalies — a daemon or the pipeline not answering, errors in the log, a log it cannot read; lands on `/system`\n- `system.supervisor_down` — right `system.view`; raised by the web's watch of the supervisor when it stops answering, and by the supervisor's refused boot (its library store or its acquisition store refused for good, PM2 leaves it stopped), which the supervisor pushes itself just before it exits; lands on `/system`\n- `account.sign_in` — no right: every account receives it; raised by `PlexSessionOpened` — a Plex sign-in opened a new session of the account (the operator's ruling Q4 A, 2026-10-06: a PIN confirmed by the wrong person signs THEM in); lands on `/account`, where the session can be ended",
         "x-rights": {
           "obligation.met": "trackers.view",
           "obligation.released": "trackers.view",
@@ -16643,6 +16796,7 @@
           "crossseed.failed.publish_failed",
           "acquisition.arrived",
           "acquisition.to_handle",
+          "acquisition.to_handle.several",
           "system.run_failed",
           "system.run_failed.job",
           "system.disk_full",
@@ -16658,7 +16812,7 @@
           "account.sign_in.device",
           "account.sign_in.unknown_device"
         ],
-        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.*`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
+        "description": "THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`."
       },
       "RefusalCode": {
         "type": "string",
@@ -18073,6 +18227,213 @@
         },
         "required": [
           "videos"
+        ]
+      },
+      "CatalogueSeason": {
+        "type": "object",
+        "description": "what the catalogue holds of one season",
+        "properties": {
+          "episodes": {
+            "type": "integer",
+            "description": "how many episodes"
+          },
+          "last": {
+            "type": "integer",
+            "description": "the last one's number"
+          },
+          "season": {
+            "type": "integer",
+            "description": "its number, 0 for the specials"
+          }
+        },
+        "required": [
+          "episodes",
+          "last",
+          "season"
+        ]
+      },
+      "CatalogueEpisode": {
+        "type": "object",
+        "description": "one episode of the catalogue",
+        "properties": {
+          "airDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its date, YYYY-MM-DD; null when the catalogue has none"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "its number"
+          },
+          "season": {
+            "type": "integer",
+            "description": "its season"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its title; null when the catalogue has none"
+          }
+        },
+        "required": [
+          "airDate",
+          "episode",
+          "season",
+          "title"
+        ]
+      },
+      "OffCatalogueFile": {
+        "type": "object",
+        "description": "one file of the library the catalogue does not know",
+        "properties": {
+          "disk": {
+            "type": "string",
+            "description": "its disk"
+          },
+          "episode": {
+            "type": "integer",
+            "description": "its number there, the first one when it holds several"
+          },
+          "folder": {
+            "type": "string",
+            "description": "its folder below the disk's root"
+          },
+          "id": {
+            "type": "integer",
+            "description": "what an act names"
+          },
+          "lastEpisode": {
+            "type": "integer",
+            "description": "the last one, `episode` itself for a single one"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name"
+          },
+          "nearby": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueEpisode"
+            },
+            "type": "array",
+            "description": "the catalogued episodes nearest to its number"
+          },
+          "season": {
+            "type": "integer",
+            "description": "the season it is filed under, 0 for a special"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "description": "its size"
+          }
+        },
+        "required": [
+          "disk",
+          "episode",
+          "folder",
+          "id",
+          "lastEpisode",
+          "name",
+          "nearby",
+          "season",
+          "sizeBytes"
+        ]
+      },
+      "OffCatalogueShow": {
+        "type": "object",
+        "description": "a show and its files the catalogue does not know",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/OffCatalogueFile"
+            },
+            "type": "array",
+            "description": "the files, by season then episode"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogueSeason"
+            },
+            "type": "array",
+            "description": "what the catalogue holds"
+          },
+          "title": {
+            "type": "string",
+            "description": "its title"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "its year"
+          },
+          "catalogueReadAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when the provider's catalogue was last read, Unix-epoch seconds: an episode listed since is not known yet"
+          }
+        },
+        "required": [
+          "files",
+          "ref",
+          "seasons",
+          "title",
+          "year",
+          "catalogueReadAt"
+        ]
+      },
+      "OffCatalogueEpisode": {
+        "type": "object",
+        "description": "a file of the queue as it was shown: its show, its numbers, its name and its size",
+        "properties": {
+          "episode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its first number"
+          },
+          "lastEpisode": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its last one, `episode` itself for a single one"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "season": {
+            "maximum": 9999.0,
+            "minimum": 0.0,
+            "type": "integer",
+            "description": "its season"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "description": "its name, as the queue gave it"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "its size, as the queue gave it"
+          }
+        },
+        "required": [
+          "episode",
+          "lastEpisode",
+          "ref",
+          "season",
+          "name",
+          "sizeBytes"
         ]
       }
     },
