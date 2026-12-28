@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import i18next from "../../i18n";
 import { forgetDrafts, keepDraft } from "../../lib/screen-draft";
 import { rulePreviewQuery } from "./queries";
-import { RuleCreateScreen, statedRule } from "./rule-create-screen";
+import { RuleCreateScreen, statedRule, unsentIn } from "./rule-create-screen";
 
 const DRAFT = {
   criterion: "studio", typed: "A24", asked: "A24", subject: { value: "41077", name: "A24" }, kinds: "both", year: "", weekly: null,
@@ -67,6 +67,18 @@ describe("what is sent", () => {
     expect(statedRule({ ...DRAFT, criterion: "title", subject: null, weekly: 3 }, "green lantern", "movie", 2005)).toEqual({
       criterion: "title", value: "green lantern", kinds: "movie", sinceYear: 2005, autoPerWeek: 3,
     });
+  });
+});
+
+describe("leaving the form", () => {
+  it.each([
+    ["nothing is typed", "", undefined, false, 0],
+    ["a rule is typed", "A24", undefined, false, 1],
+    ["its preview says the account has none", "A24", null, false, 1],
+    ["the account has the rule: nothing is left to create", "A24", 7, false, 0],
+    ["the answer to its creation was lost: « nothing was created » would be a guess", "A24", undefined, true, 0],
+  ])("asks or not when %s", (_case, typed, existing, unsure, waiting) => {
+    expect(unsentIn(typed, existing, unsure)).toBe(waiting);
   });
 });
 

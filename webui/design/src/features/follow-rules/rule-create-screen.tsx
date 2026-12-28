@@ -15,7 +15,6 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send } from "../../lib/query-client";
 import { forgetDraft, useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import { screens, toast } from "../../lib/shell-doors";
-import { neverHeldWords } from "../../lib/unsent-words";
 import { CreationForm, CreationScreen, Field } from "../../ui/creation-form";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { Switch } from "../../ui/switch";
@@ -24,6 +23,7 @@ import {
 } from "../../ui/variants";
 import { MatchCard } from "./match-card";
 import { PREVIEWS_KEY, rulePreviewQuery, ruleSubjectsQuery, type Criterion, type Kinds, type PreviewAsked } from "./queries";
+import { creationFailure } from "./rule-acts";
 import { WeeklyBound } from "./rule-screen";
 import { CRITERIA, FIRST_WEEKLY_BOUND, estimateLine, filmsOnly, kindsLabel, partRead, yearTyped } from "./rule-words";
 import { askRow, ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
@@ -100,6 +100,21 @@ export function statedRule(
 }
 
 /**
+ * What leaving the form would lose, as the frame asks it: « nothing was created yet ».
+ *
+ * NOT ASKED WHEN THAT IS FALSE, OR A GUESS: the account has the rule, or its creation's answer was lost. What is typed
+ * is then kept, and drawn again when its reader comes back.
+ *
+ * @param typed What is typed.
+ * @param existing The account's rule on it: null for none, undefined while it is not read.
+ * @param unsure Whether the answer to its creation was lost.
+ * @returns One when something would be lost, else none.
+ */
+export function unsentIn(typed: string, existing: number | null | undefined, unsure: boolean): number {
+  return typed.trim() === "" || unsure || typeof existing === "number" ? 0 : 1;
+}
+
+/**
  * « Nouvelle règle »' screen.
  *
  * @returns The screen.
@@ -124,9 +139,8 @@ function RuleForm(): ReactElement {
   const client = useQueryClient();
   const [draft, setDraft] = useScreenDraft(ADDRESS, EMPTY);
   const [sending, setSending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ words: string; known: boolean } | null>(null);
   const [whole, setWhole] = useState(false);
-  useDraftSaid(ADDRESS, { nameKey: "screens.rules.create.title", waiting: draft.typed.trim() === "" ? 0 : 1 });
 
   const named = isNamed(draft.criterion);
   const year = yearTyped(draft.year);
@@ -139,6 +153,9 @@ function RuleForm(): ReactElement {
   const preview = useQuery({ ...rulePreviewQuery(stated), enabled: value !== null && year !== undefined });
   const read = value === null || year === undefined ? undefined : preview.data;
   const valid = read !== undefined && read.existingRuleId === null;
+  useDraftSaid(ADDRESS, {
+    nameKey: "screens.rules.create.title", waiting: unsentIn(draft.typed, read?.existingRuleId, refusal?.known === false),
+  });
   const ready = askedOf(draft.criterion, draft.typed);
 
   /** Keeps what changed of the form, and forgets what the server refused of the one before. */
@@ -170,7 +187,7 @@ function RuleForm(): ReactElement {
         (held) => (held === undefined ? held : { ...held, existingRuleId: made.id }));
       toast?.show({ message: t("verbs.rules.created", { label: made.label }) });
     } catch (failure) {
-      setRefusal(neverHeldWords(failure, "verbs.rules.refused"));
+      setRefusal(await creationFailure(failure));
     } finally {
       setSending(false);
     }
@@ -291,7 +308,7 @@ function RuleForm(): ReactElement {
         </div>
       )}
       {refusal === null ? null : (
-        <p className={surfaceError({ tone: "danger" })} role="alert" data-part="rule-create/refusal">{refusal}</p>
+        <p className={surfaceError({ tone: "danger" })} role="alert" data-part="rule-create/refusal">{refusal.words}</p>
       )}
     </CreationForm>
   );
