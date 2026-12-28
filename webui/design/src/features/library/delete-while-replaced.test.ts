@@ -108,7 +108,7 @@ describe("deleting a medium whose new copy is on its way", () => {
     await openDeleteDialog([YANNICK]);
     await confirm(true);
 
-    expect(toasts.at(-1)).toContain("la demande est en file");
+    expect(toasts.at(-1)).toContain("la demande est en file"); // french-ok: the catalogue's words
   });
 
   it("deletes nothing when the new copy cannot be set aside", async () => {
@@ -117,13 +117,13 @@ describe("deleting a medium whose new copy is on its way", () => {
     await confirm(true);
 
     expect(sent).not.toContain("delete");
-    expect(toasts.at(-1)).toContain("rien n'a été supprimé de la médiathèque");
+    expect(toasts.at(-1)).toContain("rien n'a été supprimé de la médiathèque"); // french-ok: the catalogue's words
   });
 
   it("offers nothing on a copy that has begun, nor to an account that may not act: it says it", async () => {
     queue = holding({}, "copying");
     await openDeleteDialog([YANNICK]);
-    expect(warning()?.text).toContain("ira à son terme");
+    expect(warning()?.text).toContain("ira à son terme"); // french-ok: the catalogue's words
     expect(choice()).toBeUndefined();
 
     opened.length = 0;

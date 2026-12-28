@@ -69,7 +69,7 @@ describe("what the quarantine holds", () => {
   it("says why an entry a torrent needs stays, and does not let it be chosen", () => {
     const html = drawn([entry("Seeding", { kept: "torrent_held" })]);
 
-    expect(html).toContain("Un torrent du client a ses fichiers dans ce dossier");
+    expect(html).toContain("Un torrent du client a ses fichiers dans ce dossier"); // french-ok: the catalogue's words
     expect(html).toMatch(/data-part="quarantine\/entry"[^>]*disabled/);
     expect(html).not.toContain("quarantine/delete");
   });
@@ -92,7 +92,7 @@ describe("deleting what was chosen", () => {
     await empty([entry("Heat (1995)")]);
 
     expect(seen.sent).toEqual([["DELETE", "/api/v1/staging/quarantine", { entries: [{ id: "Heat (1995)", state: "state-Heat (1995)" }] }]]);
-    expect(seen.toasts.at(-1)).toBe("« Heat (1995) » supprimé de la quarantaine : 1,0 Gio libérés.");
+    expect(seen.toasts.at(-1)).toBe("« Heat (1995) » supprimé de la quarantaine : 1,0 Gio libérés."); // french-ok: the catalogue's words
   });
 
   it("never sends twice what is on its way", async () => {
@@ -113,8 +113,8 @@ describe("deleting what was chosen", () => {
     await empty([entry("Gone"), entry("Held")]);
 
     const said = JSON.stringify(seen.opened[1]).replace(/\u00a0/g, " ");
-    expect(said).toContain("« Held » reste dans la quarantaine");
-    expect(said).toContain("« Gone » supprimé de la quarantaine");
+    expect(said).toContain("« Held » reste dans la quarantaine"); // french-ok: the catalogue's words
+    expect(said).toContain("« Gone » supprimé de la quarantaine"); // french-ok: the catalogue's words
     expect(said).toContain("retirez d'abord ce torrent");
   });
 
@@ -126,6 +126,6 @@ describe("deleting what was chosen", () => {
     seen.opened.length = 0;
     seen.answer = { status: 409, code: "nothing.known" };
     await empty([entry("Heat (1995)")]);
-    expect(seen.toasts.at(-1)).toContain("rien n'a été supprimé");
+    expect(seen.toasts.at(-1)).toContain("rien n'a été supprimé"); // french-ok: the catalogue's words
   });
 });
