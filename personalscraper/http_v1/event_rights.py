@@ -179,7 +179,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDeletionJournal",
             "readFollows",
         ),
-        "OffCatalogueAnswered": ("readOffCatalogue", "readMediaSeasons"),
+        "OffCatalogueAnswered": ("readOffCatalogue",),
         "LibraryEpisodesCorrected": (
             "readFollows",
             "readOffCatalogue",

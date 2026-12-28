@@ -82,7 +82,7 @@ beforeEach(async () => {
 describe("the sheet of a show nobody follows prints the served tally", () => {
   it("27 aired scattered, held 1..41: « Possédés 13 », not the 27 « held number <= aired count » counts", async () => {
     served = {
-      seasons: [{ number: 1, episodes: 28, airDate: null, offCatalogue: [], confirmed: [] }],
+      seasons: [{ number: 1, episodes: 28, airDate: null, offCatalogue: [] }],
       owned: { "1": upTo(41) },
       aired: { "1": 27 },
       tally: { aired: 27, owned: 13 },
@@ -100,7 +100,7 @@ describe("the sheet of a show nobody follows prints the served tally", () => {
 
   it("one aired episode with no file: incomplete, « Complétude » not 100 %, and the missing one named by its number", async () => {
     served = {
-      seasons: [{ number: 1, episodes: 8, airDate: null, offCatalogue: [], confirmed: [] }],
+      seasons: [{ number: 1, episodes: 8, airDate: null, offCatalogue: [] }],
       owned: { "1": upTo(6) },
       aired: { "1": 6 },
       tally: { aired: 6, owned: 5 },
@@ -119,7 +119,7 @@ describe("the sheet of a show nobody follows prints the served tally", () => {
 
   it("278 held of 279 aired reads 99 %, never the 100 % rounding drew", async () => {
     served = {
-      seasons: [{ number: 1, episodes: 279, airDate: null, offCatalogue: [], confirmed: [] }],
+      seasons: [{ number: 1, episodes: 279, airDate: null, offCatalogue: [] }],
       owned: { "1": upTo(279).filter((one) => one !== 140) },
       aired: { "1": 279 },
       tally: { aired: 279, owned: 278 },
@@ -131,7 +131,7 @@ describe("the sheet of a show nobody follows prints the served tally", () => {
 
   it("nothing aired missing reads 100 %", async () => {
     served = {
-      seasons: [{ number: 1, episodes: 4, airDate: null, offCatalogue: [], confirmed: [] }],
+      seasons: [{ number: 1, episodes: 4, airDate: null, offCatalogue: [] }],
       owned: { "1": upTo(4) },
       aired: { "1": 4 },
       tally: { aired: 4, owned: 4 },

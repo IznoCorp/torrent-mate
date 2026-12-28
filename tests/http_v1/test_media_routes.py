@@ -102,7 +102,7 @@ _SHOW = MediaSheetFacts(
 _SEASONS = SeasonsFacts(
     seasons=(
         SeasonFacts(number=1, episodes=24, air_date=date(1994, 9, 22), off_catalogue=()),
-        SeasonFacts(number=2, episodes=None, air_date=None, off_catalogue=(25,), confirmed=(26,)),
+        SeasonFacts(number=2, episodes=None, air_date=None, off_catalogue=(25,)),
     ),
     owned={1: (1, 2), 2: (25,)},
     aired={1: 24, 2: None},
@@ -630,8 +630,8 @@ class TestReadMediaSeasons:
         assert response.status_code == 200
         assert response.json() == {
             "seasons": [
-                {"number": 1, "episodes": 24, "airDate": "1994-09-22", "offCatalogue": [], "confirmed": []},
-                {"number": 2, "episodes": None, "airDate": None, "offCatalogue": [25], "confirmed": [26]},
+                {"number": 1, "episodes": 24, "airDate": "1994-09-22", "offCatalogue": []},
+                {"number": 2, "episodes": None, "airDate": None, "offCatalogue": [25]},
             ],
             "owned": {"1": [1, 2], "2": [25]},
             "aired": {"1": 24, "2": None},

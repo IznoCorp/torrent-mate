@@ -251,8 +251,8 @@ catalogue was never read or is empty, is not listed, and is counted (`uncompared
 A person says a file is right (`POST /api/v1/library/off-catalogue/accept`): the numbers, by the show's provider id, enter
 `off_catalogue_accepted` (`app.db`) and the queue never asks them again, whatever file bears them later. The answer names every
 file as it was shown (name and size) and is refused whole (`library.folders_changed`) when the list changed since. It is listed
-apart (`accepted`), and can be taken back there. No file is touched. It is answered: the line « hors catalogue (n) » under a season of
-the show's page no longer counts it (`readMediaSeasons`: `offCatalogue` leaves it out, `confirmed` holds it).
+apart (`accepted`), and can be taken back there. No file is touched. The answer settles this queue only:
+« hors catalogue (n) » under a season of the show's page still counts the number, as a fact (B-475).
 
 A person says it is another episode of the same show (`app/library/episode_correction.py`, whose documentation holds the table of the
 act's states, where each failure lands and what protects a file): every new name is shown first (`previewEpisodeCorrection`),

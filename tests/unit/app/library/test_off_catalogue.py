@@ -13,19 +13,16 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.catalogue import CatalogueStore, ProviderClients
+from personalscraper.acquire.catalogue import CatalogueStore
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
 from personalscraper.app.library.off_catalogue import OffCatalogue, ShownFile
-from personalscraper.app.library.reads import LibraryReads
-from personalscraper.app.library.sheets import MediaSheets
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.app.store.store import AppStore
-from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.events import OffCatalogueAnswered
 from personalscraper.indexer.library_view import LibraryIndex
 from tests.unit.app.library.test_delete_media import Shelf, shelf
-from tests.unit.app.library.world import FakeClient, catalogued
+from tests.unit.app.library.world import catalogued
 
 __all__ = ["shelf"]
 
@@ -270,54 +267,3 @@ def test_a_show_of_two_index_rows_is_one_show_answered_and_taken_back(desk: Desk
     assert (answered.shows, [len(one.files) for one in answered.accepted]) == ((), [2])
     assert desk.queue.accept(desk.shelf.actor, shown, accepted=False) == 2
     assert len(desk.queue.read(desk.shelf.actor).shows) == 1
-
-
-def _season_facts(desk: Desk) -> list[tuple[int, tuple[int, ...], tuple[int, ...]]]:
-    """What the show's page reads of its seasons.
-
-    Args:
-        desk: The desk.
-
-    Returns:
-        Each season's number, its numbers off the catalogue, and those said right.
-    """
-    sheets = MediaSheets(
-        index=LibraryIndex(desk.shelf.index.path),
-        view=desk.shelf.view,
-        providers=ProviderClients(tvdb=FakeClient(), tmdb=FakeClient()),  # type: ignore[arg-type]
-    )
-    reads = LibraryReads(
-        index=LibraryIndex(desk.shelf.index.path),
-        view=desk.shelf.view,
-        sheets=sheets,
-        accepted=desk.store.off_catalogue.accepted,
-    )
-    facts = reads.read_seasons(desk.shelf.actor, MediaRef(tvdb_id=501))
-    return [(one.number, one.off_catalogue, one.confirmed) for one in facts.seasons]
-
-
-def test_a_season_no_longer_counts_the_files_said_right(desk: Desk, orbit: int) -> None:
-    """« hors catalogue (n) » counts what waits for an answer; taking the answer back counts it again."""
-    [item] = desk.shelf.index.conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
-    desk.file(item, 1, 14, "S01E14 - Other.mkv", folder=_FOLDER)
-    assert _season_facts(desk) == [(0, (), ()), (1, (12, 14), ())]
-
-    desk.queue.accept(desk.shelf.actor, [_shown()], accepted=True)
-    assert _season_facts(desk) == [(0, (), ()), (1, (14,), (12,))]
-
-    desk.queue.accept(desk.shelf.actor, [_shown()], accepted=False)
-    assert _season_facts(desk) == [(0, (), ()), (1, (12, 14), ())]
-
-
-def test_a_number_another_file_still_bears_unanswered_is_counted(desk: Desk, orbit: int) -> None:
-    """Episode 12 is said right, and a file of episodes 12 to 13 came: it waits, and both numbers are counted."""
-    desk.queue.accept(desk.shelf.actor, [_shown()], accepted=True)
-    [item] = desk.shelf.index.conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
-    double = desk.file(item, 1, 13, "S01E12-E13 - Double.mkv", folder=_FOLDER)
-    desk.shelf.index.conn.execute(
-        "UPDATE media_release SET episode_end_id = episode_id, episode_id = (SELECT id FROM episode WHERE number = 12)"
-        " WHERE id = (SELECT release_id FROM media_file WHERE id = ?)",
-        (double,),
-    )
-
-    assert _season_facts(desk)[1] == (1, (12, 13), ())

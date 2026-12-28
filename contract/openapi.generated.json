@@ -10942,7 +10942,7 @@
       },
       "SeasonModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Season``: one season, as the catalogue and the library know it.\n\nAttributes:\n    number: The season number.\n    episodes: How many episodes the catalogue lists, or ``None``.\n    air_date: The season's first air date, or ``None``.\n    off_catalogue: The held episode numbers above the catalogue's last that nobody said are right, ascending.\n    confirmed: Those above it that somebody said are right, ascending.",
+        "description": "The contract's ``Season``: one season, as the catalogue and the library know it.\n\nAttributes:\n    number: The season number.\n    episodes: How many episodes the catalogue lists, or ``None``.\n    air_date: The season's first air date, or ``None``.\n    off_catalogue: The held episode numbers above the catalogue's last, ascending.",
         "properties": {
           "airDate": {
             "anyOf": [
@@ -10955,13 +10955,6 @@
               }
             ],
             "title": "Airdate"
-          },
-          "confirmed": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Confirmed",
-            "type": "array"
           },
           "episodes": {
             "anyOf": [
@@ -10989,8 +10982,7 @@
         "required": [
           "number",
           "episodes",
-          "offCatalogue",
-          "confirmed"
+          "offCatalogue"
         ],
         "title": "SeasonModel",
         "type": "object"

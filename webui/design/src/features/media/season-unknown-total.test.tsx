@@ -26,7 +26,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
-  useMediaSeasons: () => ({ data: { seasons: [], owned: { "1": [1, 2, 3, 4, 5] }, aired: { "1": null }, offCatalogue: [], confirmed: [] } }),
+  useMediaSeasons: () => ({ data: { seasons: [], owned: { "1": [1, 2, 3, 4, 5] }, aired: { "1": null }, offCatalogue: [] } }),
   useMediaSheet: () => ({ data: { owned: true, episodes: {} } }),
 }));
 

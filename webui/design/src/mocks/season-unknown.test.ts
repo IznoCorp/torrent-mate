@@ -86,7 +86,7 @@ describe("the reads of a show the mock marks as uncatalogued", () => {
 
     expect(answer.owned).toEqual(owned);
     expect(answer.seasons).toEqual(
-      held.map((number) => ({ number, episodes: null, airDate: null, offCatalogue: [], confirmed: [] })),
+      held.map((number) => ({ number, episodes: null, airDate: null, offCatalogue: [] })),
     );
     expect(answer.aired).toEqual(Object.fromEntries(held.map((number) => [String(number), null])));
   });
