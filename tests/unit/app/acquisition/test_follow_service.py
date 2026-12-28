@@ -703,6 +703,17 @@ class TestAskCounts:
 
         assert view.ask_counts == AskCounts(found_nothing=1, all_filtered=2, inconclusive=1, not_searched=1)
 
+    def test_the_row_being_searched_stays_counted(self, world: FollowWorld) -> None:
+        """A pass searching one season of three: the card still says three asks, as « En cours » shows three."""
+        row = _create(world, ALICE)
+        world.searched_row(row, 1, last_search_at=NOW, status="searching")
+        world.searched_row(row, 2, last_search_at=NOW - 3_600, status="searching", outcome="no_candidates")
+        world.searched_row(row, 3, last_search_at=None)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.ask_counts == AskCounts(found_nothing=1, all_filtered=0, inconclusive=0, not_searched=2)
+
     def test_a_row_no_longer_waiting_is_not_an_ask(self, world: FollowWorld) -> None:
         """A grabbed row waits on its download: it is no ask on the trackers."""
         row = _create(world, ALICE)
@@ -805,6 +816,17 @@ class TestPrime:
         row = _create(world, ALICE)
         _create(world, BOB)
 
+        assert world.primes() == [row]
+
+    def test_a_request_that_becomes_a_follow_is_primed(self, world: FollowWorld) -> None:
+        """A season asked, then the show followed: its other seasons get their first look at once."""
+        row = world.legacy_follow(SHOW.ref(), title="Breaking Bad")
+        world.store.requesters.save_follow(row, [], removed_at=None, min_resolution=None, active=True, scope="request")
+        world.season_row(row, 1)
+
+        assert _create(world, ALICE) == row
+
+        assert world.row(row).scope == "follow"
         assert world.primes() == [row]
 
     def test_a_revived_and_a_restored_follow_are_primed(self, world: FollowWorld) -> None:
