@@ -8,6 +8,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.models import StepReport
@@ -344,6 +346,26 @@ class TestReinforcedChecks:
         assert result.status in ("valid", "fixed")
         assert not (d / "empty_subdir").exists()
         assert any("empty" in f.lower() for f in result.fixes_applied)
+
+    @pytest.mark.parametrize("raw", ["Saison 01/show.s01e02.1080p.mkv", "show.s01e02.1080p.mkv"])
+    @pytest.mark.parametrize("placed", [True, False], ids=["beside-a-placed-one", "alone"])
+    @pytest.mark.parametrize("staged", [True, False], ids=["staged", "in-the-library"])
+    def test_a_raw_episode_refuses_no_staged_show_that_holds_a_placed_one(
+        self, tmp_path: Path, test_config: Config, raw: str, placed: bool, staged: bool
+    ) -> None:
+        """The filing leaves it in the staging; with nothing placed, or once in the library, it is an error."""
+        show = (test_config.paths.staging_dir if staged else tmp_path / "disk") / "Show (2024)"
+        (show / "Saison 01").mkdir(parents=True)
+        (show / "tvshow.nfo").write_text("<tvshow><title>Show</title></tvshow>")
+        write_placeholder_media(show / raw, 200 * 1024 * 1024)
+        if placed:
+            write_placeholder_media(show / "Saison 01" / "S01E01 - Pilot.mkv", 200 * 1024 * 1024)
+
+        result = Verifier(MagicMock(), NamingPatterns(), test_config).verify_tvshow(show)
+
+        check = "episode_renamed" if raw.startswith("Saison") else "root_video_files"
+        assert (check in result.error_codes) is not (staged and placed)
+        assert any("show.s01e02.1080p.mkv" in said for said in (*result.errors, *result.warnings))
 
     def test_tvshow_unrenamed_episode_blocked(self, tmp_path: Path, test_config: Config) -> None:
         """TV show with unrenamed episode file is blocked."""

@@ -39,7 +39,9 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.dispatch import covered_episodes
+from personalscraper.enforce.structure_validator import validate_structure
 from personalscraper.naming_patterns import release_key
+from personalscraper.verify.unplaced import unplaced_entries
 from tests._destruction_journal import RecordingJournal
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.fixtures.torrent_scope import SCOPE
@@ -351,6 +353,73 @@ def test_the_journeys_stopped_alike_share_one_staged_medium_and_one_answer(
     assert [_read(store, name).state for name in "bc"] == [TunnelState.QUEUED, TunnelState.QUEUED]
 
 
+@pytest.mark.parametrize("raw", [f"{_RAW_11}.mkv", f"{_SEASON}/{_RAW_11}.mkv"], ids=["at-the-root", "in-its-season"])
+def test_a_loose_episode_nothing_knows_holds_no_other_back(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome], raw: str
+) -> None:
+    """« Maid » (dev replay, 2026-12-28): its loose S01E14, moved raw into the season, had the whole show refused.
+
+    The enforcement leaves it where it is; a folder where an earlier one moved it is sent on by « Relancer ».
+    """
+    beside = str(Path(raw).with_suffix(".fr.srt"))
+    show = _staged(config, raw, beside)
+    # A longer number that starts alike is another episode, and the pilot's own files are the pilot's.
+    (show / _SEASON / "S01E01 - Pilot.fr.srt").write_bytes(b"pilot")
+    for sheet in show.rglob("Drift*.nfo"):
+        sheet.unlink()
+    validate_structure(Settings(), config, bus=EventBus(), item=show)
+    assert (show / raw).is_file()
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", _RAW_11, show, chosen_at=200))
+
+    assert run("a") is TunnelRunOutcome.DONE
+    assert run("b") is TunnelRunOutcome.BLOCKED
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    assert sorted(one.name for one in Path(filed).rglob("*") if one.suffix in {".mkv", ".srt"}) == [
+        "S01E01 - Pilot.fr.srt",
+        "S01E01 - Pilot.mkv",
+    ]
+    assert (show / raw).read_bytes() == raw.encode()
+    assert (show / beside).is_file()
+    assert "season_structure" in str(_read(store, "b").block_details)
+
+    # A later episode of the show, placed beside it, is filed too.
+    (show / _SEASON).mkdir(exist_ok=True)
+    (show / _SEASON / "S01E02 - Two.mkv").write_bytes(b"two")
+    store.tunnels.save(_journey("c", "Drift.S01E02.1080p.WEB-GRP", show, chosen_at=300))
+    assert run("c") is TunnelRunOutcome.DONE
+    assert (Path(filed) / _SEASON / "S01E02 - Two.mkv").is_file()
+    assert (show / raw).is_file()
+
+
+def test_a_season_that_holds_only_what_nothing_knows_makes_no_folder_in_the_library(
+    config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """Its folder stays whole in the staging: an empty season is no season of the library."""
+    raw = "Saison 02/Drift.S02E09.1080p.WEB-GRP.mkv"
+    show = _staged(config, raw)
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None
+    assert [one.name for one in Path(filed).iterdir() if one.is_dir()] == [_SEASON]
+    assert (show / raw).is_file()
+
+
+def test_a_raw_name_that_starts_as_a_placed_one_takes_none_of_its_files(config: Config) -> None:
+    """« S01E1.mkv » beside « S01E10 - Ten.mkv » and its subtitles: only the raw one and its own stay."""
+    show = _staged(
+        config,
+        *(f"{_SEASON}/{name}" for name in ("S01E1.mkv", "S01E1.srt", "S01E10 - Ten.mkv", "S01E10 - Ten.srt")),
+    )
+
+    assert unplaced_entries(show) == {Path(_SEASON, name) for name in ("S01E1.mkv", "S01E1.nfo", "S01E1.srt")}
+
+
 @pytest.mark.parametrize(
     ("release", "carried", "beside", "left"),
     [
@@ -383,6 +452,7 @@ _PACK = "Drift.S01.1080p.WEB-GRP"
         pytest.param(_RAW_11, (f"{_RAW_11}/{_RAW_11}.mkv", f"{_RAW_11}/{_RAW_11}.srt"), True, id="folder"),
         pytest.param(_RAW_11, (f"{_RAW_11}/drift.mkv",), True, id="folder-whose-video-says-nothing"),
         pytest.param(f"{_RAW_11}.mkv", (f"{_RAW_11}.mkv", f"{_RAW_11}.srt"), True, id="loose-video"),
+        pytest.param(f"{_RAW_11}.mkv", (f"{_SEASON}/{_RAW_11}.mkv",), True, id="loose-video-in-its-season"),
         pytest.param(_RAW_11, (f"{_RAW_11}/CD1/{_RAW_11}.mkv",), True, id="folder-in-a-folder"),
         pytest.param(_PACK, (f"{_PACK}/Drift.S01E11.mkv", f"{_PACK}/Drift.S01E12.mkv"), True, id="pack-wholly-left"),
         pytest.param(

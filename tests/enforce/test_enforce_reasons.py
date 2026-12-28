@@ -210,8 +210,9 @@ def test_a_removed_residual_names_the_file(
 
 
 def test_a_moved_episode_names_its_folder(tmp_path: Path, enforce_config: Any) -> None:
-    """A root episode goes into its season."""
+    """A root episode of a show not scraped yet goes into its season."""
     show = _show(tmp_path)
+    (show / "tvshow.nfo").unlink()
     (show / "S02E01.mkv").write_bytes(b"\x00")
 
     report = _run(enforce_config)
@@ -220,13 +221,25 @@ def test_a_moved_episode_names_its_folder(tmp_path: Path, enforce_config: Any) -
         StepReason(
             StepReasonCode.ENFORCE_ORPHAN_EPISODE_MOVED,
             {"name": show.name, "file": "S02E01.mkv", "folder": "Saison 02"},
-        )
+        ),
+        StepReason(StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING, {"name": show.name}),
     ]
+
+
+def test_a_scraped_show_keeps_its_root_episode_where_it_is(tmp_path: Path, enforce_config: Any) -> None:
+    """The scrape placed what it knows: the one left would stop the whole show, raw in its season folder."""
+    show = _show(tmp_path)
+    (show / "S02E01.mkv").write_bytes(b"\x00")
+
+    assert _run(enforce_config).reasons == []
+    assert (show / "S02E01.mkv").is_file()
+    assert not (show / "Saison 02").exists()
 
 
 def test_an_episode_that_cannot_move_names_the_class(tmp_path: Path, enforce_config: Any) -> None:
     """The warning text keeps the message; the code keeps the class."""
     show = _show(tmp_path)
+    (show / "tvshow.nfo").unlink()
     (show / "S01E02.mkv").write_bytes(b"\x00")
 
     with _refusing("rename", "S01E02.mkv"):
@@ -236,7 +249,8 @@ def test_an_episode_that_cannot_move_names_the_class(tmp_path: Path, enforce_con
         StepReason(
             StepReasonCode.ENFORCE_EPISODE_MOVE_FAILED,
             {"name": show.name, "file": "S01E02.mkv", "errorClass": "PermissionError"},
-        )
+        ),
+        StepReason(StepReasonCode.ENFORCE_TVSHOW_NFO_MISSING, {"name": show.name}),
     ]
     assert report.warnings == []
 
