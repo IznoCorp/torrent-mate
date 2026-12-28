@@ -7,7 +7,7 @@
 // `i18n/fr.json` under `screens.acquisition`; this file decides only which one.
 import i18next from "i18next";
 import { escapeHtml } from "../../lib/markup-text";
-import { dateLabel, dayOf } from "../../lib/clock";
+import { dateLabel, dayOf, isToday, timeOfDay } from "../../lib/clock";
 import { costDoor, filteredWord, refusalSentence } from "../../lib/follow-outcome";
 import { heldOverTotal } from "../../lib/season-rows";
 import type { Follow, FollowSubject } from "./types";
@@ -329,6 +329,7 @@ export function nextSearchSentence(
   if (fire === undefined) return null;
   if (!fire) return i18next.t("screens.acquisition.nextSearchNone");
   const own = ownNextSearchAfter(follow, fire);
+  if (own !== null && isToday(own)) return i18next.t("screens.acquisition.nextSearch", { at: timeOfDay(own) });
   return own === null
     ? i18next.t("screens.acquisition.nextSearch", { at: nextSearchClock(fire) })
     : i18next.t("screens.acquisition.nextSearchOn", { day: dayOf(own) });

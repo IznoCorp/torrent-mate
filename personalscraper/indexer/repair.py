@@ -29,7 +29,7 @@ from typing import Any
 
 from personalscraper.core.listed_absent import listed_absent
 from personalscraper.indexer.repos import log_repo
-from personalscraper.indexer.schema import DeletedItemRow, RepairQueueRow, RepairScope
+from personalscraper.indexer.schema import DeletedItemRow, DiskRow, RepairQueueRow, RepairScope
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.repair")
@@ -502,7 +502,7 @@ def _refresh_disk_merkle(
     return new_root
 
 
-def soft_delete_subtree(conn: sqlite3.Connection, path_id: int) -> int:
+def soft_delete_subtree(conn: sqlite3.Connection, path_id: int, *, refresh_merkle: bool = True) -> int:
     """Soft-delete, then hard-prune a phantom path subtree.
 
     Five-step cascade so the path row is actually removed AND the disk's
@@ -541,6 +541,8 @@ def soft_delete_subtree(conn: sqlite3.Connection, path_id: int) -> int:
     Args:
         conn: Open SQLite connection with an active transaction.
         path_id: PK of the ``path`` row whose subtree should be pruned.
+        refresh_merkle: Whether step 4 runs. ``False`` for a path holding no live file: the
+            fingerprint covers live files alone, so nothing it reads has moved.
 
     Returns:
         Number of ``media_file`` rows that this call tombstoned (step 1 only
@@ -633,7 +635,7 @@ def soft_delete_subtree(conn: sqlite3.Connection, path_id: int) -> int:
     conn.execute("RELEASE prune_subtree")
 
     new_merkle: str | None = None
-    if disk_id is not None:
+    if disk_id is not None and refresh_merkle:
         new_merkle = _refresh_disk_merkle(conn, disk_id)
 
     log.info(
@@ -646,6 +648,50 @@ def soft_delete_subtree(conn: sqlite3.Connection, path_id: int) -> int:
         deleted_at=now,
     )
     return n_soft
+
+
+def settle_gone_folders(conn: sqlite3.Connection, disk: DiskRow, *, dry_run: bool = False) -> int:
+    """Take out of the index the folders of a disk that are gone and hold no live file any more.
+
+    A deletion retires a folder's files and leaves their rows, and with them the folder's own row: no walk ever
+    visited it again, so ``library-doctor`` counted it missing for good and nothing said how to settle it.
+
+    THE STRIKES STAY THE SAFETY: a folder whose file is still live is left alone, so a file the walks stopped
+    finding keeps its folder until the threshold retires it; so is one a repair still waits on. What is taken
+    out keeps its audit record
+    (:func:`soft_delete_subtree`). The disk is verified, each folder positively absent from its parent's listing,
+    and the disk is verified again after the listings, before the first delete.
+
+    Args:
+        conn: Open SQLite connection; the caller commits.
+        disk: The disk, walked to its end by the caller.
+        dry_run: Count the folders and write nothing.
+
+    Returns:
+        How many folders were taken out, or would be; 0 when the disk does not verify.
+    """
+    from personalscraper.indexer.merkle import DiskMountStatus, verify_disk_mounted  # noqa: PLC0415
+
+    if disk.mount_path is None or verify_disk_mounted(disk) is not DiskMountStatus.MOUNTED_AND_VERIFIED:
+        return 0
+    mount = Path(disk.mount_path)
+    rows = conn.execute(
+        "SELECT p.id, p.rel_path FROM path p WHERE p.disk_id = ? AND p.rel_path != ''"
+        " AND NOT EXISTS (SELECT 1 FROM media_file mf WHERE mf.path_id = p.id AND mf.deleted_at IS NULL)"
+        " AND NOT EXISTS (SELECT 1 FROM media_file mf JOIN repair_queue rq ON rq.scope = 'file' AND rq.scope_id = mf.id"
+        " WHERE mf.path_id = p.id AND rq.status IN ('pending', 'running'))",
+        (disk.id,),
+    ).fetchall()
+    gone = [int(path_id) for path_id, rel_path in rows if listed_absent(mount / str(rel_path), mount)]
+    if dry_run or not gone:
+        return len(gone)
+    if verify_disk_mounted(disk) is not DiskMountStatus.MOUNTED_AND_VERIFIED:
+        log.warning("indexer.repair.gone_folders_kept_unmounted", disk_id=disk.id, folders=len(gone))
+        return 0
+    for path_id in gone:
+        soft_delete_subtree(conn, path_id, refresh_merkle=False)
+    log.info("indexer.repair.gone_folders_settled", disk_id=disk.id, folders=len(gone))
+    return len(gone)
 
 
 # ---------------------------------------------------------------------------

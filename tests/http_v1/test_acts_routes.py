@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,12 +45,14 @@ from personalscraper.app.supervisor.worker import FAILED_EXIT, act_body
 from personalscraper.app.tunnels import staging as staging_module
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.steps import TunnelRunContext, _take_along
 from personalscraper.conf.models.api_config import TrackerEconomyConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer import deletion as primitive
 from personalscraper.lock import library_folder_lock
+from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.unit.app.library.world import FixtureIndex
 
 #: The role ``v1_client(rights=...)`` made: a second account signs in on it.
@@ -791,6 +793,289 @@ class TestAStagedMediumItsTunnelCarries:
 
         tunnel = services.app_store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+
+class _LeftFolder:
+    """A show's folder two journeys were left on (« Laisser tel quel »).
+
+    Attributes:
+        folder: The folder.
+        media_id: Its id.
+        decision_id: Its dismissed decision.
+    """
+
+    JOURNEYS = ("episode-1", "episode-2")
+
+    def __init__(self, client: TestClient, config: Config) -> None:
+        """Lay it, each episode waiting on the show's identity, then leave it as it is.
+
+        Args:
+            client: The client whose services hold it.
+            config: The configuration.
+        """
+        entry = next(one for one in config.staging_dirs if one.file_type == "tvshow" and one.role is None)
+        self.folder = config.paths.staging_dir / folder_name(entry) / "Silo (2023)"
+        self.media_id = media_id_for(f"{folder_name(entry)}/Silo (2023)")
+        self.store = _services(client).app_store
+        self.lay()
+        for at, tunnel_id in enumerate(self.JOURNEYS):
+            tunnel = Tunnel(
+                id=TunnelId(tunnel_id), created_at=1000 + at, updated_at=1000, staging_path=str(self.folder)
+            )
+            tunnel.advance(Rung.SCRAPE, 1100)
+            tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+            self.store.tunnels.save(tunnel)
+        self.decision_id = DecisionWriter(config.app_db_path).upsert(
+            self.folder, "tvshow", "Silo", 2023, "ambiguous", "[]", None
+        )
+        left = client.post(f"/staging/media/{self.media_id}/continue", json={"outcome": "left"})
+        assert left.status_code == 200, left.text
+
+    def lay(self) -> None:
+        """Put the folder and its two episodes in the staging."""
+        self.folder.mkdir(parents=True)
+        for episode in (1, 2):
+            (self.folder / f"Silo.S01E0{episode}.mkv").write_bytes(b"x" * episode)
+
+    def states(self) -> list[TunnelState]:
+        """Where the two journeys stand."""
+        found = [self.store.tunnels.get(TunnelId(one)) for one in self.JOURNEYS]
+        return [one.state for one in found if one is not None]
+
+    def runs(self, tunnel_id: str) -> RunUid:
+        """Admit a journey's request, as the supervisor does, its scrape begun."""
+        [request] = self.store.runs.open_for_tunnel(tunnel_id)
+        request.admit(os.getpid(), time.time())
+        self.store.runs.save(request)
+        tunnel = self.store.tunnels.get(TunnelId(tunnel_id))
+        assert tunnel is not None
+        tunnel.advance(Rung.SCRAPE, 1300)
+        self.store.tunnels.save(tunnel)
+        return request.uid
+
+
+class TestAFolderLeftAsItIsUnderAnAct:
+    """Two journeys of one folder are taken up while an act on it waits, or before it: one act, no journey lost."""
+
+    def _batch(self, client: TestClient) -> RunRequest:
+        """A batch run at work, which every act on the staging waits for."""
+        batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
+        batch.admit(os.getpid(), time.time())
+        _services(client).app_store.runs.insert(batch)
+        return batch
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_taken_up_while_it_waits_the_act_runs_once_and_ends_both(
+        self, v1_client: Callable[..., TestClient], staging: Config, method: str, suffix: str
+    ) -> None:
+        """The act asked again after the folder was taken up is the same one, and takes both journeys with it."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        batch = self._batch(client)
+        address = f"/staging/media/{left.media_id}{suffix}"
+        act = client.request(method, address).json()["act"]
+
+        assert client.post(f"/staging/media/{left.media_id}/continue").status_code == 200
+        assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
+        assert client.request(method, address).json()["act"] == act
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+
+        assert _run(client, staging, act) == 0
+        assert not left.folder.exists()
+        assert left.states() == [TunnelState.DONE, TunnelState.DONE]
+        assert [left.store.runs.open_for_tunnel(one) for one in left.JOURNEYS] == [(), ()]
+        assert len(_acts(client)) == 1
+
+    def test_taken_back_both_journeys_go_on(self, v1_client: Callable[..., TestClient], staging: Config) -> None:
+        """The act never runs: each journey taken up meanwhile still has its request."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        self._batch(client)
+        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        client.post(f"/staging/media/{left.media_id}/continue")
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
+        assert [len(left.store.runs.open_for_tunnel(one)) for one in left.JOURNEYS] == [1, 1]
+
+    @pytest.mark.parametrize("ends", ["runs", "taken back"])
+    def test_an_act_stops_whichever_journey_of_the_folder_runs(
+        self, v1_client: Callable[..., TestClient], staging: Config, ends: str
+    ) -> None:
+        """The older runs, and would file the folder whole: it is stopped, then ended with the act or set going."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        client.post(f"/staging/media/{left.media_id}/continue")
+        uid = left.runs("episode-1")
+
+        response = client.post(f"/staging/media/{left.media_id}/discard")
+
+        assert response.status_code == 202, response.text
+        assert left.folder.is_dir()
+        assert left.states()[1] is TunnelState.QUEUED  # refused whole: the other was not ended before it
+        assert kill_mark(staging.paths.data_dir, uid).exists()
+        # What the worker does of its mark at its next step.
+        tunnel, request = left.store.tunnels.get(TunnelId("episode-1")), left.store.runs.get(uid)
+        assert tunnel is not None and request is not None
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1400)
+        left.store.tunnels.save(tunnel)
+        request.settle(acts_module.Settlement.KILLED, time.time())
+        left.store.runs.save(request)
+        act = response.json()["act"]
+        if ends == "runs":
+            assert _run(client, staging, act) == 0
+            assert left.states() == [TunnelState.DONE, TunnelState.DONE]
+        else:
+            assert client.delete(f"/acts/{act}").status_code == 200
+            assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
+
+    def test_discarded_then_staged_again_under_that_name_neither_journey_is_taken_up(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The folder they were left on is gone: a later one of that name is another medium."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        assert client.post(f"/staging/media/{left.media_id}/discard").status_code == 200
+        left.lay()
+
+        assert client.post(f"/staging/media/{left.media_id}/continue").status_code == 409
+
+        found = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
+        assert [one is not None and one.folder_left_at is not None for one in found] == [True, True]
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_the_act_follows_a_folder_left_that_another_journey_renamed(
+        self, v1_client: Callable[..., TestClient], staging: Config, method: str, suffix: str
+    ) -> None:
+        """Said done, « media.not_found », while the folder stood under its new name, free to be filed."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        batch = self._batch(client)
+        act = client.request(method, f"/staging/media/{left.media_id}{suffix}").json()["act"]
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+        third = self._third(left)
+        renamed = left.folder.rename(left.folder.with_name("Silo, the show (2023)"))
+        _take_along(third, Rung.SCRAPE, left.folder, renamed, cast(TunnelRunContext, _Tunnels(left.store.tunnels)))
+        third.staging_path = str(renamed)
+        left.store.tunnels.save(third)
+
+        assert _run(client, staging, act) == 0
+
+        assert not renamed.exists()
+        ended = left.store.tunnels.get(third.id)
+        assert ended is not None and ended.state is TunnelState.DONE
+
+    def test_a_folder_that_is_only_elsewhere_is_not_said_gone(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Renamed by nobody the act knows: refused, nothing done, never « done »."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        batch = self._batch(client)
+        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+        moved = left.folder.rename(left.folder.with_name("Elsewhere (2023)"))
+
+        assert _run(client, staging, act) == FAILED_EXIT
+
+        assert moved.is_dir()
+        [ended] = _acts(client)
+        assert (ended["outcome"], ended["reason"]) == ("refused", "library.folders_changed")
+
+    @pytest.mark.parametrize("read", [False, True])
+    def test_a_journey_stopped_at_the_acts_turn_goes_on_when_the_act_is_taken_back(
+        self, v1_client: Callable[..., TestClient], staging: Config, read: bool
+    ) -> None:
+        """It began to run after the act was queued: nothing had written that the act stopped it."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        batch = self._batch(client)
+        act = client.post(f"/staging/media/{left.media_id}/discard").json()["act"]
+        client.post(f"/staging/media/{left.media_id}/continue")
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        left.store.runs.save(batch)
+        uid = left.runs("episode-1")
+
+        assert _run(client, staging, act) == HELD_EXIT
+        assert kill_mark(staging.paths.data_dir, uid).exists()
+        if read:
+            tunnel, request = left.store.tunnels.get(TunnelId("episode-1")), left.store.runs.get(uid)
+            assert tunnel is not None and request is not None
+            tunnel.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1400)
+            left.store.tunnels.save(tunnel)
+            request.settle(acts_module.Settlement.KILLED, time.time())
+            left.store.runs.save(request)
+
+        assert client.delete(f"/acts/{act}").status_code == 200
+
+        assert left.states()[0] is (TunnelState.QUEUED if read else TunnelState.RUNNING)
+        assert read or not kill_mark(staging.paths.data_dir, uid).exists()
+
+    def test_the_folder_gone_every_journey_left_on_it_says_so_whichever_was_the_latest(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """A third journey, on its way, was the latest there: the two left before it came back on a later folder."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        self._third(left)
+
+        assert client.post(f"/staging/media/{left.media_id}/discard").status_code == 200
+
+        found = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
+        assert [one is not None and one.folder_left_at is not None for one in found] == [True, True]
+
+    def test_a_folder_reclassified_then_put_back_holds_every_journey_left_on_it(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """Both are away with their folder, never on another of that name, and both are back with it."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+        other = next(one for one in staging.staging_dirs if one.file_type == "other" and one.role is None)
+
+        moved = client.post(f"/staging/media/{left.media_id}/reclassify", json={"destination": other.name})
+        assert moved.status_code == 200, moved.text
+        away = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
+        assert [one is not None and one.folder_taken_by is not None for one in away] == [True, True]
+
+        back = client.delete(f"/staging/media/{moved.json()['mediaId']}/reclassify")
+        assert back.status_code == 200, back.text
+        home = [left.store.tunnels.get(TunnelId(one)) for one in left.JOURNEYS]
+        assert [one is not None and one.holds_set_aside for one in home] == [True, True]
+
+    def _third(self, left: _LeftFolder) -> Tunnel:
+        """A third episode sorted into the folder since, waiting for its scrape."""
+        third = Tunnel(id=TunnelId("episode-3"), created_at=1500, updated_at=1500, staging_path=str(left.folder))
+        left.store.tunnels.save(third)
+        return third
+
+    def test_sent_to_identification_its_answer_reaches_both_journeys(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The question asked again and answered: each journey goes on, and none is opened beside them."""
+        client = v1_client(rights=_CONTROL)
+        left = _LeftFolder(client, staging)
+
+        sent = client.post(f"/staging/media/{left.media_id}/enqueue", json={})
+        assert sent.status_code == 200, sent.text
+        answered = client.post(
+            f"/decisions/{left.decision_id}/resolve", json={"provider": "tvdb", "providerId": 371572}
+        )
+
+        assert answered.status_code == 200, answered.text
+        assert [one.id for one in left.store.tunnels.listed()] == list(left.JOURNEYS)
+        assert left.states() == [TunnelState.QUEUED, TunnelState.QUEUED]
+
+
+class _Tunnels:
+    """What a run's context gives the renaming: the tunnels."""
+
+    def __init__(self, tunnels: object) -> None:
+        """Hold them."""
+        self.tunnels = tunnels
 
 
 class _Down:
