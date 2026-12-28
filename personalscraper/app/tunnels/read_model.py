@@ -496,6 +496,8 @@ class Stage:
         replacement_withheld: On « téléchargement » while it runs: why the reswitch holds back the replacement of
             this download judged dead, and since when (row 954); ``None`` on every other rung and download.
         filing: On « rangé » while the dispatch runs: where the copy stands; ``None`` otherwise.
+        answered: On « vérifié », a match a person already answered, shown blocked until its new check passes:
+            nobody is waited for.
     """
 
     rung: LadderRung
@@ -510,6 +512,7 @@ class Stage:
     steps: tuple[Stage, ...] = ()
     replacement_withheld: ReplacementWithheld | None = None
     filing: FilingProgress | None = None
+    answered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1074,6 +1077,7 @@ def _verified(tunnel: Tunnel) -> Stage:
         blocked_since=pending.blocked_at,
         details=dict(pending.details),
         blocks=laid.blocks,
+        answered=True,
     )
 
 
@@ -1795,7 +1799,8 @@ class CardReads:
         """Read the cards of « À traiter » a person alone can lift: what its push announces.
 
         A rung blocked whose block a hand lifts (:class:`Resumes`): never an outage or a full disk, which the
-        engine resumes itself, a closure, a folder set aside, nor a download kept for seeding, which only waits.
+        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits, nor a
+        Plex match already answered, while it is checked again.
 
         Args:
             actor: The reader.
@@ -1809,7 +1814,12 @@ class CardReads:
             if key is None or card.closure is not None:
                 continue
             stopped = next(
-                (one for one in card.ladder if one.state is StageState.BLOCKED and one.resumes is Resumes.HAND), None
+                (
+                    one
+                    for one in card.ladder
+                    if one.state is StageState.BLOCKED and one.resumes is Resumes.HAND and not one.answered
+                ),
+                None,
             )
             if stopped is None or any(one.state is StageState.ASIDE for one in card.ladder):
                 continue

@@ -94,10 +94,23 @@ describe("the episodes the catalogue does not know", () => {
     await vi.waitFor(() => expect(toasts.some((one) => one.undo !== undefined)).toBe(true));
     const episodes = [{ ref: { provider: "tvdb", providerId: "501" }, season: 1, episode: 12, lastEpisode: 12, name: "S01E12 - Demo.mkv", sizeBytes: 1024 ** 3 }];
     expect(sent).toEqual([{ address: "/api/v1/library/off-catalogue/accept", body: { episodes, accepted: true } }]);
-    await vi.waitFor(() => {
-      toasts.find((one) => one.undo !== undefined)?.undo?.();
-      expect(sent.at(-1)?.body).toEqual({ episodes, accepted: false });
-    });
+    toasts.find((one) => one.undo !== undefined)?.undo?.();
+    await vi.waitFor(() => expect(sent.at(-1)?.body).toEqual({ episodes, accepted: false }));
+  });
+
+  it("takes back once what is undone while the list is still read, and says at the tap that it was taken", async () => {
+    let readAgain = () => undefined as void;
+    const reading = vi.spyOn(client, "invalidateQueries").mockReturnValueOnce(new Promise((resolve) => { readAgain = () => resolve(); }));
+    accept(client, show(file(12)), [file(12)], "one");
+    await vi.waitFor(() => expect(reading).toHaveBeenCalled());
+
+    toasts.at(-1)?.undo?.();
+    expect(toasts.at(-1)).toEqual({ message: say("takingBack"), standing: true });
+    expect(sent).toHaveLength(1);
+    readAgain();
+
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(say("takenBack", { count: 1 })));
+    expect(sent.map((one) => (one.body as { accepted: boolean }).accepted)).toEqual([true, false]);
   });
 
   it("asks before it answers for several", () => {

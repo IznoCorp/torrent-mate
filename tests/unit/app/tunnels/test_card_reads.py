@@ -831,6 +831,30 @@ def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
     assert {one.askers for one in waiting} == {frozenset({ALICE})}
 
 
+def test_a_match_already_corrected_waits_for_nobody_while_it_is_checked_again(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Corrected, the match leaves the push for its new check, queued then running; a check that fails calls again."""
+    acquisitions.add(_acquisition(1, ALICE))
+    tunnel = _tunnel("t-match", rung=Rung.PLEX, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST))
+    tunnel.advance(Rung.PLEX, 120)
+
+    def waiting() -> list[int | None]:
+        """Save the tunnel, and read since when each item waits."""
+        repository.save(tunnel)
+        return [one.since for one in reads.waiting_for_a_hand(_actor(ALICE))]
+
+    tunnel.block(BlockReason.PLEX_MATCH, {"match_title": "Other"}, 130)
+    assert waiting() == [130]
+    tunnel.resume(200)
+    assert waiting() == []
+    tunnel.advance(Rung.PLEX, 210)
+    assert waiting() == []
+    assert _rung(_only(reads.queue(_actor(ALICE)).arrivals).ladder, LadderRung.VERIFIED).state is StageState.BLOCKED
+    tunnel.block(BlockReason.PLEX_MATCH, {"match_title": "Other"}, 1100)
+    assert waiting() == [1100]
+
+
 def test_a_folder_dropped_by_hand_starts_at_arrived(reads: CardReads, repository: TunnelRepository) -> None:
     """No torrent, no acquisition: dropped by hand, no requester, read by the owner, ``arrivé`` done at its opening."""
     repository.save(

@@ -364,14 +364,14 @@ class OffCatalogue:
             reader: The open index.
 
         Returns:
-            Each show with a file its catalogue does not know, and those files; then how many shows have no catalogue
-            to be compared with.
+            Each show with a file its catalogue does not know, and those files, the rows of one provider id being one
+            show, as an answer is kept by that id; then how many shows have no catalogue to be compared with.
         """
         rows = {row.item_id: row for row in reader.live_items() if row.kind == "show"}
         by_show: dict[ItemId, list[EpisodeFile]] = {}
         for file in reader.episode_files():
             by_show.setdefault(file.item_id, []).append(file)
-        found: _Unknown = []
+        found: dict[tuple[str, str], tuple[ShowOfFile, list[EpisodeFile]]] = {}
         uncompared = 0
         for item_id, files in by_show.items():
             # A show with no provider id at all is in no listing, and is counted like the others.
@@ -382,5 +382,7 @@ class OffCatalogue:
                 continue
             unknown = [file for file in files if not show.knows(file.season, file.numbers)]
             if unknown:
-                found.append((show, unknown))
-        return found, uncompared
+                found.setdefault((show.provider, show.provider_id), (show, []))[1].extend(unknown)
+        for _, files in found.values():
+            files.sort(key=lambda file: (file.season, file.first, file.name))
+        return list(found.values()), uncompared

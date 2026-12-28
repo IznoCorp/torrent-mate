@@ -8,7 +8,7 @@
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { takeAct } from "../../lib/act-taken";
-import { fly } from "../../lib/acts-in-flight";
+import { flightOf, fly, watchFlights } from "../../lib/acts-in-flight";
 import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
@@ -133,7 +133,7 @@ async function answerRight(
     else
       toast?.show({
         message: say("accepted", { count: answer.episodes, title: show.title }),
-        undo: () => takeBack(client, show, files),
+        undo: () => void undoAnswer(client, show, files),
       });
   } catch (failure) {
     sayFailed(failure);
@@ -152,6 +152,30 @@ async function answerRight(
  */
 export function takeBack(client: QueryClient, show: OffCatalogueShow, files: readonly OffCatalogueFile[]): void {
   void fly(ANSWERING, "undo", () => answerRight(client, show, files, false));
+}
+
+/**
+ * Takes an answer back from its own message, whenever that is tapped.
+ *
+ * THE MESSAGE COMES BEFORE THE ACT ENDS: the answer still holds the subject while the list is read again, or another
+ * answer does by then. The tap is said taken at once, and leaves when the way is free: a message's undo is tapped once.
+ *
+ * @param client The cache.
+ * @param show Their show.
+ * @param files The files.
+ */
+async function undoAnswer(client: QueryClient, show: OffCatalogueShow, files: readonly OffCatalogueFile[]): Promise<void> {
+  if (flightOf(ANSWERING) !== undefined) toast?.show({ message: say("takingBack"), standing: true });
+  while (flightOf(ANSWERING) !== undefined) {
+    await new Promise<void>((resolve) => {
+      const stop = watchFlights(() => {
+        if (flightOf(ANSWERING) !== undefined) return;
+        stop();
+        resolve();
+      });
+    });
+  }
+  takeBack(client, show, files);
 }
 
 /**

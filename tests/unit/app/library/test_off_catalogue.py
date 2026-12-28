@@ -252,3 +252,18 @@ def test_an_account_without_the_right_reads_and_answers_nothing(desk: Desk, orbi
         desk.queue.read(nobody)
     with pytest.raises(AppForbidden):
         desk.queue.accept(nobody, {_shown()}, accepted=True)
+
+
+def test_a_show_of_two_index_rows_is_one_show_answered_and_taken_back(desk: Desk, orbit: int) -> None:
+    """Two rows of one provider id: both files of the number are listed together, so an answer can name them all."""
+    twin = desk.shelf.index.item("Orbit", kind="show", year=2020, tvdb="501")
+    desk.file(twin, 1, 12, "S01E12 - Twin.mkv", folder="series/Orbit/Saison 01")
+    [show] = desk.queue.read(desk.shelf.actor).shows
+    shown = {_shown(), replace(_shown(), name="S01E12 - Twin.mkv")}
+    assert {one.file.name for one in show.files} == {one.name for one in shown}
+
+    assert desk.queue.accept(desk.shelf.actor, shown, accepted=True) == 2
+    answered = desk.queue.read(desk.shelf.actor)
+    assert (answered.shows, [len(one.files) for one in answered.accepted]) == ((), [2])
+    assert desk.queue.accept(desk.shelf.actor, shown, accepted=False) == 2
+    assert len(desk.queue.read(desk.shelf.actor).shows) == 1
