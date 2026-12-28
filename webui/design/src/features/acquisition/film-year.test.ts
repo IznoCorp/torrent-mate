@@ -130,6 +130,14 @@ describe("the journey of a film no source dates", () => {
     expect(door({ hasSheet: true })).toBe(i18next.t("panels.follow.seeJourney"));
   });
 
+  it("offers a journey whose folder is not found its own way out, which needs no folder", () => {
+    const lost = { failedReason: { code: "step.folder_lost", params: { name: TITLE } }, mediaId: null };
+    expect(verbsOver(lost)).toContain("lost-abandon");
+    expect(verbsOver({ ...lost, failedReason: { code: "step.verify.blocked", params: {} } })).not.toContain("lost-abandon");
+    const facts = { follow: { title: TITLE }, tunnelError: true, errorMedium: null, closure: null, journeyId: "journey-41", folderLost: true };
+    expect(secondaryActions(facts as unknown as FollowFacts).some((one) => one?.target?.["lost-abandon"] === TITLE)).toBe(true);
+  });
+
   it("draws no field for an account that may not send it", () => {
     world.rights = false;
     expect(blocksOver().some((block) => block.type === "filmYear")).toBe(false);

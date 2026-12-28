@@ -4560,13 +4560,13 @@
       "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
       "lostAbandon": {
         "bodyBefore": "Le parcours de ",
-        "bodyAfter": " est clos et sa carte quitte « À traiter ». Aucun fichier n'est touché : son dossier, s'il est encore dans la zone de tri, y reste.",
+        "bodyAfter": " est clos et sa carte quitte « À traiter ». Aucun fichier n'est touché : son dossier, s'il est encore dans la zone de tri, y reste.",
         "confirm": "Abandonner",
-        "done": "Parcours de « {{title}} » abandonné : aucun fichier n'a été touché.",
-        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
-        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
-        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
-        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
+        "done": "Parcours de « {{title}} » abandonné : aucun fichier n'a été touché.",
+        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
+        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
+        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
+        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
       },
       "plexAbandon": {
         "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",

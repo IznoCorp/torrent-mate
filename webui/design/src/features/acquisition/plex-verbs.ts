@@ -20,6 +20,7 @@ import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { folderLost } from "../../lib/reasons";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
 import type { Schemas } from "../../lib/contract-schemas";
@@ -163,8 +164,11 @@ const STILL: Record<GivenUp, (card: Schemas["QueueCard"]) => boolean> = {
  * @param cause What it is given up for.
  * @param title The medium, for the words said of it.
  * @param journeyId The journey's key the tapped act carried.
+ * @param tappedIn The panel the act was tapped in, which offers acts on a journey that has ended.
  */
-async function abandonJourney(cause: GivenUp, title: string, journeyId: string | null): Promise<void> {
+async function abandonJourney(
+  cause: GivenUp, title: string, journeyId: string | null, tappedIn: number | null,
+): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.acquisition.${cause}.${key}`, { title });
   // THE CARD TAPPED, by its own key: it must still stand on that cause.
   const card = journeyId === null ? undefined : await servedCardOfJourney(journeyId);
@@ -187,6 +191,7 @@ async function abandonJourney(cause: GivenUp, title: string, journeyId: string |
   // THE SCREEN IS LEFT BEFORE ITS CARD GOES: read again under it, it would say no medium is identified.
   if (onItsResolutionScreen(title)) bridge.back();
   for (const queryKey of LEFT_BY_ABANDON) await heldClient?.invalidateQueries({ queryKey });
+  closePanelOf(tappedIn);
   const queued = queuedAct(sent.answer);
   if (queued !== null) return sayQueued("abandon_journey", title, queued);
   toast?.show({ message: say("done") });
@@ -200,6 +205,7 @@ async function abandonJourney(cause: GivenUp, title: string, journeyId: string |
  * @param journeyId The journey's key the tapped act carried, kept for the confirmation.
  */
 function openJourneyAbandonConfirm(cause: GivenUp, title: string, journeyId: string | null): void {
+  const tappedIn = currentPanel();
   dialog?.open({
     heading: i18next.t("verbs.acquisition.abandon.heading", { title }),
     body: [{
@@ -211,7 +217,7 @@ function openJourneyAbandonConfirm(cause: GivenUp, title: string, journeyId: str
       ],
     }],
     actions: [
-      { text: i18next.t(`verbs.acquisition.${cause}.confirm`), tone: "danger", run: () => abandonJourney(cause, title, journeyId) },
+      { text: i18next.t(`verbs.acquisition.${cause}.confirm`), tone: "danger", run: () => abandonJourney(cause, title, journeyId, tappedIn) },
       { text: i18next.t("verbs.acquisition.abandon.cancel"), tone: "ghost", dismiss: true },
     ],
   });
