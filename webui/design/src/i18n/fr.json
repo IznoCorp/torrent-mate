@@ -2200,13 +2200,6 @@
         "causeSince": "{{tracker}} ne répond pas depuis {{time}} : les acquisitions qui passent par lui attendent.",
         "lift": "Elles repartent seules dès qu'il répond, et cette carte part."
       },
-      "lostSeed": {
-        "subtitle": "Partage dû à {{tracker}}, interrompu",
-        "cause": "Les fichiers ne sont plus sur le disque alors que qBittorrent a toujours le torrent : le partage dû à {{tracker}} est en infraction depuis {{time}}.",
-        "lift": "Remettez les fichiers à leur place, ou retirez le torrent. Rien n'est retiré tout seul.",
-        "chip": "fichiers absents",
-        "door": "Voir le torrent"
-      },
       "triggerHold": {
         "title": "Traitement automatique coupé",
         "picture": "Pause",

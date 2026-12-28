@@ -575,10 +575,6 @@ class SeedSubStore(Protocol):
         """Write the instant an open row's seeding is counted from; return the row count."""
         ...
 
-    def clear_breach(self, obligation_id: int) -> None:
-        """Withdraw a breach of an unreleased row: its torrent's files are back."""
-        ...
-
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on an obligation row."""
         ...

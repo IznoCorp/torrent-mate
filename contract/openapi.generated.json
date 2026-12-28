@@ -184,7 +184,7 @@
       },
       "AcquisitionQueueModel": {
         "additionalProperties": false,
-        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.\n    lost_seeds: One card per torrent whose files left the disk while it was owed.",
+        "description": "``readAcquisitionQueue``'s answer: K3's three buckets and every arrival.\n\nAttributes:\n    takeable: What a last search found and nothing grabbed yet.\n    blocked: Searched, with no release to take.\n    in_flight: Searching, downloading, or carried by a season.\n    arrivals: Every tunnel's card, on its ladder.\n    outages: One card per tracker that does not answer.",
         "properties": {
           "arrivals": {
             "items": {
@@ -207,13 +207,6 @@
             "title": "Inflight",
             "type": "array"
           },
-          "lostSeeds": {
-            "items": {
-              "$ref": "#/components/schemas/LostSeedModel"
-            },
-            "title": "Lostseeds",
-            "type": "array"
-          },
           "outages": {
             "items": {
               "$ref": "#/components/schemas/TrackerOutageModel"
@@ -234,8 +227,7 @@
           "blocked",
           "inFlight",
           "arrivals",
-          "outages",
-          "lostSeeds"
+          "outages"
         ],
         "title": "AcquisitionQueueModel",
         "type": "object"
@@ -4665,36 +4657,6 @@
           "sweep"
         ],
         "title": "Locks",
-        "type": "object"
-      },
-      "LostSeedModel": {
-        "additionalProperties": false,
-        "description": "The contract's ``LostSeed``: a torrent still in the client whose files left the disk while it was owed.\n\nAttributes:\n    info_hash: The torrent.\n    tracker: The tracker the seeding is owed to.\n    title: What the engine names it.\n    since: When its obligation was marked broken, epoch seconds.",
-        "properties": {
-          "infoHash": {
-            "title": "Infohash",
-            "type": "string"
-          },
-          "since": {
-            "title": "Since",
-            "type": "number"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "tracker": {
-            "title": "Tracker",
-            "type": "string"
-          }
-        },
-        "required": [
-          "infoHash",
-          "tracker",
-          "title",
-          "since"
-        ],
-        "title": "LostSeedModel",
         "type": "object"
       },
       "MaintenanceActionModel": {

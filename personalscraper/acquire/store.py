@@ -1756,19 +1756,6 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
-    def clear_breach(self, obligation_id: int) -> None:
-        """Withdraw a breach: the torrent's files are back, its obligation runs again.
-
-        Args:
-            obligation_id: Rowid of the obligation.
-        """
-        with _write_tx(self._conn):
-            self._conn.execute(
-                "UPDATE seed_obligation SET breached_at = NULL, breach_seen_at = NULL "
-                "WHERE id = ? AND released_at IS NULL",
-                (obligation_id,),
-            )
-
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on a ``seed_obligation`` row.
 

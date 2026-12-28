@@ -65,7 +65,6 @@
     "tests/acquire/test_numbering.py": 1.0,
     "tests/acquire/test_obligation_backfill.py": 4.27,
     "tests/acquire/test_obligation_binding.py": 0.74,
-    "tests/acquire/test_obligation_files_gone.py": 0.5,
     "tests/acquire/test_obligation_one_deadline.py": 0.26,
     "tests/acquire/test_obligation_one_judge.py": 6.18,
     "tests/acquire/test_obligation_rules.py": 1.94,

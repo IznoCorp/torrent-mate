@@ -101,23 +101,3 @@ describe("a tracker's outage among the cards", () => {
     expect(todoCounts(ALL, "sil", [outage]).unreachable).toBe(0);
   });
 });
-
-// A TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed: his to settle, first among the urgent by its time.
-const lost = { infoHash: "a".repeat(40), tracker: "c411", title: "Ronin", since: 350 };
-
-describe("a lost seed among the cards", () => {
-  const drawn = (filter: "all" | "disks", search = "") => orderTodoItems(ALL, [outage], filter, "urgency", search, [], [lost])
-    .map((item) => item.card?.title ?? item.outage?.tracker ?? item.lost?.title);
-  it("stands with what needs his judgement, before the causes that lift on their own", () => {
-    expect(drawn("all").indexOf("Ronin")).toBeLessThan(drawn("all").indexOf("Dune"));
-    expect(drawn("all").indexOf("Ronin")).toBeGreaterThan(-1);
-  });
-  it("is found by its title, and kept by « Tout » alone", () => {
-    expect(drawn("all", "ron")).toEqual(["Ronin"]);
-    expect(drawn("disks")).toEqual(["Silo"]);
-  });
-  it("counts once in the whole, under no cause", () => {
-    const counts = todoCounts(ALL, "", [], [], [lost]);
-    expect(counts).toEqual({ ...todoCounts(ALL), all: ALL.length + 1 });
-  });
-});

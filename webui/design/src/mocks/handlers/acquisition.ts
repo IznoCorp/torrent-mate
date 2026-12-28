@@ -546,7 +546,6 @@ export function acquisitionRoutes(): MockRoute[] {
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
         outages: [],
-        lostSeeds: [],
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the

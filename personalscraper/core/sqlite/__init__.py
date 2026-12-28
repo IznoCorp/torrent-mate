@@ -11,7 +11,6 @@ Public API:
   safe_rollback(conn)          — best-effort ROLLBACK, no error when no transaction
   probe_mount(path)            — filesystem-type probe
   is_mounted(path)             — whether a path's volume is mounted
-  names_a_volume(path)         — whether a path is on a volume that can be unmounted
   volume_name(path)            — the name of the volume a path is on
   serialised                   — a store method run under its connection lock
   Sqlite*Error                 — marker exception hierarchy (SqliteBaselineError: a baseline store refused)
@@ -19,7 +18,7 @@ Public API:
 
 from __future__ import annotations
 
-from personalscraper.core.sqlite._fs_probe import MountInfo, is_mounted, names_a_volume, probe_mount, volume_name
+from personalscraper.core.sqlite._fs_probe import MountInfo, is_mounted, probe_mount, volume_name
 from personalscraper.core.sqlite._lock import db_lock
 from personalscraper.core.sqlite._migrate import apply_migrations, refuse_newer_schema, safe_rollback
 from personalscraper.core.sqlite._open import open_db
@@ -52,7 +51,6 @@ __all__ = [
     "connect_read_only",
     "db_lock",
     "is_mounted",
-    "names_a_volume",
     "open_db",
     "probe_mount",
     "refuse_newer_schema",

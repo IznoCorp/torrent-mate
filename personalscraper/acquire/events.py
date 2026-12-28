@@ -316,11 +316,10 @@ class SeedObligationRecorded(Event):
 class SeedObligationBreached(Event):
     """A seed obligation was broken: its torrent stopped seeding while the seeding was known owed.
 
-    Emitted once ``breached_at`` is written, by the two writers of it: the operator's « Retirer de qBittorrent
-    » (``acquire.entry_settlement``) and the sweep that confirms a torrent gone, or its files gone while the
-    client still holds it (``acquire.obligations``), each on
-    :func:`~personalscraper.acquire.obligations.owed_now`. A dispatch never emits it: a filing that would
-    break an owed seeding waits.
+    Emitted once ``breached_at`` is written, by the two writers of it: the operator's « Retirer de
+    qBittorrent » (``acquire.entry_settlement``) and the sweep that confirms a torrent gone
+    (``acquire.obligations``), each on :func:`~personalscraper.acquire.obligations.owed_now`. A dispatch
+    never emits it: a filing that would break an owed seeding waits.
 
     Attributes:
         info_hash: Torrent info-hash (hex string).

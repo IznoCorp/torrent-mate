@@ -17,8 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import personalscraper.indexer.migrations as _migrations_pkg
-from personalscraper.acquire.domain import FollowedSeries, SeedObligation, WantedItem
-from personalscraper.acquire.obligations import FILES_GONE_MARK
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
@@ -171,37 +170,6 @@ class TestReadAcquisitionQueue:
         outages = client.get("/acquisition/to-handle").json()["outages"]
 
         assert outages == [{"tracker": "c411", "since": 500, "waiting": 0}]
-
-    def test_a_torrent_whose_files_are_gone_is_one_lost_seed(
-        self, v1_client: Callable[..., TestClient], test_config: Config
-    ) -> None:
-        """A row the sweep broke for its lost files is served under ``trackers.view``, and to nobody else.
-
-        A row broken any other way, unmarked, is no card.
-        """
-        with closing(build_acquire_store(test_config.acquire)) as store:
-            ids = [
-                store.seed.add(
-                    SeedObligation(
-                        info_hash=info_hash,
-                        source_tracker="c411",
-                        min_seed_time_s=259_200,
-                        min_ratio=1.0,
-                        added_at=100,
-                        dispatched_path="/library/Ronin (1998)/Ronin.mkv",
-                    )
-                )
-                for info_hash in ("A" * 40, "b" * 40)
-            ]
-            for obligation_id in ids:
-                store.seed.mark_breached(obligation_id, 500)
-            store.watch.set_marks(FILES_GONE_MARK, {str(ids[0]): 400.0})
-
-        seen = v1_client(rights=_READER | {Right.TRACKERS_VIEW}).get("/acquisition/to-handle").json()["lostSeeds"]
-        unseen = v1_client(rights=_READER).get("/acquisition/to-handle").json()["lostSeeds"]
-
-        assert seen == [{"infoHash": "a" * 40, "tracker": "c411", "title": "Ronin", "since": 500}]
-        assert unseen == []
 
     def test_a_direct_add_names_no_acquisition_and_an_engine_grab_names_its_own(
         self, v1_client: Callable[..., TestClient]

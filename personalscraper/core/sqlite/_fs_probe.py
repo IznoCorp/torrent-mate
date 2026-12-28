@@ -281,28 +281,6 @@ def is_mounted(path: str | Path) -> bool:
         candidate = parent
 
 
-#: Where volumes are mounted: a path under none of these is on the system disk.
-_VOLUME_PARENTS = (("/", "Volumes"), ("/", "mnt"), ("/", "media"), ("/", "run", "media"))
-
-
-def names_a_volume(path: str) -> bool:
-    """Whether a path names a volume that can be unmounted, not a folder of the system disk.
-
-    :func:`is_mounted` answers false for every folder of the system disk (it
-    refuses the root filesystem, to tell a mounted volume from a folder left under its unmounted path). A
-    download root that IS on the system disk, under no volume's path, is always there: read through it alone,
-    it withheld every pass as « unmounted ».
-
-    Args:
-        path: An absolute path.
-
-    Returns:
-        ``True`` for a path under a folder where volumes are mounted, with a volume's name below it.
-    """
-    parts = Path(path).parts
-    return any(parts[: len(parent)] == parent and len(parts) > len(parent) for parent in _VOLUME_PARENTS)
-
-
 def volume_name(path: str | Path) -> str:
     """Name the volume *path* is on as a person does: its mount point's folder name.
 
