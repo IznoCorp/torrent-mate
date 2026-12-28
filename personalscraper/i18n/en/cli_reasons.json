@@ -125,7 +125,9 @@
     "verify": {
       "valid": "{{name}}: verified ({{categorySaid}})",
       "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
-      "blocked": "{{name}}: blocked by verification — {{checksSaid}}"
+      "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
+      "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
+      "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
     },
     "trailers": {
       "state_locked": "The trailers' state is held by another process",
@@ -187,6 +189,8 @@
     "step": {
       "verify": {
         "blocked": {
+          "undated": "the film's year is unknown",
+          "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
           "unknown": "points not met, {{checksSaid}}"
         }
       },

@@ -289,7 +289,7 @@ describe("who holds the lock", () => {
 describe("a step's reason", () => {
   it("words the code with its facts, the checks named", () => {
     expect(reasonInWords({ code: "step.verify.blocked", params: { name: "Silo", checks: ["video_present", "nfo_valid"] } }))
-      .toBe("Silo : bloqué par la vérification — vidéo présente, fiche complète (titre, et année pour un film)"); // french-ok: the rendered line
+      .toBe("Silo : bloqué par la vérification — points non remplis : vidéo présente, fiche complète (titre, et année pour un film)"); // french-ok: the rendered line
   });
 
   it("counts what was scraped", () => {

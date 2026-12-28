@@ -139,6 +139,16 @@ class JourneyAsked(ContractModel):
         return cls(queued=asked.state == "queued", run_uid=asked.uid)
 
 
+class JourneyYear(ContractModel):
+    """``setJourneyYear``'s body.
+
+    Attributes:
+        year: The film's year, from 1888 to next year.
+    """
+
+    year: int
+
+
 class PlexMatchAsk(ContractModel):
     """``resolvePlexMatch``'s body.
 

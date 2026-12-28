@@ -12,6 +12,7 @@ provider match). These tests prove the forced entries produce a COMPLETE result.
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -132,6 +133,37 @@ class TestScrapeMovieForced:
         assert result.action == "scraped", result.error
         assert (movie_dir / "The Matrix.mkv").exists(), "video was NOT renamed to canonical 'Title.ext'"
         assert not (movie_dir / "The.Matrix.1999.FRENCH.1080p.WEBrip.x265-TyHD.mkv").exists()
+
+    @pytest.mark.parametrize(
+        ("typed", "named", "year"), [(2019, "Another Quarry", ""), (None, "Another Quarry (2019)", "2019")]
+    )
+    def test_a_year_typed_for_another_film_is_not_the_folders(
+        self, scraper: Scraper, tmp_path: Path, typed: int | None, named: str, year: str
+    ) -> None:
+        """An undated film takes the year its release says, never one typed for the film it was taken for.
+
+        Args:
+            scraper: The scraper.
+            tmp_path: The test's temporary directory.
+            typed: The year typed on the card; ``None`` when none was.
+            named: The folder after.
+            year: The year its sheet says.
+        """
+        movie_dir = tmp_path / "A Quiet Quarry (2019)"
+        movie_dir.mkdir()
+        (movie_dir / "A Quiet Quarry.mkv").write_text("video")
+        undated = {**_MOVIE_DATA, "id": 900002, "title": "Another Quarry", "release_date": ""}
+        scraper.typed_year = typed
+
+        with (
+            patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=undated),
+            patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+            patch.object(scraper._artwork, "download_movie_artwork", return_value=[]),
+        ):
+            result = scraper.scrape_movie_forced(movie_dir, 900002)
+
+        assert result.media_path.name == named
+        assert (ET.parse(result.media_path / "Another Quarry.nfo").getroot().findtext("year") or "") == year
 
     def test_provider_failure_returns_error_result(self, scraper: Scraper, tmp_path: Path) -> None:
         """A provider fetch failure surfaces as ``action='error'`` (fail-soft, no raise)."""

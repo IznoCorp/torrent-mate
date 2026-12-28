@@ -125,7 +125,9 @@
     "verify": {
       "valid": "{{name}} : vérifié ({{categorySaid}})",
       "fixed": "{{name}} : corrigé ({{categorySaid}}) — {{checksSaid}}",
-      "blocked": "{{name}} : bloqué par la vérification — {{checksSaid}}"
+      "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
+      "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
+      "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}."
     },
     "trailers": {
       "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
@@ -187,6 +189,8 @@
     "step": {
       "verify": {
         "blocked": {
+          "undated": "l'année du film est inconnue",
+          "undatedAmong": "l'année du film est inconnue ; autres points non remplis : {{othersSaid}}",
           "unknown": "points non remplis, {{checksSaid}}"
         }
       },

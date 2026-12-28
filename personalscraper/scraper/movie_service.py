@@ -78,6 +78,9 @@ class MovieServiceMixin:
     _filings: FiledRecords | None = None
     # Class default: a scraper built without the acquire store queues every tie.
     _followed_ids: Mapping[str, frozenset[tuple[str, int]]] = MappingProxyType({})
+    # A year a person typed for the film a folder held, which the folder's name may carry: the release never said it,
+    # so it dates no film scraped there (``_parsed_folder``). Class default: none was typed.
+    typed_year: int | None = None
     _artwork: ArtworkDownloader
     _imdb: Any
     _rotten_tomatoes: Any
@@ -239,6 +242,18 @@ class MovieServiceMixin:
         )
         return True
 
+    def _parsed_folder(self, movie_dir: Path) -> tuple[str, int | None]:
+        """Read a film's title and year off its folder's name, a year typed by a person left out.
+
+        Args:
+            movie_dir: The folder.
+
+        Returns:
+            The title, and the year the release says; ``None`` for none, or for the one typed.
+        """
+        title, year = _parse_folder_name(movie_dir.name)
+        return title, None if year == self.typed_year else year
+
     def scrape_movie(self, movie_dir: Path) -> ScrapeResult:
         """Scrape a single movie: match -> NFO -> artwork.
 
@@ -259,7 +274,7 @@ class MovieServiceMixin:
         Returns:
             ScrapeResult with action and details.
         """
-        title, year = _parse_folder_name(movie_dir.name)
+        title, year = self._parsed_folder(movie_dir)
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
 
         # Check for existing valid NFO
@@ -696,7 +711,7 @@ class MovieServiceMixin:
         if self.config is not None:
             assert_all_within_sandbox(self.config, movie_dir)
 
-        title, year = _parse_folder_name(movie_dir.name)
+        title, year = self._parsed_folder(movie_dir)
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
         # Movies are TMDB-only; cast to the details protocol for the direct fetch
         # (the automatic path reaches the same call via a chain + isinstance guard).

@@ -2192,6 +2192,7 @@
       "todoEmptyTitle": "Rien n'est bloqué.",
       "todoEmptyBody": "Ce qui avance est dans « En cours ».",
       "todoSetAside": "Mis de côté",
+      "todoYearFoot": "Indiquer l'année",
       "todoRequeueFoot": "Relancer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
@@ -4214,6 +4215,8 @@
     "journey": {
       "metaBefore": "Parcours de l'acquisition · release ",
       "metaAlone": "Parcours de l'acquisition",
+      "yearLabel": "Année de sortie du film",
+      "yearSend": "Valider l'année",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -4603,6 +4606,11 @@
       "requeueQueued": "Remise en file demandée — en file, pipeline en cours.",
       "requeueHeld": "Remise en file demandée — en attente du réseau.",
       "requeueRefused": "La remise en file n'a pas abouti.",
+      "yearAsked": "Année enregistrée : le passage reprend à la vérification.",
+      "yearQueued": "Année enregistrée — en file, pipeline en cours.",
+      "yearHeld": "Enregistrement de l'année demandé — en attente du réseau.",
+      "yearRefused": "L'année n'a pas été enregistrée : rien n'a changé.",
+      "yearInvalid": "Tapez une année entre {{first}} et {{last}}.",
       "blockedAgain": "« {{title}} » a échoué de nouveau à la même étape : relancer ne l'a pas débloqué.",
       "rescrapeAsked": "Passage re-scrapé — le pipeline reprend depuis le scrape.",
       "rescrapeQueued": "Re-scrape demandé — en file, pipeline en cours.",
@@ -5262,6 +5270,7 @@
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
+      "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
@@ -5768,7 +5777,9 @@
       "verify": {
         "valid": "{{name}} : vérifié ({{categorySaid}})",
         "fixed": "{{name}} : corrigé ({{categorySaid}}) — {{checksSaid}}",
-        "blocked": "{{name}} : bloqué par la vérification — {{checksSaid}}"
+        "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
+        "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
+        "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}."
       },
       "trailers": {
         "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
@@ -5816,6 +5827,8 @@
       "step": {
         "verify": {
           "blocked": {
+            "undated": "l'année du film est inconnue",
+            "undatedAmong": "l'année du film est inconnue ; autres points non remplis : {{othersSaid}}",
             "unknown": "points non remplis, {{checksSaid}}"
           }
         },

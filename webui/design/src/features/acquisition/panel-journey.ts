@@ -39,7 +39,7 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop } from "../../lib/reasons";
+import { failureInWords, isStop, asksYear } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 
@@ -409,6 +409,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const item = own === undefined ? undefined : seasonCode(own);
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
+  // THE YEAR IS ASKED OF WHOEVER MAY SEND IT: a field with no act under it would take what nobody can send.
+  const yearAsked = tunnelled && asksYear(own?.failedReason)
+    && offeredActs([{ target: { "journey-year": title } }], own ?? {}, heldRights()).length > 0;
   // THE MOVE OF A REQUESTER IS ADDRESSED BY THE MEDIUM'S KEY, read off the card's own identity: offered only where it serves one.
   const reassignKey = own === undefined ? null : followKeyOf(own);
   const standing = stages.length === 0 ? 0 : currentRung(stages);
@@ -533,6 +536,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
       own?.failedStep == null && !isStop(own?.failedReason) ? null
         : { type: "note", text: failureInWords(own?.failedStep ?? "", own?.failedReason) },
+      // A FILM NO SOURCE DATES IS DATED HERE, above the act that sends the year, for whoever may send it.
+      yearAsked ? { type: "filmYear", journeyId: carriedId(own?.journeyId) } : null,
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition
@@ -560,7 +565,13 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // `lib/verbs`: a verb that never existed in the engine had no branch
           // to move there. A DOWNLOAD STILL RUNNING has not stopped: nothing is
           // put back in the queue while it goes on.
-          ...(running(stages) || !tunnelled ? [] : [{
+          // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
+          ...(running(stages) || !tunnelled ? [] : asksYear(own?.failedReason) ? [{
+            text: translate("panels.journey.yearSend"),
+            icone: icons.check,
+            ton: "primary" as const,
+            target: { "journey-year": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
+          }] : [{
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
             ton: "primary" as const,

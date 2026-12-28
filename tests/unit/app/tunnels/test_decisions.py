@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -1701,10 +1701,13 @@ def test_a_verify_rename_moves_the_decision(
     folder = _staged(staging, "Inception (2010)")
     decision_id = _pending(db_path, folder)
     renamed = folder.with_name("Inception (2010) fixed")
-    monkeypatch.setattr(
-        "personalscraper.verify.run.verify_one",
-        lambda path, settings, config, **kwargs: MagicMock(status="fixed", media_path=renamed, errors=[]),
-    )
+
+    def _verify_one(path: Path, *args: object, on_renamed: Callable[[Path, Path], None], **kwargs: object) -> MagicMock:
+        """Say the rename, as the verifier does the moment it is made."""
+        on_renamed(path, renamed)
+        return MagicMock(status="fixed", media_path=renamed, errors=[])
+
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", _verify_one)
 
     assert _kernels(config).verify(Tunnel(id=TunnelId("t"), created_at=1, updated_at=1), folder) == renamed
 

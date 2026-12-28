@@ -31,6 +31,7 @@ from personalscraper.app.tunnels.service import (
     NotAtPlexMatch,
     NothingToConfirm,
     TunnelNotFound,
+    YearNotAwaited,
 )
 from personalscraper.app.tunnels.staging import (
     InTunnel,
@@ -168,6 +169,10 @@ _JOURNEY_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]],
     ),
     (ClosureNotDue, lambda: AppConflict("This journey is not closed.", code=RefusalCode.JOURNEY_NOT_CLOSED)),
     (JourneyRunning, lambda: AppConflict("This journey is running.", code=RefusalCode.JOURNEY_RUNNING)),
+    (
+        YearNotAwaited,
+        lambda: AppConflict("This journey waits on no year.", code=RefusalCode.JOURNEY_YEAR_NOT_AWAITED),
+    ),
     (JourneyNotFiled, lambda: AppConflict("This journey's medium is not filed.", code=RefusalCode.JOURNEY_NOT_FILED)),
 )
 
@@ -182,8 +187,8 @@ def journey_answers() -> Iterator[None]:
     Raises:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
         AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
-            ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running`` or
-            ``journey.not_filed``.
+            ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running``,
+            ``journey.not_filed`` or ``journey.year_not_awaited``.
     """
     try:
         yield

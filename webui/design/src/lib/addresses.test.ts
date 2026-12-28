@@ -52,6 +52,12 @@ describe("screenParentOf", () => {
     expect(screenParentOf("/resolution/Some.Folder.2026")).toBe("acq");
   });
 
+  it("puts the default quality profile under Réglages, and a follow's own under Acquisitions", () => {
+    // Opened by its address or reloaded, the default profile lit « Acquisition » in the navigation.
+    expect(screenParentOf("/quality/global")).toBe("cfg");
+    expect(screenParentOf("/quality/tvdb:1396")).toBe("acq");
+  });
+
   it("answers undefined for a page's own path", () => {
     expect(screenParentOf("/media")).toBeUndefined();
   });

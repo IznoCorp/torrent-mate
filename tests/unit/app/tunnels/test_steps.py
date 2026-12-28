@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -403,6 +404,54 @@ class TestAStepError:
         tunnel = _read(store)
         assert DETAIL_STEP_REASON in tunnel.block_details
         assert _failed_reason(tunnel) == said
+
+    @pytest.mark.parametrize("fault", [RungRefused("no poster"), OSError("the disk went away")])
+    def test_a_folder_renamed_before_the_refusal_is_followed_by_every_tunnel_on_it(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path, fault: Exception
+    ) -> None:
+        """Two episodes share the show's folder: renamed, then refused, both follow, and a relaunch works.
+
+        Args:
+            store: The store.
+            kernels: The fake kernels.
+            data_dir: The data directory.
+            tmp_path: The test's temporary directory.
+            fault: What stops the rung after the rename.
+        """
+        show = tmp_path / "staging" / "002-TVSHOWS" / "Show"
+        renamed = show.with_name("Show (2031)")
+        show.mkdir(parents=True)
+        for tunnel_id in ("tunnel-1", "tunnel-2"):
+            waiting = (
+                _queued(store, tunnel_id)
+                if tunnel_id == "tunnel-1"
+                else Tunnel(id=TunnelId(tunnel_id), created_at=900, updated_at=900, info_hash="b" * 40)
+            )
+            waiting.advance(Rung.ENFORCE, 1000)
+            waiting.staging_path = str(show)
+            waiting.pass_rung(1001)
+            store.tunnels.save(waiting)
+        handed: list[Path | None] = []
+
+        def verify(tunnel: Tunnel, medium: Path | None) -> Path | None:
+            """Rename the folder and refuse it, the first time only."""
+            handed.append(medium)
+            if medium != show:
+                return None
+            show.rename(renamed)
+            tunnel.staging_path = str(renamed)
+            raise fault
+
+        context = replace(_context(store, kernels, data_dir), kernels={**kernels.all(), Rung.VERIFY: verify})
+
+        assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.BLOCKED
+
+        assert [_read(store, one).staging_path for one in ("tunnel-1", "tunnel-2")] == [str(renamed)] * 2
+        relaunched = _read(store)
+        relaunched.resume(2000)
+        store.tunnels.save(relaunched)
+        assert run_tunnel(TunnelId("tunnel-1"), context) is TunnelRunOutcome.DONE
+        assert handed == [show, renamed]
 
     def test_a_refusal_with_no_step_reason_keeps_none(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
         """A refusal that gave no reason stores none: the card words the step alone."""

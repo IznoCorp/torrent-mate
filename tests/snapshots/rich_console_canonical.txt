@@ -35,7 +35,7 @@ PersonalScraper Pipeline LIVE  canonical-live
    verify: movie7.mkv — fixed
    2 OK, 1 skip, 1 err (5.0s)
    movie9: verified (movies)
-   movie8: blocked by verification — nfo_present
+   movie8: blocked by verification — points not met: nfo_present
 
 8/9 TRAILERS
    trailers: movie8.mkv — blocked

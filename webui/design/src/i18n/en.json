@@ -2192,6 +2192,7 @@
       "todoEmptyTitle": "Nothing is blocked.",
       "todoEmptyBody": "What is moving is in “In progress”.",
       "todoSetAside": "Set aside",
+      "todoYearFoot": "Enter the year",
       "todoRequeueFoot": "Rerun",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
@@ -4214,6 +4215,8 @@
     "journey": {
       "metaBefore": "Acquisition journey · release ",
       "metaAlone": "Acquisition journey",
+      "yearLabel": "Release year of the film",
+      "yearSend": "Save the year",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -4603,6 +4606,11 @@
       "requeueQueued": "Requeue requested — queued, pipeline running.",
       "requeueHeld": "Requeue requested — waiting for the network.",
       "requeueRefused": "The requeue did not go through.",
+      "yearAsked": "Year saved: the passage resumes at its verification.",
+      "yearQueued": "Year saved — queued, pipeline running.",
+      "yearHeld": "Saving the year requested — waiting for the network.",
+      "yearRefused": "The year was not saved: nothing changed.",
+      "yearInvalid": "Type a year between {{first}} and {{last}}.",
       "blockedAgain": "“{{title}}” failed again at the same step: running it again did not unblock it.",
       "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
       "rescrapeQueued": "Rescrape requested — queued, pipeline running.",
@@ -5262,6 +5270,7 @@
       "not_closed": "This journey is not closed: there is nothing to mark as seen.",
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
+      "year_not_awaited": "This journey waits on no year: another cause blocks it, or it has resumed.",
       "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
@@ -5768,7 +5777,9 @@
       "verify": {
         "valid": "{{name}}: verified ({{categorySaid}})",
         "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
-        "blocked": "{{name}}: blocked by verification — {{checksSaid}}"
+        "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
+        "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
+        "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
       },
       "trailers": {
         "state_locked": "The trailers' state is held by another process",
@@ -5816,6 +5827,8 @@
       "step": {
         "verify": {
           "blocked": {
+            "undated": "the film's year is unknown",
+            "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
             "unknown": "points not met, {{checksSaid}}"
           }
         },

@@ -23,6 +23,9 @@ import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt } from "./todo-order";
 import { ladderIdOf } from "../../lib/arrival-slots";
+import { failureWords, refusalCode } from "../../lib/refusal";
+import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
+import { typedFilmYear } from "./panel-film-year";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -31,7 +34,7 @@ type JourneyAnswer = {
 };
 
 /** Which sentence a verb says, keyed by what it is. */
-type Verb = "requeue" | "rescrape";
+type Verb = "requeue" | "rescrape" | "year";
 
 /**
  * Asks the backend to resume one tunnel, one way or the other.
@@ -56,24 +59,26 @@ type Verb = "requeue" | "rescrape";
  *     journeyId: The journey's key the tapped act carried — its card's own
  *         (K4b-G1), read off the card, never composed and never found by the
  *         subject's title.
+ *     year: The year typed, for the verb that sends one.
  */
 async function resumeJourney(
   client: QueryClient,
   verb: Verb,
   subject: string,
   journeyId: string | null,
+  year?: number,
 ): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.journey.${key}`);
   try {
     // AN ACT THAT CARRIED NO JOURNEY has none to resume: said as a refusal, never sent to a guess.
     if (journeyId === null) throw new Error("no journey answers to that act");
-    const address = journeyAddress(journeyId, verb === "requeue" ? "requeue" : "rescrape");
+    const address = journeyAddress(journeyId, verb);
     // WHEN THE CARD WAS BLOCKED BEFORE THE ASK, so a step that blocks again is told apart from the one it was;
     // a card that carried no date is told apart by the ask's own time.
     const before = await servedCardOfJourney(journeyId);
     const asked = Math.floor(Date.now() / 1000);
     const after = before === undefined || before.closure != null ? asked : (stoppedAt(before) ?? asked);
-    const answered = await send<JourneyAnswer>("POST", address);
+    const answered = await send<JourneyAnswer>("POST", address, year === undefined ? undefined : { year });
     if (answered === HELD) {
       toast?.show({ message: say(verb + "Held") });
       return;
@@ -116,11 +121,29 @@ async function resumeJourney(
     // reopening the same journey showed the stage that had moved. Re-reading
     // without redrawing tells everyone except the person who acted.
     panel?.redraw();
-  } catch {
+  } catch (failure) {
     // SAID AS A REFUSAL. Swallowing it would leave the operator watching a
-    // tunnel that never resumed, with no reason given.
-    toast?.show({ message: say(verb + "Refused") });
+    // tunnel that never resumed, with no reason given. A YEAR REFUSED SAYS WHY, in the server's own cause.
+    const why = verb === "year" && refusalCode(failure) !== undefined ? failureWords(failure) : undefined;
+    toast?.show({ message: why ?? say(verb + "Refused") });
   }
+}
+
+/**
+ * Sends the year typed for a film no source dates, once it is one a film can have.
+ *
+ * @param client The cache the surfaces read.
+ * @param subject The film, for the words of what is said.
+ * @param journeyId The journey's key the tapped act carried.
+ */
+async function sendYear(client: QueryClient, subject: string, journeyId: string | null): Promise<void> {
+  const year = filmYearOf(journeyId === null ? "" : typedFilmYear(journeyId));
+  if (year === null) {
+    // SAID BEFORE ANYTHING LEAVES: what was typed stays in the field, to be corrected.
+    toast?.show({ message: i18next.t("verbs.journey.yearInvalid", { first: FIRST_FILM_YEAR, last: lastFilmYear() }) });
+    return;
+  }
+  await resumeJourney(client, "year", subject, journeyId, year);
 }
 
 /**
@@ -136,5 +159,6 @@ async function resumeJourney(
 export function installJourneyVerbs(client: QueryClient): void {
   // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`).
   registerVerb("journey-requeue", (subject, element) => resumeJourney(client, "requeue", subject, idOn(element, "journeyId")));
+  registerVerb("journey-year", (subject, element) => sendYear(client, subject, idOn(element, "journeyId")));
   registerVerb("journey-rescrape", (subject, element) => resumeJourney(client, "rescrape", subject, idOn(element, "journeyId")));
 }

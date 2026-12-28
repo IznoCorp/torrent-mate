@@ -222,6 +222,31 @@ def test_each_episode_is_judged_on_its_own_file(
     assert (show / raw).exists()
 
 
+def test_an_unplaced_episode_refused_after_the_show_was_renamed_is_still_followed(
+    config: Config, store: AppStore, run: Callable[[str], TunnelRunOutcome]
+) -> None:
+    """Its verification renames the show, then refuses it: both journeys are on the new name, and the other files.
+
+    Args:
+        config: The config.
+        store: The store.
+        run: Runs a journey.
+    """
+    named = _staged(config, f"{_RAW_11}.mkv")
+    show = named.rename(named.with_name("Drift"))
+    store.tunnels.save(_journey("late", _RAW_11, show))
+    store.tunnels.save(_journey("first", "Drift.S01E01.1080p.WEB-GRP", show))
+
+    assert run("late") is TunnelRunOutcome.BLOCKED
+
+    assert [_read(store, name).staging_path for name in ("late", "first")] == [str(named)] * 2
+    assert run("first") is TunnelRunOutcome.DONE
+    assert run("late") is TunnelRunOutcome.IDLE
+    late = _read(store, "late")
+    assert (late.state, late.rung) == (TunnelState.BLOCKED, Rung.VERIFY)
+    assert (named / f"{_RAW_11}.mkv").is_file()
+
+
 def test_a_double_episode_left_owns_none_of_those_filed(
     config: Config, disk: Path, store: AppStore, run: Callable[[str], TunnelRunOutcome]
 ) -> None:

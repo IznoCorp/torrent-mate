@@ -88,6 +88,8 @@ export const SIGN_IN_PATH = "/login";
 // the way the route files write it.
 export const SCREEN_PARENTS: Readonly<Record<string, string>> = {
   "/add": "acq",
+  // THE PROFILE THAT HOLDS FOR EVERY FOLLOW is a setting; a follow's own is an acquisition's. The first match answers.
+  "/quality/global": "cfg",
   "/quality/$name": "acq",
   "/media/$provider/$id": "lib",
   "/releases/$title": "acq",
