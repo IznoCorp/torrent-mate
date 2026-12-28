@@ -157,7 +157,16 @@ class TestWhatItRefuses:
         assert kept == [source]
 
     @pytest.mark.parametrize(
-        ("spelled", "codec"), [("HEVC", "x265"), ("H.265", "x265"), ("H264", "x264"), ("AV1", "AV1")]
+        ("spelled", "codec"),
+        [
+            ("HEVC", "x265"),
+            ("H.265", "x265"),
+            ("H264", "x264"),
+            ("AV1", "AV1"),
+            ("AVC", "x264"),
+            ("H 264", "x264"),
+            ("H 265", "x265"),
+        ],
     )
     def test_a_codec_is_kept_under_any_of_its_spellings(self, spelled: str, codec: str) -> None:
         """HEVC is x265: the ranking's own spellings, no second list."""

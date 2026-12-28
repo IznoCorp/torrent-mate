@@ -39,8 +39,8 @@ from personalscraper.core.units import ByteSize
 _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
     "resolution": (frozenset({"2160p", "4k", "uhd"}),),
     "codec": (
-        frozenset({"x265", "h265", "h.265", "hevc"}),
-        frozenset({"x264", "h264", "h.264", "avc"}),
+        frozenset({"hevc"} | {f"{letter}{mark}265" for letter in "xh" for mark in ("", ".", "-", " ")}),
+        frozenset({"avc"} | {f"{letter}{mark}264" for letter in "xh" for mark in ("", ".", "-", " ")}),
     ),
     "source": (
         frozenset({"web-dl", "webdl", "web dl", "web.dl", "web"}),

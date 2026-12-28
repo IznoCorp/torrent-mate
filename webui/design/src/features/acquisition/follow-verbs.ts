@@ -39,7 +39,7 @@ import { followedAlready } from "./followed-already";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
-import { onceHeldSent } from "../../lib/query-client";
+import { onceHeldSent, onReplayed } from "../../lib/query-client";
 
 /** What a person chose of the quality profile while adding a medium. */
 type ChosenProfile = Schemas["ChosenProfile"];
@@ -92,6 +92,9 @@ function profileOn(element: HTMLElement): ChosenProfile | undefined {
 function forgetAddDraft(ids: Follow["ids"] | null | undefined): void {
   for (const [provider, id] of Object.entries(ids ?? {})) forgetDraft(`/quality/${provider}:${id}`);
 }
+
+/** Where a medium is followed. */
+const FOLLOWED = "/api/v1/acquisition/followed";
 
 /** How long a dismissed row takes to collapse, in milliseconds. */
 const COLLAPSE = 320;
@@ -147,6 +150,15 @@ function profileKept(title: string, sent: ChosenProfile | undefined, now: Partia
   return changes === "" ? i18next.t("verbs.follows.profileKeptPlain", { title })
     : i18next.t("verbs.follows.profileKept", { title, changes });
 }
+
+// AN ADD MADE OFFLINE IS ANSWERED ONCE THE NETWORK IS BACK: a title others follow keeps its profile then too, and the
+// choices sent with the add are lost. Said from the write itself, which outlives the page that made it.
+onReplayed(({ path, body, answer }) => {
+  if (path !== FOLLOWED || answer === undefined) return;
+  const { title, profile } = body as { title: string; profile?: ChosenProfile };
+  const message = profileKept(title, profile, answer as Partial<Follow>);
+  if (message !== undefined) toast?.show({ message });
+});
 
 /**
  * Follows a medium, and says which of the two things it did.

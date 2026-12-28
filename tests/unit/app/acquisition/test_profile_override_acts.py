@@ -457,6 +457,22 @@ def test_a_pick_is_let_go_by_its_own_pickers_change_alone(
     assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == (set() if released else {held})
 
 
+def test_a_pick_whose_author_left_is_let_go_by_any_requesters_change(world: FollowWorld) -> None:
+    """REGRESSION: nobody was left to give it up, and the row stayed held under a profile that had changed."""
+    row = _follow(world)
+    world.follows.create(actor(BOB), SHOW, title="Nebula", kind="show", year=2020)
+    world.settle_all()
+    held = _picked_off_profile(world, row, ALICE)
+    world.follows.remove(actor(ALICE), SHOW)
+    (view,) = world.follows.read_follows(actor(BOB))
+    assert view.refused_by_profile == 1
+
+    world.follows.set_profile(actor(BOB), SHOW, ChosenProfile(override=DISC))
+
+    assert _due(world, held) == [True]
+    assert world.store.wanted.ids_with_grab_reason(HOLD_REASONS) == set()
+
+
 def test_two_accounts_picking_in_turn_the_last_one_holds_the_row(world: FollowWorld) -> None:
     """Both picks in the same second, the first asked again after: the release held is the last one's, whoever asks."""
     for first, last in ((ALICE, BOB), (BOB, ALICE)):

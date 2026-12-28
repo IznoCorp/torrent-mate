@@ -149,14 +149,14 @@ def test_the_same_answer_twice_asks_nothing_again(world: FollowWorld) -> None:
     """A second tap changes nothing: no verdict cleared, no pass asked."""
     row = _follow(world)
     world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
-    waiting = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="not_found")
+    waiting = world.searched_row(row, 1, last_search_at=NOW - 60, outcome="all_filtered")
     world.settle_all()
     before = len(world.primes())
 
     world.follows.set_profile(actor(ALICE), SHOW, ChosenProfile(subtitles_accepted=True))
 
     item = world.store.wanted.get(waiting)
-    assert item is not None and item.last_search_outcome == "not_found"
+    assert item is not None and item.last_search_outcome == "all_filtered"
     assert len(world.primes()) == before
 
 

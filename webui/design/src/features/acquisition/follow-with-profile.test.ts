@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import type { Replayed } from "../../lib/query-client";
 import type { Right, Rights } from "../../lib/rights";
 import { keepDraft, useScreenDraft } from "../../lib/screen-draft";
 
@@ -23,6 +24,12 @@ vi.mock("../../lib/store-access", () => ({ store: { touch: () => undefined } }))
 vi.mock("./queries", () => ({
   suggestions: undefined,
   followActions: { all: () => [], add: async (...sent: unknown[]) => { created.push(sent); return served; } },
+}));
+
+const heard: ((replayed: Replayed) => unknown)[] = [];
+vi.mock("../../lib/query-client", async (original) => ({
+  ...(await original<typeof import("../../lib/query-client")>()),
+  onReplayed: (listener: (replayed: Replayed) => unknown) => void heard.push(listener),
 }));
 
 await import("./follow-verbs");
@@ -70,6 +77,21 @@ describe("a title others already asked for", () => {
     served = { came: "added", follow: { quality: "1080p" } };
     await add();
     expect(said[0]).toBe(i18next.t("verbs.follows.profileKept", { title: "Dune", changes: `1080p ${i18next.t("screens.profile.orBetter")}` }));
+  });
+
+  it("says it too of an add made offline, once it has left", async () => {
+    const left = (answer: object | undefined, profile?: object) => heard.forEach((listener) => void listener({
+      key: "k", path: "/api/v1/acquisition/followed", body: { title: "Dune", ...(profile === undefined ? {} : { profile }) }, answer,
+    }));
+    const chosen = { override: { codecs: ["x265"] }, subtitlesAccepted: true };
+    left({ profileOverride: { sources: ["BluRay"] } }, chosen);
+    expect(said).toEqual([i18next.t("verbs.follows.profileKept", { title: "Dune", changes: "BluRay seulement" })]); // french-ok: what is in force
+
+    // TAKEN, NOT CHOSEN, OR REFUSED: nothing of the profile to say.
+    left({ profileOverride: { codecs: ["x265"] }, subtitlesAccepted: true }, chosen);
+    left({ profileOverride: { sources: ["BluRay"] } });
+    left(undefined, chosen);
+    expect(said).toHaveLength(1);
   });
 
   it("says the add alone when the choices were taken", async () => {

@@ -357,7 +357,7 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
-      {/* A REPLACEMENT TAKES A BETTER VERSION OR NONE: the title's profile narrows that, and nothing here lowers it. */}
+      {/* A REPLACEMENT TAKES A BETTER VERSION, or any where the one in place was never read: the title's profile only narrows that. */}
       {follow?.replacing === true ? (
         <p className={ruleNote()} data-part="profile/replacing">{t("screens.profile.replacing")}</p>
       ) : null}

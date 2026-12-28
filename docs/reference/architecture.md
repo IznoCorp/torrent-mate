@@ -481,7 +481,7 @@ Every mark of the name is read (`language_marks`): `MULTi.VFF` states MULTI and 
 dubbing and « only VFF » refuses it. A French version goes before a subtitled one whatever the two score. A *preferred*
 value is worth twice the best points the operator's ranking gives its criterion, under the criterion's weight:
 `ranking_for` edits the ranking for the title and `rank()` stays the one formula. A REPLACEMENT TAKES WHAT THE GENERAL
-RANKING SCORES ABOVE THE COPY IN PLACE, and the title's profile only restricts it: `effective_quality` keeps the floor and
+RANKING SCORES ABOVE THE COPY IN PLACE (any version, where that copy's resolution was never read), and the title's profile only restricts it: `effective_quality` keeps the floor and
 the kept lists of a request that carries a held copy, and drops its preferences and its VOSTFR exception. A better release
 the profile alone set aside is counted as `better_off_profile`, never « not better ».
 `tests/acquire/test_replacement_profile_only_restricts.py` walks every field, a new one included.

@@ -1174,8 +1174,9 @@ class FollowService:
     def _own_picks(self, store: AcquireStore, actor: Actor, follow: Follow, owner: AccountId) -> set[int]:
         """The rows held because the profile refuses a release THIS account picked: a change of its lets them go.
 
-        A pick made by another account is that account's to give up. Where no request says who picked, it is the
-        actor's only when nobody else asked for the acquisition.
+        A pick made by another account is that account's to give up while it asks for the acquisition; once it does
+        not, any requester's change lets it go, or nobody's would. Where no request says who picked, it is the actor's
+        only when nobody else asked for the acquisition.
 
         Args:
             store: The open store.
@@ -1189,7 +1190,7 @@ class FollowService:
         held = store.wanted.ids_with_grab_reason({CHOSEN_RELEASE_OFF_PROFILE})
         if not held:
             return set()
-        alone = {one.account_id for one in follow.requesters_or_owner(owner)} == {actor.account_id}
+        asking = {one.account_id for one in follow.requesters_or_owner(owner)}
         rows = {
             item.id
             for kind in _ROW_KINDS
@@ -1197,7 +1198,21 @@ class FollowService:
             if item.id is not None
         }
         pickers = {row: self._runs.picker_of(row) for row in held & rows}
-        return {row for row, picker in pickers.items() if picker == actor.account_id or (picker is None and alone)}
+
+        def lets_go(picker: str | None) -> bool:
+            """Whether the actor's change gives up a release this account picked.
+
+            Args:
+                picker: The account, ``None`` when no request names it.
+
+            Returns:
+                ``True`` when it does.
+            """
+            if picker is None:
+                return asking == {actor.account_id}
+            return picker == actor.account_id or (picker not in asking and actor.account_id in asking)
+
+        return {row for row, picker in pickers.items() if lets_go(picker)}
 
     def _takes_work(self, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether a pass searches a follow's rows today: not paused, and no film still to come out.

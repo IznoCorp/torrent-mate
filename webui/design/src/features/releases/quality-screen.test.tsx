@@ -208,6 +208,13 @@ describe("a title being replaced", () => {
     held.follow = { ...DUNE, replacing: true, profileOverride: { prefers: { resolution: "720p" } } };
     expect((await readQualityScreen()).text).toContain(said);
     expect(said).toContain("seule une version meilleure que la vôtre sera prise"); // french-ok: his words for it
+    // A COPY WHOSE QUALITY WAS NEVER READ IS COMPARED WITH NOTHING: said as the confirmation says it.
+    for (const language of ["fr", "en"]) {
+      const words = i18next.getFixedT(language);
+      const lower = language === "fr" ? "peut être de qualité inférieure ou identique" : "may be of lower or identical quality"; // french-ok: verbs.replacement.uncompared.text
+      expect(words("verbs.replacement.uncompared.text")).toContain(lower);
+      expect(words("screens.profile.replacing")).toContain(lower);
+    }
   });
 });
 
