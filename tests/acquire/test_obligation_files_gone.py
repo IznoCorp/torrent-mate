@@ -287,7 +287,7 @@ def test_the_loss_is_confirmed_by_a_reading_a_whole_delay_later(store: ConcreteA
 
     (said,) = _pass(store, client, NOW + CONFIRM_S)[1]
     assert isinstance(said, SeedObligationBreached)
-    assert (said.info_hash, said.source_tracker) == (HASH, "c411")
+    assert (said.info_hash, said.source_tracker, said.files_gone) == (HASH, "c411", True)
     assert _row(store).breached_at == NOW + CONFIRM_S
 
 
@@ -362,7 +362,7 @@ def test_a_pass_without_the_torrent_leaves_a_breach_that_can_still_be_withdrawn(
 def test_a_threshold_reached_while_the_files_are_back_is_met_once_seeded(
     store: ConcreteAcquireStore, client: _Client
 ) -> None:
-    """Broken as long as nothing seeds, then met: each pass leaves one state, and the last says both moves."""
+    """Broken as long as nothing seeds, then withdrawn, then met at the next pass: one state at a time."""
     _bring_to(store, client, BACK)
     client.seeding_time = FLOOR_S + 7200
     _pass(store, client, LATER)
@@ -370,10 +370,30 @@ def test_a_threshold_reached_while_the_files_are_back_is_met_once_seeded(
 
     client.state = "stalledUP"
     said = _pass(store, client, LATER + 60)[1]
+    assert [type(one) for one in said] == [LostSeedMoved]
 
-    assert [type(one) for one in said] == [LostSeedMoved, SeedObligationSatisfied]
+    said = _pass(store, client, LATER + 120)[1]
+    assert [type(one) for one in said] == [SeedObligationSatisfied]
     row = _row(store)
-    assert (row.breached_at, row.satisfied_at) == (None, LATER + 60)
+    assert (row.breached_at, row.satisfied_at) == (None, LATER + 120)
+
+
+def test_a_breach_withdrawn_is_met_by_the_rule_in_force_and_not_by_the_one_recorded(
+    store: ConcreteAcquireStore, client: _Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """72 h hardened to 144 h, 74 h seeded, files lost then put back and seeded: it is still owed."""
+    economy = TrackerEconomyConfig(target_ratio=1.0, min_seed_time=2 * FLOOR_S)
+    monkeypatch.setitem(ECONOMIES, "c411", economy)
+    client.seeding_time = FLOOR_S + 7200
+    _bring_to(store, client, BROKEN)
+
+    client.file.write_bytes(b"content")
+    client.state = "stalledUP"
+    for at in (LATER, LATER + 60):
+        said = _pass(store, client, at)[1]
+        assert SeedObligationSatisfied not in [type(one) for one in said]
+
+    assert (_stage(store), _row(store).satisfied_at) == (NONE, None)
 
 
 @pytest.mark.parametrize("hardened_at", [NOW, NOW + CONFIRM_S, LATER])

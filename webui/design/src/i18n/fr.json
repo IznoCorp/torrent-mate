@@ -4958,7 +4958,11 @@
       },
       "breached": {
         "title": "Obligation rompue",
-        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue."
+        "body": "{{title}} sur {{tracker}} : l'échéance est passée sans que l'obligation soit tenue.",
+        "files_gone": {
+          "title": "Obligation rompue",
+          "body": "{{title}} sur {{tracker}} : ses fichiers ne sont plus sur le disque, le partage dû est interrompu."
+        }
       }
     },
     "tracker": {
@@ -5099,7 +5103,7 @@
         },
         "breached": {
           "label": "Obligation rompue",
-          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue."
+          "description": "L'échéance d'un torrent est passée sans que son obligation soit tenue, ou ses fichiers ont quitté le disque alors que son partage était dû."
         }
       },
       "tracker": {

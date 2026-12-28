@@ -5,7 +5,8 @@
 
 - ``SeedObligationSatisfied`` → ``obligation.met``;
 - ``SeedObligationReleased`` → ``obligation.released``;
-- ``SeedObligationBreached`` → ``obligation.breached``;
+- ``SeedObligationBreached`` → ``obligation.breached``, or ``obligation.breached.files_gone`` when its files left
+  the disk;
 - ``RatioAlertRaised`` → ``tracker.ratio_low``;
 - ``TrackerDisabled`` → ``tracker.disabled``;
 - ``CrossSeedSearched`` of a pair entering a failure → ``crossseed.failed``, its code naming the failure;
@@ -102,6 +103,7 @@ log = get_logger("app.notifications.push_events")
 _MET: Final = "obligation.met"
 _RELEASED: Final = "obligation.released"
 _BREACHED: Final = "obligation.breached"
+_BREACHED_FILES: Final = "obligation.breached.files_gone"
 _RATIO_LOW: Final = "tracker.ratio_low"
 _DISABLED: Final = "tracker.disabled"
 _CROSSSEED_FAILED: Final = "crossseed.failed"
@@ -453,12 +455,13 @@ class PushRelay:
         self._relay_obligation(_RELEASED, f"{_RELEASED}.{variant}", event.info_hash, event.source_tracker, None)
 
     def on_obligation_breached(self, event: SeedObligationBreached) -> None:
-        """Push ``obligation.breached``.
+        """Push ``obligation.breached``, worded by its cause when the torrent's files left the disk.
 
         Args:
             event: The breached obligation.
         """
-        self._relay_obligation(_BREACHED, _BREACHED, event.info_hash, event.source_tracker, event.dispatched_path)
+        code = _BREACHED_FILES if event.files_gone else _BREACHED
+        self._relay_obligation(_BREACHED, code, event.info_hash, event.source_tracker, event.dispatched_path)
 
     def on_ratio_alert_raised(self, event: RatioAlertRaised) -> None:
         """Push ``tracker.ratio_low``.

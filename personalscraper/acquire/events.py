@@ -326,11 +326,13 @@ class SeedObligationBreached(Event):
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
         dispatched_path: Absolute path of the dispatched media; ``None`` if unset.
+        files_gone: Whether it was broken because the torrent's files left the disk, the client still holding it.
     """
 
     info_hash: str
     source_tracker: str
     dispatched_path: str | None
+    files_gone: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

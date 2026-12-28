@@ -140,7 +140,7 @@ The payload fields of every class, generated from the code:
 | `GrabFailed` | `personalscraper.acquire.events` | `media_ref: MediaRef \| None`, `source_tracker: str \| None`, `reason: str`, `code: str \| None` |
 | `GrabReswitched` | `personalscraper.acquire.events` | `media_ref: MediaRef`, `old_hash: str`, `reason: str` |
 | `SeedObligationRecorded` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `min_seed_time_s: int`, `dispatched_path: str \| None` |
-| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None` |
+| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`, `files_gone: bool` |
 | `LostSeedMoved` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `files: Literal['gone', 'back', 'seeding']` |
 | `SeedObligationSatisfied` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `satisfied_by: str \| None` |
 | `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None` |

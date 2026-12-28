@@ -673,6 +673,7 @@ def _follow_loss(
                 info_hash=obligation.info_hash,
                 source_tracker=obligation.source_tracker,
                 dispatched_path=obligation.dispatched_path,
+                files_gone=True,
             )
         )
     elif stage in (Loss.BROKEN, Loss.BACK):
@@ -913,7 +914,9 @@ def sweep_obligations(
                 figures=Figures(item.ratio, item.seeding_time_s),
                 margins=rule,
             )
-            by = verdict.by if obligation.satisfied_at is None else None
+            # A broken row is judged under the rule written on it: once its breach is withdrawn, the next pass
+            # judges it under the tracker's rule of today, and only that one may say it met.
+            by = verdict.by if obligation.satisfied_at is None and obligation.breached_at is None else None
             if not verdict.met and not verdict.unwritten:
                 # The one deadline's origin (migration 050): written once, and again only when the date it
                 # gives has passed with the row still owed (a row stamped under a looser rule included).
@@ -922,7 +925,7 @@ def sweep_obligations(
                 )
                 if since is not None:
                     store.seed.set_seeding_since(obligation.id, since)
-            # The files first: a row they broke is met only once they are back and seeded, so no row is both.
+            # The files first, so that no row is both broken and met.
             files_unknown += _follow_loss(
                 store,
                 marks,

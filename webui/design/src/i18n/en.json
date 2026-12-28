@@ -4958,7 +4958,11 @@
       },
       "breached": {
         "title": "Obligation breached",
-        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met."
+        "body": "{{title}} on {{tracker}}: the deadline passed without the obligation being met.",
+        "files_gone": {
+          "title": "Obligation breached",
+          "body": "{{title}} on {{tracker}}: its files are no longer on the disk, the seeding owed has stopped."
+        }
       }
     },
     "tracker": {
@@ -5099,7 +5103,7 @@
         },
         "breached": {
           "label": "Obligation breached",
-          "description": "A torrent's deadline passed without its obligation being met."
+          "description": "A torrent's deadline passed without its obligation being met, or its files left the disk while its seeding was owed."
         }
       },
       "tracker": {
