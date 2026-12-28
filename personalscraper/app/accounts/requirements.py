@@ -100,6 +100,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readLibraryDuplicates": holds(Right.LIBRARY_DELETE),
         "keepLibraryFolder": holds(Right.LIBRARY_DELETE),
         "reidentifyLibraryFolder": holds(Right.PIPELINE_CONTROL),
+        # The episodes the provider's catalogue does not know: who may correct what the library says of a medium.
+        "readOffCatalogue": holds(Right.LIBRARY_RESCRAPE),
+        "acceptOffCatalogue": holds(Right.LIBRARY_RESCRAPE),
         # The acquisition reads are scopes, never doors: the service filters by right.
         "readFollows": SignedIn(),
         "readFollowCompleteness": SignedIn(),

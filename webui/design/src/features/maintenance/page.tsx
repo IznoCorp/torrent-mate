@@ -40,6 +40,9 @@ import { riskLabel } from "./risks";
 import { actionLine, actionWords } from "./compose";
 import { JournalList } from "./journal-list";
 import { QuarantineSection } from "./quarantine";
+import { useRights } from "../../lib/account";
+import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
+import { OFF_CATALOGUE, OffCatalogue, OffCatalogueRow } from "./off-catalogue";
 import { bridge } from "../../lib/shell-doors";
 
 export function MaintenancePage(): ReactElement | null {
@@ -50,6 +53,7 @@ export function MaintenancePage(): ReactElement | null {
   const actions = useMaintenanceActions();
   const MAINT_ACTIONS = actions.data ?? [];
   const journal = useDeletionJournal();
+  const answering = mayAnswer(useRights());
 
   // A REFUSED READ IS SAID WHATEVER THE PHASE: nothing served sets the error phase, so a real refusal
   // would otherwise leave the page drawn over nothing. The PAGE is the actions' (the rubric menu); the journal is
@@ -71,25 +75,35 @@ export function MaintenancePage(): ReactElement | null {
     </ol>
   );
 
+  const wayOut = (
+    // A RUBRIC IS A SCREEN ONE ENTERS, so it wears the way out every
+    // screen of this interface wears (B-361). The row that said « toutes
+    // les commandes » took its place: it navigated by writing the rubric
+    // away, leaving the entry the reader was standing on untouched, so
+    // the system Back gesture went on popping the page. This POPS.
+    <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
+      <Icon paths={icons.left} />
+      {t("screens.maintenance.allCommands")}
+    </button>
+  );
+  if (state.maintTopic === OFF_CATALOGUE && answering) {
+    return (
+      <>
+        {wayOut}
+        <h2 className={sectionHeading()} data-part="heading">{sayOffCatalogue("title")}</h2>
+        <div className={guidance()} data-part="guidance">{sayOffCatalogue("guidance")}</div>
+        <OffCatalogue />
+      </>
+    );
+  }
+
   // One rubric open: its commands, and the way back to all of them.
   const topic = MAINTENANCE_TOPICS.find((entry) => entry === state.maintTopic);
   if (topic) {
     const actions = MAINT_ACTIONS.filter((action) => action.group === topic);
     return (
       <>
-        {/* A RUBRIC IS A SCREEN ONE ENTERS, so it wears the way out every
-            screen of this interface wears (B-361). The row that said « toutes
-            les commandes » took its place: it navigated by writing the rubric
-            away, leaving the entry the reader was standing on untouched, so
-            the system Back gesture went on popping the page. This POPS. */}
-        <button
-          className={backAction()}
-          data-part="screen/back"
-          onClick={() => bridge.back()}
-        >
-          <Icon paths={icons.left} />
-          {t("screens.maintenance.allCommands")}
-        </button>
+        {wayOut}
         <h2 className={sectionHeading()} data-part="heading">{t(`screens.maintenance.topics.${topic}.title`)}</h2>
         <div className={guidance()} data-part="guidance">{t(`screens.maintenance.topics.${topic}.explanation`)}</div>
         {facts(
@@ -112,6 +126,7 @@ export function MaintenancePage(): ReactElement | null {
 
   return (
     <>
+      {answering ? <OffCatalogueRow /> : null}
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
         const destructive = inside.filter(

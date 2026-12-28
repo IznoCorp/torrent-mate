@@ -240,3 +240,23 @@ Both acts carry the fingerprint of the folders as they were shown (each video's 
 index) and are refused `library.folders_changed` when it differs, before the locks and again under them. A folder whose disk
 is not mounted, that cannot be read, whose videos are not the index's, or that another entry shares, refuses « keep this
 one » (`library.folder_unreadable`).
+
+## The episodes the catalogue does not know
+
+`GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape`) lists the episode files whose
+number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show with no TVDB nor TMDB id, or whose
+catalogue was never read or is empty, is not listed, and is counted (`uncompared`). Maintenance draws the list under
+« Épisodes hors catalogue », as a fact and never as an error (B-475), with the day the catalogue was last read.
+
+A person says a file is right (`POST /api/v1/library/off-catalogue/accept`): the numbers, by the show's provider id, enter
+`off_catalogue_accepted` (`app.db`) and the queue never asks them again, whatever file bears them later. The answer names every
+file as it was shown (name and size) and is refused whole (`library.folders_changed`) when the list changed since. It is listed
+apart (`accepted`), and can be taken back there. No file is touched. A misnumbered file is not corrected here: it stays in the list.
+
+## The push of « À traiter »
+
+`app/notifications/to_handle.py` (`ToHandleWatch`, run by the supervisor) pushes `acquisition.to_handle` when an item waits for a
+person's hand. An item is announced once it has waited five minutes, which leaves out what resolves by itself; those that
+arrive together make one notice, at most fifteen minutes after the first. An item is announced once, ever; the first reading
+of an instance announces nothing of what already waited; an account whose preference is off is not caught up when it turns
+it on. The tap opens the item, or the list when there are several.

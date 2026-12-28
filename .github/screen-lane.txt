@@ -22,6 +22,7 @@ webui/design/src/lib/queued-acts.ts
 webui/design/src/features/library/replacement-on-its-way.ts
 webui/design/src/features/library/same-id-acts.ts
 webui/design/src/features/maintenance/action-verbs.ts
+webui/design/src/features/maintenance/off-catalogue-acts.ts
 webui/design/src/features/maintenance/panel-action.ts
 webui/design/src/features/maintenance/quarantine-act.ts
 webui/design/src/features/maintenance/quarantine.tsx

@@ -186,11 +186,23 @@ class LibraryItemsDeleted(Event):
     media_count: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class OffCatalogueAnswered(Event):
+    """A person answered for files the catalogue does not know: they are right, or are to be asked about again.
+
+    Attributes:
+        files: How many files it is about.
+    """
+
+    files: int
+
+
 __all__ = [
     "DiskFullWarning",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
     "LibraryItemsDeleted",
+    "OffCatalogueAnswered",
     "ScanSkipReason",
     "BackfillStarted",
     "BackfillItemCompleted",

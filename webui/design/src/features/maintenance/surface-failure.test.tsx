@@ -41,6 +41,11 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
   };
 });
 // THE SERVER-RENDERED PASS has no snapshot to subscribe to: the version stands still.
+// The queue of the episodes the catalogue does not know is another subject's: this account does not read it.
+vi.mock("../../lib/account", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/account")>()),
+  useRights: () => ({ holds: () => false }),
+}));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   useServerStateVersion: () => 0,

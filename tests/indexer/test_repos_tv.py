@@ -79,7 +79,7 @@ def test_trg_season_requires_show_rejects_movie_parent(conn: sqlite3.Connection)
 
 
 def test_upsert_season_writes_then_refreshes_the_one_row(conn: sqlite3.Connection) -> None:
-    """The first call writes the season, the second refreshes its counts on the same row."""
+    """The first call writes the season, the second refreshes its flags on the same row, never its episode count."""
     show_id = _insert_item(conn, "show")
     first = tv_repo.upsert_season(
         conn, SeasonRow(id=0, item_id=show_id, number=2, episode_count=0, has_poster=0, episodes_with_nfo=0)
@@ -93,4 +93,4 @@ def test_upsert_season_writes_then_refreshes_the_one_row(conn: sqlite3.Connectio
     rows = conn.execute(
         "SELECT id, item_id, number, episode_count, has_poster, episodes_with_nfo FROM season"
     ).fetchall()
-    assert [tuple(row) for row in rows] == [(first, show_id, 2, 5, 1, 3)]
+    assert [tuple(row) for row in rows] == [(first, show_id, 2, 0, 1, 3)]

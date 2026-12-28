@@ -8,6 +8,8 @@ const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 
 /** What the staging's quarantine holds. */
 const QUARANTINE_KEY = ["/api/v1/staging/quarantine"];
+/** The episodes the catalogue does not know. */
+const OFF_CATALOGUE_KEY = ["/api/v1/library/off-catalogue"];
 
 /** A destructive command's last trial, read from the history. */
 const TRIAL_KEY = ["/api/v1/pipeline/history", "trial"];
@@ -35,6 +37,13 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
     because:
       "a trial that settles opens « Lancer pour de vrai » (O-3), with the "
       + "panel it was asked from still open",
+  },
+  {
+    types: ["OffCatalogueAnswered", "LibraryItemsDeleted", "ItemDispatched", "LibraryScanCompleted"],
+    keys: [OFF_CATALOGUE_KEY],
+    because:
+      "an episode answered, deleted, filed or read by a scan enters or leaves the queue of those the catalogue does "
+      + "not know, on every screen that shows it",
   },
   {
     types: ["StagingChanged", "LibraryItemsDeleted"],

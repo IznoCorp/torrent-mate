@@ -14,6 +14,7 @@ import { configurationRoutes } from "./configuration";
 import { crossSeedRoutes } from "./cross-seed";
 import { decisionRoutes } from "./decisions";
 import { libraryRoutes } from "./library";
+import { offCatalogueRoutes } from "./off-catalogue";
 import { maintenanceRoutes } from "./maintenance";
 import { membershipRoutes } from "./membership";
 import { notificationRoutes } from "./notifications";
@@ -38,6 +39,7 @@ export function routes(): MockRoute[] {
     ...ownSessionRoutes(),
     ...libraryRoutes(),
     ...quarantineRoutes(),
+    ...offCatalogueRoutes(),
     ...queuedActRoutes(),
     ...membershipRoutes(),
     ...mediaRoutes(),
