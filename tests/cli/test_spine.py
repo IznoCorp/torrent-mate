@@ -20,6 +20,7 @@ import pytest
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.cli import app
+from personalscraper.commands.spine import _is_film
 from personalscraper.core.identity import MediaRef
 from tests._follows import seeded
 from tests.conftest import make_cli_runner
@@ -313,3 +314,14 @@ def test_rescrape_takes_the_medium_the_folder_holds(test_config: Any, tmp_path: 
 
     assert result.exit_code == 0, result.output
     assert [call.args[1] for call in forced.call_args_list] == [2 if corrected else 1]
+
+
+@pytest.mark.parametrize(("corrected", "sheet", "film"), [(False, "tvshow.nfo", True), (True, "tvshow.nfo", False)])
+def test_a_corrected_folder_is_of_the_kind_its_sheet_says(
+    tmp_path: Path, corrected: bool, sheet: str, film: bool
+) -> None:
+    """Grabbed as a film and said to be a show, it is scraped again as a show."""
+    (tmp_path / sheet).write_text("<tvshow/>")
+    row = MagicMock(kind="movie", scraped_ref=MediaRef(tmdb_id=2) if corrected else None)
+
+    assert _is_film(row, tmp_path) is film

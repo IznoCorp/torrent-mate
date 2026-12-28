@@ -52,6 +52,13 @@ A folder identified as another medium keeps nothing the application wrote for th
 (`written_file` in `app.db`, `personalscraper/written_files.py`). Once the new sheet is written, `remove_former` removes
 the files recorded for another medium only, each journaled first. A file whose content is not recorded stays: a person's,
 one a person edited, or one written before the record existed. A video or a subtitle is never a candidate.
+A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
+written is not recorded. The sheets an episode correction writes are recorded too.
+
+Which medium a folder holds has one answer, `ProvenanceRow.folder_ref`: the medium a correction or a chosen candidate
+recorded (`dispatch.record_folder_medium`), else the one its download was grabbed for. The full run, `scrape-resolve` and
+`acquisition-rescrape` all take it. The deletion permit alone reads both: a download that names no torrent holds back
+the files of the medium it was grabbed for and those of the medium it was corrected to.
 
 Every reader of a film's identity takes the folder's own sheet first (`glob_nfo_candidates`, `own_sheet_first`), so a
 sheet that stays does not name the medium.
