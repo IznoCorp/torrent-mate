@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import filecmp
 import os
 import re
 import sqlite3
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.core.folder_renames import merging_folder, rename_folder
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_extras_path, is_sample_path
 from personalscraper.core.path_forms import fold_text
@@ -20,11 +22,13 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
+from personalscraper.text_utils import JUNK_FILE_NAMES
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.filing_port import FiledRecords
     from personalscraper.scraper._shared import ScrapeResult
+    from personalscraper.written_files import WrittenFiles
 
 log = get_logger("scraper")
 
@@ -34,6 +38,10 @@ _LANDING_PREFIX = MERGE_LANDING_PREFIX
 _MERGE_DETAIL = "scrape merge of {}"
 #: What the destructive journal says of a residual release folder removed.
 _RELEASE_DIR_DETAIL = "residual release folder removed"
+#: What it says of a file left under the former title, by the name of the one that bears the new title.
+_STALE_DETAIL = "left under the former title, beside {}"
+#: The checksum list a release comes with: the clean removes it too.
+_CHECKSUMS = ".sfv"
 
 _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
@@ -426,21 +434,54 @@ def apply_canonical_dir_rename(
     return new_path
 
 
-def _cleanup_stale_files(directory: Path, old_prefix: str, new_prefix: str) -> int:
+#: A sheet or an image: only the record of what the application wrote tells its own from a person's.
+_SHEETS_AND_IMAGES = frozenset({".nfo", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tbn"})
+
+
+def _superseded(stale: Path, fresh: Path, written: WrittenFiles) -> bool:
+    """Whether a file under the former title is lost to no one, now that one bears the new title.
+
+    Args:
+        stale: The file under the former title.
+        fresh: The one of the same name under the new title.
+        written: The record of what the application wrote.
+
+    Returns:
+        For a sheet or an image, whether the application wrote it; for anything else (a video, a subtitle),
+        whether both hold the same bytes.
+
+    Raises:
+        OSError: A file or the record cannot be read: nothing is proven.
+    """
+    if stale.is_symlink() or is_merge_landing(stale):
+        return False
+    if stale.suffix.lower() in _SHEETS_AND_IMAGES:
+        return written.wrote(stale)
+    return fresh.is_file() and filecmp.cmp(stale, fresh, shallow=False)
+
+
+def _cleanup_stale_files(
+    directory: Path, old_prefix: str, new_prefix: str, *, written: WrittenFiles, journal: DestructionPort
+) -> int:
     """Remove stale files with old title prefix when sanitized versions exist.
 
     After a folder rename (e.g., stripping ':'), old artwork/NFO files
     may remain alongside the new sanitized versions. This function removes
-    the old duplicates only when a corresponding new file exists.
+    the old duplicates only when a corresponding new file exists and
+    :func:`_superseded` proves nothing is lost, each removal journaled first.
 
     Args:
         directory: Directory to scan for stale files.
         old_prefix: The old title prefix (e.g., "Title : Subtitle").
         new_prefix: The new sanitized prefix (e.g., "Title Subtitle").
+        written: The record of what the application wrote.
+        journal: The destructive journal each removal is recorded in; a file stays when it does not answer.
 
     Returns:
         Number of stale files removed.
     """
+    from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports this module
+
     if old_prefix == new_prefix:
         return 0
 
@@ -467,7 +508,12 @@ def _cleanup_stale_files(directory: Path, old_prefix: str, new_prefix: str) -> i
             log.info("stale_file_kept_same_inode", filename=f.name, target=new_name)
             continue
         try:
-            f.unlink()
+            if not _superseded(f, target, written):
+                log.info("stale_file_kept_unproven", filename=f.name, target=new_name)
+                continue
+            journaled(
+                journal, op=OP_DELETE, path=f, actor="scrape", detail=_STALE_DETAIL.format(new_name), act=f.unlink
+            )
             log.info("stale_file_removed", filename=f.name)
             removed += 1
         except OSError as exc:
@@ -518,14 +564,53 @@ def _listed_files(folder: Path) -> list[Path]:
     return files
 
 
-def _cleanup_empty_release_dirs(show_dir: Path, *, staging_dir: Path | None, journal: DestructionPort) -> int:
+def _keeping(subdir: Path, files: list[Path], written: WrittenFiles) -> list[Path]:
+    """The files of a release folder a removal may not take: what is neither the release's leftover nor ours.
+
+    Args:
+        subdir: The release folder.
+        files: What it holds, at every depth, once no episode, subtitle nor archive is left in it.
+        written: The record of what the application wrote.
+
+    Returns:
+        All the application did not write, but the sheet bearing the folder's own name: an image, another sheet, a
+        file of an unknown kind. A sample, a system's junk and a checksum list keep nothing.
+
+    Raises:
+        OSError: A file or the record cannot be read: nothing is proven.
+    """
+    # A linked folder is no file of the listing, and no release leaves one.
+    keeping = [entry for entry in subdir.rglob("*") if entry.is_symlink() and entry.is_dir()]
+    for file in files:
+        suffix = file.suffix.lower()
+        if file.is_symlink():
+            theirs = True
+        elif file.name in JUNK_FILE_NAMES or is_apple_double(file.name) or suffix == _CHECKSUMS:
+            theirs = False
+        elif suffix == ".nfo" and name_key(file.stem).casefold() == name_key(subdir.name).casefold():
+            theirs = False
+        elif suffix.lstrip(".") in VIDEO_EXTENSIONS and is_sample_path(file):
+            theirs = False
+        else:
+            # A show's folder joined to another brings its hint and its sheet set aside: ours by the record too.
+            theirs = not written.wrote(file)
+        if theirs:
+            keeping.append(file)
+    return keeping
+
+
+def _cleanup_empty_release_dirs(
+    show_dir: Path, *, staging_dir: Path | None, journal: DestructionPort, written: WrittenFiles
+) -> int:
     """Remove release-group subdirectories with no video files.
 
     After episodes are moved to Saison XX/ directories, the original
     release-group subdirectories (e.g., Show.S01E01.1080p.WEB-GROUP/)
     may be left empty or contain only residual NFOs. This function
-    removes them if they have no video, no subtitle and no archive
-    (recursively), each removal journaled first (K-1).
+    removes them if they have no video, no subtitle, no archive and
+    nothing a person may have put there (:func:`_keeping`), at any
+    depth, each removal journaled first (K-1). A folder that stays
+    does not keep the show from being filed.
 
     Skips hidden directories (.actors/) and season directories (Saison XX/).
     Never runs on a show outside the staging (R-6: « Corriger » scrapes a filed
@@ -536,6 +621,7 @@ def _cleanup_empty_release_dirs(show_dir: Path, *, staging_dir: Path | None, jou
         staging_dir: The staging root: a show outside it is never cleaned. ``None`` checks nothing
             (a scraper built without a config).
         journal: The destructive journal each removal is recorded in.
+        written: The record of what the application wrote.
 
     Returns:
         Number of directories removed.
@@ -581,6 +667,14 @@ def _cleanup_empty_release_dirs(show_dir: Path, *, staging_dir: Path | None, jou
         # the operator can extract it manually (DEV #1 safety net).
         if any(is_archive_filename(f.name) for f in files):
             log.warning("release_dir_archive_retained", directory=subdir.name, files=[f.name for f in files])
+            continue
+        try:
+            keeping = _keeping(subdir, files, written)
+        except OSError as exc:
+            log.warning("release_dir_unproven_kept", directory=subdir.name, error=str(exc))
+            continue
+        if keeping:
+            log.info("release_dir_kept", directory=subdir.name, files=[f.name for f in keeping])
             continue
         non_video_files = [f.name for f in files]
         if non_video_files:

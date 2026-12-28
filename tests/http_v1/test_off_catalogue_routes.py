@@ -335,6 +335,23 @@ def test_closing_during_a_scan_waits_its_turn(
     assert orbit.names() == before
 
 
+def test_a_file_that_waits_no_more_is_said_so_never_an_unknown_medium(
+    v1_client: Callable[..., TestClient], orbit: _Orbit
+) -> None:
+    """A preview, then a rename, asked from a page read before the file was corrected elsewhere: both say it."""
+    client = v1_client(rights=_RIGHTS)
+    seen = _seen(client, orbit.file_id)
+    assert _correct(client, orbit.file_id, seen).status_code == 200
+    names = orbit.names()
+
+    preview = client.get(f"{_QUEUE}/{orbit.file_id}/correction", params=_TARGET)
+    rename = _correct(client, orbit.file_id, seen)
+
+    for late in (preview, rename):
+        assert (late.status_code, late.json()["code"]) == (404, "library.file_not_waiting")
+    assert orbit.names() == names
+
+
 def test_an_act_whose_file_is_gone_at_its_turn_is_refused_never_said_done(
     v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
 ) -> None:
@@ -348,7 +365,7 @@ def test_an_act_whose_file_is_gone_at_its_turn_is_refused_never_said_done(
     assert _run(client, test_config, queued["act"]) == FAILED_EXIT
 
     [act] = _acts(client)
-    assert (act["outcome"], act["reason"]) == ("refused", "media.not_found")
+    assert (act["outcome"], act["reason"]) == ("refused", "library.file_not_waiting")
     assert all(name.startswith("S01E12") for name in orbit.names())
 
 

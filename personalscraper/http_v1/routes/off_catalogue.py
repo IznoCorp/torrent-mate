@@ -120,7 +120,7 @@ def preview_episode_correction(
         The preview.
 
     Raises:
-        AppNotFound: ``media.not_found`` when the file does not wait any more.
+        AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.
         AppUnavailable: ``library.unavailable``.
     """
     target = EpisodeTarget(season, episode, last_episode)
@@ -152,7 +152,7 @@ def correct_episode(
         What was done, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.
+        AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.
         AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.
         AppUnavailable: ``library.unavailable``.
     """

@@ -400,13 +400,13 @@ class OffCatalogue:
             Its show and itself.
 
         Raises:
-            AppNotFound: ``media.not_found`` when it does not wait: renamed, gone, known or accepted since.
+            AppNotFound: ``library.file_not_waiting`` when it does not wait: renamed, gone, known or accepted since.
         """
         for show, files in _kept(self._unknown(reader)[0], self._store.off_catalogue.accepted(), said=False):
             for file in files:
                 if file.file_id == file_id:
                     return show, file
-        raise AppNotFound("No such file waits.", code=RefusalCode.MEDIA_NOT_FOUND)
+        raise AppNotFound("No such file waits.", code=RefusalCode.LIBRARY_FILE_NOT_WAITING)
 
     def show_of(self, row: IndexItem) -> ShowOfFile | None:
         """A show with the catalogue its files are judged by.

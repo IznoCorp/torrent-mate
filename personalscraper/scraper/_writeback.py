@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, cast
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.written_files import sheets_aside
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -111,6 +112,27 @@ def remove_former_medium(written: WrittenFiles, folder: Path, journal: Destructi
         log.error("former_medium_not_removed", folder=str(folder), error=str(exc))
         return False
     return True
+
+
+#: What the destructive journal says of a sheet set aside while its show was searched again.
+_ASIDE_DETAIL = "the former sheet of a show, written again since"
+
+
+def remove_sheets_aside(written: WrittenFiles, show_dir: Path, journal: DestructionPort) -> None:
+    """Remove the application's own sheets set aside while the show was searched again, its new sheet written.
+
+    One a person wrote or edited stays beside the new one, and so does one that cannot be judged: nothing reads it.
+
+    Args:
+        written: The record of what the application wrote.
+        show_dir: The show's folder.
+        journal: The destructive journal.
+    """
+    for sheet in sheets_aside(show_dir):
+        try:
+            written.remove_own(sheet, journal, actor="scrape", detail=_ASIDE_DETAIL)
+        except OSError as exc:
+            log.warning("sheet_aside_kept", path=str(sheet), error=str(exc))
 
 
 def recover_artwork(

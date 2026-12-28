@@ -1123,7 +1123,10 @@ class EngineKernels:
         """
         from personalscraper.enforce.run import run_enforce  # noqa: PLC0415
 
-        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=self._staged(tunnel, medium))
+        item = self._staged(tunnel, medium)
+        report = run_enforce(
+            self.settings, self.config, event_bus=self.event_bus, item=item, destruction=self.destruction
+        )
         if report.error_count:
             problems = _problems(report.reasons) or str(report.error_count)
             raise RungRefused(

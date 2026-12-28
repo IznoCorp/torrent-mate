@@ -264,7 +264,13 @@ class EnforceStep:
         """
         from personalscraper.enforce.run import run_enforce
 
-        return run_enforce(ctx.app.settings, ctx.app.config, dry_run=ctx.dry_run, event_bus=ctx.app.event_bus)
+        return run_enforce(
+            ctx.app.settings,
+            ctx.app.config,
+            dry_run=ctx.dry_run,
+            event_bus=ctx.app.event_bus,
+            destruction=ctx.app.destruction,
+        )
 
 
 class VerifyStep:

@@ -14,6 +14,7 @@ import pytest
 from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce.structure_validator import StructureResult, validate_structure
 from personalscraper.reports.reasons import StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 _NFO_WITH_ID = '<movie><uniqueid type="tmdb">603</uniqueid></movie>'
@@ -38,11 +39,12 @@ def _validate(config: MagicMock, folder: Path) -> StructureResult:
     Returns:
         Its :class:`StructureResult`.
     """
-    results = validate_structure(MagicMock(), config, dry_run=False, bus=EventBus())
+    results = validate_structure(MagicMock(), config, dry_run=False, bus=EventBus(), destruction=RecordingJournal())
     return next(r for r in results if r.path == folder)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
+@pytest.mark.usefixtures("all_ours")
 def test_an_extra_nfo_that_cannot_be_read_is_kept_and_reported(tmp_path: Path, config: MagicMock) -> None:
     """E-1: ``Film (2025).nfo`` fails to be read: it stays, a reason says so, and ``Film.nfo`` is untouched."""
     movie = tmp_path / "001-MOVIES" / "Film (2025)"
@@ -63,11 +65,13 @@ def test_an_extra_nfo_that_cannot_be_read_is_kept_and_reported(tmp_path: Path, c
     assert result.reasons[0].params["file"] == extra.name
 
 
+@pytest.mark.usefixtures("all_ours")
 @pytest.mark.parametrize(
     ("kept", "dropped"),
     [
         # A video whose stem merely contains a marker is not artwork, whatever it is named.
         (["Film-thumbs.mkv", "Film-thumb.jpg"], []),
+        (["Film-thumb.mkv", "Film-thumb.jpg"], []),
         # A marker in the middle of the stem is not the marker of the stem.
         (["Film-poster.jpg", "Film-poster-alt.jpg"], []),
     ],
@@ -87,6 +91,7 @@ def test_duplicate_artwork_is_an_image_with_the_marker_at_the_end(
     assert [(movie / n).exists() for n in dropped] == [False] * len(dropped)
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_true_duplicate_image_is_still_reduced_to_one(tmp_path: Path, config: MagicMock) -> None:
     """E-2 narrows the grouping, not the repair: two images with the marker at the end leave one."""
     movie = tmp_path / "001-MOVIES" / "Film (2025)"
@@ -99,6 +104,7 @@ def test_a_true_duplicate_image_is_still_reduced_to_one(tmp_path: Path, config: 
     assert len(list(movie.iterdir())) == 1
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_a_season_file_is_removed_only_for_an_image_and_a_season_number_that_is_absent(
     tmp_path: Path, config: MagicMock
 ) -> None:

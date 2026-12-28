@@ -33,7 +33,7 @@ from tests.scraper.test_movie_service_extra import (  # noqa: F401 — fixtures
     scraper,
     settings,
 )
-from tests.scraper.test_tv_service_extra import _make_mixin, _make_scrape_mocks
+from tests.scraper.test_tv_service_extra import _make_mixin
 from tests.scraper.test_tv_service_write_collisions import _scrape, _show_with_a_taken_destination
 
 
@@ -352,25 +352,6 @@ def test_a_movie_nfo_that_fails_names_the_class(
 
     assert _reasons(result) == [
         StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError"})
-    ]
-
-
-def test_a_drifted_show_nfo_that_cannot_go_names_the_class(tmp_path: Path) -> None:
-    """The stale tvshow.nfo cannot be removed."""
-    show = tmp_path / "Show (2020)"
-    show.mkdir()
-    (show / "tvshow.nfo").write_text("<x/>")
-    mixin = _make_scrape_mocks()
-    mixin._verify_existing_scrape = MagicMock(return_value=(False, "drifted"))  # type: ignore[assignment]
-
-    with (
-        patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=True),
-        patch("pathlib.Path.unlink", side_effect=PermissionError("perm")),
-    ):
-        result = mixin.scrape_tvshow(show)
-
-    assert _reasons(result) == [
-        StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": show.name, "errorClass": "PermissionError"})
     ]
 
 
