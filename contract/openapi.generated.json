@@ -4179,19 +4179,16 @@
         "description": "``readLibraryIndex``'s answer: the marks of the listing the same question pages.\n\nAttributes:\n    by: What the marks are; ``null`` for an order no landmark serves.\n    matching: How many entries the question matches; ``null`` when nothing is marked.\n    marks: The marks, in the listing's order.",
         "properties": {
           "by": {
-            "anyOf": [
-              {
-                "enum": [
-                  "letter",
-                  "month"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "letter",
+              "month",
+              null
             ],
-            "title": "By"
+            "title": "By",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "marks": {
             "items": {

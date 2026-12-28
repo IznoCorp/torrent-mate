@@ -220,6 +220,13 @@ class LibraryIndexMark(ContractModel):
     position: int
 
 
+#: What an index's marks are, or null: written as the contract writes a nullable enum, null a member.
+_IndexedBy = Annotated[
+    Literal["letter", "month"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["letter", "month", None]}),
+]
+
+
 class LibraryIndex(ContractModel):
     """``readLibraryIndex``'s answer: the marks of the listing the same question pages.
 
@@ -229,7 +236,7 @@ class LibraryIndex(ContractModel):
         marks: The marks, in the listing's order.
     """
 
-    by: Literal["letter", "month"] | None
+    by: _IndexedBy
     matching: int | None
     marks: list[LibraryIndexMark]
 
