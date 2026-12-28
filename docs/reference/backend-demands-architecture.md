@@ -144,8 +144,8 @@ operator ruled on 2026-09-27; the roles it names are seed VALUES, not a fixed se
 ## 5. Cross-seed is seen and decided — §19 (L17's demands)
 
 **AMENDED 2026-09-27** on the operator's rulings of round 8, 9 and 10 (`docs/reference/operator-method.md`) and the
-auditor's rulings-coherence round (M4, M5, M6) — `docs/features/maquette-l17/DESIGN.md@b657c5957` § 6.2 is the typed form of
-every row below; this section states the shapes only.
+auditor's coherence round (M4, M5, M6, `docs/reference/rulings/coherence-2026-09-27.md`) —
+`docs/features/maquette-l17/DESIGN.md@b657c5957` § 6.2 is the typed form of every row below; this section states the shapes only.
 
 - **Nothing exists to call.** The maquette declares the routes its experience requires — the per-torrent,
   per-tracker state, the verb to prevent (a per-tracker switch, and a narrower per-torrent cut) and to provoke, the

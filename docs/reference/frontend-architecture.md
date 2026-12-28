@@ -897,7 +897,7 @@ future upload lot.
 
 **Design and plan AMENDED 2026-09-27** on the operator's rulings of round 8 (L17 OPEN 1–8, Q18),
 round 9 (Q5, Q7 in part, Q8, Q9, Q10, Q11) and round 10 (Q3, Q5), and the auditor's
-rulings-coherence round (M4, M5, M6) —
+coherence round (M4, M5, M6, `docs/reference/rulings/coherence-2026-09-27.md`) —
 `docs/features/maquette-l17/DESIGN.md@b657c5957` and `plan/INDEX.md@b657c5957` (18 phases, mean ≈ 11.2). All eight OPEN
 questions the first drawing carried are ruled; the media sheet's block and its route move to L18
 entirely (above); the plan drops the feed's two phases and the media block's two phases, and adds
@@ -1015,7 +1015,7 @@ state holds at a desktop width, the galleries widening; the three questions the 
 each amended into the design in one line.
 
 **Design and plan written 2026-09-29, on `e65130ab1`; re-cut the same day on the six rulings, on `77e7b8436`; amended
-a second time, same day, on the operator's second round** (`docs/features/maquette-l24/rulings-2026-09-29.md@b657c5957`) —
+a second time, same day, on the operator's second round** (`docs/reference/rulings/l24-2026-09-29.md`) —
 `docs/features/maquette-l24/DESIGN.md@b657c5957`, `plan/INDEX.md@b657c5957` (20 phases, 151 points, mean ≈ 7.6); the three open questions
 the rulings raised (OPEN 7–9) are now ALL RULED = A, plus the no-backward-compatibility PRINCIPLE (OPEN 9), which
 kills S4's redirect table and its five states. The version before the rulings is

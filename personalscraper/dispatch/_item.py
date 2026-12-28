@@ -289,7 +289,7 @@ def _destroyed_payload(spec: DispatchSpec, source: Path, dest: Path) -> tuple[Pa
     A replace (a movie) supersedes the whole folder in place: the folder is destroyed. A merge destroys
     only the episode videos it overwrites or purges (:func:`_merge_impact`, the same reading that decides
     the ``overwrite`` journal row): a season added beside the ones in place, or a sidecar rewritten,
-    destroys nothing. A breach is stamped only on a torrent whose content is one of these (row 1013).
+    destroys nothing. A filing waits only for a torrent whose content is one of these (row 1013).
 
     Args:
         spec: The family being dispatched.
@@ -1296,8 +1296,8 @@ def _dispatch_item_holding(
         #
         # A merge that brings only new episodes (and, at most, regenerated sidecars) deletes and
         # replaces nothing a seed owes: the seasons already in the folder are untouched, so their
-        # obligations are neither consulted nor breached (row 528). The breach names what the filing
-        # destroys: only a torrent whose content lies there is stamped (row 1013).
+        # obligations are not consulted (row 528). Only a torrent whose content lies in what the
+        # filing destroys makes it wait (row 1013).
         decision: PermitDecision = ALLOW
         destroyed = () if gone else _destroyed_payload(spec, src, dest)
         supersedes = bool(destroyed)

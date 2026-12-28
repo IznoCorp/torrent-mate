@@ -203,6 +203,7 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | Config overlay, every config key and environment variable | `docs/reference/config-overlay-layout.md`, `docs/reference/CONFIGURATION.md` |
 | Environments, deploy, the way back, monitoring | `docs/reference/operations.md` |
 | Installation, user manual | `docs/reference/INSTALLATION.md`, `docs/reference/MANUAL.md` |
+| The operator's rulings lot by lot, his words | `docs/reference/rulings/` |
 | Constitution and its surface map | `docs/reference/product-intent.md`, `docs/reference/product-intent-map.md` |
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |

@@ -95,9 +95,3 @@ class MediaChecker:
         return [
             r for check in registry.checks_for_filtered(CheckStage.DISPATCH, "tvshow", only) for r in check.run(ctx)
         ]
-
-    # --- provider-ids per-episode uniqueid checks (phase 9) -----------
-
-    # --- NTFS safety helpers ---
-
-    # --- NFO parsing helpers ---
