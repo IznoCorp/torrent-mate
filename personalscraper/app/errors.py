@@ -142,6 +142,7 @@ class RefusalCode(StrEnum):
     DECISION_NOT_PENDING = "decision.not_pending"
     DECISION_NOT_SETTLED = "decision.not_settled"
     DECISION_STARTED = "decision.started"
+    DECISION_FILING = "decision.filing"
     DECISION_FOLDER_TAKEN = "decision.folder_taken"
     DECISION_MEDIUM_GONE = "decision.medium_gone"
     TRACKER_NOT_FOUND = "tracker.not_found"

@@ -117,12 +117,14 @@ __all__ = [
     "JourneyFiled",
     "JourneyNotFiled",
     "JourneyRunning",
+    "MediumFiling",
     "NotAtPlexMatch",
     "NothingToConfirm",
     "PlexCorrectionRefused",
     "TunnelNotFound",
     "TunnelService",
     "YearNotAwaited",
+    "is_filing",
     "runs",
     "scrape_begun",
 ]
@@ -173,6 +175,21 @@ def runs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
     return tunnel.state is TunnelState.RUNNING or any(request.state is RequestState.RUNNING for request in requests)
 
 
+def is_filing(tunnel: Tunnel) -> bool:
+    """Say whether a tunnel is inside its dispatch, its medium not filed yet: no correction reaches it.
+
+    The run looks at the folder's decision for the last time in there, before it copies. What is written
+    after that look would be lost, and nothing says from outside whether it was taken.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is.
+    """
+    return tunnel.state is TunnelState.RUNNING and tunnel.rung is Rung.DISPATCH and not tunnel.filed
+
+
 def scrape_begun(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
     """Say whether a tunnel's scrape began since its decision's resolve (the window of O-14 A closed).
 
@@ -206,6 +223,18 @@ def _past_scrape(tunnel: Tunnel) -> bool:
     last = tunnel.rungs[-1] if tunnel.rungs else None
     left_done = last is not None and last.rung is Rung.SCRAPE and last.state is RungState.DONE
     return at > _SCRAPE_AT or (at == _SCRAPE_AT and left_done)
+
+
+class MediumFiling(AppConflict):
+    """The medium is being filed: a correction would reach neither the staging nor the library."""
+
+    def __init__(self, tunnel_id: TunnelId) -> None:
+        """Name it.
+
+        Args:
+            tunnel_id: The tunnel filing it.
+        """
+        super().__init__(f"tunnel {tunnel_id} is filing its medium", code=RefusalCode.DECISION_FILING)
 
 
 class TunnelNotFound(LookupError):
@@ -820,10 +849,11 @@ class TunnelService:
         asked from the scrape, which reads the identity resolved; past its scrape (or paused on it done,
         before the next rung), its medium still staged, a rescrape is asked (a corrected identity scraped
         again); running its scrape, which read the decision before the resolve, a rescrape is asked too.
-        Neither rescrape joins a running request. Queued, or running before its scrape, the ask joins its
-        request. A tunnel blocked before its scrape keeps its own block (its scrape will read the resolve
-        when it comes), and one that ended, or past its scrape with its medium filed (a filed medium is
-        corrected by a tunnel of its own, O-11 A), is not moved.
+        Neither rescrape joins a running request; the run itself reads the choice before it files
+        (``steps._climb``), and the rescrape is for one that stops before that. Queued, or running before
+        its scrape, the ask joins its request. A tunnel blocked before its scrape keeps its own block (its
+        scrape will read the resolve when it comes), and one that ended, or past its scrape with its medium
+        filed (a filed medium is corrected by a tunnel of its own, O-11 A), is not moved.
 
         Args:
             actor: Who resolved.
@@ -834,11 +864,14 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
+            MediumFiling: It is filing the medium.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         lifted: BlockReason | None = None
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if is_filing(tunnel):
+                raise MediumFiling(tunnel_id)
             at = None if tunnel.rung is None else _LADDER.index(tunnel.rung)
             past = at is not None and at > _SCRAPE_AT
             before = at is not None and at < _SCRAPE_AT

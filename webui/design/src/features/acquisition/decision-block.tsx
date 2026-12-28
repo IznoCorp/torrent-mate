@@ -19,7 +19,6 @@ import { Icon } from "../../ui/icon";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { useDecisions, type Decisions } from "./decision-queries";
-import { correctable } from "./correct-verb";
 import { decisionHeadingPlace } from "./variants";
 import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
@@ -113,7 +112,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {correctOffered && correctable(decision) ? <div className={sheetActions()}>
+      {correctOffered ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/correct"

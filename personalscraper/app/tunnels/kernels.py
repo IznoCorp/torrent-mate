@@ -687,7 +687,8 @@ class EngineKernels:
 
         The folder's decision rules the scrape (DESIGN § 2.10): resolved by an operator, the folder is
         scraped with the identity chosen (``scrape_item_forced``), never matched again; else it is
-        matched, and a match the scrape cannot settle alone files its decision and blocks the tunnel
+        matched, unless a person sent it to arbitration by hand (``identity_pending`` at once), and a match
+        the scrape cannot settle alone files its decision and blocks the tunnel
         ``identity_pending``, which the decision's resolve lifts. A clean match is recorded as a
         decision the engine settled (ruling O-3 A: on the tunnel path only). A filed medium's
         correction (ruling O-11 A) scrapes its library folder in place, with the identity chosen only,
@@ -717,11 +718,7 @@ class EngineKernels:
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
-        records = self._decisions()
-        chosen = records.operator_choice(folder) if records is not None else None
-        # Left as it is, a folder is climbed by no pass: a person took it up again, or a new release was sorted
-        # into it. The scrape then asks its question afresh, or its journey would wait on a decision no one sees.
-        left = records is not None and (row := records.of_folder(folder)) is not None and row.status == "dismissed"
+        chosen, left = self._answer(folder)
         if tunnel.filed and chosen is None:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
@@ -787,6 +784,29 @@ class EngineKernels:
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _answer(self, folder: Path) -> tuple[OperatorChoice | None, bool]:
+        """Read what a person said of a folder's identity.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The identity they chose, if any; and whether they left the folder as it is. Left so, a folder is climbed
+            by no pass: a person took it up again, or a new release was sorted into it. The scrape then asks its
+            question afresh, or its journey would wait on a decision no one sees.
+
+        Raises:
+            RungBlocked: They sent it to arbitration and no one chose yet. A clean match would settle it with the
+                very identity they doubt.
+        """
+        records = self._decisions()
+        row = records.of_folder(folder) if records is not None else None
+        if records is None or row is None:
+            return None, False
+        if row.awaits_a_person:
+            raise RungBlocked(BlockReason.IDENTITY_PENDING, {"trigger": row.trigger}, "sent to arbitration by hand")
+        return records.operator_choice(folder), row.status == "dismissed"
 
     def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
         """Say on the provenance of a staged folder's torrents which medium a person said it holds.

@@ -772,7 +772,7 @@ def test_a_folder_left_as_it_is_is_asked_afresh_once_a_journey_takes_it_up(
     monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scraped)
     records = MagicMock()
     records.operator_choice.return_value = None
-    records.of_folder.return_value = None if status is None else MagicMock(status=status)
+    records.of_folder.return_value = None if status is None else MagicMock(status=status, awaits_a_person=False)
     monkeypatch.setattr(EngineKernels, "_decisions", lambda self: records)
 
     _kernels(config).scrape(_tunnel(), medium)

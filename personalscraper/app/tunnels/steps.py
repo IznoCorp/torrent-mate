@@ -138,6 +138,9 @@ _ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
 #: correction, ruling O-11 A) and the Plex check; the staging's rungs are behind its medium.
 _FILED_RUNGS: Final = frozenset({Rung.SCRAPE, Rung.PLEX})
 
+#: The rungs a climb sent back by a correction runs again.
+_FROM_SCRAPE: Final = _LADDER[_LADDER.index(Rung.SCRAPE) :]
+
 #: The most characters of a kernel's error kept in the block's details.
 _ERROR_CHARS: Final = 500
 
@@ -358,6 +361,15 @@ def _never() -> bool:
     return False
 
 
+def _nothing_asked(_tunnel: Tunnel) -> float | None:
+    """No decision is read: the default of a run whose caller holds none.
+
+    Returns:
+        ``None``.
+    """
+    return None
+
+
 def _nothing_held() -> None:
     """No stop was held: the default of a run whose worker holds none."""
 
@@ -375,6 +387,9 @@ class TunnelRunContext:
         killed: Whether ``killPipeline`` asked this execution's kill, read at each rung boundary.
         filing_settled: Called once the filed folder is saved, and after each rung passed: the worker
             then raises a machine's SIGTERM it held since the move (a ``BaseException``).
+        asked_since: When a person settled or reopened the identity of a staged tunnel's medium since its last
+            scrape, ``None`` when no one did: read before each rung past the scrape, and once more by the
+            dispatch before its copy.
         writer_running: Whether a writer of the staging and the library is alive (the store's writer,
             :mod:`personalscraper.app.supervisor.hold`): a tunnel's lock is refused while one is. The
             worker passes the real read. Required and keyword-only: a context built without one would
@@ -388,6 +403,7 @@ class TunnelRunContext:
     clock: Callable[[], float] = field(default=time.time)
     killed: Callable[[], bool] = field(default=_never)
     filing_settled: Callable[[], None] = field(default=_nothing_held)
+    asked_since: Callable[[Tunnel], float | None] = field(default=_nothing_asked)
     writer_running: Callable[[], bool] = field(kw_only=True)
 
     def now(self) -> int:
@@ -605,7 +621,12 @@ def _enter(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     """
     admitted = tunnel.state is TunnelState.QUEUED
     back_to_wait = _waits_in(tunnel, rung)
-    tunnel.advance(rung, ctx.now())
+    now = ctx.now()
+    if not back_to_wait and any(stay.rung is rung and stay.entered_at == now for stay in tunnel.rungs):
+        # A stay is told from another by its second (``tunnel_rung``'s key): one entered again waits for the next.
+        time.sleep(1)
+        now = ctx.now()
+    tunnel.advance(rung, now)
     ctx.tunnels.save(tunnel)
     log.info("tunnel.rung_entered", tunnel_id=tunnel.id, rung=rung)
     if not back_to_wait:
@@ -931,8 +952,77 @@ def _found_elsewhere(tunnel: Tunnel, medium: Path | None) -> Path | None:
     return Path(tunnel.staging_path)
 
 
+def _stopped(tunnel: Tunnel, rung: Rung, raised: Exception, ctx: TunnelRunContext) -> TunnelRunOutcome:
+    """Stop the climb on what a rung's kernel raised.
+
+    Args:
+        tunnel: The tunnel, inside its rung.
+        rung: The rung.
+        raised: What its kernel raised.
+        ctx: The run's context.
+
+    Returns:
+        The outcome the climb stops with.
+    """
+    match raised:
+        case RungSuperseded() | RungVanished() | RungOwned():  # before RungBlocked's: each is a refusal too
+            return _end(tunnel, rung, raised, ctx)
+        case RungWaiting() | FilingStopped():
+            return _leave_inside(tunnel, rung, raised, ctx)
+        case PlacementChanged():
+            # Nothing moved: the next execution places the medium again, under the folder it now names.
+            return _refused(tunnel, rung, raised.folder, ctx)
+        case RungBlocked():  # an external cause: the lift watch resumes it once it lifts
+            log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=raised.reason)
+            return _block(tunnel, raised.reason, raised.details, ctx)
+        case _:  # a step's failure blocks its tunnel, never the worker
+            log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=raised)
+            return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(raised), ctx)
+
+
+class _Correction:
+    """What a person asked of the medium's identity while its tunnel climbs, each ask taken once."""
+
+    def __init__(self, tunnel: Tunnel, ctx: TunnelRunContext) -> None:
+        """Nothing taken yet.
+
+        Args:
+            tunnel: The tunnel, under its lock.
+            ctx: The run's context.
+        """
+        self._tunnel = tunnel
+        self._ctx = ctx
+        self._taken: set[float] = set()
+
+    def asked(self) -> bool:
+        """Whether an ask waits that this climb has not gone back to the scrape for.
+
+        Returns:
+            Whether one does.
+        """
+        at = self._ctx.asked_since(self._tunnel)
+        return at is not None and at not in self._taken
+
+    def taken(self) -> bool:
+        """Take the ask that waits, if any: the climb goes back to the scrape for it.
+
+        Returns:
+            Whether there was one.
+        """
+        at = self._ctx.asked_since(self._tunnel)
+        if at is None or at in self._taken:
+            return False
+        self._taken.add(at)
+        log.info("tunnel.identity_corrected", tunnel_id=self._tunnel.id, rung=self._tunnel.rung)
+        return True
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
+
+    A choice of identity a person made, or a question they asked, since the scrape sends the climb back to it, before
+    the next rung and before the dispatch's copy: nothing files an identity corrected. The scrape reads the choice, or
+    blocks on the question.
 
     A tunnel whose medium is filed runs only its scrape (in place) and its Plex check. A rung after
     the sort and before the Plex check runs only under its medium folder's lock
@@ -956,35 +1046,34 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
     """
     medium = Path(tunnel.staging_path) if tunnel.staging_path is not None else None
     _close_stay_left(tunnel, start, ctx)
-    for rung in _LADDER[_LADDER.index(start) :]:
+    correction = _Correction(tunnel, ctx)
+    ahead = list(_LADDER[_LADDER.index(start) :])
+    while ahead:
+        rung = ahead.pop(0)
         kernel = ctx.kernels.get(rung)
         if kernel is None or (tunnel.filed and rung not in _FILED_RUNGS):
             continue
         stopped, destination = _at_boundary(tunnel, rung, kernel, medium, ctx, held)
         if stopped is not None:
             return stopped
+        if _LADDER.index(rung) > _LADDER.index(Rung.SCRAPE) and correction.taken():
+            ahead = list(_FROM_SCRAPE)
+            continue
         _enter(tunnel, rung, ctx)
         try:
             with (
                 listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)),
-                stoppable_before_the_copy(ctx.killed),
+                stoppable_before_the_copy(lambda: ctx.killed() or correction.asked()),
             ):
                 moved = _run_followed(
                     tunnel, rung, partial(_run_kernel, kernel, tunnel, medium, destination), medium, ctx
                 )
-        except (RungSuperseded, RungVanished, RungOwned) as ended:  # before RungBlocked's: each is a refusal too
-            return _end(tunnel, rung, ended, ctx)
-        except (RungWaiting, FilingStopped) as early:
-            return _leave_inside(tunnel, rung, early, ctx)
-        except PlacementChanged as exc:
-            # Nothing moved: the next execution places the medium again, under the folder it now names.
-            return _refused(tunnel, rung, exc.folder, ctx)
-        except RungBlocked as blocked:  # an external cause: the lift watch resumes it once it lifts
-            log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=blocked.reason)
-            return _block(tunnel, blocked.reason, blocked.details, ctx)
-        except Exception as exc:  # a step's failure blocks its tunnel, never the worker
-            log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
-            return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(exc), ctx)
+        except Exception as exc:  # noqa: BLE001 — a step's failure blocks its tunnel, never the worker
+            if isinstance(exc, FilingStopped) and not ctx.killed() and correction.taken():
+                tunnel.leave_unfinished(ctx.now())
+                ahead = list(_FROM_SCRAPE)
+                continue
+            return _stopped(tunnel, rung, exc, ctx)
         moved = moved or _found_elsewhere(tunnel, medium)
         if moved is not None:
             _take_along(rung, medium, moved, ctx)

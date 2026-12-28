@@ -5379,6 +5379,7 @@
       "not_pending": "Cette décision est déjà réglée.",
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
     },

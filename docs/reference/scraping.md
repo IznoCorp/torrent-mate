@@ -63,8 +63,12 @@ the files of the medium it was grabbed for and those of the medium it was correc
 Every reader of a film's identity takes the folder's own sheet first (`glob_nfo_candidates`, `own_sheet_first`), so a
 sheet that stays does not name the medium.
 
-A correction accepted is always scraped before anything is filed: a tunnel paused past its scrape, or on it already done,
-goes back to it (`steps._start_rung`). « Corriger » on a filed medium moves its decision to the library folder and names no
+A correction accepted is always scraped before anything is filed. A run reads the folder's decision before each rung past
+its scrape, and once more inside the dispatch, its locks held and nothing copied (`DecisionRecords.asked_since`): a choice
+made since the scrape sends it back there, and a folder sent to arbitration by hand (trigger `manual`) stops it on
+`identity_pending`, which no clean match of the engine's settles. A tunnel paused past its scrape goes back to it too
+(`steps._start_rung`). From the dispatch's entry to the filing, « Corriger » and the choice are refused
+`decision.filing`: the medium is corrected from its sheet once filed. « Corriger » on a filed medium moves its decision to the library folder and names no
 staged medium: the interface joins it to its card by the journey and answers it by the decision's own id. The settled
 decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
 

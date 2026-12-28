@@ -59,7 +59,6 @@ import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
 import { folderTitle } from "../../lib/titles";
-import { correctable } from "./correct-verb";
 import { asMediaKind } from "../../lib/held-identity";
 
 export function ResolutionScreen() {
@@ -204,8 +203,7 @@ export function ResolutionScreen() {
               <DecisionCard decision={settledHere} />
               {settledHere.choice ? (
                 <>
-                  {/* ONLY WHERE THE SHEET OFFERS « CORRIGER »: an engine's match filed since has none. */}
-                  {correctable(settledHere) ? <p className={ruleNote()}>{t("screens.resolution.settledCorrect")}</p> : null}
+                  <p className={ruleNote()}>{t("screens.resolution.settledCorrect")}</p>
                   <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
                     <button
                       className={actionButton({ kind: "panelAction" })}
