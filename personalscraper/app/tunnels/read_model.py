@@ -1996,8 +1996,21 @@ class CardReads:
         names = None if self._videos is None else self._videos(Path(self._staging_root) / tunnel.staging_path)
         return bool(names and own_videos(tunnel, self._on_folder(tunnel.staging_path), names))
 
+    @requires("readStagedMediaCopies")
     def reads(self, actor: Actor, tunnel: Tunnel) -> bool:
-        """Whether an actor sees a journey: the rule of the cards.
+        """Whether an actor sees a journey, for what a removal of its files shows and takes.
+
+        Args:
+            actor: The reader.
+            tunnel: The journey.
+
+        Returns:
+            Whether they do: the rule of the cards.
+        """
+        return self._sees(actor, tunnel)
+
+    def _sees(self, actor: Actor, tunnel: Tunnel) -> bool:
+        """Whether an actor reads a journey's card.
 
         Args:
             actor: The reader.
@@ -2019,7 +2032,7 @@ class CardReads:
             Whether they do.
         """
         return tunnel.staging_path is None or all(
-            self.reads(actor, one) for one in self._on_folder(tunnel.staging_path) if one.id != tunnel.id
+            self._sees(actor, one) for one in self._on_folder(tunnel.staging_path) if one.id != tunnel.id
         )
 
     def _on_folder(self, staging_path: str) -> list[Tunnel]:
