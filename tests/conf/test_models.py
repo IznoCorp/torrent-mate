@@ -529,13 +529,11 @@ class TestTrailersConfig:
         assert cfg.ytdlp.socket_timeout_sec == 30
         assert cfg.ytdlp.retries == 3
 
-    def test_trailers_two_circuit_breakers(self):
-        """Two distinct breakers prevent YouTube failures from tripping TMDB."""
+    def test_trailers_circuit_breaker(self):
+        """The trailers' own breaker, apart from the scraper's TMDB one."""
         from personalscraper.conf.models.trailers import TrailersConfig
 
         cfg = TrailersConfig()
-        assert cfg.circuit_breakers.tmdb_videos.errors_threshold == 5
-        assert cfg.circuit_breakers.tmdb_videos.cooldown_sec == 1800
         assert cfg.circuit_breakers.youtube.errors_threshold == 5
         assert cfg.circuit_breakers.youtube.cooldown_sec == 3600
 

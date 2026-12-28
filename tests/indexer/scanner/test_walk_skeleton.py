@@ -28,6 +28,7 @@ from personalscraper.indexer.scanner._walker import (
     walk,
 )
 from personalscraper.indexer.schema import DiskRow, ScanRunRow
+from tests.fixtures.scan_runs import scan_run
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "personalscraper" / "indexer" / "migrations"
 
@@ -256,7 +257,7 @@ class TestWalkShutdown:
         # Budget-exhausted mirrors the clean-shutdown contract.
         assert budget.budget_exhausted[0] is True
         # A checkpoint was committed for the last processed file (f01.txt).
-        run = log_repo.get_scan_run_by_id(conn, run_id)
+        run = scan_run(conn, run_id)
         assert run is not None
         assert run.last_path is not None
         assert run.last_path.endswith("f01.txt")

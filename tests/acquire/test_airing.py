@@ -38,51 +38,24 @@ def test_parse_date_malformed_returns_none() -> None:
 
 
 # ---------------------------------------------------------------------------
-# _is_aired
-# ---------------------------------------------------------------------------
-
-
-def test_is_aired_past_date_true() -> None:
-    """LOAD-BEARING: an episode with a past air-date is aired."""
-    from personalscraper.acquire.airing import _is_aired
-
-    today = date(2024, 6, 1)
-    assert _is_aired("2023-01-15", today) is True
-
-
-def test_is_aired_future_date_false() -> None:
-    """LOAD-BEARING: an episode with a future air-date is NOT aired."""
-    from personalscraper.acquire.airing import _is_aired
-
-    today = date(2024, 6, 1)
-    assert _is_aired("2025-12-31", today) is False
-
-
-def test_is_aired_today_boundary_true() -> None:
-    """LOAD-BEARING: air_date == today counts as aired (<= today inclusive)."""
-    from personalscraper.acquire.airing import _is_aired
-
-    today = date(2024, 6, 15)
-    assert _is_aired("2024-06-15", today) is True
-
-
-def test_is_aired_empty_string_false() -> None:
-    """LOAD-BEARING: empty air_date (TBA) is never aired, never raises."""
-    from personalscraper.acquire.airing import _is_aired
-
-    assert _is_aired("", date(2024, 6, 1)) is False
-
-
-def test_is_aired_malformed_false() -> None:
-    """LOAD-BEARING: malformed air_date is never aired, never raises."""
-    from personalscraper.acquire.airing import _is_aired
-
-    assert _is_aired("not-a-date", date(2024, 6, 1)) is False
-
-
-# ---------------------------------------------------------------------------
 # Helpers shared by service tests
 # ---------------------------------------------------------------------------
+
+
+def _aired_known(series: list, registry: MagicMock, *, today: date) -> list:
+    """The episodes of one poll that have aired, the day's own included.
+
+    Args:
+        series: The follows to poll.
+        registry: The provider registry double.
+        today: The day.
+
+    Returns:
+        The known episodes dated today or before.
+    """
+    from personalscraper.acquire.airing import poll_known
+
+    return [episode for episode in poll_known(series, registry, today=today) if episode.air_date <= today]
 
 
 def _make_episode(ep_num: int, season_num: int, air_date: str, title: str = "") -> MagicMock:
@@ -133,11 +106,10 @@ def _make_series(tvdb_id: int, title: str = "Test Show") -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_golden() -> None:
+def test_poll_known_golden() -> None:
     """LOAD-BEARING golden: past → surfaced, future → absent, today → surfaced, empty/malformed → absent."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.core.identity import MediaRef
 
     TODAY = date(2024, 6, 15)
@@ -160,7 +132,7 @@ def test_poll_aired_golden() -> None:
     registry = _make_registry(tv_provider, ep_fetcher)
     series = [_make_series(TVDB_ID, "Breaking Bad")]
 
-    aired = poll_aired(series, registry, today=TODAY)
+    aired = _aired_known(series, registry, today=TODAY)
 
     expected_ref = MediaRef(tvdb_id=TVDB_ID)
     aired_episodes = [(e.season, e.episode, e.air_date) for e in aired]
@@ -178,11 +150,10 @@ def test_poll_aired_golden() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_set_poll_aggregate() -> None:
+def test_poll_known_set_poll_aggregate() -> None:
     """LOAD-BEARING: 2-series poll aggregates all aired episodes, each with correct media_ref."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.core.identity import MediaRef
 
     TODAY = date(2024, 6, 15)
@@ -211,7 +182,7 @@ def test_poll_aired_set_poll_aggregate() -> None:
     registry = _make_registry(tv_provider, ep_fetcher)
     series = [_make_series(TVDB_A, "Show A"), _make_series(TVDB_B, "Show B")]
 
-    aired = poll_aired(series, registry, today=TODAY)
+    aired = _aired_known(series, registry, today=TODAY)
 
     refs = {e.media_ref for e in aired}
     assert MediaRef(tvdb_id=TVDB_A) in refs, "Show A episodes must carry TVDB_A ref"
@@ -224,11 +195,10 @@ def test_poll_aired_set_poll_aggregate() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_fail_soft_one_series_raises() -> None:
+def test_poll_known_fail_soft_one_series_raises() -> None:
     """LOAD-BEARING: ApiError on one series must NOT propagate — others still polled."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api._contracts import ApiError
     from personalscraper.core.identity import MediaRef
 
@@ -252,7 +222,7 @@ def test_poll_aired_fail_soft_one_series_raises() -> None:
     registry = _make_registry(tv_provider, ep_fetcher)
     series = [_make_series(99999, "Bad Show"), _make_series(TVDB_GOOD, "Good Show")]
 
-    aired = poll_aired(series, registry, today=TODAY)
+    aired = _aired_known(series, registry, today=TODAY)
 
     assert len(aired) == 1, f"Good show must still be polled, got {len(aired)} episodes"
     assert aired[0].media_ref == MediaRef(tvdb_id=TVDB_GOOD)
@@ -263,17 +233,15 @@ def test_poll_aired_fail_soft_one_series_raises() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_empty_chain_no_crash() -> None:
+def test_poll_known_empty_chain_no_crash() -> None:
     """Empty provider chain returns empty list without raising."""
     from datetime import date
-
-    from personalscraper.acquire.airing import poll_aired
 
     registry = MagicMock()
     registry.chain.return_value = []
 
     series = [_make_series(81189, "Test Show")]
-    aired = poll_aired(series, registry, today=date(2024, 6, 15))
+    aired = _aired_known(series, registry, today=date(2024, 6, 15))
 
     assert aired == []
 
@@ -283,11 +251,9 @@ def test_poll_aired_empty_chain_no_crash() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_season_selection_excludes_season_zero() -> None:
+def test_poll_known_season_selection_excludes_season_zero() -> None:
     """LOAD-BEARING: get_episodes must be called for seasons 1+ and NEVER for season 0."""
     from datetime import date
-
-    from personalscraper.acquire.airing import poll_aired
 
     TODAY = date(2024, 6, 15)
     TVDB_ID = 81189
@@ -304,7 +270,7 @@ def test_poll_aired_season_selection_excludes_season_zero() -> None:
     registry = _make_registry(tv_provider, ep_fetcher)
     series = [_make_series(TVDB_ID)]
 
-    poll_aired(series, registry, today=TODAY)
+    _aired_known(series, registry, today=TODAY)
 
     called_seasons = [c.args[1] for c in ep_fetcher.get_episodes.call_args_list]
     assert 0 not in called_seasons, f"Season 0 must be excluded but was called: {called_seasons}"
@@ -319,12 +285,10 @@ def test_poll_aired_season_selection_excludes_season_zero() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_makes_no_store_wanted_calls() -> None:
-    """LOAD-BEARING (DESIGN §1): poll_aired must NEVER call store.wanted.* (D2's job)."""
+def test_poll_known_makes_no_store_wanted_calls() -> None:
+    """LOAD-BEARING (DESIGN §1): poll_known must NEVER call store.wanted.* (D2's job)."""
     from datetime import date
     from unittest.mock import MagicMock
-
-    from personalscraper.acquire.airing import poll_aired
 
     registry = MagicMock()
     registry.chain.return_value = []  # empty chain → no network calls
@@ -335,23 +299,21 @@ def test_poll_aired_makes_no_store_wanted_calls() -> None:
 
     series = [_make_series(81189, "Test Show")]
 
-    # poll_aired does NOT accept a store argument — we are verifying it is never
+    # poll_known does NOT accept a store argument — we are verifying it is never
     # called at all (it has no store parameter by design).
-    poll_aired(series, registry, today=date(2024, 6, 15))
+    _aired_known(series, registry, today=date(2024, 6, 15))
 
     # The store spy was never passed in, so wanted_spy must have zero calls.
-    # This confirms poll_aired's signature has no store parameter (DESIGN §2).
-    assert wanted_spy.add.call_count == 0, "poll_aired must not call store.wanted.add"
-    assert wanted_spy.enqueue.call_count == 0, "poll_aired must not call store.wanted.enqueue"
-    assert store_spy.call_count == 0, "poll_aired must not call the store at all"
+    # This confirms poll_known's signature has no store parameter (DESIGN §2).
+    assert wanted_spy.add.call_count == 0, "poll_known must not call store.wanted.add"
+    assert wanted_spy.enqueue.call_count == 0, "poll_known must not call store.wanted.enqueue"
+    assert store_spy.call_count == 0, "poll_known must not call the store at all"
 
 
-def test_poll_aired_makes_no_ownership_calls() -> None:
-    """LOAD-BEARING (DESIGN §1): poll_aired must NEVER call ownership.owns() (D2's job)."""
+def test_poll_known_makes_no_ownership_calls() -> None:
+    """LOAD-BEARING (DESIGN §1): poll_known must NEVER call ownership.owns() (D2's job)."""
     from datetime import date
     from unittest.mock import MagicMock, patch
-
-    from personalscraper.acquire.airing import poll_aired
 
     registry = MagicMock()
     registry.chain.return_value = []
@@ -362,17 +324,16 @@ def test_poll_aired_makes_no_ownership_calls() -> None:
         # Even if an 'ownership' symbol existed in the module namespace, it must
         # never be called. create=True so the patch installs it without import error.
         series = [_make_series(81189, "Test Show")]
-        poll_aired(series, registry, today=date(2024, 6, 15))
+        _aired_known(series, registry, today=date(2024, 6, 15))
 
-    assert ownership_spy.owns.call_count == 0, "poll_aired must not call ownership.owns()"
+    assert ownership_spy.owns.call_count == 0, "poll_known must not call ownership.owns()"
 
 
-def test_poll_aired_does_not_read_cadence_json() -> None:
-    """LOAD-BEARING (DESIGN §1): poll_aired must NOT access cadence_json on FollowedSeries."""
+def test_poll_known_does_not_read_cadence_json() -> None:
+    """LOAD-BEARING (DESIGN §1): poll_known must NOT access cadence_json on FollowedSeries."""
     from datetime import date
     from unittest.mock import MagicMock, PropertyMock
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.core.identity import MediaRef
 
     registry = MagicMock()
@@ -385,10 +346,10 @@ def test_poll_aired_does_not_read_cadence_json() -> None:
     cadence_spy = PropertyMock(return_value=None)
     type(fs).cadence_json = cadence_spy
 
-    poll_aired([fs], registry, today=date(2024, 6, 15))
+    _aired_known([fs], registry, today=date(2024, 6, 15))
 
     assert cadence_spy.call_count == 0, (
-        f"poll_aired must not read cadence_json (accessed {cadence_spy.call_count} time(s))"
+        f"poll_known must not read cadence_json (accessed {cadence_spy.call_count} time(s))"
     )
 
 
@@ -437,11 +398,10 @@ def test_airing_module_has_no_store_or_indexer_import() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_chain_fallthrough_on_empty() -> None:
+def test_poll_known_chain_fallthrough_on_empty() -> None:
     """LOAD-BEARING (DESIGN §4): when primary EpisodeFetcher returns [], secondary is tried and its episode surfaced."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
     from personalscraper.core.identity import MediaRef
 
@@ -471,7 +431,7 @@ def test_poll_aired_chain_fallthrough_on_empty() -> None:
     registry = MagicMock()
     registry.chain.side_effect = _chain
 
-    aired = poll_aired([_make_series(TVDB_ID)], registry, today=TODAY)
+    aired = _aired_known([_make_series(TVDB_ID)], registry, today=TODAY)
 
     assert len(aired) == 1, f"Secondary episode must be surfaced; got {len(aired)}"
     assert aired[0].episode == 1, "Surfaced episode must be ep 1 from secondary"
@@ -479,11 +439,10 @@ def test_poll_aired_chain_fallthrough_on_empty() -> None:
     assert secondary.get_episodes.call_count >= 1, "Secondary fetcher must have been called"
 
 
-def test_poll_aired_chain_short_circuits_on_nonempty() -> None:
+def test_poll_known_chain_short_circuits_on_nonempty() -> None:
     """LOAD-BEARING (DESIGN §4): when primary returns a non-empty list, secondary must NOT be called."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 
     TODAY = date(2024, 6, 15)
@@ -512,7 +471,7 @@ def test_poll_aired_chain_short_circuits_on_nonempty() -> None:
     registry = MagicMock()
     registry.chain.side_effect = _chain
 
-    aired = poll_aired([_make_series(TVDB_ID)], registry, today=TODAY)
+    aired = _aired_known([_make_series(TVDB_ID)], registry, today=TODAY)
 
     assert len(aired) == 1, f"Primary episode must be surfaced; got {len(aired)}"
     assert secondary.get_episodes.call_count == 0, (
@@ -525,11 +484,10 @@ def test_poll_aired_chain_short_circuits_on_nonempty() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_fail_soft_one_season_raises() -> None:
+def test_poll_known_fail_soft_one_season_raises() -> None:
     """LOAD-BEARING (DESIGN §6): ApiError on season 1 must not poison season 2 — season-2 episode still surfaced."""
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api._contracts import ApiError
     from personalscraper.core.identity import MediaRef
 
@@ -556,7 +514,7 @@ def test_poll_aired_fail_soft_one_season_raises() -> None:
 
     registry = _make_registry(tv_provider, ep_fetcher)
 
-    aired = poll_aired([_make_series(TVDB_ID)], registry, today=TODAY)
+    aired = _aired_known([_make_series(TVDB_ID)], registry, today=TODAY)
 
     assert len(aired) == 1, f"Season-2 episode must be surfaced despite season-1 error; got {len(aired)}"
     assert aired[0].season == 2, f"Aired episode must be from season 2; got season={aired[0].season}"
@@ -569,7 +527,7 @@ def test_poll_aired_fail_soft_one_season_raises() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_skips_series_with_no_series_id() -> None:
+def test_poll_known_skips_series_with_no_series_id() -> None:
     """LOAD-BEARING (DESIGN §4): only a series with NEITHER a TVDB nor a TMDB id is skipped.
 
     No crash, no provider reached for it (not the TVDB chain, not TMDB), and the
@@ -578,7 +536,6 @@ def test_poll_aired_skips_series_with_no_series_id() -> None:
     """
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.core.identity import MediaRef
 
     TODAY = date(2024, 6, 15)
@@ -605,7 +562,7 @@ def test_poll_aired_skips_series_with_no_series_id() -> None:
     registry = _make_registry(tv_provider, ep_fetcher)
     series = [fs_no_id, _make_series(TVDB_VALID, "Valid Show")]
 
-    aired = poll_aired(series, registry, today=TODAY)
+    aired = _aired_known(series, registry, today=TODAY)
 
     assert tv_provider.get_tv.call_count == 1, (
         f"Only 1 series must be polled (the valid one); get_tv called {tv_provider.get_tv.call_count} time(s)"
@@ -657,7 +614,7 @@ def test_poll_catalog_show_with_both_ids_goes_through_tvdb() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_aggregates_multiple_seasons_with_requested_season() -> None:
+def test_poll_known_aggregates_multiple_seasons_with_requested_season() -> None:
     """LOAD-BEARING (F-A pin): season on AiredEpisode must equal the REQUESTED season_num, NOT ep.season_number.
 
     Both seasons produce episodes whose mock ep.season_number=0 (divergent from
@@ -667,7 +624,6 @@ def test_poll_aired_aggregates_multiple_seasons_with_requested_season() -> None:
     """
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.core.identity import MediaRef
 
     TODAY = date(2024, 6, 15)
@@ -686,7 +642,7 @@ def test_poll_aired_aggregates_multiple_seasons_with_requested_season() -> None:
 
     registry = _make_registry(tv_provider, ep_fetcher)
 
-    aired = poll_aired([_make_series(TVDB_ID)], registry, today=TODAY)
+    aired = _aired_known([_make_series(TVDB_ID)], registry, today=TODAY)
 
     assert len(aired) == 2, f"Both seasons must contribute an episode; got {len(aired)}"
 
@@ -705,7 +661,7 @@ def test_poll_aired_aggregates_multiple_seasons_with_requested_season() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixture) -> None:
+def test_poll_known_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixture) -> None:
     """LOAD-BEARING (F-C pin): _fetch_season_with_fallback must emit WARNING on provider error.
 
     Two arms are exercised in sequence within one test:
@@ -717,7 +673,6 @@ def test_poll_aired_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
     MUST make this test fail (non-vacuity proven empirically — see sub-phase
     6.1 non-vacuity report).
     """
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api._contracts import ApiError
     from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 
@@ -744,7 +699,7 @@ def test_poll_aired_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
     registry_api.chain.side_effect = _chain_api
 
     with caplog.at_level(logging.WARNING):
-        aired = poll_aired([_make_series(TVDB_ID)], registry_api, today=TODAY)
+        aired = _aired_known([_make_series(TVDB_ID)], registry_api, today=TODAY)
 
     assert aired == [], "Chain exhausted on ApiError — no episodes must be returned"
     assert "acquire.airing.season_provider_error" in caplog.text, (
@@ -772,7 +727,7 @@ def test_poll_aired_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
     registry_rt.chain.side_effect = _chain_rt
 
     with caplog.at_level(logging.WARNING):
-        aired2 = poll_aired([_make_series(TVDB_ID)], registry_rt, today=TODAY)
+        aired2 = _aired_known([_make_series(TVDB_ID)], registry_rt, today=TODAY)
 
     assert aired2 == [], "RuntimeError chain exhausted — no episodes"
     # The structlog→stdlib bridge renders exc_info=True as the key-value pair
@@ -795,12 +750,12 @@ def test_poll_aired_logs_warning_when_season_fails(caplog: pytest.LogCaptureFixt
 # ---------------------------------------------------------------------------
 
 
-def test_poll_aired_chain_fallthrough_on_primary_error() -> None:
+def test_poll_known_chain_fallthrough_on_primary_error() -> None:
     """LOAD-BEARING (DESIGN §4): when primary EpisodeFetcher RAISES (not returns empty).
 
     Secondary must still be tried and its episode surfaced.
 
-    This is distinct from F-E (test_poll_aired_chain_fallthrough_on_empty): here
+    This is distinct from F-E (test_poll_known_chain_fallthrough_on_empty): here
     the primary raises ApiError, proving the inner ``except`` in
     ``_fetch_season_with_fallback`` continues to the next fetcher on a raised error.
 
@@ -810,7 +765,6 @@ def test_poll_aired_chain_fallthrough_on_primary_error() -> None:
     """
     from datetime import date
 
-    from personalscraper.acquire.airing import poll_aired
     from personalscraper.api._contracts import ApiError
     from personalscraper.api.metadata._contracts import EpisodeFetcher, TvDetailsProvider
 
@@ -840,7 +794,7 @@ def test_poll_aired_chain_fallthrough_on_primary_error() -> None:
     registry = MagicMock()
     registry.chain.side_effect = _chain
 
-    aired = poll_aired([_make_series(TVDB_ID)], registry, today=TODAY)
+    aired = _aired_known([_make_series(TVDB_ID)], registry, today=TODAY)
 
     assert len(aired) == 1, f"Secondary episode must be surfaced after primary raises ApiError; got {len(aired)}"
     assert aired[0].episode == 1, f"Surfaced episode must be ep 1 from secondary; got {aired[0].episode}"
@@ -850,14 +804,14 @@ def test_poll_aired_chain_fallthrough_on_primary_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# episode-states D1 — poll_known returns futures too, poll_aired still filters
+# episode-states D1 — poll_known returns futures too, poll_known still filters
 # ---------------------------------------------------------------------------
 
 
 def test_poll_known_includes_future_and_aired_single_call() -> None:
     """LOAD-BEARING (episode-states D1 + ACC-04): poll_known keeps futures, ONE call/series.
 
-    Past + today are kept (as poll_aired keeps them) AND the future is kept
+    Past + today are kept (as poll_known keeps them) AND the future is kept
     too — the cache must know announced episodes. TBA / malformed (no parseable
     date) stay out: without a date there is nothing to announce. The whole
     series is polled with exactly ONE get_tv + ONE per-season episode call, so
@@ -892,29 +846,6 @@ def test_poll_known_includes_future_and_aired_single_call() -> None:
 
     assert tv_provider.get_tv.call_count == 1, "one catalog call per series"
     assert provider_seq.get_episodes.call_count == 1, "one per-season episode call — no re-poll"
-
-
-def test_poll_aired_still_excludes_futures() -> None:
-    """poll_aired stays aired-only — derived from poll_known, futures dropped."""
-    from datetime import date
-
-    from personalscraper.acquire.airing import poll_aired
-
-    TODAY = date(2024, 6, 15)
-    provider_seq = MagicMock()
-    provider_seq.get_episodes.return_value = [
-        _make_episode(1, 1, "2023-01-10", "Past"),
-        _make_episode(2, 1, "2025-12-31", "Future"),
-    ]
-    tv_provider = MagicMock()
-    details = MagicMock()
-    details.seasons = [_make_season(1)]
-    tv_provider.get_tv.return_value = details
-    registry = _make_registry(tv_provider, provider_seq)
-
-    aired = poll_aired([_make_series(81189)], registry, today=TODAY)
-
-    assert {(e.season, e.episode) for e in aired} == {(1, 1)}, "poll_aired must drop the future"
 
 
 # ---------------------------------------------------------------------------

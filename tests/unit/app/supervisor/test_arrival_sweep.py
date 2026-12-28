@@ -242,8 +242,8 @@ class TestTheWatcherTick:
         assert world.arrivals.ticks == [(_CLIENT, 1000.0)]
         assert world.watcher.polls == 1
 
-    def test_the_cross_seed_and_the_pending_publish_keep_running(self, store: AppStore, test_config: Config) -> None:
-        """Tunnels on, a completed hash is still cross-seeded and each cycle still publishes, no debounce armed."""
+    def test_the_cross_seed_keeps_running(self, store: AppStore, test_config: Config) -> None:
+        """Tunnels on, a completed hash is still cross-seeded, once."""
         world = _World(store, _config(test_config))
         world.watcher.inputs = [_input(completed=frozenset({"h1"}), downloading=2), _input(downloading=1)]
 
@@ -251,7 +251,6 @@ class TestTheWatcherTick:
         world.supervisor.tick_watcher()
 
         assert world.watcher.cross_seeded == [["h1"]]
-        assert world.watcher.pending == [(None, 2, 1000.0), (None, 1, 1000.0)]
 
     def test_the_batch_trigger_asks_no_run(self, store: AppStore, test_config: Config) -> None:
         """Tunnels on, a cycle the batch would fire on (completion, safety net) asks no pipeline run."""
@@ -316,9 +315,7 @@ class TestTheWatcherTick:
         assert world.watcher.polls == 1
         assert world.arrivals.ticks == []
 
-    def test_tunnels_off_with_the_watch_wired_the_batch_still_fires_and_publishes(
-        self, store: AppStore, test_config: Config
-    ) -> None:
+    def test_tunnels_off_with_the_watch_wired_the_batch_still_fires(self, store: AppStore, test_config: Config) -> None:
         """Wired as in production (an arrival watch given), tunnels off: the completion run and the debounce stay."""
         config = _config(test_config, tunnels=False)
         world = _World(store, config)
@@ -330,10 +327,11 @@ class TestTheWatcherTick:
             _input(completed=arrived, now=5000.0),
         ]
 
-        for _ in range(3):
+        for _ in range(2):
             world.supervisor.tick_watcher()
+        assert store.runs.queued() == ()  # the debounce holds it
+        world.supervisor.tick_watcher()
 
-        assert world.watcher.pending[1][0] == 1000.0 + config.watch.debounce_s
         (asked,) = store.runs.queued()
         assert asked.trigger is RunTrigger.COMPLETION
         assert world.arrivals.ticks == []

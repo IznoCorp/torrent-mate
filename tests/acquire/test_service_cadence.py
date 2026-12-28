@@ -24,7 +24,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire.cadence import Cadence, CadenceTier
-from personalscraper.acquire.desired import cadence_to_json
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
 from personalscraper.acquire.events import WantedAbandoned
 from personalscraper.acquire.orchestrator import SearchVerdict
@@ -32,6 +31,7 @@ from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import cadence_json
 
 NOW = 2_000_000
 ENQUEUED_RECENT = NOW - 3600  # 1h ago → Hot tier
@@ -240,7 +240,7 @@ def test_per_series_cadence_override_paces_a_past_cutoff_item() -> None:
         media_ref=MediaRef(tvdb_id=99),
         title="Override Series",
         added_at=NOW,
-        cadence_json=cadence_to_json(per_series),
+        cadence_json=cadence_json(per_series),
         id=1,
     )
     item = _pending_item(enqueued_at=NOW - 3 * 3600, last_search_at=NOW - 900)

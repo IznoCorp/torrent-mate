@@ -206,4 +206,4 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | Maquette (prototype reference) | `webui/README.md` |
 | Frontend target and lots | `docs/reference/frontend-architecture.md` |
 | Frame model | `docs/reference/frame-model.md` |
-| Backend demands (computed register, stream, architecture) and the backend brief | `docs/reference/frontend-backend-demands-v1.md`, `docs/reference/frontend-backend-demands-stream.md`, `docs/reference/backend-demands-architecture.md`, `docs/reference/backend-brief.md` |
+| Backend demands (computed register, stream, architecture) | `docs/reference/frontend-backend-demands-v1.md`, `docs/reference/frontend-backend-demands-stream.md`, `docs/reference/backend-demands-architecture.md` |

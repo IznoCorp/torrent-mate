@@ -21,6 +21,7 @@ from personalscraper.app.supervisor.watching import _poll
 from personalscraper.conf.models.api_config import TorrentClientEntry, TorrentConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import Event, EventBus
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.torrent_scope import SCOPED_TORRENT_CONFIG, UNSCOPED_TORRENT_CONFIG, torrent
 from tests.unit.app.supervisor.fakes import FakeWatcherHalf, FakeWorkerLauncher
 from tests.unit.app.supervisor.test_supervisor import _ADMIN, _HOST, _Clock, _input
@@ -304,7 +305,7 @@ def watching(test_config: Config) -> Config:
 
 def test_the_event_round_trips_through_the_stream_envelope() -> None:
     """The Redis stream carries it: the nested entries decode back to ``DownloadRate`` values."""
-    from personalscraper.core.event_bus import event_from_envelope, event_to_envelope  # noqa: PLC0415
+    from personalscraper.core.event_bus import event_to_envelope  # noqa: PLC0415
 
     event = DownloadRates(entries=(DownloadRate(info_hash="a", download_rate=5, upload_rate=9),))
 

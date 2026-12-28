@@ -9,7 +9,6 @@ import pytest
 from pydantic import ValidationError
 
 from personalscraper.conf.models._ranking import RankingConfig
-from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.conf.models.preferences import EncodingRule, RuleCriteria, VideoPrefs
 from personalscraper.conf.models.web import WebConfig
 
@@ -34,9 +33,6 @@ def _rule(size: float) -> EncodingRule:
         pytest.param(lambda: VideoPrefs(max_size_episode_gb=-0.5), id="episode"),
         pytest.param(lambda: _rule(-1), id="override"),
         pytest.param(lambda: WebConfig(stream_maxlen=-1), id="stream"),
-        pytest.param(lambda: TrackerConfig(max_total_results=-1), id="results"),
-        pytest.param(lambda: TrackerConfig(max_per_tracker=-1), id="results per tracker"),
-        pytest.param(lambda: TrackerConfig(timeout_per_tracker=0), id="timeout"),
         pytest.param(lambda: RankingConfig(min_seeders=-1), id="seeders"),
     ],
 )

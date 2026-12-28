@@ -111,7 +111,6 @@ class FakeWatcherHalf:
         inputs: The inputs the next polls return, in order; an empty list polls ``None``.
         polls: How many times it was polled.
         cross_seeded: The hash lists handed to ``cross_seed``.
-        pending: The ``(fires_at, active_downloads, now)`` published.
         successes: The epochs recorded as a successful run.
         restored_at: What ``restore`` writes into the state's ``last_successful_run_at``.
     """
@@ -125,7 +124,6 @@ class FakeWatcherHalf:
         self.inputs: list[WatcherInput] = []
         self.polls = 0
         self.cross_seeded: list[list[str]] = []
-        self.pending: list[tuple[float | None, int, float]] = []
         self.successes: list[float] = []
         self.restored_at = restored_at
 
@@ -158,16 +156,6 @@ class FakeWatcherHalf:
         """
         self.cross_seeded.append(list(out.cross_seed_hashes))
         return dataclasses.replace(state)
-
-    def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
-        """Record the pending run published.
-
-        Args:
-            fires_at: When the debounced run fires.
-            active_downloads: How many downloads still run.
-            now: The cycle's epoch.
-        """
-        self.pending.append((fires_at, active_downloads, now))
 
     def record_success(self, now: float) -> None:
         """Record a successful run.

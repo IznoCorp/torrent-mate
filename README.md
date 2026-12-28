@@ -1,7 +1,6 @@
 # TorrentMate
 
 ![CI](https://github.com/IznoCorp/torrent-mate/actions/workflows/ci.yml/badge.svg)
-[![codecov](https://codecov.io/gh/IznoCorp/torrent-mate/badge.svg)](https://codecov.io/gh/IznoCorp/torrent-mate)
 
 A media triage pipeline and its acquisition loop. Completed torrents are ingested, sorted, cleaned, scraped for metadata
 (TMDB and TVDB), verified and filed on the right storage disk, ready for Plex and Kodi. A supervisor runs the pipeline when

@@ -122,9 +122,6 @@ class Settings(BaseSettings):
     thresholds, and scraper tunables live in config.json5.
 
     Attributes:
-        qbit_host: qBittorrent Web API hostname.
-        qbit_port: qBittorrent Web API port.
-        qbit_username: qBittorrent login username.
         qbit_password: qBittorrent login password.
         tmdb_api_key: The Movie Database API key (Bearer token).
         tvdb_api_key: TheTVDB API key (Negotiated Contract).
@@ -143,9 +140,6 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=_ENV_FILES, extra="ignore")
 
     # qBittorrent
-    qbit_host: str = "localhost"
-    qbit_port: int = 8081
-    qbit_username: str = ""
     qbit_password: str = ""
 
     # TMDB

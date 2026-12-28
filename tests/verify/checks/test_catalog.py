@@ -1,28 +1,17 @@
-"""Tests for the Web-UI enumeration API: catalog.list_checks() and run_check().
+"""Tests for the Web-UI enumeration API: catalog.list_checks().
 
 Asserts against the REAL singleton registry (importing
 ``personalscraper.verify.checks`` triggers plugin registration). These tests
-lock the public CheckSpec flags (fixable / indexable) and the run_check
-dispatch contract (happy path returns ``list[CheckResult]``; unknown name
-raises ``KeyError``).
+lock the public CheckSpec flags (fixable / indexable).
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from unittest.mock import MagicMock
-
-import pytest
-
 import personalscraper.verify.checks  # noqa: F401 — trigger plugin registration
-from personalscraper.naming_patterns import PATTERNS
 from personalscraper.verify.checks.base import (
-    CheckContext,
-    CheckResult,
     CheckStage,
 )
-from personalscraper.verify.checks.catalog import list_checks, run_check
-from tests.verify.golden import _corpus
+from personalscraper.verify.checks.catalog import list_checks
 
 # DISPATCH-stage checks that MUST be in the registry roster (a representative
 # subset of the verify pipeline — not the exhaustive list).
@@ -81,45 +70,3 @@ def test_streamdetails_and_category_specs_not_fixable() -> None:
     """Streamdetails and category (DISPATCH) are not fixable."""
     assert _spec_by(CheckStage.DISPATCH, "streamdetails").fixable is False
     assert _spec_by(CheckStage.DISPATCH, "category").fixable is False
-
-
-# ── run_check() dispatch contract ──
-
-
-def _movie_ctx(media_dir: Path) -> CheckContext:
-    """Build a DISPATCH CheckContext for a movie dir (Config is a stub).
-
-    Args:
-        media_dir: Path to the movie directory.
-
-    Returns:
-        A CheckContext wired with the real NamingPatterns singleton.
-    """
-    return CheckContext(
-        media_dir=media_dir,
-        media_type="movie",
-        stage=CheckStage.DISPATCH,
-        config=MagicMock(),
-        patterns=PATTERNS,
-    )
-
-
-def test_run_check_happy_path_returns_check_results(tmp_path: Path) -> None:
-    """run_check(DISPATCH, nfo_present, ctx) returns a list[CheckResult]."""
-    items = _corpus.build_item_corpus(tmp_path / "corpus")
-    ctx = _movie_ctx(items["movie_valid"])
-
-    results = run_check(CheckStage.DISPATCH, "nfo_present", ctx)
-
-    assert isinstance(results, list)
-    assert results  # nfo_present always emits one result for a movie
-    assert all(isinstance(r, CheckResult) for r in results)
-
-
-def test_run_check_unknown_name_raises_keyerror(tmp_path: Path) -> None:
-    """run_check with an unregistered name raises KeyError."""
-    items = _corpus.build_item_corpus(tmp_path / "corpus")
-    ctx = _movie_ctx(items["movie_valid"])
-
-    with pytest.raises(KeyError):
-        run_check(CheckStage.DISPATCH, "does_not_exist", ctx)

@@ -221,8 +221,6 @@ class TestLibraryIndexQuickMode:
         assert request.drop_indexes == cfg.indexer.scan.drop_indexes_during_full_scan
         assert request.budget_seconds == cfg.indexer.scan.budget_seconds
         assert request.read_rate_mb_per_sec == cfg.indexer.scan.read_rate_mb_per_sec
-        assert request.staging_dir == str(cfg.paths.staging_dir)
-        assert request.spotlight_enabled == cfg.indexer.spotlight.use_when_available
         summary = json.loads(result.stdout.strip())
         assert summary["mode"] == "quick"
         assert summary["files_walked"] == 10

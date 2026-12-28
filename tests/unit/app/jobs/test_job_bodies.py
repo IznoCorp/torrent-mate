@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
@@ -23,14 +24,17 @@ from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.preprod_purge import PurgeDecision, PurgeVerdict
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.suggestions_refresh import SuggestionsRefreshReport
+from personalscraper.app.accounts.model import Account
 from personalscraper.app.jobs import backfill_ids, catalogue, health_check, index, seed_purge, seed_sweep, suggestions
 from personalscraper.app.notifications.wiring import AttachedRelay
+from personalscraper.app.store.store import build_app_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import Event, EventBus, current_correlation_id
 from personalscraper.indexer.events import DiskFullWarning
 from personalscraper.indexer.scanner._modes.backfill_ids import BackfillStats
+from personalscraper.push.store import STALE_AFTER_SECONDS
 
 _JOBS_DIR = Path(health_check.__file__).parent
 
@@ -283,6 +287,44 @@ def test_health_check_healthy_gives_0(test_config: Config, tmp_path: Path) -> No
     assert (result.code, result.counts) == (0, {"anomalies": 0})
     assert row.counts == [{"anomalies": 0}]
     assert reports == [[]]
+
+
+@pytest.mark.usefixtures("library_disks_mounted")
+def test_health_check_revokes_the_devices_unseen_for_270_days(test_config: Config, tmp_path: Path) -> None:
+    """The scheduled job retires the expired token, keeps the live one, and calls neither an anomaly."""
+    now = time.time()
+    store = build_app_store(test_config)
+    try:
+        store.accounts.insert_account(
+            Account(
+                id="alice",
+                name="alice",
+                email="alice@example.org",
+                avatar="",
+                role_id="local-guest",
+                password_hash=None,
+                created_at=0.0,
+                updated_at=0.0,
+            )
+        )
+        for token, seen in (("expired", now - STALE_AFTER_SECONDS - 60), ("fresh", now - STALE_AFTER_SECONDS + 3600)):
+            store.push.upsert(account_id="alice", token=token, platform="android", user_agent=None, now=seen)
+    finally:
+        store.close()
+
+    supervisor = {"name": "torrentmate-supervisor", "pid": 1, "pm2_env": {"status": "online"}}
+    with (
+        patch("subprocess.run", return_value=MagicMock(stdout=json.dumps([supervisor]))),
+        patch.object(health_check, "LOGS_DIR", tmp_path),
+    ):
+        result = health_check.run(test_config, None, event_bus=EventBus(), row=None, no_alert=True)
+
+    assert (result.code, result.counts) == (0, {"anomalies": 0})
+    store = build_app_store(test_config)
+    try:
+        assert [device.token for device in store.push.live_for("alice")] == ["fresh"]
+    finally:
+        store.close()
 
 
 @pytest.mark.usefixtures("library_disks_mounted")

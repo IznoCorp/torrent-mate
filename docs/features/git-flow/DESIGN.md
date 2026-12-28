@@ -11,7 +11,7 @@ The lot follows PRs #672/#673 and comes before the « À traiter » lot ships.
 ## 0. The ruling
 
 Source: the operator's decision round of 2026-10-01, backend question 8 and its two precisions
-(`docs/reference/backend-brief.md` § 5 Q1 and § 4 « Decided »; `docs/reference/operator-method.md` § 3
+(`docs/reference/rulings/backend-2026-10-02.md` Q1; `docs/reference/operator-method.md` § 3
 « Environnements et back-end », the lines dated 10-01). Not reopenable. Quoted:
 
 - « `feature → develop → main`. `develop` is deployed automatically on tm-design (tm-design = `develop` plus the lot
@@ -273,7 +273,7 @@ poller.
 
 ### 3.8 What the flow needs from `/api/v1` (the BACKEND mission's, not this lot's)
 
-The versioning lands in K0 (`backend-brief.md` § 6). The flow needs three things from it, recorded here so K0 owes
+The versioning lands in K0. The flow needs three things from it, recorded here so K0 owes
 them:
 
 - The deploy scripts' post-checks read `/api/health` and `/api/version`, today v0. When v1 serves them, the scripts

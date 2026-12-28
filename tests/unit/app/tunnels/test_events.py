@@ -61,7 +61,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.web import WebConfig
 from personalscraper.config import Settings
 from personalscraper.core._contracts import CircuitOpenError
-from personalscraper.core.event_bus import Event, EventBus, event_from_envelope
+from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.pipeline import Pipeline
 from personalscraper.pipeline_events import StepErrored
@@ -72,6 +72,7 @@ from personalscraper.verify.verifier import Verifier
 from tests.acquire.test_orchestrator import _make_orchestrator, _make_wanted
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 from tests.fixtures.event_bus import CollectingSubscriber
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.pipeline.test_pipeline_lifecycle_events import _run_pipeline, _step_registry, _stub_app
 
 _SYSTEM = Actor.system(

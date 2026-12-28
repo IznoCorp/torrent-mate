@@ -900,18 +900,6 @@ jobs:
           coverage combine coverage-*/coverage.dat
           THRESHOLD=$(python3 scripts/get_coverage_threshold.py)
           coverage report --fail-under="${THRESHOLD}"
-          coverage xml -o coverage.xml
-      - uses: codecov/codecov-action@v7
-        if: needs.changes.outputs.relied == '' && needs.test.result == 'success' && needs.test.outputs.mode == 'whole'
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.xml
-          # A run without the token (Dependabot's secret store is separate, and
-          # forks get none) is refused by Codecov on a protected branch; that
-          # refusal must not fail the job. Codecov's `fail_ci_if_error` input
-          # ("fail the CI build if Codecov runs into an error during upload")
-          # is therefore true only when the token is present.
-          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
       - name: Verify fail_under is monotonic against base ref
         if: needs.changes.outputs.relied == '' && needs.changes.outputs.python == 'true' && needs.test.result == 'success' && github.event_name == 'pull_request'
         env:

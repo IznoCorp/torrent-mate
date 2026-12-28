@@ -26,6 +26,7 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import remove_follow_row
 
 #: The items' enqueue clock and the pinned service clock one hour later: every fresh row is in
 #: the Hot tier, due, and far from the cutoff.
@@ -398,7 +399,7 @@ def test_the_passes_pick_no_row_of_a_removed_follow(store: ConcreteAcquireStore)
     fid = _follow(store, 11)
     pending = _row(store, fid, 11, 1)
     available = _row(store, fid, 11, 2, status="available")
-    assert store.follow.mark_removed(fid, now=_PINNED_NOW)
+    remove_follow_row(store, fid, now=_PINNED_NOW)
     orch = _orchestrator()
 
     searched = _service(store, orch).run_search()
@@ -416,7 +417,7 @@ def test_the_pass_logs_a_removed_follows_skip_at_debug_not_info(
     """A removed follow's skipped row is debug noise: no INFO line each pass (a paused follow keeps INFO)."""
     fid = _follow(store, 11)
     _row(store, fid, 11, 1)
-    assert store.follow.mark_removed(fid, now=_PINNED_NOW)
+    remove_follow_row(store, fid, now=_PINNED_NOW)
     orch = _orchestrator()
 
     with caplog.at_level(logging.DEBUG):
