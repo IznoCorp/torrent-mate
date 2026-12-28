@@ -333,8 +333,7 @@ are still open.
 
 - **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
   petite PR de suppression après la bascule ».
-- **The harness deleted** after his test (§ 4), and the dead code (about 1 700 lines with no caller)
-  after the switchover.
+- **The harness deleted** after his test (§ 4).
 - **The offer to enable notifications at the opening of the installed application** (his « LES
   DEUX »: the offer and the line in Profil). The line in Profil is built; the offer is not drawn.
 - **A push when an item enters « À traiter »**: the type is declared and nothing sends it.

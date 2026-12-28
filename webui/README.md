@@ -529,7 +529,7 @@ and provider health with nothing saying why they share a page; each of its **eig
 (`ToHandleList`, `ScrapeActivityPanel`, `LastRunDigest`, `StalledPanel`, `AcquisitionSummaryCard`,
 `SchedulersPanel`, `CompactHealth`, `PipelineControls`) has a home under the rule. The full
 placement of what remains, and the `/control` and `/pipeline` pages still owed, are L24's
-(`docs/features/maquette-l24/DESIGN.md`).
+(`docs/features/maquette-l24/DESIGN.md@b657c5957`).
 
 **A state wears a BADGE, and it has four tones.** `success` — it works. `alert` — it does not, and
 something must be done now. `warning` — important but not critical, a disk nearly full. `info` — a

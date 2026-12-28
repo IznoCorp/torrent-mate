@@ -144,7 +144,7 @@ operator ruled on 2026-09-27; the roles it names are seed VALUES, not a fixed se
 ## 5. Cross-seed is seen and decided — §19 (L17's demands)
 
 **AMENDED 2026-09-27** on the operator's rulings of round 8, 9 and 10 (`docs/reference/operator-method.md`) and the
-auditor's rulings-coherence round (M4, M5, M6) — `docs/features/maquette-l17/DESIGN.md` § 6.2 is the typed form of
+auditor's rulings-coherence round (M4, M5, M6) — `docs/features/maquette-l17/DESIGN.md@b657c5957` § 6.2 is the typed form of
 every row below; this section states the shapes only.
 
 - **Nothing exists to call.** The maquette declares the routes its experience requires — the per-torrent,
@@ -311,7 +311,7 @@ L20-8).
   a single episode's own acquisition card of that season is ABSORBED by the season's card — its
   journey points to the season's — and the engine refuses to grab that episode on its own. The
   season-recovery design's own proposed rows land here as the demand
-  (`docs/features/maquette-season-recovery/DESIGN.md` § 6, cited, not copied):
+  (`docs/features/maquette-season-recovery/DESIGN.md@b657c5957` § 6, cited, not copied):
 
   | Demand | What the engine must do | Why |
   | --- | --- | --- |

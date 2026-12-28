@@ -5,7 +5,7 @@ operator's token. This module speaks to plex.tv on behalf of a person signing in
 strong PIN, builds the page where the person confirms it, checks the PIN once, reads the
 identity behind the token the PIN yields, and tells whether that identity OWNS this server, is
 a member of its owner's Plex Home, is a user it is SHARED with, or none of these
-(``docs/features/backend-bricks/plex-sso/DESIGN.md`` § 3; protocol: Plex's article
+(``docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957`` § 3; protocol: Plex's article
 « Authenticating with Plex », and ``docs/reference/plex-account-api.md``).
 
 **Stateless.** Every call takes what it needs; nothing is stored. The user's token is the

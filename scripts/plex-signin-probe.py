@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Probe the plex.tv account sign-in by hand, and record its answers as redacted fixtures.
 
-The Plex SSO brick (``docs/features/backend-bricks/plex-sso/DESIGN.md``) talks to
+The Plex SSO brick (``docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957``) talks to
 plex.tv with a PIN, a user token, the user's identity and the user's resources.
 None of those answers is public in full, and no session holds a Plex account, so
 the OPERATOR runs this probe: it is both his end-to-end check and the capture of
