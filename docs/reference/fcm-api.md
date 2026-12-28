@@ -164,11 +164,11 @@ Source: `https://firebase.google.com/docs/cloud-messaging/js/client`.
 - The SDK registers its own `firebase-messaging-sw.js` by default; the application passes its OWN
   worker registration instead (`serviceWorkerRegistration`) — one worker, no second one.
 - The permission is asked from a direct user gesture only.
-- **The token API, settled against the pinned SDK** (`firebase` 13.4.0, exact pin in
-  `webui/design/package.json`; it carries `@firebase/messaging` 0.13.3, the very package of
-  `firebase` 12.19.0 — the 13.0.0 major's breaking changes are in `@firebase/ai`, and no 13.x release note up to
-  13.4.0 mentions messaging; sources: the firebase-js-sdk releases `firebase@13.0.0` to `firebase@13.4.0`
-  and the package's `index-public.d.ts`). `getToken` and `deleteToken` are both marked deprecated there:
+- **The token API, settled against the pinned SDK** (`firebase` 13.5.1, exact pin in
+  `webui/design/package.json`; it carries `@firebase/messaging` 0.13.4, whose `index-public.d.ts` is
+  the same file as in 0.13.3, the package of `firebase` 12.19.0 and 13.4.0, and whose ES module
+  differs from it by its version string only — the 13.0.0 major's breaking changes are in
+  `@firebase/ai`; sources: the firebase-js-sdk releases and the two installed packages, compared). `getToken` and `deleteToken` are both marked deprecated there:
   `getToken` in favour of `register` + `onRegistered`, which deliver a Firebase Installation id (FID),
   the SDK noting that « the backend send API supports FID as a target »; `deleteToken` in favour of
   `onUnregistered`, which reports the FID no longer active. The HTTP v1 reference documents
