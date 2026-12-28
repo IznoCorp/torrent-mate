@@ -5,7 +5,7 @@ application, or because the code shows it can lose a file, spend the operator's 
 seeding obligation. An entry leaves this file in the pull request that fixes it, with a regression
 test seen red. History: `git log -p -- BUGS.md`.
 
-Brought to `develop` at `d3e4c7465` on 2026-12-28. The list was emptied that morning (torrent-mate#1584); the
+Brought to `develop` at `8552b98ee` on 2026-12-28. The list was emptied that morning (torrent-mate#1584); the
 defects the replays on dev found since are fixed by the pull requests that followed, each with its regression
 test, save the two below. The register of the previous method is `BUGS.md` at `b085e2bb0`.
 

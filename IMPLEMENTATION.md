@@ -5,7 +5,7 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 `git log -- IMPLEMENTATION.md` (the page of the previous method, with its lots K0–K9 and its dispatch
 rows, is this file at `b085e2bb0`).
 
-Written on 2026-12-25 by the session that took the work over that day, and brought to `d3e4c7465` on
+Written on 2026-12-25 by the session that took the work over that day, and brought to `8552b98ee` on
 2026-12-28. What it says of the code was read in the code or in the pull request that brought it; what it
 says of the application is marked « played » only when a journey was run on the real application since
 2026-12-25.
@@ -15,8 +15,8 @@ says of the application is marked « played » only when a journey was run on th
 | Environment | Branch | Runs | State on 2026-12-28 |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
-| preprod (`tm-staging`) | `staging` at `5d669d350` | v1 | `main` at the same commit; behind `develop` by torrent-mate#1606, torrent-mate#1611, torrent-mate#1612, torrent-mate#1613, torrent-mate#1614 and torrent-mate#1616, which the next delivery carries |
-| dev (`tm-design`) | `develop` at `d3e4c7465` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+| preprod (`tm-staging`) | `staging` at `5d669d350` | v1 | `main` at the same commit; behind `develop` by torrent-mate#1606, torrent-mate#1611, torrent-mate#1612, torrent-mate#1613, torrent-mate#1614, torrent-mate#1616 and torrent-mate#1617, which the next delivery carries |
+| dev (`tm-design`) | `develop` at `8552b98ee` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
@@ -61,7 +61,8 @@ points marked « next delivery ».
 - Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
 - Settle the ids several folders hold.
 - In Maintenance, answer « Épisodes hors catalogue »: say a file is right, or rename it as another episode
-  of its show, every new name shown first, with an undo for thirty days (the renaming: next delivery). A
+  of its show, every new name shown first, with an undo for thirty days (the renaming: next delivery). A file that holds several
+  episodes keeps them all. A
   video filed under its raw name is listed there (next delivery).
 - Empty the quarantine, each entry with its size, its origin and what keeps it.
 - Read a maintenance run in words, a trial and a check that found something told apart from a failure.
@@ -158,10 +159,9 @@ built ahead of it.
 
 1. A corrected medium has one identity everywhere, its sheet, images, folder, index and Plex:
    torrent-mate#1615, open.
-2. The limits left on a journey (a step cut short finds its folder again, a wrong year is corrected from
-   the card, a queued quarantine deletion is said: torrent-mate#1618, open, which merges after
-   torrent-mate#1615 and torrent-mate#1617), and the span of a corrected episode file (torrent-mate#1617,
-   open).
+2. The limits left on a journey: a step cut short finds its folder again, a wrong year is corrected from
+   the card, a queued quarantine deletion is said (torrent-mate#1618, open, which merges after
+   torrent-mate#1615).
 3. The correction of an episode file that belongs to another show.
 4. The profile page of a season asked once, of a show nobody follows.
 5. The Système index page.
