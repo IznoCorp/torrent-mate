@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Final
 
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel, TunnelState
@@ -35,7 +35,9 @@ __all__ = [
     "DETAIL_ERROR_PARAMS",
     "DETAIL_STEP_REASON",
     "PARAM_STEP_REASON",
+    "is_folder_lost",
     "RungBlocked",
+    "RungFolderLost",
     "RungOwned",
     "RungRefused",
     "RungVanished",
@@ -95,6 +97,41 @@ class RungRefused(Exception):
         self.code = code
         self.params = dict(params or {})
         self.step_reason = step_reason
+
+
+class RungFolderLost(RungRefused):
+    """A rung's medium is no longer at its name since a step was cut short, and nothing proves where it is.
+
+    It is not said gone: the step may have renamed it. The tunnel keeps what would prove it, and a relaunch looks again.
+    """
+
+    def __init__(self, folder: Path) -> None:
+        """Hold the folder looked for.
+
+        Args:
+            folder: The folder, by the last name known.
+        """
+        super().__init__(
+            f"a step was cut short and the medium's folder is no longer at its name: {folder}",
+            code=RunErrorCode.FOLDER_LOST,
+            params={"folder": folder.name},
+            step_reason=StepReason(StepReasonCode.FOLDER_LOST, {"name": folder.name}),
+        )
+
+
+def is_folder_lost(tunnel: Tunnel) -> bool:
+    """Whether a tunnel stands blocked because nothing proves where its folder is (:class:`RungFolderLost`).
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it does.
+    """
+    if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
+        return False
+    reason = step_reason_kept(tunnel.block_details)
+    return reason is not None and reason.code is StepReasonCode.FOLDER_LOST
 
 
 class RungBlocked(RungRefused):

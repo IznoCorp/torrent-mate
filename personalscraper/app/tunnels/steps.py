@@ -675,6 +675,7 @@ def _end(
     else:
         reason, winner = ended.reason, None
         log.info("tunnel.vanished", tunnel_id=tunnel.id, rung=rung, reason=reason)
+    tunnel.folder_mark = None
     tunnel.close(reason, winner, ctx.now())
     ctx.tunnels.save(tunnel)
     ctx.event_bus.emit(TunnelClosed(**identity_of(tunnel), reason=reason))
@@ -884,6 +885,54 @@ def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
         log.error("tunnel.left_beside_not_ended", tunnel_id=tunnel.id, exc_info=True)
 
 
+def _settle_mark(tunnel: Tunnel) -> None:
+    """Forget what would prove the tunnel's folder, once it is seen where the tunnel says it is.
+
+    NOTHING ELSE CLEARS IT: a folder not found, or on a volume that is not mounted, is not known to be anywhere.
+
+    Args:
+        tunnel: The tunnel, its step over.
+    """
+    if tunnel.folder_mark is None or tunnel.staging_path is None:
+        return
+    if not tunnel.carries_staged_folder or Path(tunnel.staging_path).exists():
+        tunnel.folder_mark = None
+
+
+def _block(tunnel: Tunnel, reason: BlockReason, details: BlockDetails, ctx: TunnelRunContext) -> TunnelRunOutcome:
+    """Block the tunnel on the rung its kernel did not pass, saved then announced.
+
+    Args:
+        tunnel: The tunnel, inside its rung.
+        reason: Why.
+        details: What the block names beside its reason.
+        ctx: The run's context.
+
+    Returns:
+        ``blocked``.
+    """
+    _settle_mark(tunnel)
+    tunnel.block(reason, details, ctx.now())
+    ctx.tunnels.save(tunnel)
+    _announce_block(tunnel, ctx)
+    return TunnelRunOutcome.BLOCKED
+
+
+def _found_elsewhere(tunnel: Tunnel, medium: Path | None) -> Path | None:
+    """Where a kernel that says it moved nothing found the medium, when a step cut short had renamed it.
+
+    Args:
+        tunnel: The tunnel, inside its rung.
+        medium: Where the climb had it, if anywhere.
+
+    Returns:
+        Its staged folder; ``None`` for a medium not in the staging, before it or once filed.
+    """
+    if medium is None or tunnel.staging_path is None or not tunnel.carries_staged_folder:
+        return None
+    return Path(tunnel.staging_path)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -934,20 +983,16 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             return _refused(tunnel, rung, exc.folder, ctx)
         except RungBlocked as blocked:  # an external cause: the lift watch resumes it once it lifts
             log.info("tunnel.blocked", tunnel_id=tunnel.id, rung=rung, reason=blocked.reason)
-            tunnel.block(blocked.reason, blocked.details, ctx.now())
-            ctx.tunnels.save(tunnel)
-            _announce_block(tunnel, ctx)
-            return TunnelRunOutcome.BLOCKED
+            return _block(tunnel, blocked.reason, blocked.details, ctx)
         except Exception as exc:  # a step's failure blocks its tunnel, never the worker
             log.warning("tunnel.step_error", tunnel_id=tunnel.id, rung=rung, exc_info=True)
-            tunnel.block(BlockReason.STEP_ERROR, _step_error_details(exc), ctx.now())
-            ctx.tunnels.save(tunnel)
-            _announce_block(tunnel, ctx)
-            return TunnelRunOutcome.BLOCKED
+            return _block(tunnel, BlockReason.STEP_ERROR, _step_error_details(exc), ctx)
+        moved = moved or _found_elsewhere(tunnel, medium)
         if moved is not None:
             _take_along(rung, medium, moved, ctx)
             medium = moved
             tunnel.staging_path = str(moved)
+        _settle_mark(tunnel)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
         _end_left_beside(tunnel, rung, ctx)

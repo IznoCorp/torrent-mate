@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { Action, PanelCache } from "../../ui/panel/contract";
+import type { FollowFacts } from "./follow-facts";
 
 const world = vi.hoisted(() => ({
   verbs: new Map<string, (subject: string, element?: HTMLElement) => Promise<void> | void>(),
@@ -48,6 +49,7 @@ vi.mock("./journey-reblock", () => ({ watchForReblock: () => undefined }));
 
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
+const { secondaryActions } = await import("./follow-actions");
 const { installJourneyVerbs } = await import("./journey-verbs");
 const { filmYearOf, lastFilmYear } = await import("../../lib/film-year");
 
@@ -108,6 +110,32 @@ describe("the journey of a film no source dates", () => {
     const card = { failedReason: { ...UNDATED, params: { name: TITLE, checks: ["video_present"] } } };
     expect(blocksOver(card).some((block) => block.type === "filmYear")).toBe(false);
     expect(verbsOver(card)).toContain("journey-requeue");
+  });
+
+  it("offers to correct the year typed before, beside the relaunch, while the film is here and nobody is on it", () => {
+    const card = { failedStep: "dispatch", failedReason: undefined, typedYear: 2091 };
+    expect(blocksOver(card)).toContainEqual({ type: "filmYear", journeyId: "journey-41", typed: 2091 });
+    expect(verbsOver(card)).toEqual(expect.arrayContaining(["journey-requeue", "journey-year"]));
+    // Once a worker is on it the server serves no such year, and nothing offers to change it.
+    expect(verbsOver({ ...card, typedYear: undefined })).not.toContain("journey-year");
+  });
+
+  it("names the door of the card's own panel by the year it corrects, sheet or not, for whoever may", () => {
+    const facts = { follow: { title: TITLE }, tunnelError: true, journeyId: "journey-41", journey: "acquisition-41", typedYear: true };
+    const door = (more: object) => secondaryActions({ ...facts, ...more } as unknown as FollowFacts)
+      .find((one) => one?.target?.journey === "acquisition-41")?.text;
+    expect(door({})).toBe(i18next.t("panels.journey.yearCorrect"));
+    expect(door({ typedYear: false })).toBeUndefined();
+    world.rights = false;
+    expect(door({ hasSheet: true })).toBe(i18next.t("panels.follow.seeJourney"));
+  });
+
+  it("offers a journey whose folder is not found its own way out, which needs no folder", () => {
+    const lost = { failedReason: { code: "step.folder_lost", params: { name: TITLE } }, mediaId: null };
+    expect(verbsOver(lost)).toContain("lost-abandon");
+    expect(verbsOver({ ...lost, failedReason: { code: "step.verify.blocked", params: {} } })).not.toContain("lost-abandon");
+    const facts = { follow: { title: TITLE }, tunnelError: true, errorMedium: null, closure: null, journeyId: "journey-41", folderLost: true };
+    expect(secondaryActions(facts as unknown as FollowFacts).some((one) => one?.target?.["lost-abandon"] === TITLE)).toBe(true);
   });
 
   it("draws no field for an account that may not send it", () => {

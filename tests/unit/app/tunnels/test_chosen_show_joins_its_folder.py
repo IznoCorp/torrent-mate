@@ -283,6 +283,41 @@ def test_a_join_the_disk_refuses_fails_the_step_and_is_done_again(
     assert (show / "Saison 01" / "S01E02 - Two.mkv").is_file()
 
 
+def test_a_join_killed_before_its_records_followed_is_found_again(
+    config: Config,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    scrape: Callable[[str], TunnelRunOutcome],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process dies once the folder is in the other: the journey finds it there, and goes on."""
+    show = _staged(config)
+    folder = _incoming(config, store)
+    _recorded(acquire, folder)
+    real = Path.rename
+
+    def killed(self: Path, target: Path) -> Path:
+        """Die just after the folder's own rename."""
+        moved = real(self, target)
+        if self == folder:
+            raise KeyboardInterrupt
+        return moved
+
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "rename", killed)
+        with pytest.raises(KeyboardInterrupt):
+            scrape("a")
+    assert _read(store, "a").staging_path == str(folder) and not folder.exists()
+
+    # Found in a folder whose lock it does not hold yet: the next execution takes it first.
+    assert scrape("a") is TunnelRunOutcome.LOCKED
+    assert scrape("a") is TunnelRunOutcome.DONE
+
+    row = acquire.provenance.by_hash(_HASH)
+    assert (_read(store, "a").staging_path, row and row.current_path) == (str(show), str(show))
+    assert (show / "Saison 01" / "S01E02 - Two.mkv").is_file()
+
+
 def test_a_folder_held_under_another_spelling_is_held(
     config: Config, store: AppStore, scrape: Callable[[str], TunnelRunOutcome]
 ) -> None:

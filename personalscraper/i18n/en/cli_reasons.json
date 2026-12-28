@@ -3,6 +3,7 @@
     "more_one": "and {{count}} more reason",
     "more_other": "and {{count}} more reasons",
     "crashed": "The step crashed ({{errorClass}})",
+    "folder_lost": "“{{name}}” is no longer in the staging area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the staging area, then give it this name back and relaunch, or abandon this journey.",
     "skipped": "Step skipped: nothing to work on",
     "ingest": {
       "copied": "{{name}}: copied",
@@ -188,6 +189,9 @@
   },
   "short": {
     "step": {
+      "folder_lost": {
+        "unknown": "folder not found since a step was cut short"
+      },
       "verify": {
         "blocked": {
           "undated": "the film's year is unknown",

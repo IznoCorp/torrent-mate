@@ -36,6 +36,7 @@ const ACTS: Readonly<Record<string, Asked>> = {
   "plex-confirm": PIPELINE,
   "plex-correct": PIPELINE,
   "plex-abandon": PIPELINE,
+  "lost-abandon": PIPELINE,
   resolution: PIPELINE,
   "decision-correct": PIPELINE,
   "journey-abandon": PIPELINE,
