@@ -42,6 +42,11 @@ export const libraryLiveRules: readonly LiveRule[] = [
       + "owned, with no scan to say so",
   },
   {
+    types: ["LibraryEpisodesCorrected"],
+    keys: [INCOMPLETE_KEY],
+    because: "a file renamed as another episode fills a hole of a season, or opens one",
+  },
+  {
     types: ["FilmAcquired"],
     keys: [INCOMPLETE_KEY, MEMBERSHIP_KEY],
     because:

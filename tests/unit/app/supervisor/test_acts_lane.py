@@ -39,6 +39,7 @@ from personalscraper.app.supervisor.worker import FAILED_EXIT
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.db import indexer_lock
 from personalscraper.lock import is_library_folder_held, library_folder_lock
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
 
@@ -222,6 +223,27 @@ class TestAdmission:
             free = lanes.service.ask_act(
                 _ADMIN, HandAct(ActVerb.DELETE_LIBRARY, "8", "Ronin", {}, ("/disk/films/Ronin (1998)",))
             ).uid
+            lanes.tick()
+            assert (lanes.request(held).state, lanes.request(held).wait_reason) == (
+                RequestState.QUEUED,
+                WaitReason.ITEMS_HELD,
+            )
+            assert lanes.request(free).state is RequestState.RUNNING
+        lanes.ends(free, 0)
+        lanes.tick()
+        assert lanes.request(held).state is RequestState.RUNNING
+
+    @pytest.mark.parametrize("verb", [ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION, ActVerb.CLOSE_CORRECTION])
+    def test_a_correction_waits_for_a_scan_and_a_deletion_does_not(self, lanes: _Lanes, verb: ActVerb) -> None:
+        """A scan writes the index: a correction, its undo and its closing wait for its end."""
+        index_db = lanes.config.indexer.db_path
+        assert index_db is not None
+        index_db.parent.mkdir(parents=True, exist_ok=True)
+        rename = HandAct(verb, "3", "Orbit", {}, ("/disk/series/Orbit (2020)",))
+        with indexer_lock(index_db):
+            held = lanes.service.ask_act(_ADMIN, rename).uid
+            lanes.now += 1
+            free = lanes.act().uid
             lanes.tick()
             assert (lanes.request(held).state, lanes.request(held).wait_reason) == (
                 RequestState.QUEUED,

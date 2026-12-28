@@ -197,11 +197,23 @@ class OffCatalogueAnswered(Event):
     files: int
 
 
+@dataclass(frozen=True, kw_only=True)
+class LibraryEpisodesCorrected(Event):
+    """An episode file was renamed as another episode, put back, stopped on the way, or its correction closed.
+
+    Attributes:
+        files: How many episode files.
+    """
+
+    files: int
+
+
 __all__ = [
     "DiskFullWarning",
     "LibraryScanCompleted",
     "LibraryScanSkipped",
     "LibraryItemsDeleted",
+    "LibraryEpisodesCorrected",
     "OffCatalogueAnswered",
     "ScanSkipReason",
     "BackfillStarted",
