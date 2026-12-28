@@ -3290,19 +3290,16 @@
             "type": "string"
           },
           "failure": {
-            "anyOf": [
-              {
-                "enum": [
-                  "refused",
-                  "unreachable"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "refused",
+              "unreachable",
+              null
             ],
-            "title": "Failure"
+            "title": "Failure",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "id": {
             "title": "Id",

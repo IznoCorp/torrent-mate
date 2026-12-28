@@ -138,10 +138,10 @@ class TestMatching:
     def test_a_title_s_words_are_whole_words_however_written(self) -> None:
         """No accent, no case; « alien » is not « aliens »; the original title counts too."""
         catalogue = PosedCatalogue(
-            film(1, "Alien, le huitième passager"),
+            film(1, "Alien, a voyage in Bogota"),
             film(2, "Aliens"),
-            film(3, "Le Huitième Passager", original="Alien"),
-            film(4, "ÂLIEN"),
+            film(3, "Voyage in Bogota", original="Alien"),
+            film(4, "A\u030aLIEN"),
         )
         found = find_matches(catalogue, "title", "alien", "movie", today=TODAY)
         assert [one.tmdb_id for one in found.matches] == [1, 3, 4]

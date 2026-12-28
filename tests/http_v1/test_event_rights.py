@@ -39,6 +39,7 @@ _FEATURES: Final = Path(__file__).resolve().parents[2] / "webui" / "design" / "s
 #: The address each live key opens with, and the contract operations that read it.
 _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/acquisition/suggestions": ("readSuggestions",),
+    "/api/v1/acquisition/rules": ("readFollowRules",),
     "/api/v1/acquisition/followed": ("readFollows",),
     "/api/v1/acquisition/to-handle": ("readAcquisitionQueue",),
     "/api/v1/acquisition/journeys": ("readJourney",),
@@ -78,7 +79,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
 #: derived from them, so they stand apart from the table of rights.
 _ADDRESSED_OPERATIONS: Final[dict[str, set[str]]] = {
     "AccountRightsChanged": {"readAccount"},
-    "SuggestionsChanged": {"readSuggestions"},
+    "SuggestionsChanged": {"readSuggestions", "readFollowRules"},
 }
 
 

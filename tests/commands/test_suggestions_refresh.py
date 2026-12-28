@@ -1419,7 +1419,7 @@ def _invoke(
 
     @contextmanager
     def fake_boundary(*_a, **_k):
-        yield SimpleNamespace(provider_registry=registry)
+        yield SimpleNamespace(provider_registry=registry, event_bus=EventBus())
 
     @contextmanager
     def fake_run_row(_config, name, *_a, **_k):

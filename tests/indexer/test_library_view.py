@@ -530,7 +530,7 @@ def test_the_held_pairs_count_a_video_under_an_unlisted_extension(tmp_path: Path
 def test_the_typical_sizes_are_the_medians_of_what_is_held(tmp_path: Path) -> None:
     """A film and an episode weigh their release's videos: a sidecar, a deleted file and an outlier move neither."""
     index = FixtureIndex(tmp_path / "library.db")
-    show = index.item("Le Ballon rouge", kind="show", tvdb="73587")
+    show = index.item("Red Balloon", kind="show", tvdb="73587")
     index.episodes(show, 1, [1, 2, 3])
     path_id = index.conn.execute("SELECT path_id FROM media_file LIMIT 1").fetchone()[0]
     index.conn.execute("UPDATE media_file SET size_bytes = 0")

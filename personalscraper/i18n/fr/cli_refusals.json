@@ -68,6 +68,10 @@
     "already_asked": "Le remplacement de ce film est déjà demandé : il court jusqu'à ce que la nouvelle version soit rangée.",
     "ownership_unknown": "La médiathèque n'a pas pu dire si elle possède ce film : rien n'a été demandé."
   },
+  "rule": {
+    "not_found": "Cette règle n'existe plus, ou ne propose plus ce titre : rien n'a été changé.",
+    "already_exists": "Vous avez déjà la règle {{label}} sur ce critère : modifiez-la plutôt."
+  },
   "suggestion": {
     "not_found": "Aucune suggestion ne répond à cet identifiant : rien n'a été changé."
   },
