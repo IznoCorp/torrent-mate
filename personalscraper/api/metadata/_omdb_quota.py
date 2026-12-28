@@ -43,17 +43,6 @@ class QuotaStatus:
     remaining_before_margin: int
     exhausted: bool
 
-    def to_json_dict(self) -> dict[str, str | int | bool]:
-        """Project to a JSON-serializable dict consumed by CLI / structlog stats."""
-        return {
-            "date": self.date,
-            "count": self.count,
-            "limit": self.limit,
-            "safety_margin": self.safety_margin,
-            "remaining_before_margin": self.remaining_before_margin,
-            "exhausted": self.exhausted,
-        }
-
 
 class _QuotaState(TypedDict):
     date: str

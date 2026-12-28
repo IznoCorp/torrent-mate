@@ -3,7 +3,7 @@
 
 SPLIT OUT OF `check-no-french.py`, which stood at 985 non-blank lines against
 a 1 000-line hard ceiling: the arms this sub-phase owed it are what would have
-broken the gate. The seam is the same one `nofrench_ratchets.py` was cut on —
+broken the gate. The seam —
 one arm, one file. It asks two questions of the same markup: whether an
 attribute's NAME is a word this codebase speaks, and whether what a NAMING
 attribute SAYS is.
@@ -35,6 +35,7 @@ from nofrench_lexicon import (
     ROOT,
     SHELL,
     examined,
+    ask_together,
     french_only,
     read,
     relative,
@@ -195,6 +196,7 @@ def check_data_attributes(violations: list[str]) -> None:
     # 2, and it was read by no arm: `id="coquille"` — the React mount point —
     # sat there in French while every gate was green.
     sources += [MAQUETTE / "design" / "index.html"]
+    ask_together(sources)
     for path in sorted(sources):
         source = read(path)
         names = re.compile(

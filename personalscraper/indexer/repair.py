@@ -48,7 +48,7 @@ class RepairUntreated(Exception):
     """A repair row of a kind no handler treats: :func:`drain` marks it ``failed``, never ``done``."""
 
 
-#: The reason of a content-drift repair (the scanner's tier-2 escalation and ``verify``).
+#: The reason of a content-drift repair (the incremental scan and ``verify``).
 CONTENT_DRIFT_REASON = "content_drift"
 
 #: The action of a path whose directory is gone (``detect_path_missing``).
@@ -702,9 +702,8 @@ def settle_gone_folders(conn: sqlite3.Connection, disk: DiskRow, *, dry_run: boo
 def repair_content_drift(conn: sqlite3.Connection, file_id: int) -> None:
     """Refresh the content-derived columns of a drifted ``media_file`` row.
 
-    ``reconcile_file`` already rewrites the tier-1 tuple and ``xxh3_partial``
-    at detection time, but the columns *derived from the file content* stay
-    stale: ``oshash`` (tier-3 rename detection + release linking), ``xxh3_full``,
+    A drifted row's columns *derived from the file content* stay
+    stale: ``oshash`` (rename detection + release linking), ``xxh3_full``,
     and the Stage-B enrichment (``media_stream`` rows keyed off ``enriched_at``).
     The enrich pass only recomputes ``oshash`` when it is NULL, so without this
     handler a drifted video file keeps its OLD content identity forever.
@@ -867,8 +866,8 @@ def repair_processor(conn: sqlite3.Connection, row: RepairQueueRow) -> None:
       ``detect_path_missing`` detects a missing directory (BD-D).
     - ``scope='file'`` + ``reason='content_drift'``:
       refresh the content-derived columns (oshash, xxh3_partial, enrichment)
-      of the file identified by ``scope_id``.  Enqueued by the scanner's
-      tier-2 escalation and by ``verify``.
+      of the file identified by ``scope_id``.  Enqueued by the incremental
+      scan and by ``verify``.
 
     Any other kind raises :class:`RepairUntreated`: the drain marks it ``failed``.
     It was marked ``done`` with no work before (X-7), and ``library-repair``

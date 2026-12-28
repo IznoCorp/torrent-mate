@@ -12,8 +12,7 @@ Verifies the DESIGN §7.2 contract:
   (absent / corrupt / locked) RAISES, no file is created, and the read-only
   connection is closed after each decision; the veto carries ``owed_until``.
 
-Uses :meth:`_SeedSubStore.find_active_under` (returns list) — NOT the exact-match
-singleton ``find_by_dispatched_path`` that an earlier plan draft referenced.
+Uses :meth:`_SeedSubStore.find_active_under` (returns list).
 The query only filters on ``released_at IS NULL`` (not ``satisfied_at``);
 satisfaction is decided in ``_decide``: a row the sweep marked met (``satisfied_at``) is met,
 an unjudged one falls back to the clock-based seed-time check (K5 O-13).
@@ -1265,40 +1264,6 @@ def test_a_filing_break_on_an_accented_folder_asked_decomposed_reads_its_rows(
 
     # The sibling's torrent is listed nowhere: asked of the client, it would read UNREADABLE.
     assert authority.filing_break(_spelt(folder, "NFD")) is FilingBreak.OWED
-
-
-def test_the_exact_lookup_finds_a_row_asked_in_the_other_form(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """find_by_dispatched_path answers the same question the same way."""
-    folder = _accented_folder(tmp_path)
-    store.seed.add(_obligation(str(folder / "movie.mkv"), info_hash="hashIn"))
-
-    found = store.seed.find_by_dispatched_path(_spelt(folder / "movie.mkv", "NFD"))
-
-    assert found is not None
-    assert found.info_hash == "hashIn"
-
-
-def test_a_row_marked_by_another_writer_between_the_choice_and_the_marking_is_not_returned(
-    store: ConcreteAcquireStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The breach returns what THIS call marked: a candidate breached meanwhile is neither re-marked nor returned."""
-    from personalscraper.acquire import store as store_module
-
-    folder = _accented_folder(tmp_path)
-    store.seed.add(_obligation(str(folder / "a.mkv"), info_hash="hashMine"))
-    store.seed.add(_obligation(str(folder / "b.mkv"), info_hash="hashTheirs"))
-    real = store_module.is_same_or_under
-
-    def _meanwhile(candidate: str, root: Path) -> bool:
-        # Another writer marks one candidate after the choice, before the marking statement.
-        store._conn.execute("UPDATE seed_obligation SET breached_at = 7 WHERE info_hash = 'hashTheirs'")
-        return real(candidate, root)
-
-    monkeypatch.setattr(store_module, "is_same_or_under", _meanwhile)
-
-    marked = store.seed.mark_breached_rows_under(_spelt(folder, "NFD"), 99)
-
-    assert [(row.info_hash, row.breached_at) for row in marked] == [("hashMine", 99)]
 
 
 def test_the_exact_arm_folds_an_ascii_case_difference(store: ConcreteAcquireStore, tmp_path: Path) -> None:

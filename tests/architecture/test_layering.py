@@ -975,7 +975,7 @@ def test_app_private_engine_import_exemptions() -> None:
     """NEGATIVE control: a TYPE_CHECKING import, an ``app`` private module and a public import are not flagged."""
     source = (
         "from typing import TYPE_CHECKING\n"
-        "from personalscraper.app._runner_engine import reserve_run_row\n"
+        "from personalscraper.app._runner_engine import run_spawn_stream\n"
         "from personalscraper.core.sqlite import apply_pragmas\n"
         "if TYPE_CHECKING:\n"
         "    from personalscraper.api.transport._policy import CircuitPolicy\n"

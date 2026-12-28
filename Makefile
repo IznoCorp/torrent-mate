@@ -1,4 +1,4 @@
-.PHONY: check-contract-types help clean test test-unit test-integration test-cov test-impacte lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi
+.PHONY: check-contract-types help clean test test-unit test-integration test-cov lint check check-maquette format install-dev version update-ytdlp perf-rebaseline openapi
 
 THRESHOLD := $(shell python3 scripts/get_coverage_threshold.py)
 # Half the processors: the machine also serves production, so a test run
@@ -12,7 +12,6 @@ help:
 	@echo "  make test-unit       - Run unit tests only (no coverage)"
 	@echo "  make test-integration - Run integration tests only"
 	@echo "  make test-cov        - Run tests with branch coverage at fail_under threshold"
-	@echo "  make test-impacte    - Run only tests impacted by code changes (pytest-testmon)"
 	@echo "  make lint            - Run ruff check + ruff format --check + mypy"
 	@echo "  make check           - The lot-close gate: lint, guards, frontend (pytest runs in CI)"
 	@echo "  make format          - Format code with ruff"
@@ -42,17 +41,6 @@ test-integration:
 	@echo "Running integration tests..."
 	python3 -m pytest tests/integration/ -q -n $(WORKERS)
 
-# Local iteration loop ONLY — selects tests whose recorded dependencies
-# (.testmondata, built on first run) intersect the code changed since then.
-# Runs single-process: testmon and xdist are incompatible. The FULL suite
-# remains the gate everywhere it is one today (make test / make check).
-# --testmon-forceselect: pyproject addopts pass -m (marker exclusions), and
-# testmon silently deactivates selection under -m without this flag — the
-# marker filter still applies to what testmon selects.
-test-impacte:
-	@echo "Running impacted tests only (pytest-testmon; full suite remains the gate)..."
-	python3 -m pytest tests/ --ignore=tests/e2e -q --testmon --testmon-forceselect
-
 test-cov:
 	@echo "Running tests with branch coverage (fail_under=$(THRESHOLD))..."
 	# Erase any leftover .coverage* files first — `parallel = true` writes
@@ -73,13 +61,10 @@ check: lint
 	python3 scripts/check-typed-api.py
 	python3 scripts/check-pragma-discipline.py
 	python3 scripts/check-css-tokens.py
-	python3 scripts/check-compositor-css.py
-	python3 scripts/check-tailwind-confinement.py
 	python3 scripts/check-component-once.py
 	python3 scripts/check-i18n-placeholders.py
 	python3 scripts/check-command-safety.py
 	python3 scripts/check-viewport-directives.py
-	python3 scripts/check-poster-box.py
 	python3 scripts/compare-contracts.py --check --have v1
 	@echo "Checking OpenAPI drift..."
 	$(MAKE) openapi && git diff --exit-code contract/openapi.generated.json

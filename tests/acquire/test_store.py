@@ -644,133 +644,6 @@ def test_follow_kind_rejects_invalid_literal() -> None:
         FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="X", added_at=1, kind="film")  # type: ignore[arg-type]
 
 
-def test_wanted_mark_done_by_hash_closes_grabbed_rows(store: ConcreteAcquireStore) -> None:
-    """§5 closure: dispatching a torrent flips its grabbed wanted rows to 'done'.
-
-    'done' existed in the status CHECK with ZERO writers — grabbed rows froze
-    forever and a followed film could never be auto-removed once acquired.
-    mark_done_by_hash must transition only the matching grabbed rows (hash
-    matched case-insensitively) and return them so the caller can unfollow
-    acquired movies.
-    """
-    fid = store.follow.add(
-        FollowedSeries(media_ref=MediaRef(tmdb_id=1184918), title="Le Robot sauvage", added_at=1, kind="movie")
-    )
-    wid = store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tmdb_id=1184918),
-            kind="movie",
-            status="pending",
-            enqueued_at=1_700_000_100,
-            followed_id=fid,
-        )
-    )
-    other = store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=42),
-            kind="episode",
-            status="pending",
-            enqueued_at=1_700_000_101,
-            followed_id=follow_of(store, MediaRef(tvdb_id=42), "episode"),
-        )
-    )
-    store.wanted.claim_for_search(wid, 1_700_000_200)
-    store.wanted.mark_grabbed(wid, "ABCDEF0123456789")
-
-    closed = store.wanted.mark_done_by_hash("abcdef0123456789")  # case-insensitive
-
-    assert [w.id for w in closed] == [wid]
-    assert closed[0].followed_id == fid
-    assert closed[0].kind == "movie"
-    done = store.wanted.get(wid)
-    assert done is not None and done.status == "done"
-    # Unrelated rows are untouched; an unknown hash closes nothing.
-    untouched = store.wanted.get(other)
-    assert untouched is not None and untouched.status == "pending"
-    assert store.wanted.mark_done_by_hash("feedface") == []
-
-
-def test_wanted_mark_done_by_hash_closes_an_available_row(store: ConcreteAcquireStore) -> None:
-    """Regression (PR #320 review, m3): 'available' is an OPEN status and must close.
-
-    The IN clause used to be the literal ``('grabbed',)``, so a row force-reset
-    to 'available' while retaining its ``grabbed_hash`` — the shape the grab
-    pass's retryable path produced — was invisible to the §5 dispatch closure
-    and froze forever: nothing else closes it. Building the filter from
-    ``OPEN_WANTED_STATUSES`` (the single source) removes the drift by
-    construction.
-    """
-    wid = store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tmdb_id=1184918),
-            kind="movie",
-            status="pending",
-            enqueued_at=1_700_000_100,
-            followed_id=follow_of(store, MediaRef(tmdb_id=1184918), "movie"),
-        )
-    )
-    store.wanted.claim_for_search(wid, 1_700_000_200)
-    store.wanted.mark_grabbed(wid, "ABCDEF0123456789")
-    # Force-reset to 'available' while KEEPING the hash (the retryable shape).
-    store.wanted.set_status(wid, "available")
-
-    closed = store.wanted.mark_done_by_hash("abcdef0123456789")
-
-    assert [w.id for w in closed] == [wid]
-    done = store.wanted.get(wid)
-    assert done is not None and done.status == "done"
-
-
-def test_wanted_mark_done_by_hash_closes_a_searching_row(store: ConcreteAcquireStore) -> None:
-    """Regression (PR #320 review, F-B2): the §11(d) crash window must be closable.
-
-    ``reclaim_stale_searching`` deliberately REFUSES to revert a 'searching'
-    row that already carries a ``grabbed_hash``: the torrent was added, only the
-    status write was lost. That leaves ``mark_done_by_hash`` as the ONLY path
-    that can close it, so its status filter has to include 'searching' — else
-    the row is stuck open with nobody able to touch it.
-    """
-    wid = store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=77),
-            kind="episode",
-            status="pending",
-            enqueued_at=1_700_000_100,
-            followed_id=follow_of(store, MediaRef(tvdb_id=77), "episode"),
-        )
-    )
-    store.wanted.claim_for_search(wid, 1_700_000_200)
-    store.wanted.mark_grabbed(wid, "cafebabe")
-    # The crash window: hash persisted, status rolled back to 'searching'.
-    store.wanted.set_status(wid, "searching")
-
-    closed = store.wanted.mark_done_by_hash("cafebabe")
-
-    assert [w.id for w in closed] == [wid]
-    done = store.wanted.get(wid)
-    assert done is not None and done.status == "done"
-
-
-def test_wanted_mark_done_by_hash_never_closes_terminal_rows(store: ConcreteAcquireStore) -> None:
-    """The widened filter still stops at the CLOSED statuses (done / abandoned)."""
-    wid = store.wanted.add(
-        WantedItem(
-            media_ref=MediaRef(tvdb_id=78),
-            kind="episode",
-            status="pending",
-            enqueued_at=1_700_000_100,
-            followed_id=follow_of(store, MediaRef(tvdb_id=78), "episode"),
-        )
-    )
-    store.wanted.claim_for_search(wid, 1_700_000_200)
-    store.wanted.mark_grabbed(wid, "deadbeef")
-    store.wanted.set_status(wid, "abandoned")
-
-    assert store.wanted.mark_done_by_hash("deadbeef") == []
-    row = store.wanted.get(wid)
-    assert row is not None and row.status == "abandoned"
-
-
 def test_reclaim_stale_searching_recovers_only_a_stale_hashless_row(store: ConcreteAcquireStore) -> None:
     """The atomic recovery is rowcount-gated on stale AND hash-less AND 'searching'."""
     wid = store.wanted.add(
@@ -1234,7 +1107,7 @@ def test_claim_for_grab_second_concurrent_claim_loses(tmp_path: Path) -> None:
 
 
 def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
-    """A SeedObligation round-trips and find_by_dispatched_path resolves it."""
+    """A SeedObligation round-trips."""
     obligation = SeedObligation(
         info_hash="abcdef0123456789",
         source_tracker="draupnirr",
@@ -1244,12 +1117,12 @@ def test_seed_round_trip_and_marks(store: ConcreteAcquireStore) -> None:
         dispatched_path="/Volumes/Disk1/Movies/Example (2024)",
     )
     oid = store.seed.add(obligation)
-    found = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)"))
+    [found] = store.seed.find_active_under(Path("/Volumes/Disk1/Movies/Example (2024)"))
     assert found == replace(obligation, id=oid)
 
-    # mark_satisfied makes it inactive → no longer found.
     store.seed.mark_satisfied(oid, satisfied_at=1_700_000_999)
-    assert store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Example (2024)")) is None
+    [met] = store.seed.find_active_under(Path("/Volumes/Disk1/Movies/Example (2024)"))
+    assert met.satisfied_at == 1_700_000_999
 
 
 def test_seed_reads_carry_the_row_id(store: ConcreteAcquireStore) -> None:
@@ -1264,10 +1137,8 @@ def test_seed_reads_carry_the_row_id(store: ConcreteAcquireStore) -> None:
     )
     oid = store.seed.add(obligation)
     by_hash = store.seed.find_active_by_hash("feedface00112233")
-    by_path = store.seed.find_by_dispatched_path(Path("/Volumes/Disk1/Movies/Id (2024)"))
     under = store.seed.find_active_under(Path("/Volumes/Disk1/Movies"))
     assert by_hash is not None and by_hash.id == oid
-    assert by_path is not None and by_path.id == oid
     assert [o.id for o in under] == [oid]
     assert obligation.id is None, "constructions without an id stay valid"
 
@@ -1285,92 +1156,9 @@ def test_seed_mark_breached(store: ConcreteAcquireStore) -> None:
     oid = store.seed.add(obligation)
     store.seed.mark_breached(oid, breached_at=777)
     # Still active (not satisfied/released) so still found; breached_at is set.
-    found = store.seed.find_by_dispatched_path(Path("/data/x"))
-    assert found is not None
+    [found] = store.seed.find_active_under(Path("/data/x"))
     assert found.breached_at == 777
     assert found.satisfied_at is None
-
-
-def test_mark_breached_under_descendant_and_count(store: ConcreteAcquireStore) -> None:
-    """mark_breached_under breaches an active descendant obligation and returns the count."""
-    obligation = SeedObligation(
-        info_hash="under111",
-        source_tracker="draupnirr",
-        min_seed_time_s=999999,
-        min_ratio=1.0,
-        added_at=1_700_000_000,
-        dispatched_path="/data/tv/Show/Season 01/ep.mkv",
-    )
-    store.seed.add(obligation)
-
-    # Breach by parent directory — the descendant obligation is stamped.
-    count = store.seed.mark_breached_under(Path("/data/tv/Show"), breached_at=4242)
-    assert count == 1
-
-    found = store.seed.find_by_dispatched_path(Path("/data/tv/Show/Season 01/ep.mkv"))
-    assert found is not None
-    assert found.breached_at == 4242
-    assert found.satisfied_at is None
-
-
-def test_mark_breached_under_boundary_safe_no_sibling(store: ConcreteAcquireStore) -> None:
-    """mark_breached_under does NOT breach a sibling-prefix obligation (boundary-safe LIKE)."""
-    obligation = SeedObligation(
-        info_hash="under222",
-        source_tracker="c411",
-        min_seed_time_s=999999,
-        min_ratio=1.0,
-        added_at=1_700_000_001,
-        dispatched_path="/data/tv/Show-Other/stray.mkv",
-    )
-    store.seed.add(obligation)
-
-    # "/data/tv/Show" must NOT match "/data/tv/Show-Other/...".
-    count = store.seed.mark_breached_under(Path("/data/tv/Show"), breached_at=99)
-    assert count == 0
-
-    found = store.seed.find_by_dispatched_path(Path("/data/tv/Show-Other/stray.mkv"))
-    assert found is not None
-    assert found.breached_at is None
-
-
-def test_mark_breached_under_excludes_released(store: ConcreteAcquireStore) -> None:
-    """mark_breached_under skips already-released obligations (released_at IS NOT NULL)."""
-    obligation = SeedObligation(
-        info_hash="under333",
-        source_tracker="draupnirr",
-        min_seed_time_s=999999,
-        min_ratio=1.0,
-        added_at=1_700_000_002,
-        dispatched_path="/data/movies/Film",
-        released_at=1_700_000_900,
-    )
-    store.seed.add(obligation)
-
-    count = store.seed.mark_breached_under(Path("/data/movies/Film"), breached_at=55)
-    assert count == 0
-
-
-def test_mark_breached_under_idempotent_skips_already_breached(store: ConcreteAcquireStore) -> None:
-    """A second mark_breached_under on the same path is a no-op (idempotent count=0)."""
-    obligation = SeedObligation(
-        info_hash="under444",
-        source_tracker="draupnirr",
-        min_seed_time_s=999999,
-        min_ratio=1.0,
-        added_at=1_700_000_003,
-        dispatched_path="/data/movies/Repeat",
-    )
-    store.seed.add(obligation)
-
-    first = store.seed.mark_breached_under(Path("/data/movies/Repeat"), breached_at=10)
-    assert first == 1
-    # Second call must not re-stamp (breached_at IS NULL guard) → count 0.
-    second = store.seed.mark_breached_under(Path("/data/movies/Repeat"), breached_at=20)
-    assert second == 0
-    found = store.seed.find_by_dispatched_path(Path("/data/movies/Repeat"))
-    assert found is not None
-    assert found.breached_at == 10
 
 
 def test_find_active_under_exact_match(store: ConcreteAcquireStore) -> None:

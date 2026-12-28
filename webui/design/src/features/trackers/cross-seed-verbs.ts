@@ -45,26 +45,6 @@ const SWITCH_DONE: Readonly<Record<SwitchWrite, string>> = {
 };
 
 /**
- * The setting one tracker's cross-seed switch is kept under — the one Réglages draws.
- *
- * @param tracker The tracker's configured name.
- * @returns The setting's identity, `<file>:<key>`.
- */
-export function crossSeedSetting(tracker: string): string {
-  return `${TRACKER_FILE}:tracker.providers.${tracker}.cross_seed`;
-}
-
-/**
- * The setting one tracker's « accepte les uploads » switch is kept under — the one Réglages draws.
- *
- * @param tracker The tracker's configured name.
- * @returns The setting's identity, `<file>:<key>`.
- */
-export function uploadsSetting(tracker: string): string {
-  return `${TRACKER_FILE}:tracker.providers.${tracker}.accepts_uploads`;
-}
-
-/**
  * The client's entries and their obligations, as held — or asked for when not.
  *
  * A read the cache's reset cancels rejects: each caller lets it pass in silence.

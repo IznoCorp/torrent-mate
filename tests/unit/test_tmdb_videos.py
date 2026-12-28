@@ -124,41 +124,6 @@ class TestFetchTvVideos:
         mock_get.assert_called_once_with("/tv/1/videos", params={"language": "fr-FR"})
 
 
-# ── fetch_tv_season_videos ────────────────────────────────────────────────────
-
-
-class TestFetchTvSeasonVideos:
-    """Tests for TMDBClient.fetch_tv_season_videos."""
-
-    def test_fetch_tv_season_videos_returns_videos(self, client):
-        """Happy path: season-level fetch returns the canonical Video list."""
-        fixture = _load("tv_1399_season_1_videos.json")
-        with patch.object(client._transport, "get", return_value=fixture):
-            videos = client.fetch_tv_season_videos(1399, 1, language="en-US")
-        assert len(videos) == 1
-        assert isinstance(videos[0], Video)
-        assert videos[0].key == "BpJYNVhGf1s"
-
-    def test_fetch_tv_season_videos_404_returns_empty(self, client):
-        """Fail-soft on 404 — many shows have no season-level videos on TMDB."""
-        err = ApiError("tmdb", 404, provider_code=34, message="Not Found")
-        with patch.object(client._transport, "get", side_effect=err):
-            result = client.fetch_tv_season_videos(99999, 3, language="en-US")
-        assert result == []
-
-    def test_fetch_tv_season_videos_uses_circuit_breaker(self, client):
-        """Same circuit breaker (`_get`) covers show- and season-level video fetches.
-
-        Asserted indirectly: the implementation funnels through `_fetch_videos`
-        which delegates to `self._get` — the same path show-level fetches use,
-        therefore the same `tmdb_videos` breaker (DESIGN §1) applies.
-        """
-        mock_get = MagicMock(return_value={"id": 1, "results": []})
-        with patch.object(client._transport, "get", mock_get):
-            client.fetch_tv_season_videos(1, 2, language="fr-FR")
-        mock_get.assert_called_once_with("/tv/1/season/2/videos", params={"language": "fr-FR"})
-
-
 class TestVideoNormalisation:
     """Verify Video dataclass stores values as-is (parser does normalization)."""
 

@@ -1,9 +1,4 @@
-"""Artwork presence checks: poster, landscape, season posters (DISPATCH stage).
-
-Ported verbatim from ``verify/checker.py`` (the inline ``poster_present`` /
-``artwork_landscape`` / ``season_posters`` blocks in ``check_movie`` and
-``check_tvshow``).
-"""
+"""Artwork presence checks: poster, landscape, season posters (DISPATCH stage)."""
 
 from __future__ import annotations
 

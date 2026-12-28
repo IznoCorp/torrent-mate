@@ -4,7 +4,7 @@ Tracker: **digitalcore.club** (private English tracker, scene-oriented / 0-day, 
 Base URL: `https://digitalcore.club` — official proxy: `https://prxy.digitalcore.club/`.
 Client: `personalscraper/api/tracker/digitalcore.py` (`DigitalCoreClient`), a small JSON client of its own over the
 shared `HttpTransport`, since the tracker does not speak Torznab (phase 4 of
-`docs/features/backend-bricks/trackers-t1/DESIGN.md`, § 3.3). It ships **inert**: `enabled: false` in
+`docs/features/backend-bricks/trackers-t1/DESIGN.md@b657c5957`, § 3.3). It ships **inert**: `enabled: false` in
 `config.example/tracker.json5`, and no activation without `DIGITALCORE_API_KEY`. Its tests read the captures below
 (`tests/unit/test_digitalcore_client.py`); no tracker was called to build it. It does not claim
 `AccountStatsReadable` (§ Blocked).

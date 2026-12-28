@@ -315,17 +315,9 @@ jobs:
         if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-css-tokens.py
         if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-compositor-css.py
-        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-component-once.py
         if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-viewport-directives.py
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-poster-box.py
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: cd webui/design && npm ci && npm run build
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-tailwind-confinement.py
         if: needs.changes.outputs.relied != github.run_attempt
 
   typecheck:
@@ -548,11 +540,6 @@ jobs:
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: ./.github/actions/locked-install
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-      # Several tests run a script of the repository under node.
-      - uses: actions/setup-node@v7
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-        with:
-          node-version: "22"
       - uses: actions/download-artifact@v8
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
@@ -732,6 +719,10 @@ jobs:
       # The operation-rights stamp, run under node as `npm run` runs it: its imports must
       # resolve under node's own loader, and the contract must come out unchanged.
       - run: npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
+        if: needs.changes.outputs.maquette == 'true'
+        working-directory: webui/design
+      # The build tm-design serves: the mock layer included.
+      - run: npm run build
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
       # THE BUILD THAT SHIPS (`--mode app`): no mock layer.

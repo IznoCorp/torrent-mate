@@ -89,75 +89,9 @@ def _is_within(candidate: str, root: str) -> bool:
     return _path_parts(candidate)[: len(root_parts)] == root_parts
 
 
-# An in-flight item (not yet dispatched/reconciled) can get STUCK mid-pipeline (F4): its
-# staging folder still exists on disk but no stage has advanced it for a while. These are
-# the statuses a targeted re-action (re-scrape / requeue) can act on.
-_STUCK_STATUSES = ("grabbed", "ingested", "scraped")
-
-# Default idle horizon before an in-flight item is considered stuck (2h) — long enough that
-# a normally-cadenced pipeline would have advanced it.
+#: Default idle horizon before an in-flight item is considered stuck (2 h): long enough that a
+#: normally-cadenced pipeline would have advanced it.
 STUCK_IDLE_SECONDS = 7200
-
-
-def _latest_stage_at(row: ProvenanceRow) -> int | None:
-    """The most-recent stage timestamp reached (scrape → ingest → grab)."""
-    return row.scraped_at or row.ingested_at or row.grabbed_at
-
-
-def provenance_row_is_stuck(
-    row: ProvenanceRow, *, now: int, idle_seconds: int, exists_fn: Callable[[str], bool]
-) -> bool:
-    """Return True when *row* is a stuck in-flight item (F4 substrate).
-
-    Stuck = an in-flight status (grabbed/ingested/scraped, never a terminal
-    dispatched/reconciled), whose ``current_path`` still exists on disk (FS = truth — a
-    vanished folder is a ``prune_stale`` candidate, not a resume), and whose latest stage
-    is older than *idle_seconds*.
-    """
-    if row.status not in _STUCK_STATUSES or not row.current_path:
-        return False
-    latest = _latest_stage_at(row)
-    if latest is None or latest >= now - idle_seconds:
-        return False
-    return exists_fn(row.current_path)
-
-
-def journey_release_name(row: ProvenanceRow | None) -> str | None:
-    """Return the release ACTUALLY grabbed for this journey, or None when unknown.
-
-    A card that shows only the wanted media's title cannot distinguish the film from a
-    soundtrack album named after it — which is exactly how a FLAC album spent two hours
-    displayed as « Spider-Man : Brand New Day — Ingéré » (§13: the interface must show the
-    real state of the data).
-
-    Source order, most faithful first:
-
-    - ``ingest_path`` — the folder as it landed in the staging inbox, i.e. the release
-      name verbatim. Always correct when present, at any later stage.
-    - ``current_path``, but ONLY before the scrape ran: identification renames that folder
-      to the canonical media folder (« Ted Lasso (2020) »), so past that point it is the
-      MEDIA name, and reporting it as the release would be a lie.
-    - otherwise ``None`` — the caller says « inconnu ». Never invented (§14.3: an unknown
-      step is said to be unknown, never dressed up as a known one).
-
-    Args:
-        row: The journey, or ``None`` (the stalled-grab surface may hold no journey).
-
-    Returns:
-        The release name, or ``None`` when it cannot be known truthfully.
-    """
-    if row is None:
-        return None
-    for candidate in (row.ingest_path, None if row.scraped_at else row.current_path):
-        if candidate:
-            # rstrip("/") so a stored trailing separator does not yield an empty name.
-            name = PurePosixPath(candidate.rstrip("/")).name
-            if name:
-                return name
-    # Between grab and ingest neither path exists, but the name IS known: the
-    # chosen candidate's title, persisted at grab time (021). Least faithful of
-    # the three (the on-disk folder may differ slightly), hence last.
-    return row.release_name or None
 
 
 @dataclass(frozen=True)
@@ -710,25 +644,6 @@ class _ProvenanceSubStore:
             log.warning("acquire.provenance.list_journeys_failed", error=str(exc))
             return []
 
-    def list_journeys_for_run(self, run_uid: str, limit: int = 500) -> list[ProvenanceRow]:
-        """Return the acquisitions a given run advanced at ANY stage (F3, fail-soft).
-
-        Matches ``run_uid`` against any of the four per-stage run columns — answers
-        « quelles acquisitions ce run a-t-il traitées ? ». Empty list on any error.
-        """
-        try:
-            self._conn.row_factory = sqlite3.Row
-            rows = self._conn.execute(
-                "SELECT * FROM staging_provenance WHERE grab_run_uid = ? OR ingest_run_uid = ? "
-                "OR scrape_run_uid = ? OR dispatch_run_uid = ? "
-                "ORDER BY grabbed_at DESC, rowid DESC LIMIT ?",
-                (run_uid, run_uid, run_uid, run_uid, limit),
-            ).fetchall()
-            return [_row_to_provenance(r) for r in rows]
-        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty list
-            log.warning("acquire.provenance.list_journeys_for_run_failed", error=str(exc))
-            return []
-
     def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:
         """Return in-flight items stuck past *older_than* whose folder still exists (F4, fail-soft).
 
@@ -750,21 +665,6 @@ class _ProvenanceSubStore:
         except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty list
             log.warning("acquire.provenance.list_stuck_failed", error=str(exc))
             return []
-
-    def stage_counts(self) -> dict[str, int]:
-        """Return ``{status: count}`` over the whole registry (F5 overview, uncapped).
-
-        An UNCAPPED ``GROUP BY status`` — the honest per-stage rollup the « état de la
-        machine » view needs (a frontend count over the 200-capped ``list_journeys`` would
-        silently lie). Fail-soft: an empty dict on any error.
-        """
-        try:
-            self._conn.row_factory = sqlite3.Row
-            rows = self._conn.execute("SELECT status, COUNT(*) AS n FROM staging_provenance GROUP BY status").fetchall()
-            return {r["status"]: r["n"] for r in rows if r["status"] is not None}
-        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty dict
-            log.warning("acquire.provenance.stage_counts_failed", error=str(exc))
-            return {}
 
     def prune_stale(self, exists_fn: Callable[[str], bool]) -> int:
         """Prune ORPHANED in-flight rows whose ``current_path`` no longer exists.

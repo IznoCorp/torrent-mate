@@ -53,45 +53,6 @@ def _row_to_scan_run(row: sqlite3.Row) -> ScanRunRow:
     )
 
 
-def _row_to_scan_event(row: sqlite3.Row) -> ScanEventRow:
-    """Convert a ``sqlite3.Row`` from ``scan_event`` to a :class:`ScanEventRow`.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.
-
-    Returns:
-        Populated :class:`ScanEventRow` instance.
-    """
-    return ScanEventRow(
-        id=row["id"],
-        scan_id=row["scan_id"],
-        ts=row["ts"],
-        item_id=row["item_id"],
-        file_id=row["file_id"],
-        event=row["event"],
-        payload_json=row["payload_json"],
-    )
-
-
-def _row_to_deleted_item(row: sqlite3.Row) -> DeletedItemRow:
-    """Convert a ``sqlite3.Row`` from ``deleted_item`` to a :class:`DeletedItemRow`.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.
-
-    Returns:
-        Populated :class:`DeletedItemRow` instance.
-    """
-    return DeletedItemRow(
-        id=row["id"],
-        kind=row["kind"],
-        original_id=row["original_id"],
-        deleted_at=row["deleted_at"],
-        reason=row["reason"],
-        payload_json=row["payload_json"],
-    )
-
-
 # ---------------------------------------------------------------------------
 # scan_run table operations
 # ---------------------------------------------------------------------------
@@ -187,7 +148,7 @@ def update_scan_run_status(
         id: PK of the scan run to update.
         status: New status string: ``'running'``, ``'ok'``, ``'failed'``, or ``'aborted'``.
         finished_at: Unix epoch seconds when the scan finished; ``None`` = not yet finished.
-        stats_json: Serialised :class:`~personalscraper.indexer.schema.ScanStats` JSON; ``None`` = unchanged.
+        stats_json: Serialised scan statistics JSON; ``None`` = unchanged.
         last_path: Last visited path for crash-resume; ``None`` = unchanged.
 
     Returns:

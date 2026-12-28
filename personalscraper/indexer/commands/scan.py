@@ -481,9 +481,8 @@ def library_index_command(
                 # visited (scan_run 83, 85, 89). They were NOT consecutive — a
                 # complete 49 476-file walk (run 87) sits between the second and
                 # the third and did nothing to stop it, because ``miss_strikes``
-                # is a LIFETIME counter: ``reset_strikes_on_reappearance`` exists
-                # but has no production caller, so seeing a file again never
-                # clears its strikes.
+                # was then a LIFETIME counter; a sighting clears it now
+                # (``scanner/_db_writes.py``).
                 # One import for the strikes and the ghost pass below, which
                 # both ask a live mount verification after the walk.
                 from personalscraper.indexer.merkle import verify_disk_mounted  # noqa: PLC0415

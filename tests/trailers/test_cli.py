@@ -902,10 +902,9 @@ class TestTrailersPurgeCommandLockContention:
 
         with (
             patch(_PATCH_LOAD_CONFIG, return_value=_fake_config(tmp_path)),
-            patch(_PATCH_SCANNER) as MockScanner,
+            patch(_PATCH_SCANNER),
             patch(_PATCH_STATE_STORE) as MockStateStore,
         ):
-            MockScanner.return_value.scan_library.return_value = MagicMock(items=[])
             mock_store = MockStateStore.return_value
             mock_store.all_entries.return_value = {}
             mock_store.purge_orphans.side_effect = TrailerStateLocked(Path(tmp_path / "trailers_state.lock"))

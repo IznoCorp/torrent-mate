@@ -19,11 +19,9 @@ Key design decisions
 - **General track filtering** — pymediainfo always emits one ``General``
   track that carries container-level metadata, not a discrete A/V/subtitle
   stream.  It is intentionally excluded from the returned list.
-- **No prefetch hint** — the previous ``sequential_hint`` call on a separate
-  Python fd was removed (see audit/13-ntfs-cache-pressure.md §Cause-3).
-  libmediainfo opens its own fd internally and reads sequentially, which
-  receives natural kernel readahead.  The Python-side hint targeted a
-  different fd and polluted the UBC without a reliable prefetch benefit.
+- **No prefetch hint** — libmediainfo opens its own fd internally and reads
+  sequentially, which receives natural kernel readahead; a hint on a separate
+  Python fd would only pollute the UBC.
 
 Usage example::
 

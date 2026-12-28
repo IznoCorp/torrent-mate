@@ -1264,16 +1264,8 @@ class TestRsync:
         assert "--exclude=.DS_Store" in cmd
         assert "--exclude=._*" in cmd
 
-    def test_rsync_merge_excludes_ds_store(
-        self,
-        test_config,
-        mock_settings: MagicMock,
-        tmp_path: Path,
-    ) -> None:
+    def test_rsync_merge_excludes_ds_store(self, tmp_path: Path) -> None:
         """Rsync merge command should also exclude .DS_Store and ._* files (Bug #1)."""
-        idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
-        d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
-
         src = tmp_path / "src"
         dst = tmp_path / "dst"
         src.mkdir()
@@ -1282,7 +1274,7 @@ class TestRsync:
 
         with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
-            d._rsync_merge(src, dst, backup)
+            _transfer.rsync_merge(src, dst, backup)
 
         cmd = mock_run.call_args[0][0]
         assert "--exclude=.DS_Store" in cmd
@@ -1348,7 +1340,7 @@ class TestDispatchDryRun:
 
 
 class TestRestoreMergeBackup:
-    """Tests for Dispatcher._restore_merge_backup."""
+    """Tests for _transfer.restore_merge_backup."""
 
     def test_restores_all_files(self, tmp_path: Path) -> None:
         """All backup files are restored to their original locations."""
@@ -1362,7 +1354,7 @@ class TestRestoreMergeBackup:
         backup.mkdir()
         (backup / "S01E01.mkv").write_bytes(b"original")
 
-        restored = Dispatcher._restore_merge_backup(dest, backup)
+        restored = _transfer.restore_merge_backup(dest, backup)
 
         assert restored == 1
         assert (dest / "S01E01.mkv").read_bytes() == b"original"
@@ -1402,7 +1394,7 @@ class TestRestoreMergeBackup:
                 return real_shutil.copy2(source, target)
 
         with patch.object(_transfer, "shutil", _RefusingShutil()):
-            restored = Dispatcher._restore_merge_backup(dest, backup)
+            restored = _transfer.restore_merge_backup(dest, backup)
 
         # At least the good file should be restored
         assert (dest / "good.mkv").read_bytes() == b"good-data"
@@ -1417,7 +1409,7 @@ class TestRestoreMergeBackup:
         backup = dest / ".merge_backup"
         backup.mkdir()
 
-        restored = Dispatcher._restore_merge_backup(dest, backup)
+        restored = _transfer.restore_merge_backup(dest, backup)
 
         assert restored == 0
         assert not backup.exists()
@@ -1428,7 +1420,7 @@ class TestRestoreMergeBackup:
         dest.mkdir()
         backup = dest / ".merge_backup"
 
-        restored = Dispatcher._restore_merge_backup(dest, backup)
+        restored = _transfer.restore_merge_backup(dest, backup)
         assert restored == 0
 
 
@@ -1764,7 +1756,7 @@ class TestDispatchExistingItemBranches:
 
 
 class TestPurgeEpisodeConflicts:
-    """Tests for ``_purge_episode_conflicts``.
+    """Tests for ``purge_episode_conflicts``.
 
     The unique key for a TV episode file is the (season, episode) tuple
     parsed from the filename, NOT the full filename. A re-scrape that

@@ -182,47 +182,6 @@ def find_by_path_and_filename(conn: sqlite3.Connection, path_id: int, filename: 
     return _row_to_file(row)
 
 
-def soft_delete(conn: sqlite3.Connection, id: int, deleted_at: int) -> bool:
-    """Set ``deleted_at`` on a file row (soft-delete tombstone).
-
-    Args:
-        conn: Open SQLite connection.
-        id: PK of the file row to soft-delete.
-        deleted_at: Unix epoch seconds of deletion.
-
-    Returns:
-        ``True`` if a row was updated, ``False`` if no row matched ``id``.
-    """
-    cursor = conn.execute(
-        "UPDATE media_file SET deleted_at = ? WHERE id = ?",
-        (deleted_at, id),
-    )
-    updated = cursor.rowcount > 0
-    if updated:
-        log.info("indexer.file.soft_delete", id=id, deleted_at=deleted_at)
-    return updated
-
-
-def increment_miss_strike(conn: sqlite3.Connection, id: int) -> bool:
-    """Increment the ``miss_strikes`` counter for a file row.
-
-    Args:
-        conn: Open SQLite connection.
-        id: PK of the file row.
-
-    Returns:
-        ``True`` if a row was updated, ``False`` if no row matched ``id``.
-    """
-    cursor = conn.execute(
-        "UPDATE media_file SET miss_strikes = miss_strikes + 1 WHERE id = ?",
-        (id,),
-    )
-    updated = cursor.rowcount > 0
-    if updated:
-        log.info("indexer.file.increment_miss_strike", id=id)
-    return updated
-
-
 # ---------------------------------------------------------------------------
 # media_stream table operations
 # ---------------------------------------------------------------------------

@@ -57,25 +57,6 @@ class PipelineStep(Protocol):
     def __call__(self, ctx: StepContext) -> StepReport | tuple[StepReport, Any]: ...  # noqa: D102
 
 
-def is_pipeline_step(obj: Any) -> bool:
-    """Return True when *obj* satisfies the runtime step convention.
-
-    Checks that *obj* is an instance of ``PipelineStep`` (structural
-    subtyping via ``@runtime_checkable``) and that its ``name`` attribute
-    is a non-empty string.
-
-    Args:
-        obj: Object to test against the PipelineStep protocol.
-
-    Returns:
-        True if *obj* is a valid pipeline step.
-    """
-    if not isinstance(obj, PipelineStep):
-        return False
-    name = getattr(obj, "name", None)
-    return isinstance(name, str) and bool(name)
-
-
 # ---------------------------------------------------------------------------
 # Status-to-counter mapping for :func:`record`.
 #
@@ -221,6 +202,5 @@ def record(
 __all__ = [
     "PipelineStep",
     "StepContext",
-    "is_pipeline_step",
     "record",
 ]

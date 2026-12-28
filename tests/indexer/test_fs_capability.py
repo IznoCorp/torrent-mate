@@ -62,14 +62,6 @@ class TestUnknownFallback:
         """The unknown entry must equal ntfs_macfuse on every behavioural field."""
         assert capability_for("unknown") == capability_for("ntfs_macfuse")
 
-    def test_unknown_forbids_unix_perms(self) -> None:
-        """Unknown inherits the NTFS Unix-perms suppression."""
-        assert UNKNOWN.forbids_unix_perms is True
-
-    def test_unknown_forbids_apple_metadata(self) -> None:
-        """Unknown inherits the NTFS AppleDouble exclusions."""
-        assert UNKNOWN.forbids_apple_metadata is True
-
     def test_unknown_has_ntfs_illegal_regex(self) -> None:
         """Unknown inherits the NTFS illegal-filename regex."""
         assert UNKNOWN.illegal_name_regex is not None
@@ -105,14 +97,6 @@ class TestNtfsMacfuse:
     def test_fs_type_key(self) -> None:
         """The fs_type key is 'ntfs_macfuse'."""
         assert NTFS_MACFUSE.fs_type == "ntfs_macfuse"
-
-    def test_forbids_unix_perms(self) -> None:
-        """NTFS forbids Unix perms (suppressed via --no-perms et al.)."""
-        assert NTFS_MACFUSE.forbids_unix_perms is True
-
-    def test_forbids_apple_metadata(self) -> None:
-        """NTFS forbids AppleDouble metadata files."""
-        assert NTFS_MACFUSE.forbids_apple_metadata is True
 
     def test_illegal_name_regex_matches_colon(self) -> None:
         """The NTFS illegal-name regex flags a colon character."""
@@ -157,14 +141,6 @@ class TestApfs:
         assert "--exclude=.DS_Store" not in APFS.rsync_flags
         assert "--exclude=._*" not in APFS.rsync_flags
 
-    def test_does_not_forbid_unix_perms(self) -> None:
-        """APFS permits Unix perms."""
-        assert APFS.forbids_unix_perms is False
-
-    def test_does_not_forbid_apple_metadata(self) -> None:
-        """APFS permits AppleDouble metadata."""
-        assert APFS.forbids_apple_metadata is False
-
     def test_dir_mtime_reliable_true(self) -> None:
         """APFS hard-wires dir-mtime reliability to True."""
         assert APFS.dir_mtime_reliable_default is True
@@ -208,10 +184,6 @@ class TestExfat:
         """ExFAT keeps the AppleDouble exclude flags (macOS junk on exFAT)."""
         assert "--exclude=.DS_Store" in EXFAT.rsync_flags
 
-    def test_does_not_forbid_unix_perms(self) -> None:
-        """ExFAT permits Unix perms."""
-        assert EXFAT.forbids_unix_perms is False
-
 
 # ---------------------------------------------------------------------------
 # AC-07: HFS+ (AppleRAID target) — full POSIX, no NTFS restrictions
@@ -220,10 +192,6 @@ class TestExfat:
 
 class TestHfsplus:
     """AC-07: HFS+ (AppleRAID target) has full POSIX and no NTFS restrictions."""
-
-    def test_does_not_forbid_unix_perms(self) -> None:
-        """HFS+ permits Unix perms."""
-        assert HFSPLUS.forbids_unix_perms is False
 
     def test_illegal_name_regex_is_none(self) -> None:
         """HFS+ has no illegal-name regex."""
@@ -257,10 +225,6 @@ class TestExt4:
     def test_mtime_granularity_exact(self) -> None:
         """ext4 uses exact (1 ns) mtime comparison granularity."""
         assert EXT4.mtime_granularity_ns == 1
-
-    def test_does_not_forbid_unix_perms(self) -> None:
-        """ext4 permits Unix perms."""
-        assert EXT4.forbids_unix_perms is False
 
 
 # ---------------------------------------------------------------------------

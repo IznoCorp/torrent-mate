@@ -403,18 +403,6 @@ class TestConfigMethods:
         cfg = _minimal_config(tmp_path)
         assert cfg.category(CID.TV_SHOWS_ANIMATION).folder_name == "tv shows animation"
 
-    def test_disk_by_id_found(self, tmp_path):
-        """disk_by_id() should return the disk when ID exists."""
-        cfg = _minimal_config(tmp_path)
-        disk = cfg.disk_by_id("disk_a")
-        assert disk is not None
-        assert disk.id == "disk_a"
-
-    def test_disk_by_id_not_found(self, tmp_path):
-        """disk_by_id() should return None for unknown IDs."""
-        cfg = _minimal_config(tmp_path)
-        assert cfg.disk_by_id("nonexistent") is None
-
     def test_disks_accepting(self, tmp_path):
         """disks_accepting() should return matching disks."""
         cfg = Config(

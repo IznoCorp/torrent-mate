@@ -146,10 +146,10 @@ def test_c411_schema_drift_does_not_abort_multi_tracker_search() -> None:
         ranking=RankingConfig(min_seeders=0),
     )
 
-    ranked = registry.search_all("Inception")
+    results = registry.search_candidates("Inception").results
 
-    assert len(ranked) == 1, f"Expected draupnirr's result to survive c411 schema drift; got {ranked!r}"
-    assert ranked[0][0].provider == "draupnirr"
+    assert len(results) == 1, f"Expected draupnirr's result to survive c411 schema drift; got {results!r}"
+    assert results[0].provider == "draupnirr"
 
 
 def test_draupnirr_schema_drift_does_not_abort_multi_tracker_search() -> None:
@@ -165,7 +165,7 @@ def test_draupnirr_schema_drift_does_not_abort_multi_tracker_search() -> None:
         ranking=RankingConfig(min_seeders=0),
     )
 
-    ranked = registry.search_all("Inception")
+    results = registry.search_candidates("Inception").results
 
-    assert len(ranked) == 1, f"Expected c411's result to survive draupnirr schema drift; got {ranked!r}"
-    assert ranked[0][0].provider == "c411"
+    assert len(results) == 1, f"Expected c411's result to survive draupnirr schema drift; got {results!r}"
+    assert results[0].provider == "c411"

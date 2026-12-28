@@ -56,29 +56,10 @@ export type LiveRule = {
   because: string;
 };
 
-/**
- * The event types that reach a feature and deliberately refresh nothing.
- *
- * WRITTEN DOWN RATHER THAN OMITTED. An event nobody handles is not an error; an
- * event nobody can COUNT is how a map silently stops covering its subject. Each
- * entry is a decision someone took, and `check-live-relay.py --arm
- * map-completeness` refuses a type that is in neither list.
- */
+/** The event types a feature sees and deliberately ignores, and why. */
 export type LiveExemptions = {
-  /** Event types this feature sees and deliberately ignores. */
   types: readonly string[];
-  /**
-   * Addresses this feature READS that no event refreshes.
-   *
-   * THE OTHER HALF OF COMPLETENESS, and it is the half a measurement of the
-   * rules cannot see. Such a measurement holds the implementation against the
-   * DECLARATION: pointing an event at the wrong key leaves it green, because
-   * the key it expects is read from the same file the mistake is
-   * in. What catches a surface that has quietly stopped being refreshed is this
-   * list: every address a feature's `queries.ts` reads is named by a rule or
-   * named here, and `check-live-relay.py --arm map-completeness` refuses one
-   * that is in neither.
-   */
+  /** Addresses this feature reads that no event refreshes. */
   keys: readonly string[];
   because: string;
 };
