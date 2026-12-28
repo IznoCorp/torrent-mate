@@ -40,14 +40,14 @@ from personalscraper.scraper.tv_service_episodes import (
 )
 
 if TYPE_CHECKING:
-    from personalscraper.core.destruction_port import DestructionPort
-    from personalscraper.written_files import WrittenFiles
     from collections.abc import Callable, Mapping
 
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper.artwork import ArtworkDownloader
+    from personalscraper.written_files import WrittenFiles
 
 log = get_logger("scraper")
 
