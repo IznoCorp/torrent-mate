@@ -34,12 +34,14 @@ const held = vi.hoisted(() => ({
   pending: [] as unknown[],
   settled: [] as unknown[],
   state: {} as Record<string, unknown>,
+  answer: undefined as unknown,
 }));
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   send: async (method: string, address: string) => {
     held.addressed.push(`${method} ${address}`);
+    if (held.answer !== undefined) return held.answer;
     return { ok: true, destination: "Docs", mediaId: "0a1b2c3d4e5f6071" };
   },
   read: async () => [{ name: "Docs" }],
@@ -200,6 +202,7 @@ beforeEach(async () => {
   held.produced.length = 0;
   held.pending = [];
   held.settled = [];
+  held.answer = undefined;
   held.state = { scen: "", phase: "ready" };
   held.client = new QueryClient();
   await i18next.changeLanguage("fr");
@@ -210,6 +213,14 @@ describe("« Corriger » on an identification the engine made alone", () => {
     await correct(settledDecision("engine", MEDIUM));
     expect(held.addressed).toEqual([`POST /api/v1/staging/media/${MEDIUM}/enqueue`]);
     expect(held.opened).toEqual([FOLDER]);
+  });
+
+  // A DECISION'S FOLDER IS A PATH on the real server: « /medias/staging/… » was the name of what waits its turn.
+  it("says what waits its turn by its title, never by its path", async () => {
+    held.answer = { status: "queued", act: "act-1" };
+    await correct({ ...settledDecision("engine", MEDIUM), folder: "/medias/staging/001-MOVIES/Winter Harbour (2021)" });
+    expect(held.opened).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.enqueue_staged"), title: "Winter Harbour" })]);
   });
 
   it("sends nothing for a decision naming no staged medium, and says there is nothing to correct", async () => {

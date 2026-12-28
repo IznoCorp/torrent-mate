@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.logger import get_logger
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -177,12 +178,14 @@ class Scraper(
         # land in the user-configured DB (DESIGN §9.4).  When config is None
         # (legacy/test mode) db_path is None and outbox publishing is skipped.
         _db_path = config.indexer.db_path if config is not None else None
-        self._nfo = NFOGenerator(db_path=_db_path)
+        self._written = WrittenFiles(config.app_db_path if config is not None else None)
+        self._nfo = NFOGenerator(db_path=_db_path, written=self._written)
         artwork_lang = scraper_config.artwork_language if scraper_config is not None else "en"
         self._artwork = ArtworkDownloader(
             dry_run=dry_run,
             artwork_language=artwork_lang,
             db_path=_db_path,
+            written=self._written,
         )
 
         # Classification helpers — only set up when config is provided.
