@@ -318,6 +318,15 @@ class Tunnel:
         )
 
     @property
+    def holds_set_aside(self) -> bool:
+        """Whether it still holds the folder a person left as it is: neither gone nor moved away since.
+
+        Returns:
+            Whether it does.
+        """
+        return self.set_aside and self.folder_left_at is None and self.folder_taken_by is None
+
+    @property
     def lifted_match(self) -> LiftedBlock | None:
         """The Plex match it was last lifted from, whose corrected or relaunched check this is.
 
@@ -705,7 +714,7 @@ class Tunnel:
         Raises:
             IllegalMove: No person left its folder as it is, or that folder is gone or was moved away.
         """
-        if not self.set_aside or self.folder_left_at is not None or self.folder_taken_by is not None:
+        if not self.holds_set_aside:
             raise IllegalMove(f"take_up of tunnel {self.id} refused: it holds no folder set aside")
         self.state = TunnelState.BLOCKED
         self.resumes = BlockReason.IDENTITY_PENDING.resumes

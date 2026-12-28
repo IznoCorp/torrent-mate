@@ -867,7 +867,7 @@ class DecisionService:
         for tunnel in self._tunnels_of(folder):
             if tunnel.filed or tunnel.folder_left_at is not None or tunnel.folder_taken_by is not None:
                 break
-            if tunnel.set_aside:
+            if tunnel.holds_set_aside:
                 aside.append(tunnel)
         return [tunnel for tunnel in aside if tunnel.staging_path is not None and Path(tunnel.staging_path).is_dir()]
 

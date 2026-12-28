@@ -792,6 +792,27 @@ def _step_error_details(exc: Exception) -> BlockDetails:
     return details
 
 
+def _take_along(tunnel: Tunnel, rung: Rung, folder: Path | None, renamed: Path, ctx: TunnelRunContext) -> None:
+    """Name a folder renamed after the sort on every other tunnel that shares it.
+
+    The episodes of one show share its folder. One left on the old name shared nothing any more: its
+    episode was recorded under the release that filed the folder, and it ended ``files_absent``.
+
+    Args:
+        tunnel: The tunnel whose rung renamed the folder, under the folder's lock.
+        rung: The rung; the ingest and the sort put a medium of their own somewhere, and take nobody along.
+        folder: The folder before, if any.
+        renamed: The folder after.
+        ctx: The run's context.
+    """
+    if rung in (Rung.INGEST, Rung.SORT) or renamed == folder or not isinstance(ctx.tunnels, FiledRecords):
+        return
+    for other in ctx.tunnels.on_staging_path(str(folder)):
+        if other.id != tunnel.id and (other.carries_staged_folder or other.holds_set_aside):
+            other.staging_path = str(renamed)
+            ctx.tunnels.save(other)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -851,6 +872,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
         if moved is not None:
+            _take_along(tunnel, rung, medium, moved, ctx)
             medium = moved
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())

@@ -12,7 +12,8 @@ nothing and says so. One that fails once begun is said interrupted, never refuse
 asks of one act on one medium by one account are one request; another account's is its own, seen, taken back and ended
 for it: whichever comes second finds nothing left to do.
 
-A STAGED MEDIUM ITS TUNNEL CARRIES: the ask stops that tunnel at its next step, or the medium would be filed into the
+A STAGED MEDIUM ITS TUNNELS CARRY (the episodes of one show share its folder, and what is said here of one is
+done to each): the ask stops that tunnel at its next step, or the medium would be filed into the
 library while its « Abandonner » waited. The tunnel is set going again when the last act that waits on it is taken back
 or refused. Queueing an act with the stop it needs, and letting a tunnel go, are each one transaction of the store: an
 act queued while the last other one is taken back never loses its stop, nor leaves the tunnel stopped for good.
@@ -552,10 +553,13 @@ class HandActs:
                     "media_id": media_id,
                     "folder_id": shown.folder_id,
                     "videos": None if shown.videos is None else list(shown.videos),
-                    # Whether an act asked by hand is what stops the tunnel, this one or one that waits on it
-                    # already: only then does taking the last of them back set it going again.
-                    "stopped": self._would_stop(carrier)
-                    or any(one.hand_act.confirmed.get("stopped") for one in self._waiting_on(carrier)),
+                    # The tunnels an act asked by hand is what stops, this one or one that waits on them
+                    # already: only those does taking the last of them back set going again.
+                    "stopped": sorted(
+                        self._would_stop(carrier).union(
+                            *(one.hand_act.confirmed.get("stopped") or () for one in self._waiting_on(carrier))
+                        )
+                    ),
                 },
                 paths=(str(shown.folder),),
                 tunnel_id=carrier,
@@ -587,11 +591,24 @@ class HandActs:
         Returns:
             Their uids.
         """
-        if tunnel_id is None:
-            return ()
         return tuple(
-            one.uid for one in self._store.runs.open_for_tunnel(tunnel_id) if one.state is RequestState.RUNNING
+            one.uid
+            for one in ([] if tunnel_id is None else self._store.runs.open_for_tunnel(tunnel_id))
+            if one.state is RequestState.RUNNING
         )
+
+    def _sharing(self, tunnel_id: str | None) -> tuple[str, ...]:
+        """The tunnels on their way with a staged folder: the one an act names, and those that share it.
+
+        ANY OF THEM FILES THE FOLDER WHOLE: an act on it stops them all, and lets them all go.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+
+        Returns:
+            Them; none without a tunnel.
+        """
+        return () if tunnel_id is None else self._staged.sharing(TunnelId(tunnel_id))
 
     def _waiting_on(self, tunnel_id: str | None, *, but: RunUid | None = None) -> tuple[RunRequest, ...]:
         """The open acts that need a tunnel stopped: those on the staged medium it carries, not judged yet.
@@ -603,37 +620,41 @@ class HandActs:
         Returns:
             Their requests.
         """
-        if tunnel_id is None:
-            return ()
         return tuple(
             one
-            for one in self._store.runs.open_acts_on(tunnel_id)
+            for sharing in self._sharing(tunnel_id)
+            for one in self._store.runs.open_acts_on(sharing)
             if one.uid != but and one.hand_act.verb is not ActVerb.ABANDON_JOURNEY and not _is_judged(one)
         )
 
-    def _would_stop(self, tunnel_id: str | None) -> bool:
-        """Whether stopping a tunnel now changes anything: it runs, and nobody stopped it already.
+    def _would_stop(self, tunnel_id: str | None) -> frozenset[str]:
+        """The tunnels of a staged folder that stopping now changes something for: running, not stopped already.
 
         Args:
-            tunnel_id: The tunnel, if any.
+            tunnel_id: The tunnel the act names, if any.
 
         Returns:
-            Whether it does.
+            Them.
         """
-        return any(not kill_mark(self._data_dir, uid).exists() for uid in self._running_uids(tunnel_id))
+        return frozenset(
+            sharing
+            for sharing in self._sharing(tunnel_id)
+            if any(not kill_mark(self._data_dir, uid).exists() for uid in self._running_uids(sharing))
+        )
 
     def _stop(self, tunnel_id: str | None) -> None:
-        """Stop a running tunnel at its next step, without a signal: the step under way ends whole.
+        """Stop the running tunnels of a staged folder at their next step: the step under way ends whole.
 
         Args:
-            tunnel_id: The tunnel, if any.
+            tunnel_id: The tunnel the act names, if any.
         """
-        for uid in self._running_uids(tunnel_id):
-            mark_killed(self._data_dir, uid)
-            log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=tunnel_id, uid=uid)
+        for sharing in self._sharing(tunnel_id):
+            for uid in self._running_uids(sharing):
+                mark_killed(self._data_dir, uid)
+                log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=sharing, uid=uid)
 
     def _let_go(self, actor: Actor, request: RunRequest) -> None:
-        """Set going again the tunnel an act had stopped: the act does not take its medium after all.
+        """Set going again the tunnels an act had stopped: the act does not take their medium after all.
 
         ANOTHER ACT THAT WAITS ON IT KEEPS IT STOPPED, or the tunnel would file the medium before that one's turn:
         the last of them lets it go. Called inside the transaction that ends the act.
@@ -647,10 +668,20 @@ class HandActs:
             return
         if self._waiting_on(act.tunnel_id, but=request.uid):
             return
-        for uid in self._running_uids(act.tunnel_id):
+        for tunnel_id in act.confirmed["stopped"]:
+            self._set_going(actor, tunnel_id)
+
+    def _set_going(self, actor: Actor, tunnel_id: str) -> None:
+        """Set one stopped tunnel going again, whether it read its stop or not.
+
+        Args:
+            actor: Who took the act back, or asked the one refused.
+            tunnel_id: The tunnel.
+        """
+        for uid in self._running_uids(tunnel_id):
             # A stop not read yet: the tunnel never knows of it.
             kill_mark(self._data_dir, uid).unlink(missing_ok=True)
-        tunnel = self._store.tunnels.get(TunnelId(act.tunnel_id))
+        tunnel = self._store.tunnels.get(TunnelId(tunnel_id))
         if (
             tunnel is None
             or tunnel.state is not TunnelState.BLOCKED

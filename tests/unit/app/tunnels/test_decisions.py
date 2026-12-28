@@ -1415,12 +1415,13 @@ class TestEveryJourneyLeftIsTakenUp:
             }
         )
         (disk / config.category(CID.TV_SHOWS).folder_name).mkdir(parents=True)
-        folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo (2023)"
+        folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo S01"  # the scrape names it after the show
         decision_id = _left_episodes(service, store, db_path, folder)
         service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
 
         def scrape(path: Path, *_: object) -> ScrapeResult:
-            """Stand in for the providers: the forced scrape leaves the show's NFO."""
+            """Stand in for the providers: the forced scrape names the folder and leaves the show's NFO."""
+            path = path.rename(path.with_name("Silo (2023)"))
             (path / "tvshow.nfo").write_text('<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>')
             return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
 
