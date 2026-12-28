@@ -4504,6 +4504,7 @@
         "keptRulesUnwritten": "Les règles de partage de {{tracker}} ne sont pas renseignées : ses fichiers sont gardés tant qu'elles ne le sont pas.",
         "keptRulesTrackerUnnamed": "son tracker",
         "keptSeedStateUnrecorded": "L'état de son partage n'est pas enregistré : il est relu à chaque suivi des obligations de partage.",
+        "keptSeedFilingUnknown": "Un téléchargement qui doit encore être partagé a peut-être ses fichiers ici : son classement n'a pas été enregistré. Le dossier est gardé jusqu'à la fin de ce partage.",
         "keptDiskUnreachable": "Son disque n'est pas branché.",
         "keptFailed": "La suppression d'un de ses dossiers a échoué.",
         "keptOutsideSandbox": "Suppression refusée : ce média est hors des dossiers de cet environnement.",

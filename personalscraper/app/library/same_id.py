@@ -756,6 +756,7 @@ class SameIdFolders:
             owed_until=decided.owed_until(directory),
             rules_unwritten_tracker=decided.rules_unwritten_tracker(directory),
             state_unrecorded=decided.state_unrecorded(directory),
+            filing_unknown=decided.filing_unknown(directory),
         )
         reason = judged.kept_reason
         return replace(

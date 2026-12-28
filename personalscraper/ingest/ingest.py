@@ -1015,6 +1015,30 @@ def _finish_left_source(torrent: TorrentItem, ctx: IngestContext, entry: dict[st
         ctx.tracker.mark_ingested(torrent.hash, torrent.name, "moved", dest_path=str(dest) if dest else None)
 
 
+def _record_staged(torrent: TorrentItem, dest: Path, ctx: IngestContext) -> None:
+    """Record which staged folder holds a torrent's files, whoever added it; advisory, it never fails the ingest.
+
+    The scrape reads a follow's identity by that folder (#30), and the filing reads by it which seeding obligations
+    it must point at the library.
+
+    Args:
+        torrent: The torrent.
+        dest: Its folder in the staging.
+        ctx: The ingest's context.
+    """
+    if ctx.provenance is None or ctx.dry_run:
+        return
+    try:
+        ctx.provenance.set_ingest(
+            torrent.hash,
+            ingest_path=str(dest),
+            ingested_at=int(time.time()),
+            run_uid=current_run_uid(),  # F3: the ingesting run (None outside a run)
+        )
+    except Exception as exc:  # noqa: BLE001 — advisory: never fails ingest
+        log.warning("ingest_provenance_write_failed", name=torrent.name, error=str(exc))
+
+
 def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
     """Ingest one completed torrent: the ingest step's kernel.
 
@@ -1171,6 +1195,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
                 "found_in_staging",
                 dest_path=str(staging_dest),
             )
+            _record_staged(torrent, staging_dest, ctx)
             _mark_taken(torrent, ctx)
             report.skip_count += 1
             tally.skipped_present.append(name)
@@ -1231,6 +1256,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         tally.skipped_present.append(name)
         # Still mark as ingested to avoid re-checking
         tracker.mark_ingested(torrent_hash, name, "skipped_exists", dest_path=str(dest))
+        _record_staged(torrent, dest, ctx)
         _mark_taken(torrent, ctx)
         event_bus.emit(ItemProgressed(step="ingest", item=name, status="skipped", details={"reason": "already_exists"}))
         return IngestOutcome(OutcomeKind.SKIPPED, reason="already_exists", dest=dest)
@@ -1299,20 +1325,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             else:
                 done = StepReasonCode.INGEST_COPIED if is_copy else StepReasonCode.INGEST_MOVED
             report.reasons.append(StepReason(done, {"name": name}))
-        # Provenance (advisory / best-effort): link this torrent's hash
-        # to its freshly-ingested staging folder so the scrape resolves
-        # identity deterministically (#30). No-op for an untracked
-        # (manual/direct) grab; a write error never fails the ingest.
-        if ctx.provenance is not None and not ctx.dry_run:
-            try:
-                ctx.provenance.set_ingest(
-                    torrent_hash,
-                    ingest_path=str(dest),
-                    ingested_at=int(time.time()),
-                    run_uid=current_run_uid(),  # F3: the ingesting run (None outside a run)
-                )
-            except Exception as exc:  # noqa: BLE001 — advisory: never fails ingest
-                log.warning("ingest_provenance_write_failed", name=name, error=str(exc))
+        _record_staged(torrent, dest, ctx)
         event_bus.emit(
             ItemProgressed(
                 step="ingest",
@@ -1396,8 +1409,8 @@ def run_ingest(
         provenance: Optional advisory provenance writer (the acquire store's
             ``staging_provenance`` sub-store, injected via the core port). Links
             each ingested torrent's hash → its staging folder for the #30
-            deterministic scrape. Best-effort + no-op for an untracked
-            (manual/direct) grab; ``None`` ⇒ no provenance is recorded.
+            deterministic scrape and for the filing, a torrent added by hand included.
+            Best-effort; ``None`` ⇒ no provenance is recorded.
         recover_orphans: When True (standalone ingest), sweep ``.ingest_tmp_*``
             orphans before ingesting. The full-run
             :class:`~personalscraper.pipeline_steps.IngestStep` passes False

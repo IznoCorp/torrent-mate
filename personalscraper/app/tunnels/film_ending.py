@@ -102,6 +102,19 @@ class FilmJourneys:
         query = f"SELECT followed_id, media_key, kind, 1 FROM tunnel WHERE state IN ({marks})"  # noqa: S608 — marks only
         return bool(self._of(film, query, tuple(state.value for state in _OPEN)))
 
+    def torrents_on_their_way(self) -> frozenset[str]:
+        """Name the torrents an open journey still carries.
+
+        Returns:
+            Their lower-case info hashes.
+        """
+        if not self._app_db.is_file():
+            return frozenset()
+        marks = ", ".join("?" for _ in _OPEN)
+        query = f"SELECT lower(info_hash) FROM tunnel WHERE info_hash IS NOT NULL AND state IN ({marks})"  # noqa: S608
+        with closing(connect_read_only(self._app_db)) as conn:
+            return frozenset(row[0] for row in conn.execute(query, tuple(state.value for state in _OPEN)))
+
     def filed_at(self, film: FollowedSeries) -> int | None:
         """Say when a journey last filed a film into the library.
 

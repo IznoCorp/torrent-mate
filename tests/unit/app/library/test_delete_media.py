@@ -1512,16 +1512,22 @@ def test_a_refused_folder_keeps_the_medium_and_a_failed_one_outranks_it(failed: 
 
 
 @pytest.mark.parametrize(
-    ("tracker", "unrecorded", "reason"),
+    ("tracker", "unrecorded", "unplaced", "reason"),
     [
-        (None, True, "seed_state_unrecorded"),
-        (None, False, "seed_owed"),
-        ("tracker-bare", True, "seed_rules_unwritten"),
+        (None, True, False, "seed_state_unrecorded"),
+        (None, True, True, "seed_filing_unknown"),
+        (None, False, False, "seed_owed"),
+        ("tracker-bare", True, True, "seed_rules_unwritten"),
     ],
-    ids=["every vetoed folder unrecorded", "a debt known on one folder", "rules unwritten speak first"],
+    ids=[
+        "every vetoed folder unrecorded",
+        "every one may hold a lost torrent",
+        "a debt known on one folder",
+        "rules unwritten speak first",
+    ],
 )
 def test_a_seeding_state_recorded_nowhere_names_the_medium_only_when_no_debt_is_known(
-    tracker: str | None, unrecorded: bool, reason: str
+    tracker: str | None, unrecorded: bool, unplaced: bool, reason: str
 ) -> None:
     """Row 873: ``seed_state_unrecorded`` when every vetoed folder's state is unrecorded; a known debt speaks first."""
     from personalscraper.app.library.deletion import KeptReason, MediaDeletion
@@ -1537,6 +1543,7 @@ def test_a_seeding_state_recorded_nowhere_names_the_medium_only_when_no_debt_is_
         plex=PlexOutcome.REFRESHED,
         rules_unwritten_tracker=tracker,
         state_unrecorded=unrecorded,
+        filing_unknown=unplaced,
     )
 
     assert medium.kept_reason is KeptReason(reason)
