@@ -1104,6 +1104,15 @@ class _RecordingPrecedence:
         """
         self._seen = seen
 
+    @property
+    def brought_by(self) -> dict[str, frozenset[tuple[int, int]]]:
+        """Know nothing of what the releases brought.
+
+        Returns:
+            Nothing.
+        """
+        return {}
+
     def held_by(self, season: int | None, episode: int | None) -> str | None:
         """Hold nothing.
 

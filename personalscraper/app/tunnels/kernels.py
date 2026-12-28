@@ -59,7 +59,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.staged_contents import left_by_filing
+from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
@@ -1120,6 +1120,9 @@ class EngineKernels:
         bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
         brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
         bound = replace(bound, brought=brought, otherwise=otherwise)
+        if media_type != "movie" and isinstance(self.filings, FolderTunnels) and tunnel.staging_path is not None:
+            on_folder = self.filings.on_staging_path(tunnel.staging_path)
+            bound = replace(bound, brought_by=brought_to(Path(tunnel.staging_path), on_folder))
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
 
     def _owners_in_folder(self, tunnel: Tunnel) -> tuple[dict[tuple[int, int], EpisodeOwner], EpisodeOwner]:

@@ -80,7 +80,7 @@ from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
-from personalscraper.verify.unplaced import is_unplaced, unplaced_entries
+from personalscraper.verify.unplaced import is_unplaced, releases_left, unplaced_entries
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
@@ -841,33 +841,9 @@ def _is_another_medium(result: DispatchResult, src: Path, dest: Path, spec: Disp
     return True
 
 
-def _releases_left(show: Path, leave: frozenset[Path]) -> frozenset[str]:
-    """Name the releases of which a filing takes no episode, among what it leaves in the staging.
-
-    A pack of which some episodes were placed is none of them: its files are partly in the library, and its
-    seeding obligation must know that folder. When the names do not say it, the release is taken for such a pack.
-
-    Args:
-        show: The staged show.
-        leave: What its filing leaves, by path below it.
-
-    Returns:
-        The names of their folders or files, as their torrents name them.
-    """
-    placed = set(_episodes_of(show, leave))
-    left: set[str] = set()
-    for entry in leave:
-        lone = (show / entry).is_file()
-        files = [entry.name] if lone else [file.name for _covered, file in _episode_files(show / entry)]
-        held = {key for name in files for key in _covered_episodes(name) or ()}
-        named = set(_covered_episodes(entry.name) or ())
-        whole = named <= held if named else not {season for season, _ in held} & {season for season, _ in placed}
-        if held and whole:
-            left.add(entry.name)
-    return frozenset(left)
-
-
-def _record_dispatch(dispatcher: Dispatcher, src: Path, dest: Path, leave: frozenset[Path]) -> list[Event]:
+def _record_dispatch(
+    dispatcher: Dispatcher, src: Path, dest: Path, leave: frozenset[Path], precedence: FilingPrecedencePort | None
+) -> list[Event]:
     """Record what a filing owes to the torrents it files, before it moves anything.
 
     Args:
@@ -875,15 +851,15 @@ def _record_dispatch(dispatcher: Dispatcher, src: Path, dest: Path, leave: froze
         src: The staged medium.
         dest: Its folder in the library.
         leave: What the filing leaves in the staging, by path below *src*.
+        precedence: The rule of the journey that files, which knows what each release brought, if any.
 
     Returns:
         The events to emit once it is filed.
     """
     if not leave:
         return dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
-    return dispatcher._recorder.record_dispatch(
-        staging_source=src, dispatched_dest=dest, left=_releases_left(src, leave)
-    )
+    left = releases_left(src, {} if precedence is None else precedence.brought_by)
+    return dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest, left=left)
 
 
 def _filed_as_new(dispatcher: Dispatcher, spec: DispatchSpec, leave: frozenset[Path] = frozenset()) -> DispatchSpec:
@@ -1432,7 +1408,7 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
-        acquired_events = _record_dispatch(dispatcher, src, dest, leave)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
         adds_media = gone or _adds_media(spec, src, dest, kept_newer, leave)
@@ -1544,7 +1520,7 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult
         # here — there is no pre-existing library content to delete.
-        acquired_events = _record_dispatch(dispatcher, src, dest, leave)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
         success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:

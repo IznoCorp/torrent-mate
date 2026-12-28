@@ -766,11 +766,12 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
         return None
     if not isinstance(ctx.tunnels, FiledRecords):
         return None
-    filing = next((other for other in ctx.tunnels.on_staging_path(tunnel.staging_path) if other.filed), None)
+    on_folder = ctx.tunnels.on_staging_path(tunnel.staging_path)
+    filing = next((other for other in on_folder if other.filed), None)
     covered = covered_episodes(tunnel.release_name or "") or tunnel.carried
     if filing is None or filing.media_key is None or not covered:
         return None
-    if still_holds(tunnel, Path(tunnel.staging_path)):
+    if still_holds(tunnel, Path(tunnel.staging_path), on_folder):
         return None  # the filing left its file in the staging: nothing was judged, it is still to be answered
     holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]
     if any(held is None or held.chosen_at <= tunnel.chosen_at for held in holders):
@@ -838,11 +839,12 @@ def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     try:
         if not tunnel.filed:
             return
-        for left in ctx.tunnels.on_staging_path(tunnel.staging_path):
+        on_folder = ctx.tunnels.on_staging_path(tunnel.staging_path)
+        for left in on_folder:
             if not left.holds_set_aside:
                 continue
             filed = _filed_by_sibling(left, ctx)
-            if not filed and still_holds(left, Path(tunnel.staging_path)):
+            if not filed and still_holds(left, Path(tunnel.staging_path), on_folder):
                 continue  # the filing left its files there: it stays with them
             left.take_up(ctx.now())
             left.resume(ctx.now())

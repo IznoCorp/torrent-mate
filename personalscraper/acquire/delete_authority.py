@@ -43,6 +43,7 @@ from personalscraper.core.event_bus import current_run_uid
 from personalscraper.core.path_forms import exists_in_any_form, is_same_or_under
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import release_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -432,8 +433,8 @@ class DeleteAuthority:
             staging_source: Absolute path of the file in the staging area.
             dispatched_dest: Absolute path of the destination after dispatch
                 (does not yet exist at call time).
-            left: The names of the releases the filing leaves in the staging: their rows stay open, and their
-                obligations take no library path.
+            left: The keys (``release_key``) of the releases the filing leaves in the staging: their rows
+                stay open, and their obligations take no library path.
 
         Returns:
             Always an empty list. Wanted-row closure + followed-film retirement
@@ -526,14 +527,14 @@ class DeleteAuthority:
 
         Args:
             info_hash: The torrent.
-            left: The names of the releases left.
+            left: The keys of the releases left.
 
         Returns:
             Whether it is; a torrent whose place at its ingest is not known is filed with the folder.
         """
         assert self._store is not None
         row = self._store.provenance.by_hash(info_hash)
-        return row is not None and row.ingest_path is not None and Path(row.ingest_path).name in left
+        return row is not None and row.ingest_path is not None and release_key(Path(row.ingest_path).name) in left
 
     def _backfill_held_obligations(self, info_hashes: list[str], dispatched_dest: Path) -> None:
         """Give the standing obligation of every torrent the dispatched folder held its filed path.

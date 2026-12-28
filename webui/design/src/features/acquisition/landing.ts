@@ -50,13 +50,14 @@ export function staysOn(state: { page?: unknown; acqTab?: unknown }, tab: string
  *
  * @param acquisition The acquisition's id, as its card serves it.
  * @param stays Whether the reader is still on the tab the landing opened, asked at each look.
+ * @param drawn The acquisition of the card drawn for it, asked at each look: journeys that share a folder are one card.
  */
-export function landOnCard(acquisition: string, stays: () => boolean): void {
+export function landOnCard(acquisition: string, stays: () => boolean, drawn: () => string = () => acquisition): void {
   const started = Date.now();
   const look = () => {
     if (!stays()) return;
     const card = [...document.querySelectorAll<HTMLElement>('#view [data-part="card"][data-acquisition]')]
-      .find((one) => one.dataset.acquisition === acquisition);
+      .find((one) => one.dataset.acquisition === drawn());
     if (card === undefined) {
       if (Date.now() - started < LOOK_FOR) window.setTimeout(look, LOOK_EVERY);
       return;

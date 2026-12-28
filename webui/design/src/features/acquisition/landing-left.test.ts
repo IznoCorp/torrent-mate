@@ -36,6 +36,14 @@ afterEach(() => {
 });
 
 describe("a landing on one card", () => {
+  it("lands on the card that stands for the acquisition named, where journeys share one", () => {
+    const standing = cardOf("another");
+    drawn = [standing];
+    landOnCard(ACQUISITION, () => true, () => "another");
+    vi.advanceTimersByTime(0);
+    expect(standing.focus).toHaveBeenCalled();
+  });
+
   it("lands on the card once the tab draws it, while the reader stays", () => {
     landOnCard(ACQUISITION, () => true);
     vi.advanceTimersByTime(250);

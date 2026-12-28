@@ -925,6 +925,8 @@ class ReleasePrecedence:
         otherwise: Who owns an episode no release name covers: the oldest of the filing tunnel and the
             tunnels whose name covers no episode, so that episode never replaces a newer copy in
             place. ``None`` for a film.
+        brought_by: What the releases the show holds unplaced brought, by release key: the filing tells by it
+            which of them it takes nothing of.
     """
 
     precedence: FilingPrecedence
@@ -933,6 +935,7 @@ class ReleasePrecedence:
     on_filed: Callable[[object], None] | None = None
     brought: Mapping[tuple[int, int], EpisodeOwner] = field(default_factory=dict)
     otherwise: EpisodeOwner | None = None
+    brought_by: Mapping[str, frozenset[tuple[int, int]]] = field(default_factory=dict)
 
     def owner_of(self, season: int | None, episode: int | None) -> EpisodeOwner | None:
         """Name the tunnel whose release owns an episode of a shared folder.

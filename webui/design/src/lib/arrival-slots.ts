@@ -180,18 +180,77 @@ export function slotArrivals(arrivals: QueueCard[]): ArrivalSection {
  * ONE CARD PER MEDIUM: an in-flight row whose arrival is drawn already is the
  * arrival's. AND ONE PER STAGED FOLDER: journeys stopped alike on the folder they
  * share name the same staged medium, say the same thing, and one answer is theirs
- * all, so the first of them stands for them.
+ * all, so one of them stands for them: the reader's own where he has one there.
+ *
+ * FOR WHAT IS DRAWN AND COUNTED ALONE. What asks whether a journey, an episode or an
+ * acquisition is stopped reads `stoppedCards`, and a panel `answeringStops`: a journey
+ * another's card stands for is stopped all the same.
+ *
+ * @param queue The queue's answer.
+ * @param isReaders Whether a card is the reader's own (`isOwn`); every card, by default.
+ * @returns The cards, in the order the queue answers them.
+ */
+export function todoCards(queue: CardLists, isReaders: (card: QueueCard) => boolean = () => true): QueueCard[] {
+  return stopsOf(queue, (arrivals) => arrivals.flatMap((card) => {
+    if (card.mediaId == null) return [card];
+    const shared = arrivals.filter((other) => other.mediaId === card.mediaId);
+    return shared[0] === card ? [shared.find(isReaders) ?? card] : [];
+  }));
+}
+
+/** The three lists of the queue's answer a stopped card may be in. */
+type CardLists = { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] };
+
+/**
+ * What the queue has stopped, its stopped arrivals taken as asked.
+ *
+ * @param queue The queue's answer.
+ * @param taken Which of the stopped arrivals are kept.
+ * @returns The cards, in the order the queue answers them.
+ */
+function stopsOf(queue: CardLists, taken: (arrivals: QueueCard[]) => QueueCard[]): QueueCard[] {
+  const inFlight = queue.inFlight.filter((row) => !isSetAside(row) && isBlock(row)
+    && !queue.arrivals.some((arrival) => sameMedium(row, arrival)));
+  return [...queue.blocked.filter((card) => !isSetAside(card)), ...taken(slotArrivals(queue.arrivals).blocked), ...inFlight];
+}
+
+/**
+ * Every journey stopped, one card each: those `todoCards` draws, and those another's card stands for.
  *
  * @param queue The queue's answer.
  * @returns The cards, in the order the queue answers them.
  */
-export function todoCards(queue: { blocked: QueueCard[]; arrivals: QueueCard[]; inFlight: QueueCard[] }): QueueCard[] {
-  const stopped = slotArrivals(queue.arrivals).blocked;
-  const arrivals = stopped.filter((card, at) => card.mediaId == null
-    || stopped.findIndex((other) => other.mediaId === card.mediaId) === at);
-  const inFlight = queue.inFlight.filter((row) => !isSetAside(row) && isBlock(row)
-    && !queue.arrivals.some((arrival) => sameMedium(row, arrival)));
-  return [...queue.blocked.filter((card) => !isSetAside(card)), ...arrivals, ...inFlight];
+export function stoppedCards(queue: CardLists): QueueCard[] {
+  return stopsOf(queue, (arrivals) => arrivals);
+}
+
+/**
+ * The stopped cards that answer to a panel's subject, one per staged folder.
+ *
+ * ITS OWN CARD FIRST, FOLDED AFTER: a panel opened on a journey another's card stands for says its own stop and
+ * offers its own acts, and one named by the title they share still finds one journey to act on.
+ *
+ * @param queue The queue's answer.
+ * @param isSubjects Whether a card is the subject's own.
+ * @returns The cards, in the order the queue answers them.
+ */
+export function answeringStops(queue: CardLists, isSubjects: (card: QueueCard) => boolean): QueueCard[] {
+  const stopped = stoppedCards(queue).filter(isSubjects);
+  return todoCards({ ...queue, arrivals: queue.arrivals.filter(isSubjects) }).filter((card) => stopped.includes(card));
+}
+
+/**
+ * The acquisition of the card « À traiter » draws for one: its own, or the one that stands for the folder they share.
+ *
+ * @param queue The queue's answer.
+ * @param acquisitionId The acquisition a landing names.
+ * @param isReaders Whether a card is the reader's own, as the tab draws it.
+ * @returns The id the drawn card serves; the one named where no other card stands for it.
+ */
+export function drawnFor(queue: CardLists, acquisitionId: string, isReaders: (card: QueueCard) => boolean): string {
+  const named = stoppedCards(queue).find((card) => card.acquisitionId === acquisitionId);
+  if (named?.mediaId == null || todoCards(queue, isReaders).includes(named)) return acquisitionId;
+  return todoCards(queue, isReaders).find((card) => card.mediaId === named.mediaId)?.acquisitionId ?? acquisitionId;
 }
 
 /**
@@ -343,7 +402,7 @@ export function tabHolding(
   queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }, acquisitionId: string,
 ): "now" | "todo" | undefined {
   if (inFlightCards(queue).some((card) => card.acquisitionId === acquisitionId)) return "now";
-  return todoCards(queue).some((card) => card.acquisitionId === acquisitionId) ? "todo" : undefined;
+  return stoppedCards(queue).some((card) => card.acquisitionId === acquisitionId) ? "todo" : undefined;
 }
 
 /**
@@ -356,7 +415,7 @@ export function tabHolding(
  */
 export function liveCards(queue: { inFlight: QueueCard[]; arrivals: QueueCard[]; blocked: QueueCard[] }): QueueCard[] {
   // A CARD FILED, ITS PLEX CHECK OWED, IS NO LIVE ACQUISITION: the library holds its medium already.
-  return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card)), ...todoCards(queue)];
+  return [...inFlightCards(queue).filter((card) => !plexCheckOwed(card)), ...stoppedCards(queue)];
 }
 
 /**

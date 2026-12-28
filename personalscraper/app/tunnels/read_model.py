@@ -855,7 +855,8 @@ def _latest_on(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, T
     """The latest tunnel opened on each staging path, one that filed its episodes away giving way to one still there.
 
     A filing leaves in the staging the episodes that did not verify: their folder is then the one of the journeys
-    that brought them, however late the journey that filed was opened.
+    that brought them, however late the journey that filed was opened. Only a journey that stopped there takes it: for
+    one that runs, the path alone does not say the folder is its own.
 
     Args:
         tunnels: Every tunnel, the oldest opened first.
@@ -870,7 +871,13 @@ def _latest_on(tunnels: Sequence[Tunnel], staging_root: PurePath) -> dict[str, T
             continue
         media_id = staging_media_id(tunnel.staging_path, staging_root)
         before = latest.get(media_id)
-        if tunnel.filed and before is not None and before.folder_left_at is None and on_its_folder(before):
+        if (
+            tunnel.filed
+            and before is not None
+            and before.state in (TunnelState.BLOCKED, TunnelState.CLOSED)
+            and before.folder_left_at is None
+            and on_its_folder(before)
+        ):
             continue
         latest[media_id] = tunnel
     return latest

@@ -7,18 +7,23 @@ compared is read here, in one place.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from typing import Final, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.library.copies import read_folder
 from personalscraper.app.tunnels.model import ClosureReason, Resumes, Tunnel, TunnelState
 from personalscraper.core import ApiError
 from personalscraper.ingest.tracker import IngestTracker
+from personalscraper.naming_patterns import release_key
+
+if TYPE_CHECKING:
+    from personalscraper.verify.unplaced import Episodes
 
 __all__ = [
+    "brought_to",
     "Confirmed",
     "Copies",
     "StagedVideo",
@@ -245,16 +250,51 @@ def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
     return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
 
 
-def _episodes_at(below: Path) -> frozenset[tuple[int, int]]:
-    """The episodes a staged video marks, by its own name, else by its release folder's.
+def _own_releases(tunnel: Tunnel, staged: Mapping[str, Episodes], on_folder: Sequence[Tunnel]) -> frozenset[str]:
+    """The releases still unplaced in a staged show that are a journey's own.
 
     Args:
-        below: Its path below the show's folder.
+        tunnel: The journey.
+        staged: What the show holds unplaced (:func:`~personalscraper.verify.unplaced.staged_releases`).
+        on_folder: Every journey that names the folder.
 
     Returns:
-        The ``(season, episode)`` pairs.
+        Their keys: the one that bears its release's name; without one, among those that bear no other journey's name,
+        those that cover an episode of its own, or, when nothing says its episodes, an episode no other journey's.
     """
-    return _episodes(below.name) or (_episodes(below.parts[0]) if len(below.parts) > 1 else frozenset())
+    own = release_key(tunnel.release_name or "")
+    if own in staged:
+        return frozenset({own})
+    others = [one for one in on_folder if one.id != tunnel.id]
+    named = {release_key(one.release_name or "") for one in others}
+    unnamed = {key: there for key, there in staged.items() if key not in named}
+    if episodes := _covered(tunnel):
+        return frozenset(key for key, there in unnamed.items() if episodes & there)
+    covered = frozenset[tuple[int, int]]().union(*map(_covered, others))
+    return frozenset(key for key, there in unnamed.items() if not there or not there <= covered)
+
+
+def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]:
+    """What the unplaced releases of a staged show brought, as their journeys know it.
+
+    Args:
+        folder: The show's staged folder.
+        on_folder: Every journey that names it, newest first.
+
+    Returns:
+        By release key, the episodes its files covered when it was sorted, else those its name covers.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import staged_releases  # noqa: PLC0415 — idem
+
+    staged = staged_releases(folder)
+    return {
+        key: frozenset(one.carried) or _covered(one)
+        for one in reversed(on_folder)
+        for key in _own_releases(one, staged, on_folder)
+    }
 
 
 def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
@@ -269,44 +309,39 @@ def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) ->
         on_folder: Every journey that names the folder.
 
     Returns:
-        Whether it would; never for a pack of which one episode is placed, which files that one. A journey nothing
-        says the episodes of is left when an unplaced video is claimed by no other.
+        Whether it would (:func:`~personalscraper.verify.unplaced.releases_left`, the answer the provenance and the
+        seeding obligation read too).
 
     Raises:
         OSError: The folder cannot be listed whole.
     """
-    from personalscraper.verify.unplaced import placed_videos, unplaced_videos  # noqa: PLC0415 — idem
+    from personalscraper.verify.unplaced import releases_left, staged_releases  # noqa: PLC0415 — idem
 
-    left = [_episodes_at(video) for video in unplaced_videos(folder)]
-    if not left:
-        return False
-    placed = [_episodes_at(video) for video in placed_videos(folder)]
-    own = _covered(tunnel)
-    if not own:
-        claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder if one.id != tunnel.id))
-        return any(not episodes or not episodes <= claimed for episodes in left)
-    if own in left and own not in placed:  # its one file, though other releases placed episodes it covers
-        return True
-    return any(own & episodes for episodes in left) and not any(own & episodes for episodes in placed)
+    journeys = [tunnel, *(one for one in on_folder if one.id != tunnel.id)]
+    own = _own_releases(tunnel, staged_releases(folder), journeys)
+    return bool(own & releases_left(folder, brought_to(folder, journeys)))
 
 
-def still_holds(tunnel: Tunnel, folder: Path) -> bool:
-    """Whether a staged folder still holds a video of a journey's own episodes.
+def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether a staged folder still holds a video of a journey's own release, once another journey filed the show.
 
     Args:
         tunnel: The journey.
         folder: The folder; one that is gone holds none.
+        on_folder: Every journey that names the folder.
 
     Returns:
-        Whether it does; ``True`` too when it is there and cannot be read, or the journey's episodes are not known.
+        Whether it does; ``True`` too when it is there and cannot be read.
     """
-    from personalscraper.verify.unplaced import episode_videos  # noqa: PLC0415 — idem
+    from personalscraper.verify.unplaced import episodes_at, placed_videos, staged_releases  # noqa: PLC0415 — idem
 
     if not folder.exists():
         return False
     own = _covered(tunnel)
     try:
-        return not own or any(own & _episodes_at(video) for video in episode_videos(folder))
+        return bool(_own_releases(tunnel, staged_releases(folder), on_folder)) or any(
+            own & episodes_at(video) for video in placed_videos(folder)
+        )
     except OSError:
         return True
 

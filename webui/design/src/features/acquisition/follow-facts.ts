@@ -37,7 +37,7 @@ import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
-  heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
+  heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
@@ -262,7 +262,7 @@ function decisionJourneyOf(decisions: Decisions | undefined, title: string): str
  *     answering card stopped on a step.
  */
 function failuresOf(answer: AcquisitionQueue | undefined, subject: MediumTarget): string[] {
-  const said = (answer ? answeringCards(todoCards(answer), subject) : []).flatMap((one) =>
+  const said = (answer ? answeringStops(answer, subject.own) : []).flatMap((one) =>
     one.failedStep === undefined ? [] : [failureInWords(one.failedStep, one.failedReason)]);
   return [...new Set(said)];
 }
@@ -444,14 +444,14 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   const answer = cache.held<AcquisitionQueue>(queueKey(scenario));
   // THE CARDS THE ADDRESS NAMES, by the id it carries (served-state P2): a card's panel reads its
   // own card, never the first card of its title.
-  const todo = answer ? todoCards(answer).find(subject.own) : undefined;
+  const todo = answer ? answeringStops(answer, subject.own)[0] : undefined;
   const arrival = answer?.arrivals.find(subject.own);
   // THE CLOSED TUNNEL THE TOUCHED CARD STANDS FOR, not yet seen — beside a new
   // one, when the medium came back (Q8). BY ITS JOURNEY'S ID, never its title: a pack
   // and an episode of it closed together are two closures of one title (M1). READ OFF
   // THE ANSWER HELD NOW, not the card the panel opened on: a tunnel that closes under an
   // open panel redraws it (dev audit 2, E5).
-  const closed = (answer ? todoCards(answer).find((one) => subject.own(one) && one.closure != null) : undefined)
+  const closed = (answer ? answeringStops(answer, subject.own).find((one) => one.closure != null) : undefined)
     ?? (subject.card?.closure != null ? subject.card : undefined);
   const acquisition = todo ?? (answer ? inFlightCards(answer).find(subject.own) : undefined);
   // A MEDIUM IN FLIGHT IS NOT « À JOUR » NOR « ACQUIS »: until its ladder's last
@@ -598,16 +598,16 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     plexTitleSuspect: plexTitleSuspect(todo?.plexMatch),
     plexNotFound: nothingFound,
     tunnelError: answer
-      ? answeringCards(todoCards(answer), subject).some((one) => one.failedStep !== undefined)
+      ? answeringStops(answer, subject.own).some((one) => one.failedStep !== undefined)
       : false,
     failures: failuresOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
-    errorMedium: answer ? oneMediumOf(todoCards(answer), subject) : null,
+    errorMedium: answer ? oneMediumOf(answeringStops(answer, subject.own), subject) : null,
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
     closure: closed === undefined ? null : closed.title,
-    journeyId: answer ? oneIdOf(todoCards(answer), subject, "journeyId") : null,
+    journeyId: answer ? oneIdOf(answeringStops(answer, subject.own), subject, "journeyId") : null,
     closureJourneyId: closed?.journeyId ?? null,
     // THE FOLLOW'S OWN KEY, read off the follow the panel is about — a served follow carries its identity — or,
     // for a medium nobody follows that waits to be taken, the key its one takeable card serves.

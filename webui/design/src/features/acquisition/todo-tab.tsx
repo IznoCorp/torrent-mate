@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { offeredFeet } from "./act-rights";
+import { isOwn } from "../../lib/rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
@@ -85,7 +86,7 @@ export function TodoTab(): ReactElement {
       </>
     );
   }
-  const blocked = queue ? todoCards(queue) : [];
+  const blocked = queue ? todoCards(queue, (card) => isOwn(card, rights)) : [];
   // A TRACKER THAT DOES NOT ANSWER IS ONE CARD (ruling A of 2026-12-10), ordered and filtered with the rest;
   // the media its outage holds stay in « En cours », the reason on their card.
   const outages = queue ? outageCards(queue) : [];

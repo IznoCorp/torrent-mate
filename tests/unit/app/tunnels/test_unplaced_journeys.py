@@ -9,11 +9,14 @@ from __future__ import annotations
 import itertools
 from collections.abc import Callable, Iterator
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.acquire.delete_authority import DeleteAuthority
+from personalscraper.acquire.domain import SeedObligation
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
@@ -35,16 +38,22 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.dispatch import covered_episodes
+from personalscraper.naming_patterns import release_key
 from tests._destruction_journal import RecordingJournal
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.fixtures.torrent_scope import SCOPE
 from tests.unit.app.tunnels.test_service import _SYSTEM
+
+if TYPE_CHECKING:
+    from personalscraper.acquire.context import AcquireContext
 
 __all__ = ["config", "disk"]
 
 _KEY = "show:tvdb:403245"
 _RAW_11 = "Drift.S01E11.1080p.WEB-GRP"
 _RAW_58 = "Drift.S01E05E08.1080p.WEB-GRP"
+_SEASON = "Saison 01"
 
 
 def _journey(name: str, release: str, show: Path, *, chosen_at: int = 100, **fields: object) -> Tunnel:
@@ -134,25 +143,39 @@ def run(config: Config, store: AppStore, monkeypatch: pytest.MonkeyPatch) -> Cal
         "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", lambda *_a, **_k: None
     )
     monkeypatch.setattr("personalscraper.app.jobs.catalogue.fill_after_dispatch", lambda *_a, **_k: None)
-    kernels = EngineKernels(
-        config=config,
-        settings=Settings(),
-        event_bus=EventBus(),
-        registry=MagicMock(),
-        torrent_client=None,
-        acquire=None,
-        destruction=RecordingJournal(),
-        filings=store.tunnels,
-    )
-    context = TunnelRunContext(
-        tunnels=store.tunnels,
-        kernels={Rung.VERIFY: kernels.verify, Rung.DISPATCH: kernels.dispatch},
-        data_dir=config.paths.data_dir,
-        event_bus=EventBus(),
-        clock=itertools.count(1000).__next__,
-        writer_running=lambda: False,
-    )
-    return lambda name: run_tunnel(TunnelId(name), context)
+    clock = itertools.count(1000).__next__
+
+    def one(name: str, acquire: object = None) -> TunnelRunOutcome:
+        """Run one journey.
+
+        Args:
+            name: Its id.
+            acquire: The acquire lobe its filing records with, if any.
+
+        Returns:
+            How its run ended.
+        """
+        kernels = EngineKernels(
+            config=config,
+            settings=Settings(),
+            event_bus=EventBus(),
+            registry=MagicMock(),
+            torrent_client=None,
+            acquire=cast("AcquireContext | None", acquire),
+            destruction=RecordingJournal(),
+            filings=store.tunnels,
+        )
+        context = TunnelRunContext(
+            tunnels=store.tunnels,
+            kernels={Rung.VERIFY: kernels.verify, Rung.DISPATCH: kernels.dispatch},
+            data_dir=config.paths.data_dir,
+            event_bus=EventBus(),
+            clock=clock,
+            writer_running=lambda: False,
+        )
+        return run_tunnel(TunnelId(name), context)
+
+    return one
 
 
 def _read(store: AppStore, name: str) -> Tunnel:
@@ -325,6 +348,75 @@ def test_what_a_journey_brought_says_whether_it_is_left(
     assert left_by_filing(tunnel, show, [tunnel, *others]) is left
 
 
+_TAKEN = "Drift.S01E01.2160p.WEB-GRP"
+_PACK = "Drift.S01.1080p.WEB-GRP"
+
+
+@pytest.mark.parametrize(
+    ("release", "files", "stays"),
+    [
+        pytest.param(_RAW_11, (f"{_RAW_11}/{_RAW_11}.mkv", f"{_RAW_11}/{_RAW_11}.srt"), True, id="folder"),
+        pytest.param(_RAW_11, (f"{_RAW_11}/drift.mkv",), True, id="folder-whose-video-says-nothing"),
+        pytest.param(f"{_RAW_11}.mkv", (f"{_RAW_11}.mkv", f"{_RAW_11}.srt"), True, id="loose-video"),
+        pytest.param(_RAW_11, (f"{_RAW_11}/CD1/{_RAW_11}.mkv",), True, id="folder-in-a-folder"),
+        pytest.param(_PACK, (f"{_PACK}/Drift.S01E11.mkv", f"{_PACK}/Drift.S01E12.mkv"), True, id="pack-wholly-left"),
+        pytest.param(
+            _PACK, (f"{_PACK}/Drift.S01E01.mkv", f"{_PACK}/Drift.S01E11.mkv"), True, id="pack-left-its-pilot-name-taken"
+        ),
+        pytest.param(
+            _PACK, (f"{_SEASON}/S01E02 - Two.mkv", f"{_PACK}/Drift.S01E11.mkv"), False, id="pack-partly-placed"
+        ),
+        pytest.param(_RAW_11, (f"{_SEASON}/S01E11 - Late.mkv", f"{_RAW_11}/{_RAW_11}.srt"), False, id="subtitles-only"),
+        pytest.param(_TAKEN, (f"{_TAKEN}/{_TAKEN}.mkv",), True, id="episode-another-release-holds"),
+    ],
+)
+def test_a_release_s_journey_its_provenance_and_its_obligation_follow_its_files(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    run: Callable[..., TunnelRunOutcome],
+    tmp_path: Path,
+    release: str,
+    files: tuple[str, ...],
+    stays: bool,
+) -> None:
+    """Another journey files the show: what stayed in the staging stays recorded there, what left is recorded filed."""
+    show = _staged(config, *files)
+    carried = tuple(sorted({key for file in files for key in covered_episodes(Path(file).name, marked_only=True)}))
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", show))
+    store.tunnels.save(_journey("b", release, show, chosen_at=200, carried=carried))
+    acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+    try:
+        for name, brought in (("a", "Drift.S01E01.1080p.WEB-GRP"), ("b", release)):
+            info_hash, arrived = name * 40, str(tmp_path / "in" / brought)
+            acquire.provenance.upsert_grab(
+                info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=403245), kind="episode", grabbed_at=7
+            )
+            acquire.provenance.set_ingest(info_hash, ingest_path=arrived, ingested_at=8)
+            acquire.provenance.move_path(arrived, str(show))
+            acquire.seed.add(
+                SeedObligation(
+                    info_hash=info_hash, source_tracker="c411", min_seed_time_s=60, min_ratio=0.0, added_at=7
+                )
+            )
+        authority = DeleteAuthority(
+            store=acquire, torrent_client=None, economy={}, scope=SCOPE, event_bus=EventBus(), entry_tracker=None
+        )
+
+        outcomes = [run(name, SimpleNamespace(store=acquire, delete_authority=authority)) for name in "ab"]
+
+        filed = _read(store, "a").filed_path
+        row, owed = acquire.provenance.by_hash("b" * 40), acquire.seed.find_active_by_hash("b" * 40)
+        assert row is not None and owed is not None
+        assert (row.dispatch_path, owed.dispatched_path) == ((None, None) if stays else (filed, filed))
+        assert outcomes == [TunnelRunOutcome.DONE, TunnelRunOutcome.BLOCKED if stays else TunnelRunOutcome.DONE]
+        assert not stays or (show / files[0]).exists()
+        pilot = store.tunnels.filed(FilingUnit(_KEY, 1, 1))
+        assert pilot is not None and pilot.tunnel_id == "a"
+    finally:
+        acquire.close()
+
+
 def test_the_filing_closes_the_records_of_the_releases_it_takes_alone(tmp_path: Path) -> None:
     """The torrent of a release left in the staging keeps its open row, and its obligation takes no library path."""
     acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
@@ -339,7 +431,7 @@ def test_the_filing_closes_the_records_of_the_releases_it_takes_alone(tmp_path: 
             store=acquire, torrent_client=None, economy={}, scope=SCOPE, event_bus=EventBus(), entry_tracker=None
         )
 
-        authority.record_dispatch(staging_source=show, dispatched_dest=dest, left=frozenset({_RAW_11}))
+        authority.record_dispatch(staging_source=show, dispatched_dest=dest, left=frozenset({release_key(_RAW_11)}))
 
         assert acquire.provenance.hashes_under(str(show)) == ["bb"]
         filed = acquire.provenance.by_hash("aa")
