@@ -154,6 +154,7 @@ class StepReasonCode(StrEnum):
     DISPATCH_SEED_RULES_UNWRITTEN = "step.dispatch.seed_rules_unwritten"  # name: its tracker's rules not written
     DISPATCH_SEED_CLIENT_UNREAD = "step.dispatch.seed_client_unread"  # name: the client could not be read
     DISPATCH_ASIDE_LEFT = "step.dispatch.aside_left"  # name, aside
+    DISPATCH_REMOVAL_UNFINISHED = "step.dispatch.removal_unfinished"  # name
     DISPATCH_SUPERSEDED = "step.dispatch.superseded"  # name, winner
     DISPATCH_DESTINATION_REFUSED = "step.dispatch.destination_refused"  # name
     DISPATCH_FAILED = "step.dispatch.failed"  # name
@@ -248,6 +249,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.DISPATCH_SEED_RULES_UNWRITTEN,
         StepReasonCode.DISPATCH_SEED_CLIENT_UNREAD,
         StepReasonCode.DISPATCH_ASIDE_LEFT,
+        StepReasonCode.DISPATCH_REMOVAL_UNFINISHED,
         StepReasonCode.DISPATCH_DESTINATION_REFUSED,
         StepReasonCode.DISPATCH_FAILED,
         StepReasonCode.DISPATCH_MERGE_BACKUP_LEFT,

@@ -3106,6 +3106,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
+      "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -4196,8 +4197,10 @@
         "confirm": "Quarantine",
         "cancel": "Cancel",
         "done": "“{{title}}” put in quarantine: nothing is deleted.",
+        "unreadable": " Its content could not be read whole.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
+        "unconfirmed": "The network did not answer: the quarantine of “{{title}}” is not confirmed.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
       "episodeSetAside": {
@@ -4228,6 +4231,11 @@
         "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
+      "stagedRemoval": {
+        "others": "Show the {{count}} other videos",
+        "othersFold": "Fold the list",
+        "holdsOthers": "This folder also holds files other accounts asked for: it cannot be removed from your account."
+      },
       "deleteStaged": {
         "heading": "Delete “{{title}}” from disk?",
         "bodyBefore": "The folder ",
@@ -4238,9 +4246,10 @@
         "confirm": "Delete",
         "cancel": "Cancel",
         "done": "“{{title}}” deleted from disk.",
+        "unread": "This folder's content could not be read: nothing can be deleted without saying what. Try again in a moment.",
         "refused": "The deletion was refused: the folder is still on disk.",
         "held": "Offline: the deletion of “{{title}}” will go out when the network is back, the folder is still on disk.",
-        "failed": "The network did not answer: the folder is still on disk."
+        "failed": "The network did not answer: the deletion of “{{title}}” is not confirmed."
       },
       "leaving": "Setting “{{title}}” aside: taken, it is in progress.",
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
@@ -5407,6 +5416,7 @@
         "seed_rules_unwritten": "{{name}}: not filed, the folder in place seeds a torrent whose tracker's sharing rules are not written; write them in Settings or remove the torrent",
         "seed_client_unread": "{{name}}: not filed yet, the download client could not be read, so nothing says the folder in place no longer seeds an owed torrent; it is tried again at the next run",
         "aside_left": "{{name}}: not filed, the folder {{aside}} an earlier pass set aside is still there",
+        "removal_unfinished": "{{name}}: not filed, a removal of files from this folder stopped part way; do it again, or relaunch the journey concerned to keep its files",
         "superseded": "{{name}}: set aside in favour of {{winner}}",
         "destination_refused": "{{name}}: not filed, its folder or its destination is outside this environment's folders",
         "failed": "{{name}}: filing failed",

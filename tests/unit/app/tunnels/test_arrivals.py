@@ -68,9 +68,11 @@ from personalscraper.app.tunnels.read_model import (
     CardRequester,
     RequesterVia,
     StagedFolder,
+    media_id_for,
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staged_contents import Confirmed, videos_in
 from personalscraper.app.tunnels.staging import (
     Copies,
     InTunnel,
@@ -1303,8 +1305,35 @@ def _staged_media(config: Config, store: AppStore, *, at: float = 4500.0) -> Sta
         tracker_path=config.paths.data_dir / "ingested_torrents.json",
         grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
         bus=EventBus(),
+        askers=lambda _folder, _journeys: [],
         clock=lambda: at,
     )
+
+
+def _removed(media: StagedMedia, config: Config, verb: str, media_id: str) -> None:
+    """Remove a staged folder whole, confirmed on every video it holds now.
+
+    Args:
+        media: The verbs.
+        config: The config.
+        verb: ``delete`` or ``discard``.
+        media_id: The medium.
+    """
+    staging = config.paths.staging_dir
+    [folder] = [one for one in staging.glob("*/*") if media_id_for(one.relative_to(staging).as_posix()) == media_id]
+    getattr(media, verb)(_ADMIN, media_id, Confirmed(videos_in(folder)))
+
+
+def _whole(folder: Path) -> Confirmed:
+    """A removal of a staged folder, confirmed on every video it holds now.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        The confirmation.
+    """
+    return Confirmed(videos_in(folder))
 
 
 def _media_id_of(config: Config, folder: Path) -> str:
@@ -2597,7 +2626,7 @@ def test_a_superseded_folder_removed_by_the_app_holds_its_name_no_longer(
     """Removed, then one of that name staged before any tick: its own card, and its own tunnel."""
     watch = _environment_watch(config, store)
     first, folder = _superseded_in_place(store, config, watch)
-    getattr(_staged_media(config, store), verb)(_ADMIN, _media_id_of(config, folder))
+    _removed(_staged_media(config, store), config, verb, _media_id_of(config, folder))
     _stage(config, "001-MOVIES", folder.name)
 
     _assert_a_card_of_its_own(config, store, first, folder)
@@ -2623,7 +2652,7 @@ def test_a_superseded_folder_removed_where_it_was_reclassified_releases_its_old_
         media_id = media.reclassify(_ADMIN, media_id, destination).media_id
     _stage(config, "001-MOVIES", folder.name)
 
-    getattr(media, verb)(_ADMIN, media_id)
+    _removed(media, config, verb, media_id)
 
     _assert_a_card_of_its_own(config, store, first, folder)
     later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
@@ -2643,7 +2672,7 @@ def _other_removed_at_the_old_name(config: Config, media: StagedMedia, folder: P
         verb: ``delete`` or ``discard``.
     """
     _stage(config, "001-MOVIES", folder.name)
-    getattr(media, verb)(_ADMIN, _media_id_of(config, folder))
+    _removed(media, config, verb, _media_id_of(config, folder))
 
 
 def _other_reclassified_then_removed(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
@@ -2657,7 +2686,7 @@ def _other_reclassified_then_removed(config: Config, media: StagedMedia, folder:
     """
     _stage(config, "001-MOVIES", folder.name)
     moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
-    getattr(media, verb)(_ADMIN, moved.media_id)
+    _removed(media, config, verb, moved.media_id)
 
 
 def _other_removed_where_the_held_one_passed(config: Config, media: StagedMedia, folder: Path, verb: str) -> None:
@@ -2672,7 +2701,7 @@ def _other_removed_where_the_held_one_passed(config: Config, media: StagedMedia,
     passed = _media_id_of(config, config.paths.staging_dir / "003-EBOOKS" / folder.name)
     media.reclassify(_ADMIN, passed, "audio")
     _stage(config, "003-EBOOKS", folder.name)
-    getattr(media, verb)(_ADMIN, passed)
+    _removed(media, config, verb, passed)
 
 
 @pytest.mark.parametrize(
@@ -2769,7 +2798,7 @@ def test_removing_a_folder_that_passed_the_held_one_s_destination_keeps_the_hold
     first, folder = _superseded_in_place(store, config, watch)
     moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
 
-    getattr(media, verb)(_ADMIN, other_id)
+    _removed(media, config, verb, other_id)
 
     held = store.tunnels.get(first)
     assert held is not None
@@ -2837,7 +2866,7 @@ def test_a_folder_removed_from_where_an_enqueue_took_the_held_one_keeps_the_hold
     first, folder, passed, media = _enqueued_back(config, store, watch)
     other = _stage(config, "098-AUTRES", passed.name)
 
-    media.delete(_ADMIN, _media_id_of(config, other))
+    media.delete(_ADMIN, _media_id_of(config, other), _whole(other))
 
     held = store.tunnels.get(first)
     assert held is not None
@@ -2892,7 +2921,7 @@ def test_enqueuing_another_folder_where_the_held_one_passed_keeps_the_hold(
     media.enqueue(_ADMIN, _media_id_of(config, other), media_kind=kind)
     if kind == "movie":
         # Filed as a film, the other folder lands on the held name: removed there, it is still not the held one.
-        media.delete(_ADMIN, _media_id_of(config, folder))
+        media.delete(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     _assert_held_after_three_ticks(store, watch, first)
 
@@ -2906,7 +2935,7 @@ def test_removing_a_folder_put_where_the_held_one_passed_through_keeps_the_hold(
     first, folder, media, _ = _held_moved_twice(store, config, watch)
     other = _stage(config, "098-AUTRES", folder.name)
 
-    getattr(media, verb)(_ADMIN, _media_id_of(config, other))
+    _removed(media, config, verb, _media_id_of(config, other))
 
     _assert_held_after_three_ticks(store, watch, first)
 
@@ -2983,7 +3012,7 @@ def test_a_removed_medium_leaves_no_move_to_undo_where_it_was(store: AppStore, c
     for destination in ("autres", "ebooks"):
         media_id = media.reclassify(_ADMIN, media_id, destination).media_id
 
-    getattr(media, verb)(_ADMIN, media_id)
+    _removed(media, config, verb, media_id)
     other = _stage(config, "003-EBOOKS", folder.name)
 
     with pytest.raises(NotReclassified):
@@ -3073,7 +3102,7 @@ def test_a_medium_moved_twice_then_removed_leaves_no_place_it_passed_to_another_
     for destination in ("autres", "ebooks"):
         media_id = media.reclassify(_ADMIN, media_id, destination).media_id
 
-    getattr(media, verb)(_ADMIN, media_id)
+    _removed(media, config, verb, media_id)
     other = _stage(config, "098-AUTRES", film.name)
 
     staging = _WithoutReclassifiedPlaces(config, tmp_path / "app.db")
@@ -3273,7 +3302,7 @@ def test_removing_a_second_folder_of_a_held_name_after_the_held_one_is_restored_
     other = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
     media.restore(_ADMIN, moved.media_id)
 
-    getattr(media, verb)(_ADMIN, other.media_id)
+    _removed(media, config, verb, other.media_id)
     later = [watch.tick(None, at) for at in (5000, 6000, 7000)]
 
     held = store.tunnels.get(first)
@@ -3295,9 +3324,12 @@ def test_the_held_folder_still_releases_its_name_after_a_second_one_is_restored_
     moved = media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
     _stage(config, "001-MOVIES", folder.name)
     other = media.reclassify(_ADMIN, _media_id_of(config, folder), "audio")
-    getattr(media, act)(_ADMIN, other.media_id)
+    if act == "restore":
+        media.restore(_ADMIN, other.media_id)
+    else:
+        _removed(media, config, act, other.media_id)
 
-    getattr(media, verb)(_ADMIN, moved.media_id)
+    _removed(media, config, verb, moved.media_id)
 
     held = store.tunnels.get(first)
     assert held is not None
@@ -3383,7 +3415,7 @@ def test_the_held_folder_removed_where_it_is_now_releases_its_name(
     first, folder = _superseded_in_place(store, config, watch)
     media = _staged_media(config, store)
 
-    getattr(media, verb)(_ADMIN, journey(media, _media_id_of(config, folder)))
+    _removed(media, config, verb, journey(media, _media_id_of(config, folder)))
 
     held = store.tunnels.get(first)
     assert held is not None
@@ -3431,7 +3463,7 @@ def test_the_held_folder_removed_after_a_second_one_s_move_releases_its_name(
     if removal == "by-hand":
         shutil.rmtree(folder)
     else:
-        getattr(media, removal)(_ADMIN, _media_id_of(config, folder))
+        _removed(media, config, removal, _media_id_of(config, folder))
     watch.tick(None, 5000)
     held = store.tunnels.get(first)
     _stage(config, "001-MOVIES", folder.name)
@@ -3461,7 +3493,7 @@ def test_the_held_folder_restored_after_a_second_one_s_move_is_spoken_for_by_its
     """Dropped by hand and held: its tunnel says it is the only copy."""
     _, folder, media = _restored_over_a_second_one_s_move(store, config, _environment_watch(config, store))
 
-    assert media.copies(_ADMIN, _media_id_of(config, folder)) is Copies.ONLY_COPY
+    assert media.contents(_ADMIN, _media_id_of(config, folder)).copies is Copies.ONLY_COPY
 
 
 def test_another_folder_at_the_name_of_a_held_one_taken_away_is_not_spoken_for_by_its_tunnel(
@@ -3474,7 +3506,7 @@ def test_another_folder_at_the_name_of_a_held_one_taken_away_is_not_spoken_for_b
     media.reclassify(_ADMIN, _media_id_of(config, folder), "ebooks")
     _stage(config, "001-MOVIES", folder.name)
 
-    assert media.copies(_ADMIN, _media_id_of(config, folder)) is Copies.UNKNOWN
+    assert media.contents(_ADMIN, _media_id_of(config, folder)).copies is Copies.UNKNOWN
 
 
 def test_a_reclassify_landing_after_a_tick_read_the_tunnels_releases_nothing(
@@ -3539,7 +3571,7 @@ def test_a_folder_put_by_hand_where_a_grabbed_one_was_removed_takes_no_grab_date
     folder = _stage(config, "001-MOVIES", "Old Film (2000)")
     _grabbed_in(config, folder)
 
-    getattr(_staged_media(config, store), verb)(_ADMIN, _media_id_of(config, folder))
+    _removed(_staged_media(config, store), config, verb, _media_id_of(config, folder))
     _stage(config, "001-MOVIES", folder.name)
     watch = _environment_watch(config, store)
     watch.tick(None, 5000)
@@ -3576,7 +3608,7 @@ def test_the_grab_records_close_on_a_failed_discard_only_with_a_whole_copy(
         monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 
     with pytest.raises(StagingMoveFailed):
-        _staged_media(config, store).discard(_ADMIN, _media_id_of(config, folder))
+        _staged_media(config, store).discard(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     assert _grab_row(config).current_path == (str(folder) if refusal == "rename-refused" else None)
 
@@ -3594,7 +3626,7 @@ def test_a_delete_that_fails_keeps_the_grab_records_on_the_folder(
     monkeypatch.setattr(staging_module.shutil, "rmtree", refused)
 
     with pytest.raises(StagingMoveFailed):
-        _staged_media(config, store).delete(_ADMIN, _media_id_of(config, folder))
+        _staged_media(config, store).delete(_ADMIN, _media_id_of(config, folder), _whole(folder))
 
     assert _grab_row(config).current_path == str(folder)
 

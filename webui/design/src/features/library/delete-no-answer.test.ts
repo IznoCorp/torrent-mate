@@ -9,14 +9,15 @@ import { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import "../../i18n";
 
-const shown = vi.hoisted(() => ({ toasts: [] as string[], failure: undefined as unknown }));
+const shown = vi.hoisted(() => ({ toasts: [] as string[], failure: undefined as unknown, asked: undefined as unknown }));
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
   toast: { show: ({ message }: { message: string }) => shown.toasts.push(message) },
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
-  send: async () => {
+  send: async (_method: string, _address: string, body: unknown) => {
+    shown.asked = body;
     throw shown.failure;
   },
 }));
@@ -60,6 +61,14 @@ describe("the library's deletion that did not go through", () => {
   ])("says why, then that nothing was deleted: %s", async (_, failure) => {
     await deletedWith(failure);
     expect(shown.toasts).toEqual([`${i18next.t(`refusals.${failure.code}`)} ${NOTHING_WENT()}`]);
+  });
+
+  it("asks for each medium on what its folders held when they were shown", async () => {
+    shown.failure = { status: 409, code: "library.folders_changed" };
+    library.installLibraryDelete(new QueryClient());
+    const ref = { provider: "tmdb", providerId: "775" } as const;
+    await library.deleteLibraryItems?.([{ title: "Voyage", ref, folders: 2, state: "a1b2" }, { title: "Lune", ref }]);
+    expect(shown.asked).toEqual({ media: [{ ...ref, folders: 2, state: "a1b2" }, ref] });
   });
 
   it("does not say it twice where the refusal's words do", async () => {

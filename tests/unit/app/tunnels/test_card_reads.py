@@ -11,7 +11,7 @@ import hashlib
 import sqlite3
 import unicodedata
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -1697,6 +1697,148 @@ def test_an_older_tunnel_names_no_medium_once_a_later_one_takes_its_path(
     assert arrivals == {"t-old": None, "t-new": staged}
     assert moving.get("t-new") == staged
     assert moving.get("t-old") is None
+
+
+def _beside(one: Tunnel, release: str) -> Tunnel:
+    """Another journey dropped by hand in the same folder, later.
+
+    Args:
+        one: The first.
+        release: Its release.
+
+    Returns:
+        It.
+    """
+    return replace(one, id=TunnelId("t-late"), created_at=one.created_at + 100, release_name=release)
+
+
+def test_each_journey_waiting_on_a_folder_s_one_decision_names_that_folder(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """The decision was reachable from the latest card only: the older one named no staged medium."""
+    first = _tunnel(
+        "t-early",
+        info_hash=None,
+        wanted_id=None,
+        media_key=None,
+        rung=Rung.SCRAPE,
+        state=TunnelState.BLOCKED,
+        block_reason=BlockReason.IDENTITY_PENDING,
+        blocked_since=120,
+        release_name="Silo.S01E01",
+    )
+    repository.save(first)
+    repository.save(_beside(first, "Silo.S01E02"))
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo"))
+    staged = media_id_for("001-TV Shows/Silo")
+    reader = _actor(ALICE, Right.ACQUISITION_SEE_OTHERS)
+
+    assert {card.journey_id: card.media_id for card in reads.staging(reader).stuck} == {
+        "t-early": staged,
+        "t-late": staged,
+    }
+
+
+def test_the_card_of_a_shared_folder_names_the_show_and_everything_it_holds(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders
+) -> None:
+    """« Silo.S01E02 » named a folder that held S01E01 too, which an act on the card took with it."""
+    first = _tunnel("t-early", info_hash=None, wanted_id=None, media_key=None, release_name="Silo.S01E01")
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    repository.save(first)
+    held = ["Season 01/Silo.S01E01.mkv"]
+    reads._videos = lambda folder: held
+    reader = _actor(ALICE, Right.ACQUISITION_SEE_OTHERS)
+
+    [alone] = reads.staging(reader).moving
+    assert (alone.title, alone.folder_holds) == ("Silo.S01E01", ())
+
+    held.append("Season 01/Silo.S01E02.mkv")
+    repository.save(_beside(first, "Silo.S01E02"))
+
+    late = next(card for card in reads.staging(reader).moving if card.journey_id == "t-late")
+    assert (late.title, late.folder_holds, late.media_id) == (
+        "Silo",
+        ("S01E01", "S01E02"),
+        media_id_for("001-TV Shows/Silo"),
+    )
+
+
+@pytest.mark.parametrize("episode", [1, None], ids=["an-episode", "a-whole-season"])
+@pytest.mark.parametrize("stands", ["moving", "blocked", "set aside"])
+def test_the_card_of_a_shared_folder_keeps_the_season_and_episode_of_its_journey(
+    reads: CardReads, repository: TunnelRepository, folders: FakeFolders, stands: str, episode: int | None
+) -> None:
+    """Without them the lists took it for any other card of its show, and a season asked was offered again."""
+    states: dict[str, dict[str, object]] = {
+        "moving": {},
+        "blocked": {"state": TunnelState.BLOCKED, "block_reason": BlockReason.IDENTITY_PENDING, "blocked_since": 120},
+        "set aside": {"state": TunnelState.DONE, "block_reason": BlockReason.IDENTITY_PENDING},
+    }
+    first = _tunnel(
+        "t-early",
+        info_hash=None,
+        wanted_id=None,
+        season=1,
+        episode=episode,
+        release_name="Silo.S01",
+        rung=Rung.SCRAPE,
+        **states[stands],
+    )
+    late = replace(_beside(first, "Silo.S01E02"), episode=2)
+    repository.save(first)
+    repository.save(late)
+    show = StagedFolder("/staging/001-TV Shows/Silo", series=True)
+    folders.held.append(show)
+    reads._videos = lambda folder: ["Season 01/Silo.S01E01.mkv", "Season 01/Silo.S01E02.mkv"]
+
+    buckets = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
+
+    [card] = [one for one in (*buckets.moving, *buckets.stuck) if one.folder_holds and one.journey_id == "t-late"]
+    assert (card.season, card.episode, card.folder_holds) == (1, 2, ("S01E01", "S01E02"))
+    owners = {media_id_for("001-TV Shows/Silo"): "t-early"}
+    early = reads._tunnel_card(first, show, owners=owners)
+    assert (early.season, early.episode, early.folder_holds) == (1, episode, ("S01E01", "S01E02"))
+
+
+def test_the_card_of_a_shared_folder_names_no_file_of_a_requester_its_reader_does_not_see(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """Alice's episode and one a stopped journey of the owner's left there: her card does not list both."""
+    acquisitions.add(_acquisition(1, ALICE))
+    mine = _tunnel("t-alice", release_name="Silo.S01E01")
+    theirs = replace(mine, id=TunnelId("t-other"), created_at=mine.created_at - 100, info_hash="d" * 40, wanted_id=None)
+    theirs.close(ClosureReason.SUPERSEDED, "another", 200)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    repository.save(theirs)
+    repository.save(mine)
+    reads._videos = lambda folder: ["Season 01/Silo.S01E01.mkv", "Season 01/Silo.S01E02.mkv"]
+
+    [card] = reads.staging(_actor(ALICE)).moving
+    assert (card.journey_id, card.folder_holds) == ("t-alice", ())
+    [card] = reads.staging(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).moving
+    assert card.folder_holds == ("S01E01", "S01E02")
+    [hers, owners] = reads.folder_askers("/staging/001-TV Shows/Silo", [mine, theirs])
+    assert ALICE in hers and ALICE not in owners
+
+
+def test_a_folder_is_asked_for_by_whoever_its_downloads_were_grabbed_for(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, folders: FakeFolders
+) -> None:
+    """A journey that names no request carries Alice's download: she was refused her own folder."""
+    wanted = _acquisition(1, ALICE)
+    acquisitions.add(wanted)
+    batch = _tunnel("t-batch", info_hash=None, wanted_id=None, media_key=wanted.media_key)
+    repository.save(batch)
+    folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", series=True))
+    acquisitions.staged["/staging/001-TV Shows/Silo"] = [wanted]
+
+    askers = reads.folder_askers("/staging/001-TV Shows/Silo", [batch])
+
+    assert askers and all(ALICE in one for one in askers)
+
+    acquisitions.staged["/staging/001-TV Shows/Silo"].append(_acquisition(2, BOB))
+    assert any(ALICE not in one for one in reads.folder_askers("/staging/001-TV Shows/Silo", [batch]))
 
 
 def test_a_tunnel_whose_folder_was_seen_gone_names_no_medium_listed_at_its_name(

@@ -236,7 +236,12 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       answer = await send<{ media: LibraryDeletion[] }>("DELETE", "/api/v1/library/items", {
         // THE FOLDERS THE DIALOG LISTED go with the identity: a medium filed in several is deleted
         // whole only for a request naming their count.
-        media: doomed.map((one) => (one.folders === undefined ? one.ref : { ...one.ref, folders: one.folders })),
+        // AND WHAT THEY HELD when the dialog was read: one file more or less since, and nothing goes.
+        media: doomed.map((one) => ({
+          ...one.ref,
+          ...(one.folders === undefined ? {} : { folders: one.folders }),
+          ...(one.state === undefined ? {} : { state: one.state }),
+        })),
       });
     } catch (refusal) {
       // THE REFUSAL IS SAID, in the interface's words for its code, and that nothing went.
@@ -309,7 +314,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
 declare global {
   interface Window {
     /** Removes media from the library, each by the identity its title was drawn with; answers what each did. */
-    __deleteLibraryItems?: (doomed: { title: string; ref: MediaRef; folders?: number }[]) => Promise<DeleteAnswer>;
+    __deleteLibraryItems?: (doomed: { title: string; ref: MediaRef; folders?: number; state?: string }[]) => Promise<DeleteAnswer>;
   }
 }
 
