@@ -138,15 +138,6 @@ He ticked the four groups; none is dropped, and they are built in this order (de
 - **D** — finishing: the Système index page, the off-catalogue « à vérifier »
   queue, the 22 duplicate groups, the Plex watchlist.
 
-### The harness
-
-`harness-full` is no longer a required check: it was removed from the rulesets of `develop` and of
-`prod` on 2026-12-25, on his answer. The harness itself is deleted after his test of the preprod, his
-word of 2026-12-25 (« note le pour pas l'oublier »): `webui/harness/` and `webui/design/src/harness/`
-(365 files, about 90 000 lines) and `harness-full.yml`, once the mocks the unit tests share with it
-are told apart. Until then no time goes into it: a rule that fails on an intended change is deleted
-with its references, never repaired (`docs/reference/method.md`, point 6).
-
 ## 5. Asked by the operator, not yet delivered
 
 One line per goal: the goal, his words with their date where a document quotes them, what is missing.
@@ -329,8 +320,7 @@ are still open.
 
 - **The Transmission client removed** — his ruling A of 2026-12-23: « Le retirer de la v1 […] une
   petite PR de suppression après la bascule ».
-- **The harness deleted** after his test (§ 4), and the dead code (about 1 700 lines with no caller)
-  after the switchover.
+- **The dead code deleted** (about 1 700 lines with no caller), after the switchover.
 - **A push when an item enters « À traiter »**: the type is declared and nothing sends it.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod

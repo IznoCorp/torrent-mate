@@ -12,10 +12,9 @@ import { launchDetection } from "./pipeline";
 import { arrivalsOf, directAdd, originOf } from "./staging";
 import { isVerifiedInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Position } from "./ladder";
 import { NO_JOURNEY, closedAcquisition, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
-import { closedLadderOf } from "./posed-closure";
+import { closedLadderOf } from "./closures";
 import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
-import { hasNoStage } from "./posed-no-stage";
 import { chooseProfile, withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason, whileQueued } from "./season-recovery";
 import { mockState } from "../state";
@@ -23,21 +22,16 @@ import { newFollow } from "./new-follow";
 import { claimRequest, releaseRequest, requestersOf, signedInId, signedInRights } from "../identity";
 import { followForKey, mediumOfKey, removedIndexForKey } from "../follow-key";
 import { refused, type MockRequest, type MockRoute } from "../router";
-import { servedOutages } from "./posed-outage";
-import { ownedBeforeUnverified } from "./completeness";
-import { followNextSearchAt, isSearchedNothing, servedNextFire } from "./posed-searched-nothing";
-import { noSuggestionSource } from "./posed-no-source";
-import { deckPosedEmpty, posedDeckSource, sourceOutcomes } from "./posed-source-outcome";
-import { filteredCards, isSearchFiltered } from "./posed-search-filtered";
-import { stepErrorCards } from "./posed-step-error";
 import { dropOneOffRequest } from "./one-off-drop";
-import { askedFollows } from "./posed-asks";
-import { refusedFollows } from "./posed-refusals";
 
 // How many suggestions one batch of the deck carries. The engine's own batch
 // size is `SUG_BATCH`, classified `interface` — the interface owns it.
 // The strip's FIRST step, which is where a restarted item stands: the layer lays its ladder from it.
 const RUNNING_NOW = "now";
+// How the last refresh's ask of the deck's one source ended, at the seeds' own instant (`seeds/dependencies.json`).
+const SOURCE_ANSWERED: components["schemas"]["RecommendationSource"] = {
+  provider: "trakt", outcome: "answered", httpStatus: null, at: 1786347600,
+};
 
 const BATCH_SIZE = 30;
 
@@ -85,9 +79,8 @@ function deckPage(start: number) {
   const left = SUGGESTIONS.filter((one) => !rejected.has(one.id));
   const movies = left.filter((one) => one.kind === "movie").length;
   const totals = start === 0 ? { totals: { movies, shows: left.length - movies } } : {};
-  // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty;
-  // an older deck kept under a posed outcome is that source's (row 916's note names it).
-  const source = SUGGESTIONS.length === 0 ? null : posedDeckSource() ?? SUGGESTIONS[0].id.split(":")[1];
+  // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
+  const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
   if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, source, ...totals };
   const cursor = `${CURSOR_PREFIX}${next}`;
   ISSUED_CURSORS.set(cursor, next);
@@ -249,31 +242,14 @@ export function acquisitionRoutes(): MockRoute[] {
       const dense = request.query.get("scenario") === LOADED;
       return withAcquisitionFacts(mockState().follows
         .filter((follow) => follow.kind !== FILM_KIND || !isVerifiedInPlex(follow.title))
-        // A POSED SEARCH THAT FOUND NOTHING MOVES NOTHING: its follow waits, it is not being acquired.
         .map((follow) => (WAITING_ON_A_GRAB.has(follow.status) && recoveringSeason(follow.title, dense)
-          && followNextSearchAt(follow.title) === undefined ? { ...follow, status: BEING_ACQUIRED } : follow)))
-        // THE FOLLOW SAYS WHEN ITS OWN ROWS ARE SEARCHED AGAIN, where one posed concluded nothing was there.
-        .map((follow) => {
-          const nextSearchAt = followNextSearchAt(follow.title);
-          return nextSearchAt === undefined ? follow : { ...follow, nextSearchAt };
-        })
-        // A FOLLOW WHOSE RELEASES ALL FAIL HIS PROFILE says so, apart from one whose search found nothing.
-        .map((follow) => (isSearchFiltered(follow.title) ? { ...follow, allFiltered: true } : follow))
-        // A SHOW WHOSE LATER SEASONS ARE POSED UNCHECKED HOLDS WHAT ITS EARLIER ONES DO: the count and the panel say one figure.
-        .map((follow) => {
-          const owned = ownedBeforeUnverified(follow.title);
-          return owned === undefined ? follow : { ...follow, owned };
-        })
-        // A FOLLOWED SHOW POSED WITH NO CATALOGUE READS « unverified » AND CARRIES NO COUNT, as the backend serves one
-        // (`posed-asks.ts`): never the seed's own figures beside seasons nobody listed (row 786).
+          ? { ...follow, status: BEING_ACQUIRED } : follow)))
+        // A FOLLOWED SHOW POSED WITH NO CATALOGUE READS « unverified » AND CARRIES NO COUNT, as the backend serves one:
+        // never the seed's own figures beside seasons nobody listed (row 786).
         .map((follow) => {
           if (!mockState().uncataloguedShows.includes(follow.title)) return follow;
           return { ...follow, owned: undefined, aired: undefined, status: UNVERIFIED };
-        })
-        // A FOLLOW WITH NO CATALOGUE WHOSE ROWS WERE SEARCHED says what its asks found, beside « Non vérifié » (row 633).
-        .concat(askedFollows())
-        // A FOLLOW WHOSE LAST SEARCH KEPT NOTHING says what refused its releases, or that the trackers returned none (row 857).
-        .concat(refusedFollows());
+        });
     }),
     route("createFollow", POST, "/acquisition/followed", (request) => {
       const state = mockState();
@@ -508,17 +484,10 @@ export function acquisitionRoutes(): MockRoute[] {
       const cursor = request.query.get("cursor");
       const from = cursor === null ? 0 : ISSUED_CURSORS.get(cursor);
       if (from === undefined) return refused(400, "the deck gave no such cursor", "request.invalid");
-      // A DECK POSED WITHOUT A SOURCE holds no card, and says why on its first page only.
-      const unavailable = noSuggestionSource();
-      if (unavailable !== undefined) {
-        return { suggestions: [], nextCursor: null, source: null, ...(cursor === null ? { unavailable } : {}) };
-      }
-      // A SOURCE POSED REFUSED OR SILENT OVER A DECK NO REFRESH EVER FILLED holds no card (row 916), so no source fed it.
-      if (deckPosedEmpty()) return { suggestions: [], nextCursor: null, source: null };
       return deckPage(from);
     }),
     // How the last refresh's ask of each source ended: the server derives it once, the screens read it (row 916).
-    route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => sourceOutcomes()),
+    route("readRecommendationSources", GET, "/acquisition/recommendation-sources", () => [SOURCE_ANSWERED]),
     // « REJETER », THE SIGNED-IN ACCOUNT'S ALONE (O-9 A): one already rejected stays so.
     route("rejectSuggestion", POST, "/acquisition/suggestions/{suggestionId}/rejection", (request) => {
       const id = request.parameters.suggestionId;
@@ -539,7 +508,7 @@ export function acquisitionRoutes(): MockRoute[] {
     }),
     route("readAcquisitionStatus", GET, "/acquisition/status", (request) => ({
       cadence: SEARCH_CADENCE,
-      nextSearch: servedNextFire(),
+      nextSearch: null,
       runState: searchRunState(request.query.get("runUid")),
     })),
     // THE VEILLE IS A RUN, and the 202 names it. Its figures are read from the
@@ -573,20 +542,17 @@ export function acquisitionRoutes(): MockRoute[] {
       // ladder is laid where the staging area has it, and the flight drops it.
       const dense = request.query.get("scenario") === LOADED;
       const arrivals = arrivalsOf(dense);
-      // A SEARCH THAT FOUND NOTHING IS IN NO LIST: « En vol » holds what moves, and the follow says when it searches again.
       const inFlight = (dense ? state.inFlight : state.inFlightReel)
-        .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)) && !isSearchedNothing(acquisitionKey(card)));
+        .filter((card) => !arrivals.some((arrival) => sameItem(arrival, card)));
       // ON THE WIRE, each card carries its journey's key and its facts, never the seed's copy (K4b-G1, G2).
       return {
         takeable: withRequesters(onTheLadder(state.takeable, TAKEABLE_AT)).map((card) => onTheWire(card)),
-        // A SEARCH WHOSE RELEASES ALL FAIL HIS PROFILE STAYS BLOCKED: it waits for him, whatever the next search finds.
-        // A STEP THAT CRASHED ON A RUNG NO PIPELINE STEP NAMES is blocked too, lifted by hand alone (row 597).
-        blocked: withRequesters([...onTheLadder(state.blocked), ...filteredCards(), ...stepErrorCards()])
+        blocked: withRequesters(onTheLadder(state.blocked))
           .map((card) => whileQueued(onTheWire(card))),
         inFlight: withRequesters(onTheLadder(inFlight)).map((card) => whileQueued(onTheWire(card))),
         arrivals: withRequesters(arrivals).map((card) => onTheWire(card, directAdd(card))),
         // ONE PER TRACKER THAT DOES NOT ANSWER (ruling A): none at rest.
-        outages: servedOutages(),
+        outages: [],
       };
     }),
     // THE STAGES THE VERBS MOVE, not the seed itself. This answered the
@@ -600,8 +566,6 @@ export function acquisitionRoutes(): MockRoute[] {
       if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
       // A CLOSED TUNNEL'S JOURNEY is the ladder its card keeps, apart from a fresh tunnel's.
       const closed = closedAcquisition(key);
-      // A TUNNEL THAT RECORDED NO STAGE answers an empty list (`posed-no-stage.ts`, row 758).
-      if (closed === null && hasNoStage(key)) return [];
       return closed === null ? stagesOf(key) : closedLadderOf(closed) ?? [];
     }),
     // THE RELEASES OF THE MEDIUM ASKED FOR, by its key (K3-G5). The contract

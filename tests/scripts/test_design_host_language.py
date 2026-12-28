@@ -165,10 +165,8 @@ def test_the_reason_is_said_in_the_language() -> None:
 # ELEMENTS THAT NEVER CLOSE: the reader must not wait for their end tag.
 VOID_ELEMENTS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"})
 # WORDED ELSEWHERE, OR NOBODY'S: the sign-in field's label is replaced by the e-mail's words at boot
-# (`app/gate.ts`) and on the design host (`v1_door.as_v1_form`); the frame switch is the design
-# review's own control, outside the interface.
+# (`app/gate.ts`) and on the design host (`v1_door.as_v1_form`).
 WORDED_ELSEWHERE = frozenset({"Identifiant"})
-OUTSIDE_THE_INTERFACE = "harness/"
 
 
 def _word(key: str) -> str:
@@ -195,16 +193,16 @@ class _Fallbacks(HTMLParser):
         """Starts outside the body, with no element open."""
         super().__init__()
         self.found: list[tuple[str, str | None]] = []
-        self._open: list[tuple[str, str | None, bool]] = []
+        self._open: list[tuple[str, str | None]] = []
         self._in_body = False
 
     def _skipped(self) -> bool:
-        """Whether the reader stands in a script, a style or a region outside the interface.
+        """Whether the reader stands in a script or a style.
 
         Returns:
             True when what it reads now is no word of the interface.
         """
-        return any(tag in ("script", "style") or outside for tag, _, outside in self._open)
+        return any(tag in ("script", "style") for tag, _ in self._open)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Reads an element's accessible name and opens it.
@@ -217,11 +215,10 @@ class _Fallbacks(HTMLParser):
             self._in_body = True
             return
         named = dict(attrs)
-        outside = (named.get("data-part") or "").startswith(OUTSIDE_THE_INTERFACE)
-        if self._in_body and not self._skipped() and not outside and named.get("aria-label"):
+        if self._in_body and not self._skipped() and named.get("aria-label"):
             self.found.append((str(named["aria-label"]), named.get("data-words-label")))
         if tag not in VOID_ELEMENTS:
-            self._open.append((tag, named.get("data-words"), outside))
+            self._open.append((tag, named.get("data-words")))
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         """Reads a self-closed element's accessible name; nothing is opened.
@@ -277,8 +274,7 @@ def test_the_french_splash_is_served_as_the_prototype_writes_it() -> None:
 
     Its fallback words are the French catalogue's, so wording them in French must change nothing:
     an escape the markup does not write (an apostrophe turned ``&#x27;``) makes the served screen a
-    retyping of the prototype's, which the harness's « extracted from the prototype, never
-    retyped » (``webui/harness/startup.py``) refuses.
+    retyping of the prototype's.
     """
     splash = SERVE.extract(SERVE.SHELL_DOCUMENT.read_text(encoding="utf-8"), "splash")
     assert "'" in splash, "the splash holds no apostrophe: this test would distinguish nothing"

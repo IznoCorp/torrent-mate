@@ -48,10 +48,10 @@
   <body>
     <!-- The strangler shell: the router owns the URL and the history; the
          legacy engine below keeps every surface not yet migrated. The mount
-         node starts here, a plain sibling of the fragment's phone frame, but
+         node starts here, a plain sibling of the fragment's `.device`, but
          shell.tsx relocates it into `.device` before the first render —
          see that file's own comment — so a screen (`/profile/$title`, `/add`)
-         is contained by the phone frame.
+         is contained by it.
          ORDERED between the header and the page (`order-1`, `#port` is
          `order-2`): the one thing it draws IN THE FLOW is the connection
          notice, which belongs under the header. Last in the frame, it was drawn
@@ -70,43 +70,6 @@
          too: the mount node, then the stylesheet the fragment still carries,
          then this. -->
 <div class="stage">
-  <!-- harness:start -->
-  <!-- THE WAY OUT OF THE PHONE FRAME, AND BACK. Harness chrome, so it sits
-       OUTSIDE `#device`: the shell is a measured region and must carry nothing
-       that does not exist in the app. It is drawn only where the frame is
-       drawn — `harness.css` turns the device into a 390px phone at 520px, and
-       below that the device already fills the window, so there is nothing to
-       leave and the control is not in the layout at all.
-
-       IT IS DRAWN BY THE STYLESHEET, AND ONLY REMEMBERED BY A SCRIPT. A
-       checkbox and its label, read by `:root:has(#desktop-switch:checked)`,
-       which is why neither the engine nor the shell ever learns this control
-       exists: no handler in either, no import, no line in a module that may
-       only lose lines. The state lives in the checkbox; the one script that
-       touches it is the harness's own, right below, and all it does is keep
-       the checkbox across a reload.
-
-       TWO WORDS, ONE CONTROL. The label carries both, and the stylesheet shows
-       the one that names what the next press will do — so the accessible name
-       is the visible text at all times rather than a second string nobody
-       reads.
-
-       BETWEEN THE `harness:` MARKERS, this note, the control and its script
-       are cut out of the app build (`vite.config.mjs`, `--mode app`): the
-       frame ships nowhere, and neither does its way out. -->
-  <div class="desktop-switch" data-part="harness/desktop-switch">
-    <input class="desktop-switch__control" id="desktop-switch" type="checkbox" />
-    <label
-      class="desktop-switch__label"
-      data-part="harness/desktop-switch-label"
-      for="desktop-switch"
-    >
-      <span class="desktop-switch__leave" data-words="harness.frame.leave">Sortir du cadre</span>
-      <span class="desktop-switch__enter" data-words="harness.frame.enter">Revenir au cadre</span>
-    </label>
-  </div>
-  <script src="/boot/desktop-switch.js"></script>
-  <!-- harness:end -->
   <div class="device" id="device" data-part="shell/device">
     <!-- login:splash:start -->
     <!-- The startup screen, and it is FIRST on purpose.
@@ -156,8 +119,7 @@
 
     <!-- FIRST IN THE FRAME, because a skip link that is not the first stop is
          a skip link nobody reaches. It is off-screen until focused — see
-         `.skip-link` in the stylesheet — so it costs the layout nothing and the
-         oracle measures no difference: an unfocused element is never styled by
+         `.skip-link` in the stylesheet — so it costs the layout nothing: an unfocused element is never styled by
          `:focus-visible`, and this one is out of flow either way. -->
     <a class="skip-link" href="#port" data-part="shell/skip-link" data-words="shell.skipLink"
       >Aller au contenu</a
@@ -250,9 +212,8 @@
     <!-- THE MAIN LANDMARK, and it is a substitution rather than a wrapper.
          `<main>` and `<div>` are both `display: block`, so nothing moves;
          wrapping `#view` in a new `<main>` would have added a box, and with it
-         a layout risk the oracle would have had to arbitrate. Every selector
-         that reads this element reads it by id — none by tag — so the harness
-         is unaffected.
+         a layout risk. Every selector that reads this element reads it by id,
+         none by tag.
 
          It is `#port` rather than `#view` because `#port` is what a « skip to
          content » link must land on: it is the scroller, and focusing the inner
@@ -447,10 +408,6 @@
       </form>
     </div>
     <!-- login:markup:end -->
-
-    <!-- The maquette's own controls — the design notes and the real/dense world — are
-         not here: they are entries of the side menu, contributed by the harness
-         module (`src/harness/panel.ts`) through `src/app/drawer-extras.ts`. -->
 
     <!-- The action button is rendered by the shell
          (`src/app/action-button.tsx`), at this same id and these same classes,

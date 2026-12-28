@@ -1,7 +1,7 @@
 // THE ID AN ACT CARRIES BESIDE ITS VERB (served-state P1, DESIGN § 3.3).
 //
 // A card's or a panel's act names its medium for the operator — the verb's value is the title, the
-// words of the toast and of the harness's selectors — and ADDRESSES it by the id the server served:
+// words of the toast — and ADDRESSES it by the id the server served:
 // the journey's key for a tunnel's act, the follow's key for a follow's, the acquisition's id for the
 // queue edit. The id rides on the element beside the verb, as the staged medium does (`STAGED_MEDIUM`,
 // row 106), and the verb reads it off the element it was tapped on. A verb never looks a title up

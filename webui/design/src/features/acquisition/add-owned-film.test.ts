@@ -194,7 +194,7 @@ describe("a film the library already holds, on the « + » screen", () => {
     expect(held.sent).toEqual([{
       method: "POST",
       address: "/api/v1/acquisition/replacements",
-      body: { title: "Dune", kind: "movie", year: 2021, provider: "tmdb", providerId: 438631 },
+      body: { title: "Dune", kind: "movie", year: 2021, provider: "tmdb", providerId: 438631, confirmed: {} },
     }]);
     expect(said).toEqual([i18next.t("verbs.replacement.asked", { title: "Dune" })]);
     expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ desactive: true });

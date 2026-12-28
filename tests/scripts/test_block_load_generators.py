@@ -2,19 +2,14 @@
 
 The 2026-10-05 incident ran `( yes > /dev/null & )` burners « to reproduce under
 load ». Each test drives `.claude/hooks/block_load_generators.py` as Claude Code
-does — a subprocess, the payload on stdin — and runs nothing it inspects. The
-harness-host check is pointed at a port this test opens itself
-(`LOAD_HOOK_HARNESS_PORT`), never at 8899.
+does — a subprocess, the payload on stdin — and runs nothing it inspects.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import socket
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -24,19 +19,15 @@ HOOK = ROOT / ".claude" / "hooks" / "block_load_generators.py"
 SETTINGS = ROOT / ".claude" / "settings.json"
 
 
-def decide(command: str, port: int | None = None) -> dict[str, object]:
+def decide(command: str) -> dict[str, object]:
     """Runs the hook on a Bash command.
 
     Args:
         command: The command Claude would run.
-        port: The harness host's port for this run, when the test opened one.
 
     Returns:
         The hook's JSON answer.
     """
-    environment = dict(os.environ)
-    if port is not None:
-        environment["LOAD_HOOK_HARNESS_PORT"] = str(port)
     result = subprocess.run(
         [sys.executable, str(HOOK)],
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
@@ -44,7 +35,6 @@ def decide(command: str, port: int | None = None) -> dict[str, object]:
         text=True,
         timeout=30,
         check=True,
-        env=environment,
     )
     answer: dict[str, object] = json.loads(result.stdout)
     return answer
@@ -111,42 +101,6 @@ def test_a_deliberate_load_generator_is_refused(command: str) -> None:
 def test_an_ordinary_command_passes(command: str) -> None:
     """A command that only mentions a generator, or uses `yes` to answer prompts, passes."""
     assert decide(command) == {"continue": True}
-
-
-@pytest.fixture
-def listening_port() -> Iterator[int]:
-    """A port this test listens on, standing for a harness host already up.
-
-    Yields:
-        The port.
-    """
-    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    server.bind(("127.0.0.1", 0))
-    server.listen(1)
-    try:
-        yield int(server.getsockname()[1])
-    finally:
-        server.close()
-
-
-def test_a_second_harness_host_is_refused_while_one_listens(listening_port: int) -> None:
-    """B-704: the incident started another harness server on 8899 while one listened."""
-    command = f"python3 webui/harness/server.py --serve {listening_port} /tmp/served &"
-
-    answer = decide(command, port=listening_port)
-
-    assert answer.get("decision") == "block", answer
-    assert "already listens" in str(answer.get("reason")), answer
-
-
-def test_a_harness_host_may_start_when_none_listens(listening_port: int) -> None:
-    """The first harness host is not refused."""
-    free = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    free.bind(("127.0.0.1", 0))
-    port = int(free.getsockname()[1])
-    free.close()
-
-    assert decide(f"python3 webui/harness/server.py --serve {port} /tmp/served &", port=port) == {"continue": True}
 
 
 def test_the_hook_is_wired_in_the_bash_dispatch() -> None:

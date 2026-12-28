@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Block deliberate CPU load on this machine, and a second harness host on 8899 (B-704).
+"""Block deliberate CPU load on this machine (B-704).
 
 On 2026-10-05 a run « reproducing a flake under load » started eight
-`( yes > /dev/null & )` burners beside eight parallel browsers and a harness
-server on 8899; the load reached 84 on 8 cores until the operator had it killed:
+`( yes > /dev/null & )` burners beside eight parallel browsers;
+the load reached 84 on 8 cores until the operator had it killed:
 « ça doit plus jamais se reproduire ! ». The operator's rule: never deliberate
 real load on this machine. A slowness is reproduced with Playwright's emulated
 CPU throttling (CDP ``Emulation.setCPUThrottlingRate``) in one run, or in CI.
@@ -16,9 +16,7 @@ Refused:
   ``openssl speed``, and a generator's ``--cpu-load`` / ``--cpu-method`` flags
   (a bare ``--cpu N`` is a tool's worker count: ``pytest --cpu 4`` passes);
 - busy loops with an empty body: ``while true; do :; done`` and its shell spellings,
-  and the Python and JavaScript ones an interpreter's ``-c`` / ``-e`` runs;
-- a harness host (``server.py --serve``, ``http.server``) started on the harness
-  port while one already listens there (``LOAD_HOOK_HARNESS_PORT``, 8899).
+  and the Python and JavaScript ones an interpreter's ``-c`` / ``-e`` runs.
 
 A generator only MENTIONED in a quoted argument (a commit message, a search
 pattern, an ``echo``) or in the body of a heredoc whose delimiter is quoted
@@ -32,12 +30,8 @@ watcher and ``scripts/machine_guard.py`` catch what slips past it.
 from __future__ import annotations
 
 import json
-import os
 import re
-import socket
 import sys
-
-HARNESS_PORT = 8899
 
 # Where a command word may start, and the wrappers that may stand before it.
 _START = (
@@ -75,7 +69,6 @@ _LITERAL_HEREDOC = re.compile(
     r"""(?P<head>[^\n]*?)<<-?\s*(['"])(?P<tag>\w+)\2(?P<rest>[^\n]*)\n.*?\n\s*(?P=tag)(?=\n|$)""", re.S
 )
 _INTERPRETER = re.compile(r"(?:^|[\s;&|(/])(?:(?:ba|z|da)?sh|python[\d.]*|node|perl|ruby|osascript|eval|xargs)\b")
-_SERVE = re.compile(r"(?:server\.py\s+--serve|http\.server|--serve)\s+(\d+)\b")
 
 _ALTERNATIVE = (
     "The operator's rule: never deliberate real load on this machine — no parallel runs to "
@@ -141,38 +134,8 @@ def load_rule(command: str) -> str | None:
     return None
 
 
-def listening(port: int) -> bool:
-    """Whether something accepts connections on a loopback port.
-
-    Args:
-        port: The port.
-
-    Returns:
-        True when a connection is accepted.
-    """
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-            return True
-    except OSError:
-        return False
-
-
-def second_host(command: str, port: int) -> bool:
-    """Whether a command starts a harness host on a port where one already listens.
-
-    Args:
-        command: The Bash command.
-        port: The harness host's port.
-
-    Returns:
-        True when it does.
-    """
-    asked = {int(found) for found in _SERVE.findall(command)}
-    return port in asked and listening(port)
-
-
 def main() -> None:
-    """Block a deliberate load generator or a second harness host."""
+    """Block a deliberate load generator."""
     try:
         input_data = json.load(sys.stdin)
     except Exception:
@@ -187,15 +150,6 @@ def main() -> None:
     rule = load_rule(without_literal_text(command))
     if rule is not None:
         print(json.dumps({"decision": "block", "reason": f"BLOCKED: {rule}. {_ALTERNATIVE}"}))
-        return
-
-    port = int(os.environ.get("LOAD_HOOK_HARNESS_PORT", HARNESS_PORT))
-    if second_host(command, port):
-        reason = (
-            f"BLOCKED: a harness host already listens on {port}; a second one races it for the "
-            "socket. webui/harness/run.sh reuses or replaces the host itself. " + _ALTERNATIVE
-        )
-        print(json.dumps({"decision": "block", "reason": reason}))
         return
 
     print(json.dumps({"continue": True}))

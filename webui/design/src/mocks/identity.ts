@@ -1,10 +1,10 @@
 // WHO IS SIGNED IN, as the layer answers it — the owner at rest, an invented
-// account while a named state dials one (DESIGN maquette-l18 § 2.2).
+// account while a test dials one (DESIGN maquette-l18 § 2.2).
 //
 // THE IDENTITIES ARE INVENTED and marked so (`seeds/accounts.json`,
 // `x-unseeded`): no account but the Plex owner exists. They are readable only
 // while a dial turns one on, and every dial lives in the layer's own state, so
-// `window.__mocks.reset()` puts the owner back with everything else — the
+// `resetMockState()` puts the owner back with everything else — the
 // resting maquette is his (R-L18-a).
 //
 // Its own module rather than `state.ts`, which is already past its size ceiling
@@ -36,7 +36,7 @@ type Dialled = {
   /** Whether a current password given to `changeOwnPassword` matches. */
   passwordAccepted: boolean;
   inventedRequests: boolean;
-  /** Whether the test roles and their accounts join the seeded five (harness states only). */
+  /** Whether the test roles and their accounts join the seeded five. */
   testRoster: boolean;
   /** Requesters a reassignment moved, by title — they replace the seed's. */
   moved: Record<string, string[]>;
@@ -447,36 +447,14 @@ export function passwordAccepted(): boolean {
   return dials().passwordAccepted;
 }
 
-/** The dials a named state turns to sign someone else in. */
+/** The dials a test turns to sign someone else in. */
 export type IdentityDials = {
   /** Signs in one account of the roster, by id, until the layer is next reset. */
   setIdentity: (id: string) => void;
-  /** Sets the instance's forbidden writes (ruling 23) — a named list, never a boolean. */
-  setForbiddenWrites: (rights: Right[]) => void;
-  /** Whether the Plex server answers a sign-in. */
-  setPlexReachable: (reachable: boolean) => void;
-  /** What Plex answers once a PIN is asked about. */
-  setPlexClaim: (claim: PlexClaim) => void;
-  /** Whether the current password given to `changeOwnPassword` matches. */
-  setPasswordAccepted: (accepted: boolean) => void;
-  /** Whether the invented accounts' requests join the owner's on the lists. */
-  setInventedRequests: (on: boolean) => void;
-  /**
-   * Whether the test roles and their accounts join the five seeded roles — roles
-   * a manager might have created, which a harness state needs as its subject and
-   * a tester's default world never shows (O-K1-4).
-   */
-  setTestRoster: (on: boolean) => void;
   /** Sets one role's rights, as « Comptes » would, until the layer is next reset. */
   setRoleRights: (roleId: string, rights: Right[]) => void;
   /** Gives one account a role, as « Comptes » would — a second Admin, for a state that needs one. */
   setAccountRole: (id: string, roleId: string) => void;
-  /** Cuts one account's access or gives it back, as « Comptes »' switch would. */
-  setAccountAccess: (id: string, allowed: boolean) => void;
-  /** Adds one ordinary role, as « Comptes »' creation page would — a role no account holds yet. */
-  addRole: (role: Role) => void;
-  /** Sets the signed-in account's language, as Profil would, until the layer is next reset. */
-  setLanguage: (language: Language) => void;
 };
 
 /** Those dials, over the layer's own state. */
@@ -489,16 +467,6 @@ export const identityDials: IdentityDials = {
     if (!heldAccounts().some((one) => one.id === id)) throw new Error(`no account is seeded under ${id}`);
     dials().identity = id;
   },
-  setForbiddenWrites: (rights) => { dials().forbiddenWrites = [...rights]; },
-  setPlexReachable: (reachable) => { dials().plexReachable = reachable; },
-  setPlexClaim: (claim) => { dials().plexClaim = claim; },
-  setPasswordAccepted: (accepted) => { dials().passwordAccepted = accepted; },
-  // THE INVENTED REQUESTS ARE THE TEST ACCOUNTS' too: they come with them.
-  setInventedRequests: (on) => {
-    dials().inventedRequests = on;
-    if (on) dials().testRoster = true;
-  },
-  setTestRoster: (on) => { dials().testRoster = on; },
   setRoleRights: (roleId, rights) => {
     if ((ACCOUNTS.testRoles as Role[]).some((one) => one.id === roleId)) dials().testRoster = true;
     roleFor(roleId);
@@ -508,7 +476,4 @@ export const identityDials: IdentityDials = {
     roleFor(roleId);
     roster.assign(id, roleId);
   },
-  setAccountAccess: (id, allowed) => roster.setAccess(id, allowed),
-  addRole: (role) => roster.addRole(role),
-  setLanguage: (language) => { chooseLanguage(language); },
 };

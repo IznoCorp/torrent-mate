@@ -184,13 +184,7 @@ export function ReleasesScreen() {
         </span>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-releases/body">
-          <div className="note" data-part="note">
-            <b>{t("screens.releases.noteTitle")}</b>{" "}
-            {t("screens.releases.noteBeforePourquoi")}{" "}
-            <em>{t("screens.releases.notePourquoi")}</em>{" "}
-            {t("screens.releases.noteAfterPourquoi")}
-          </div>
+        <div className={body()} data-part="surface/body">
           {/* THE RELEASE PICKED BEFORE WAS NOT TAKEN, AND WHY: said where another one is picked. */}
           {held === null ? null : (
             <p className={resultCount({ flush: true })} role="status" data-part="result/held">{held}</p>

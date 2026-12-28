@@ -50,7 +50,6 @@ export function ProfileFrame({
         <div
           className={body()}
           data-part="surface/body"
-          data-region="screen-profile/body"
         >
           {children}
           <button

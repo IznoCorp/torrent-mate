@@ -11,8 +11,7 @@
 //
 // `tailwind-merge` was tried here as the general answer — later wins, per
 // property family — and it is NOT one: it also drops arbitrary variants and
-// arbitrary properties it cannot classify, and the oracle read 389 divergences
-// where there had been two. It is removed rather than tuned.
+// arbitrary properties it cannot classify. It is removed rather than tuned.
 //
 // SO THE RULE IS BY CONSTRUCTION, and it is the only one this file enforces
 // by existing: A PROPERTY A VARIANT MAY CHANGE DOES NOT BELONG IN THE BASE.

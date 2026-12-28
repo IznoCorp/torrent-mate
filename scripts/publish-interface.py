@@ -23,6 +23,8 @@ from pathlib import Path
 REQUIRED = ("index.html", "addresses.json", "gate/gate.json")
 #: The folder of the build that is never copied: the mocks' artwork.
 LEFT_OUT = "assets"
+#: What only the mock layer writes in a bundle (`webui/design/app-bundle.mjs`): the application holds none.
+MOCK_LAYER = "no mock route"
 
 
 def refusal(build: Path, served: Path) -> str | None:
@@ -38,7 +40,7 @@ def refusal(build: Path, served: Path) -> str | None:
     for name in REQUIRED:
         if not (build / name).is_file():
             return f"{build} holds no {name}: build it with `npm run build:app` in webui/design"
-    if 'id="desktop-switch"' in (build / "index.html").read_text(encoding="utf-8"):
+    if any(MOCK_LAYER in bundle.read_text(encoding="utf-8") for bundle in (build / "vite").glob("*.js")):
         return f"{build} is a maquette build: build the application with `npm run build:app`"
     if served.exists() and any(served.iterdir()) and not (served / "gate" / "gate.json").is_file():
         return f"{served} is not empty and holds no former publication: left as it is"

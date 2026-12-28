@@ -3,7 +3,6 @@
 // The table is keyed by the contract's own path templates —
 // `/media/{provider}/{providerId}` — so a route this layer answers and a
 // route the contract declares cannot drift apart without a guard seeing it.
-import { setLastStatus } from "./answered.ts";
 import type { components } from "../contract/types";
 
 type RefusalCode = components["schemas"]["RefusalCode"];
@@ -80,24 +79,19 @@ export function answeredWith(status: number, payload: unknown): Chosen {
 /**
  * What one handler's answer comes to on the wire.
  *
- * AND THE RECORD SAYS THE SAME: a call recorded as 200 and answered 404 is the
- * one disagreement `answered()` exists to make impossible.
- *
- * @param status The status the scenario settled on before the handler ran.
+ * @param status The operation's own success status.
  * @param answer What the handler returned.
  * @returns The status and the body to send.
  */
 export function settled(status: number, answer: MockAnswer): { status: number; payload: unknown } {
   if (typeof answer === "object" && answer !== null && CHOSEN in answer) {
     const chosen = answer as Chosen;
-    setLastStatus(chosen.status);
     return { status: chosen.status, payload: chosen.payload };
   }
   if (typeof answer !== "object" || answer === null || !(REFUSAL in answer)) {
     return { status, payload: answer };
   }
   const refusal = answer as Refusal;
-  setLastStatus(refusal.status);
   return {
     status: refusal.status,
     payload: { status: refusal.status, title: "refused by the handler", detail: refusal.detail, ...refusal.coded },

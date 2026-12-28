@@ -37,7 +37,7 @@ export function LocksBlock(): ReactElement {
   // block is right — §13's « what is unknown is not printed as an answer ».
   if (locks === undefined) {
     return (
-      <div className={section()} data-part="locks" data-region="system/locks">
+      <div className={section()} data-part="locks">
         <Reading count={4} />
       </div>
     );
@@ -74,7 +74,7 @@ export function LocksBlock(): ReactElement {
   const PARTS = ["locks/pipeline", "locks/pause-sentinel"];
 
   return (
-    <div className={section()} data-part="locks" data-region="system/locks">
+    <div className={section()} data-part="locks">
       <ol className={factList()} data-part="flux">
         <FactRows rows={rows.map((row, index) => ({ ...row, part: PARTS[index] }))} />
       </ol>

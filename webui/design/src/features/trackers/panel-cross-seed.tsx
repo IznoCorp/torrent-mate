@@ -386,7 +386,7 @@ function CrossSeedBlock({ block: posed }: { block: { type: "crossSeed" } & Panel
     : posed;
   const say = (key: string) => t(`screens.crossSeed.panel.${key}`);
   return (
-    <section data-part="torrents/cross-seed" data-region="torrents/cross-seed" data-entry={block.origin.infoHash}
+    <section data-part="torrents/cross-seed" data-entry={block.origin.infoHash}
       data-title-excluded={String(block.titleExcluded)}>
       <p className={factDetail()}><b>{say("lead")}</b></p>
       {engineEnabled ? null : (

@@ -1,6 +1,6 @@
-// The mock layer's routing table, tested where a browser rule cannot reach.
+// The mock layer's routing table, tested on its own.
 //
-// `resolve` has two branches no named state has ever driven: it THROWS on a
+// `resolve` has two branches no page drives: it THROWS on a
 // table that matches one address two ways, and `match` decodes a segment
 // without throwing on one it cannot. Both are correctness the whole layer
 // rests on, and both were written from reasoning rather than from a failure
@@ -12,7 +12,6 @@
 // somebody chose (B-093's shape).
 import { describe, expect, it } from "vitest";
 import { match, refused, resolve, settled, type MockRoute } from "./router";
-import { answeredCalls, clearAnswered, recordAnswered } from "./answered";
 import { routes } from "./handlers";
 
 /**
@@ -120,12 +119,5 @@ describe("settled", () => {
     const answer = settled(200, refused(404, "no run carries nobody"));
     expect(answer.status).toBe(404);
     expect(answer.payload).toMatchObject({ status: 404, detail: "no run carries nobody" });
-  });
-
-  it("corrects the record to the status really answered", () => {
-    clearAnswered();
-    recordAnswered({ operationId: "readRun", method: "GET", path: "/api/pipeline/history/x", status: 200 });
-    settled(200, refused(404, "no run carries x"));
-    expect(answeredCalls().map((call) => call.status)).toEqual([404]);
   });
 });

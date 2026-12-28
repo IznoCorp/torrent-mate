@@ -73,7 +73,6 @@ export function TodoTab(): ReactElement {
         <div
           className={body()}
           data-part="surface/body"
-          data-region="acquisition/body"
         >
           {state.phase === "error" || queueRefused ? (
             <SurfaceError subject={t("screens.acquisition.errorTodo")} failure={queueError ?? undefined} />
@@ -182,7 +181,6 @@ export function TodoTab(): ReactElement {
       <div
         className={body()}
         data-part="surface/body"
-        data-region="acquisition/body"
       >
         {blocked.length + outages.length + holds.length === 0 ? (
           <Markup

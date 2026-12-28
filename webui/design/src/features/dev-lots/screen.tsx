@@ -162,7 +162,7 @@ export function DevLotsScreen(): ReactElement {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-dev-lots/body">
+        <div className={body()} data-part="surface/body">
           <h1 className={factName()}>{t("screens.devLots.title")}</h1>
           {isPending ? <Skeletons count={3} shape="card" /> : null}
           {isError ? (

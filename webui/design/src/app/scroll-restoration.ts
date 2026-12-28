@@ -96,8 +96,7 @@ function activePort(): HTMLElement | null {
   //
   // ANCHORED ON `data-*`, NEVER ON A STYLE CLASS (D4). `.port` is a class
   // Tailwind variants own and L07 has already moved once; `data-part` and
-  // `data-open` are names chosen to be read, and `harness/scroll.py` reads the
-  // same pair.
+  // `data-open` are names chosen to be read.
   //
   // THE OPEN SCREEN WINS, and the order is the whole of the function. A screen
   // is what is about to be unmounted at the instant the history subscription

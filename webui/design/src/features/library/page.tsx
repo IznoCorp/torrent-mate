@@ -59,7 +59,7 @@ export function LibraryPage(): ReactElement | null {
       <>
         <LibraryHead />
         <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
-        <div className={countLine()} data-part="count-line" data-region="library/count-line">
+        <div className={countLine()} data-part="count-line">
           <span className={statusDot({ tone: "warning" })} data-part="status-dot"></span>
           <span>{t("screens.library.incompleteTitle")}</span>
           {/* NO FIGURE BEFORE THE LIST IS READ: a zero there says that no series lacks an episode. */}
@@ -84,16 +84,10 @@ export function LibraryPage(): ReactElement | null {
       <>
         <LibraryHead />
         <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
-        <div className={countLine()} data-part="count-line" data-region="library/count-line">
+        <div className={countLine()} data-part="count-line">
           <span>{t("screens.library.recentTitle")}</span>
         </div>
-        <div className={body()} data-part="surface/body" data-region="library/body">
-          <div className="note" data-part="note">
-            <b>{t("screens.library.recentNoteLead")}</b>
-            {t("screens.library.recentNoteMiddle")}
-            <em>{t("screens.library.recentNoteEmphasis")}</em>
-            {t("screens.library.recentNoteEnd")}
-          </div>
+        <div className={body()} data-part="surface/body">
           <LibraryList />
         </div>
       </>
@@ -104,27 +98,15 @@ export function LibraryPage(): ReactElement | null {
     <>
       <LibraryHead />
         <QueuedActs verbs={LIBRARY_ACTS} standsAlone />
-      <div className={countLine()} data-part="count-line" data-region="library/count-line">
+      <div className={countLine()} data-part="count-line">
         <CountLine />
         {/* SELECTING IS FOR DELETING: absent without `library.delete` (§ 17), and over no title. */}
         {rights.holds("library.delete") ? <SelectAction /> : null}
       </div>
-      <div className={body()} data-part="surface/body" data-region="library/body">
-        <div className="note" data-part="note">
-          <b>{t("screens.library.mediaNoteLead")}</b>
-          {t("screens.library.mediaNoteMiddle")}
-          <code>{t("screens.library.mediaNoteRoute")}</code>
-          {t("screens.library.mediaNoteEnd")}
-        </div>
+      <div className={body()} data-part="surface/body">
         {/* SETTLED BY WHO MAY DELETE: the read is not asked without the right (§ 17). */}
         {rights.holds("library.delete") ? <SameIdFolders /> : null}
         <LibraryList />
-        <div className="note" data-part="note">
-          <b>{t("screens.library.loadingNoteLead")}</b>
-          {t("screens.library.loadingNoteMiddle")}
-          <code>{t("screens.library.loadingNoteDatabase")}</code>
-          {t("screens.library.loadingNoteEnd")}
-        </div>
       </div>
     </>
   );

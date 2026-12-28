@@ -29,7 +29,7 @@ declare global {
   }
 }
 
-/** The confirmation's verbs, filled at install. The harness publishes them as `window.__dialog`. */
+/** The confirmation's verbs, filled at install. */
 export let dialog: Window["__dialog"];
 
 function isOpen(): boolean {
@@ -53,7 +53,6 @@ function openDialog(descriptor: DialogDescriptor): void {
     // would then resolve by leaving the page.
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("openDialog: navigation write failed", error);
-    window.__navEchec = true;
   }
 }
 

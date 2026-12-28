@@ -93,7 +93,7 @@ architecture). The interface's prototype is `webui/design/`, with its developer 
 torrent-mate/
 ├── personalscraper/    the Python package: engine (ingest, sorter, process, scraper, enforce, verify, dispatch,
 │                       indexer, trailers, acquire), application layer (app/) and the HTTP API (http_v1/)
-├── webui/              the interface: the maquette (design/) and its harness
+├── webui/              the interface (design/) and the development host
 ├── contract/           the OpenAPI contract between the interface and the server
 ├── tests/              unit, integration and end-to-end tests
 ├── docs/               reference/ (the documents above), features/ (designs of each feature)

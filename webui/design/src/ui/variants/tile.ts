@@ -8,9 +8,6 @@
 // class, `gallery`. `tile()` and
 // `tileSubtitle()` lead with a utility and the markup writes `tile` and `fr`
 // beside them: `fr` is claimed by the fact rows' value already.
-//
-// EVERY BRANCH IS ONE STRING LITERAL: `harness/factories.py` reads a factory's
-// base through its literals, and its branches one per literal.
 import { cva } from "../cva";
 
 /**

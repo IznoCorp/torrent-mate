@@ -24,8 +24,7 @@
    THE MOTION DURATIONS ARE THE ONE FAMILY THAT DOES NOT LIFT, and they fail
    in the worst available way. `--duration-*` is not a Tailwind namespace, and
    `duration-2` is ALREADY a utility — it means two milliseconds. So the name
-   compiles to a wrong VALUE rather than to an error, and nothing measures it:
-   `transition-duration` is not among the oracle's nineteen properties.
+   compiles to a wrong VALUE rather than to an error, and nothing measures it.
    Redefining the utility does not take the name back either; the core one
    wins, measured. The four touch-response steps therefore become bare
    milliseconds at their call sites, and an arm of `check-css-tokens.py`
@@ -50,7 +49,7 @@
    defeated every colour utility on every button in the wave. The base layer
    winning against components is the exact inverse of D3.
 
-   Found by the oracle at 250 divergences, on the first surface whose element
+   Found on the first surface whose element
    was a `<button>`. The residue is deliberately NOT in this list: it is
    hand-written CSS for markup the engine draws, and it must win the way a
    component's own rule would. */
@@ -94,17 +93,11 @@
    content, the reading column, the side sheet, the bounded dialog. It is a MEDIA query because it is the
    shell's (invariant 12); a component inside asks the width it has, through its container.
 
-   AND IT IS OFF INSIDE THE HARNESS'S PHONE FRAME. The window is wide there while the app is drawn 390 px
-   wide, so a window query would draw the desktop inside a phone — the deviation `styles/harness.css`
-   otherwise re-asserts property by property. The condition names the harness's switch NEGATIVELY: where
-   there is no switch (every shipped build) it is simply true; where the switch is drawn it holds only out
-   of the frame. That clause dies with the frame. `--tm-desk` in `styles/base.css` spells the same
-   condition for a script, so a script never re-derives it. */
+   `--tm-desk` in `styles/base.css` spells the same condition for a script, so a script never
+   re-derives it. */
 @custom-variant desk {
   @media (min-width: 64rem) {
-    &:where(:root:not(:has(#desktop-switch:not(:checked))) *) {
-      @slot;
-    }
+    @slot;
   }
 }
 
@@ -126,13 +119,13 @@
    its own generated utilities reference, and the 462 `var()` calls in BLOCK 2
    are invisible to it. Moving the scale here without `static` therefore
    deleted the entire scale from the served document — every `var(--spacing-*)`
-   resolved to nothing, and 2 236 of the oracle's 2 739 measurements collapsed
+   resolved to nothing, and the page collapsed
    to zero padding and `normal` gaps.
 
    WORSE, AND THIS IS THE PART WORTH REMEMBERING: the run before that one was
    GREEN. The scan was still leaking into the project root then, and the stray
    candidates it found generated enough utilities to drag the tokens into the
-   output as a side effect. The oracle was passing on the leak. Confining the
+   output as a side effect. The gate was passing on the leak. Confining the
    scan is what exposed the defect — a green gate resting on a bug elsewhere,
    which is the shape of every proof this repository has had to re-take.
 
@@ -151,7 +144,7 @@
 
      Cleared, an unnamed number generates NOTHING: the class exists in the
      markup and no rule is emitted, so the element loses the property outright.
-     That is a visible break the oracle reads, which is the failure mode this
+     That is a visible break, which is the failure mode this
      repository wants — measured both ways before it was relied on.
 
      A size that is genuinely not a spacing step — a 44px touch target — is
@@ -210,9 +203,8 @@
   --ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-emphasized: cubic-bezier(0.22, 1.02, 0.36, 1);
   /* The media sheet's hero, arriving. Declared as an animation rather than
-     spelled at the call site: `animation` is one of the nineteen properties
-     the oracle reads, so the shorthand has to be identical, and a name is
-     easier to keep identical than a four-part value. */
+     spelled at the call site: a name is easier to keep identical than a
+     four-part value. */
   /* The connection's dot, while it is trying to come back. Declared for the
      same reason as the hero above, and used only through `motion-safe:` —
      motion is a DESIGNED state here, not a fallback (invariant 14), and the
@@ -234,8 +226,8 @@
 
      THE EIGHT SHADOWS KEEP `--mq-shadow-*` DELIBERATELY. Named `--shadow-*`
      they would become `shadow-*` utilities, and Tailwind rewrites every
-     shadow into a five-part composite — a different computed `box-shadow`,
-     which is one of the nineteen properties the oracle reads. Outside the
+     shadow into a five-part composite — a different computed `box-shadow`.
+     Outside the
      namespace, no utility can ever be made of them. */
 
   /* login:palette:start */
