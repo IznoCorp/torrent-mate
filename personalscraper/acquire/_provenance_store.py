@@ -566,6 +566,14 @@ class _ProvenanceSubStore:
         """
         self._write_by_hashes("current_path = NULL", (), self.hashes_under(path))
 
+    def close_torrent(self, info_hash: str) -> None:
+        """Take one torrent out of the folder it shares with others: :meth:`close_path` for it alone.
+
+        Args:
+            info_hash: The torrent.
+        """
+        self._write_by_hashes("current_path = NULL", (), [info_hash])
+
     def record_dispatch_by_path(
         self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
     ) -> None:

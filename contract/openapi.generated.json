@@ -763,7 +763,7 @@
       },
       "CopiesModel": {
         "additionalProperties": false,
-        "description": "``readStagedMediaCopies``'s answer: whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.",
+        "description": "``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.\n\nAttributes:\n    case: ``keeps_files``, ``only_copy`` or ``unknown``.\n    label: Its show or film, and every episode or video it holds.\n    videos: Every video of it; null when it cannot be read whole.\n    parts: Each journey's own part, the card's first; empty when no journey's files can go alone.",
         "properties": {
           "case": {
             "enum": [
@@ -773,10 +773,38 @@
             ],
             "title": "Case",
             "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/StagedPartModel"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "videos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StagedVideoModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videos"
           }
         },
         "required": [
-          "case"
+          "case",
+          "label",
+          "videos",
+          "parts"
         ],
         "title": "CopiesModel",
         "type": "object"
@@ -1958,7 +1986,7 @@
       },
       "DoomedMedium": {
         "additionalProperties": false,
-        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.",
+        "description": "One medium of ``deleteLibraryItems``'s request: its identity, and the folders its asker was told of.\n\nAttributes:\n    folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:\n        a medium in several folders goes whole only for a request that names their count.\n    state: The ``state`` ``previewLibraryDeletion`` answered for it: it goes only while its folders hold that.",
         "properties": {
           "folders": {
             "anyOf": [
@@ -1978,6 +2006,17 @@
           "providerId": {
             "title": "Providerid",
             "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
           }
         },
         "required": [
@@ -4068,7 +4107,7 @@
       },
       "LibraryDeletionPreview": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.\n    folders_of_another_medium: Its media folders that would stay because their NFO names another medium.",
+        "description": "The contract's ``LibraryDeletionPreview``: what deleting one medium would do now, nothing deleted.\n\nAttributes:\n    ref: The medium, as the request named it.\n    verdict: ``deletes`` when it would go whole, ``keeps`` when it would be kept, ``refused`` when\n        the request naming it would be refused.\n    reason: Why it would be kept (a ``LibraryDeletion`` reason) or refused (the refusal's code);\n        ``None`` on ``deletes``.\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when unknown.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written.\n    folders: Its media folders on the disks, ``<category>/<media folder>``.\n    folders_gone: Its media folders the index holds and the disks no longer list.\n    folders_of_another_medium: Its media folders that would stay because their NFO names another medium.\n    state: On ``deletes``, what its folders hold now, to hand back with the deletion; ``None`` else.",
         "properties": {
           "folders": {
             "items": {
@@ -4122,6 +4161,17 @@
           "ref": {
             "$ref": "#/components/schemas/MediaRefModel"
           },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
           "tracker": {
             "anyOf": [
               {
@@ -4151,7 +4201,8 @@
           "tracker",
           "folders",
           "foldersGone",
-          "foldersOfAnotherMedium"
+          "foldersOfAnotherMedium",
+          "state"
         ],
         "title": "LibraryDeletionPreview",
         "type": "object"
@@ -6641,7 +6692,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this journey's\n        own; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -6739,6 +6790,20 @@
               }
             ],
             "title": "Failedstep"
+          },
+          "folderHolds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folderholds"
           },
           "foundNothing": {
             "anyOf": [
@@ -8118,6 +8183,43 @@
           "yearUnsaid"
         ],
         "title": "ReleaseModel",
+        "type": "object"
+      },
+      "RemovalAsk": {
+        "additionalProperties": false,
+        "description": "``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.\n\nAttributes:\n    videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.\n    journey_id: The journey whose own videos go, the folder and the others staying; null for the whole folder.",
+        "properties": {
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
+          },
+          "videos": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StagedVideoModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Videos"
+          }
+        },
+        "required": [
+          "videos",
+          "journeyId"
+        ],
+        "title": "RemovalAsk",
         "type": "object"
       },
       "RemoveDownloadBody": {
@@ -10467,6 +10569,65 @@
           "ok"
         ],
         "title": "SignedOut",
+        "type": "object"
+      },
+      "StagedPartModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``StagedPart``: what of a shared folder is one journey's own.\n\nAttributes:\n    journey_id: The journey.\n    label: Its show and its episodes.\n    case: Whether these files are the only copy.\n    videos: Its videos.",
+        "properties": {
+          "case": {
+            "enum": [
+              "keeps_files",
+              "only_copy",
+              "unknown"
+            ],
+            "title": "Case",
+            "type": "string"
+          },
+          "journeyId": {
+            "title": "Journeyid",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/StagedVideoModel"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "journeyId",
+          "label",
+          "case",
+          "videos"
+        ],
+        "title": "StagedPartModel",
+        "type": "object"
+      },
+      "StagedVideoModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``StagedVideo``: one video of a staged folder.\n\nAttributes:\n    name: Its path below the folder.\n    size_bytes: Its size.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "minimum": 0.0,
+            "title": "Sizebytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ],
+        "title": "StagedVideoModel",
         "type": "object"
       },
       "StagingBucketsModel": {
@@ -20502,7 +20663,7 @@
     },
     "/library/items": {
       "delete": {
-        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a\n    dispatch or another deletion holds it (product-intent \u00a7 6).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
+        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a\n    dispatch or another deletion holds it (product-intent \u00a7 6).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name; ``library.folders_changed`` when a medium's folders\n        no longer hold what its ``state`` names; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
         "operationId": "deleteLibraryItems",
         "parameters": [
           {
@@ -24496,7 +24657,7 @@
     },
     "/staging/media/{mediaId}": {
       "delete": {
-        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
+        "description": "Remove a staged medium, or one journey's part of it, from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
         "operationId": "deleteStagedMedia",
         "parameters": [
           {
@@ -24532,6 +24693,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -24769,7 +24940,7 @@
     },
     "/staging/media/{mediaId}/copies": {
       "get": {
-        "description": "Whether the staging holds the only copy of a staged medium's files.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
+        "description": "What a staged folder holds, whose it is, and whether the staging holds the only copy of it.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Its videos, each journey's own part, and ``keeps_files``, ``only_copy`` or ``unknown``.\n\nRaises:\n    AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer\n        tells nothing of it.",
         "operationId": "readStagedMediaCopies",
         "parameters": [
           {
@@ -24861,7 +25032,7 @@
     },
     "/staging/media/{mediaId}/discard": {
       "post": {
-        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
+        "description": "Move a staged medium, or one journey's part of it, into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The videos shown as going, and whose they are.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
         "operationId": "discardStagedMedia",
         "parameters": [
           {
@@ -24897,6 +25068,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

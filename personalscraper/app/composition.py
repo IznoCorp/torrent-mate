@@ -45,6 +45,7 @@ from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.folder_parts import videos_in
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.plex_scope import library_settings
@@ -1096,6 +1097,7 @@ def _build_tunnel_services(
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
+            videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
         )
 
     return TunnelServices(

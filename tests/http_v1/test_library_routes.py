@@ -172,6 +172,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         refs: Sequence[MediaRef],
         *,
         known_folders: Mapping[tuple[str, str], int] | None = None,
+        seen: Mapping[tuple[str, str], str] | None = None,
         wait_s: float | None = None,
     ) -> DeletionReport:
         """Every medium deleted, but the three refused ids and the four kept ones.
@@ -1007,19 +1008,17 @@ class TestDeleteLibraryItemsEndToEnd:
         response = v1_client(role="admin").get("/library/deletion-preview", params={"media": ["tmdb:949"]})
 
         assert response.status_code == 200
-        assert response.json() == {
-            "media": [
-                {
-                    "ref": {"provider": "tmdb", "providerId": "949"},
-                    "verdict": "deletes",
-                    "reason": None,
-                    "owedUntil": None,
-                    "tracker": None,
-                    "folders": [f"{folder.parent.name}/{folder.name}"],
-                    "foldersGone": 0,
-                    "foldersOfAnotherMedium": [],
-                }
-            ]
+        [previewed] = response.json()["media"]
+        assert previewed.pop("state")  # what its folders hold, to hand back with the deletion
+        assert previewed == {
+            "ref": {"provider": "tmdb", "providerId": "949"},
+            "verdict": "deletes",
+            "reason": None,
+            "owedUntil": None,
+            "tracker": None,
+            "folders": [f"{folder.parent.name}/{folder.name}"],
+            "foldersGone": 0,
+            "foldersOfAnotherMedium": [],
         }
         assert (folder / "movie.mkv").is_file()
         assert self._rows(test_config) == 1
@@ -1119,6 +1118,28 @@ class TestDeleteLibraryItemsEndToEnd:
                 "act": None,
             }
         ]
+        assert (folder / "movie.mkv").is_file()
+        assert self._rows(test_config) == 1
+
+    @pytest.mark.parametrize("change", ["one more", "one less"])
+    def test_a_folder_that_no_longer_holds_what_was_shown_is_not_deleted(
+        self, v1_client: Callable[..., TestClient], test_config: Config, folder: Path, change: str
+    ) -> None:
+        """The deletion hands back what the preview read: one file more, or one less, and nothing goes."""
+        self._store_without_obligation(test_config)
+        (folder / "extra.mkv").write_bytes(b"x")
+        client = v1_client(role="admin")
+        [shown] = client.get("/library/deletion-preview", params={"media": ["tmdb:949"]}).json()["media"]
+        assert shown["verdict"] == "deletes"
+        asked = [{"provider": "tmdb", "providerId": "949", "state": shown["state"]}]
+        if change == "one more":
+            (folder / "late.mkv").write_bytes(b"x")
+        else:
+            (folder / "extra.mkv").unlink()
+
+        refused = _delete(client, asked)
+
+        assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
         assert (folder / "movie.mkv").is_file()
         assert self._rows(test_config) == 1
 

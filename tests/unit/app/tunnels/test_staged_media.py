@@ -31,6 +31,7 @@ from personalscraper.app.errors import AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
 from personalscraper.app.tunnels.events import StagingChanged
+from personalscraper.app.tunnels.folder_parts import Confirmed, videos_in
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -290,6 +291,21 @@ def _folder(config: Config, category: str, name: str) -> tuple[Path, str]:
     return folder, media_id_for(f"{category}/{name}")
 
 
+def _whole(config: Config, media_id: str) -> Confirmed:
+    """A removal of a whole staged folder, confirmed on every video it holds now.
+
+    Args:
+        config: The config.
+        media_id: The medium.
+
+    Returns:
+        The confirmation; one of no video for a medium that is not there.
+    """
+    staging = config.paths.staging_dir
+    found = [one for one in staging.glob("*/*") if media_id_for(one.relative_to(staging).as_posix()) == media_id]
+    return Confirmed(videos_in(found[0]) if found else ())
+
+
 def _tunnel_on(
     store: AppStore,
     folder: Path,
@@ -369,7 +385,7 @@ class TestDiscard:
         """The folder is under ``_quarantine/<mediaId>``, gone from its category; the journal names it."""
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
 
-        discarded = _media(config, store, tracker).discard(_OPERATOR, media_id)
+        discarded = _media(config, store, tracker).discard(_OPERATOR, media_id, _whole(config, media_id))
 
         quarantine = config.paths.staging_dir / "_quarantine" / media_id
         assert discarded.quarantine_path == quarantine
@@ -386,10 +402,10 @@ class TestDiscard:
         """A medium back under the same name never overwrites the one quarantined before it."""
         _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         media = _media(config, store, tracker)
-        media.discard(_OPERATOR, media_id)
+        media.discard(_OPERATOR, media_id, _whole(config, media_id))
         _folder(config, "001-MOVIES", "Dune (2021)")
 
-        second = media.discard(_OPERATOR, media_id)
+        second = media.discard(_OPERATOR, media_id, _whole(config, media_id))
 
         assert second.quarantine_path.name == f"{media_id}_1"
 
@@ -398,7 +414,7 @@ class TestDiscard:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        _media(config, store, tracker).discard(_OPERATOR, media_id)
+        _media(config, store, tracker).discard(_OPERATOR, media_id, _whole(config, media_id))
 
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is TunnelState.DONE
@@ -409,7 +425,7 @@ class TestDiscard:
         _tunnel_on(store, folder, state=TunnelState.RUNNING)
 
         with pytest.raises(IllegalMove):
-            _media(config, store, tracker).discard(_OPERATOR, media_id)
+            _media(config, store, tracker).discard(_OPERATOR, media_id, _whole(config, media_id))
 
         assert folder.is_dir()
         assert _journal_rows(config) == []
@@ -419,14 +435,16 @@ class TestDiscard:
         folder, media_id = _folder(config, "098-AUTRES", "Some.Release")
 
         with pytest.raises(JournalUnavailable):
-            _media(config, store, tracker, journal=_DownJournal()).discard(_OPERATOR, media_id)
+            _media(config, store, tracker, journal=_DownJournal()).discard(
+                _OPERATOR, media_id, _whole(config, media_id)
+            )
 
         assert folder.is_dir()
 
     def test_an_unknown_id_is_not_found(self, config: Config, store: AppStore, tracker: Path) -> None:
         """An id no staged folder has: nothing to discard."""
         with pytest.raises(StagedMediumNotFound):
-            _media(config, store, tracker).discard(_OPERATOR, "0" * 16)
+            _media(config, store, tracker).discard(_OPERATOR, "0" * 16, _whole(config, "0" * 16))
 
 
 class TestDelete:
@@ -436,7 +454,7 @@ class TestDelete:
         """The folder is gone from the disk; the journal names it."""
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
 
-        deleted = _media(config, store, tracker).delete(_OPERATOR, media_id)
+        deleted = _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         assert deleted.journaled
         assert not folder.exists()
@@ -450,7 +468,7 @@ class TestDelete:
         read_only = _operator(ceiling=InstanceCeiling(forbidden=WRITE_RIGHTS, read_only=True))
 
         with pytest.raises(AppForbidden) as refused:
-            _media(config, store, tracker).delete(read_only, media_id)
+            _media(config, store, tracker).delete(read_only, media_id, _whole(config, media_id))
 
         assert refused.value.code is RefusalCode.INSTANCE_FORBIDDEN_WRITE
         assert folder.is_dir()
@@ -461,7 +479,7 @@ class TestDelete:
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        _media(config, store, tracker).delete(_OPERATOR, media_id)
+        _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is TunnelState.DONE
@@ -471,7 +489,7 @@ class TestDelete:
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
 
         with pytest.raises(JournalUnavailable):
-            _media(config, store, tracker, journal=_DownJournal()).delete(_OPERATOR, media_id)
+            _media(config, store, tracker, journal=_DownJournal()).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         assert folder.is_dir()
 
@@ -590,7 +608,7 @@ class TestReclassify:
         media = _media(config, store, tracker)
         moved = media.reclassify(_OPERATOR, media_id, "ebooks")
 
-        media.discard(_OPERATOR, moved.media_id)
+        media.discard(_OPERATOR, moved.media_id, _whole(config, moved.media_id))
 
         assert store.tunnels.reclassification_to(str(config.paths.staging_dir / "004-EBOOKS" / "Book")) is None
 
@@ -626,7 +644,7 @@ class TestCopies:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.KEEPS_FILES
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.KEEPS_FILES
 
     def test_moved_is_the_only_copy(self, config: Config, store: AppStore, tracker: Path) -> None:
         """Ingest moved it: the staging holds the only copy, the torrent in the client or not."""
@@ -634,7 +652,7 @@ class TestCopies:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.ONLY_COPY
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.ONLY_COPY
 
     def test_the_client_down_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
         """The client does not answer: nobody can say."""
@@ -643,7 +661,7 @@ class TestCopies:
 
         media = _media(config, store, tracker, client=_Client({_HASH}, down=True))
 
-        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert media.contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     def test_copied_but_gone_from_the_client_is_the_only_copy(
         self, config: Config, store: AppStore, tracker: Path
@@ -652,20 +670,23 @@ class TestCopies:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        assert _media(config, store, tracker, client=_Client(set())).copies(_OPERATOR, media_id) is Copies.ONLY_COPY
+        assert (
+            _media(config, store, tracker, client=_Client(set())).contents(_OPERATOR, media_id).copies
+            is Copies.ONLY_COPY
+        )
 
     def test_a_folder_dropped_by_hand_is_the_only_copy(self, config: Config, store: AppStore, tracker: Path) -> None:
         """No torrent ever held it."""
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED, info_hash=None)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.ONLY_COPY
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.ONLY_COPY
 
     def test_a_folder_no_tunnel_carries_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
         """Its torrent is not known."""
         _, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     def test_a_hash_the_tracker_does_not_know_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
         """The client holds the torrent, but how ingest took it is not recorded."""
@@ -673,7 +694,7 @@ class TestCopies:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
 
 def _ended_on(store: AppStore, folder: Path, *, closure: ClosureReason | None) -> Tunnel:
@@ -706,7 +727,7 @@ class TestCopiesAfterATunnelEnded:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.KEEPS_FILES
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.KEEPS_FILES
 
     def test_another_folder_at_a_reserved_name_is_not_answered_from_the_held_one(
         self, config: Config, store: AppStore, tracker: Path
@@ -718,7 +739,7 @@ class TestCopiesAfterATunnelEnded:
         media.reclassify(_OPERATOR, media_id, "ebooks")
         _folder(config, "001-MOVIES", "Dune (2021)")
 
-        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert media.contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     def test_another_folder_at_a_released_name_is_not_answered_from_the_removed_one(
         self, config: Config, store: AppStore, tracker: Path
@@ -727,10 +748,10 @@ class TestCopiesAfterATunnelEnded:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _ended_on(store, folder, closure=ClosureReason.SUPERSEDED)
         media = _media(config, store, tracker)
-        media.delete(_OPERATOR, media_id)
+        media.delete(_OPERATOR, media_id, _whole(config, media_id))
         _folder(config, "001-MOVIES", "Dune (2021)")
 
-        assert media.copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert media.contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     @pytest.mark.parametrize(
         "closure",
@@ -744,7 +765,7 @@ class TestCopiesAfterATunnelEnded:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _ended_on(store, folder, closure=closure)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
 
 class TestContinue:
@@ -917,7 +938,7 @@ class TestSandboxGuard:
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
 
         with pytest.raises(OutsideSandbox):
-            _media(config, store, tracker).delete(_OPERATOR, media_id)
+            _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         assert folder.is_dir()
         assert _journal_rows(config) == []
@@ -937,7 +958,7 @@ class TestSandboxGuard:
         with pytest.raises(OutsideSandbox):
             media.reclassify(_OPERATOR, moved.media_id, "audio")
         with pytest.raises(OutsideSandbox):
-            media.discard(_OPERATOR, moved.media_id)
+            media.discard(_OPERATOR, moved.media_id, _whole(config, moved.media_id))
 
         assert target.is_dir() and not folder.exists()
         assert _journal_rows(config) == []
@@ -962,7 +983,7 @@ class TestSandboxGuard:
         _mark_preprod_root(config)
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
 
-        assert _media(config, store, tracker).delete(_OPERATOR, media_id).journaled
+        assert _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id)).journaled
         assert not folder.exists()
 
 
@@ -1391,9 +1412,9 @@ class TestRealJournal:
 
         assert not journal.reachable()
         with pytest.raises(JournalUnavailable):
-            media.discard(_OPERATOR, media_id)
+            media.discard(_OPERATOR, media_id, _whole(config, media_id))
         with pytest.raises(JournalUnavailable):
-            media.delete(_OPERATOR, media_id)
+            media.delete(_OPERATOR, media_id, _whole(config, media_id))
 
         assert folder.is_dir()
 
@@ -1409,7 +1430,9 @@ class TestRealJournal:
         conn.close()
 
         with pytest.raises(JournalUnavailable):
-            _media(config, store, tracker, journal=LibraryJournal(other)).delete(_OPERATOR, media_id)
+            _media(config, store, tracker, journal=LibraryJournal(other)).delete(
+                _OPERATOR, media_id, _whole(config, media_id)
+            )
 
         assert folder.is_dir()
 
@@ -1427,7 +1450,7 @@ class TestDeleteSafety:
         _tunnel_on(store, folder, state=TunnelState.RUNNING)
 
         with pytest.raises(IllegalMove):
-            _media(config, store, tracker).delete(_OPERATOR, media_id)
+            _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         assert folder.is_dir()
         assert _journal_rows(config) == []
@@ -1447,7 +1470,7 @@ class TestDeleteSafety:
         monkeypatch.setattr(staging_module.shutil, "rmtree", rmtree)
 
         with pytest.raises(StagingMoveFailed):
-            _media(config, store, tracker).delete(_OPERATOR, media_id)
+            _media(config, store, tracker).delete(_OPERATOR, media_id, _whole(config, media_id))
 
         rows = _journal_rows(config)
         assert [row["path"] for row in rows] == [str(folder)]
@@ -1459,8 +1482,8 @@ class TestDeleteSafety:
         second_folder, second = _folder(config, "002-TVSHOWS", "Dark (2017)")
         media = _media(config, store, tracker, journal=_SilentJournal())
 
-        discarded = media.discard(_OPERATOR, first)
-        deleted = media.delete(_OPERATOR, second)
+        discarded = media.discard(_OPERATOR, first, _whole(config, first))
+        deleted = media.delete(_OPERATOR, second, _whole(config, second))
 
         assert discarded.journaled is False and discarded.quarantine_path.is_dir()
         assert deleted.journaled is False and not second_folder.exists()
@@ -1474,14 +1497,14 @@ class TestCopiesUnknown:
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED)
 
-        assert _media(config, store, tracker, client=None).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker, client=None).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     def test_an_acquisition_with_no_hash_is_unknown(self, config: Config, store: AppStore, tracker: Path) -> None:
         """A tunnel of an acquisition whose torrent is not named: not a folder dropped by hand."""
         folder, media_id = _folder(config, "001-MOVIES", "Dune (2021)")
         _tunnel_on(store, folder, state=TunnelState.BLOCKED, info_hash=None, wanted_id=42)
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
 
 def _filed_tunnel_on(store: AppStore, folder: Path) -> Tunnel:
@@ -1519,7 +1542,7 @@ class TestFiledTunnel:
         folder, media_id = _folder(config, "002-TVSHOWS", "Dark (2017)")
         _filed_tunnel_on(store, folder)
 
-        getattr(_media(config, store, tracker), verb)(_OPERATOR, media_id)
+        getattr(_media(config, store, tracker), verb)(_OPERATOR, media_id, _whole(config, media_id))
 
         assert not folder.exists()
         tunnel = store.tunnels.get(TunnelId("tunnel-1"))
@@ -1558,7 +1581,7 @@ class TestFiledTunnel:
             )
         )
 
-        assert _media(config, store, tracker).copies(_OPERATOR, media_id) is Copies.UNKNOWN
+        assert _media(config, store, tracker).contents(_OPERATOR, media_id).copies is Copies.UNKNOWN
 
     def test_a_new_folder_of_its_name_is_reclassified(self, config: Config, store: AppStore, tracker: Path) -> None:
         """No tunnel carries the new folder: « Ce n'est pas un média » moves it."""
@@ -1588,8 +1611,8 @@ class TestTheStagingMovesAreAnnounced:
             media.reclassify(_OPERATOR, book, "nowhere")
         moved = media.reclassify(_OPERATOR, book, "audio")
         media.restore(_OPERATOR, moved.media_id)
-        media.discard(_OPERATOR, book)
-        media.delete(_OPERATOR, film)
+        media.discard(_OPERATOR, book, _whole(config, book))
+        media.delete(_OPERATOR, film, _whole(config, film))
 
         assert [one.media_id for one in said] == [book, moved.media_id, book, film]
 
@@ -1606,7 +1629,7 @@ class TestAParkedFilmIsAnsweredByItsOwnFolder:
         parked, media_id = _folder(config, "001-MOVIES", ".tmp_sort_old_Dune (2021)")
         (parked / "video.mkv").write_bytes(b"the parked copy")
 
-        discarded = _media(config, store, tracker).discard(_OPERATOR, media_id)
+        discarded = _media(config, store, tracker).discard(_OPERATOR, media_id, _whole(config, media_id))
 
         assert discarded.journaled
         assert not parked.exists()

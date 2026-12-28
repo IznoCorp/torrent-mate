@@ -1126,6 +1126,10 @@
                           ],
                           "minimum": 1,
                           "description": "how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose deletion would remove several folders is deleted whole only when this is their count, the folders `previewLibraryDeletion` lists (a folder the disks no longer list is not counted); absent or different, the request is refused `media.ambiguous`"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "the `state` `previewLibraryDeletion` answered for it: it goes only while its folders hold exactly that, else `library.folders_changed`, nothing deleted"
                         }
                       },
                       "required": [
@@ -4148,7 +4152,7 @@
         "operationId": "deleteStagedMedia",
         "x-rights": "pipeline.control",
         "summary": "Delete a staged folder from the disk",
-        "description": "« Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. A medium that holds a video it did not hold when the deletion was confirmed is refused `library.folders_changed` at its turn.",
+        "description": "« Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. The ask names the videos the confirmation listed, and whose they are: a folder several journeys share goes whole or by one journey's part, and one video more or less than listed is refused `library.folders_changed`, nothing removed.",
         "tags": [
           "staging"
         ],
@@ -4166,6 +4170,16 @@
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "it is gone from the disk",
@@ -4239,8 +4253,8 @@
           "acquisition.request",
           "acquisition.see.others"
         ],
-        "summary": "Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture",
-        "description": "Read when « Supprimer »'s confirmation opens (M2): the torrent still in qBittorrent with its files (`keeps_files`), no torrent or a moved arrival (`only_copy`), or no answer from qBittorrent (`unknown`, treated as the only copy). The ingest row's `copied`/`moved` gives the provenance only; the backend answers from qBittorrent at the gesture. IN THE MAQUETTE THE CASE IS POSED, NOT READ (RULINGS 22): `keeps_files` on one folder by the harness, `only_copy` from a folder dropped by hand, `unknown` for any other.",
+        "summary": "What a staged folder holds, and whether it is the only copy of its files — the case is POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture",
+        "description": "Read when « Supprimer »'s confirmation opens (M2): the torrent still in qBittorrent with its files (`keeps_files`), no torrent or a moved arrival (`only_copy`), or no answer from qBittorrent (`unknown`, treated as the only copy). The ingest row's `copied`/`moved` gives the provenance only; the backend answers from qBittorrent at the gesture. IN THE MAQUETTE THE CASE IS POSED, NOT READ (RULINGS 22): `keeps_files` on one folder by the harness, `only_copy` from a folder dropped by hand, `unknown` for any other. It also lists every video of the folder with its size, and each journey's own part when several share it: what the confirmation shows, and what `RemovalAsk` sends back. The folder's case is the worst of its journeys'.",
         "tags": [
           "staging"
         ],
@@ -4270,10 +4284,34 @@
                         "only_copy",
                         "unknown"
                       ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "the show or the film, and every episode or video it holds: « Silo · S01E01, S01E02 »"
+                    },
+                    "videos": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/StagedVideo"
+                      },
+                      "description": "every video of the folder; null when it cannot be read whole"
+                    },
+                    "parts": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StagedPart"
+                      },
+                      "description": "each journey's own part, the card's first; empty when no journey's files can go without another's"
                     }
                   },
                   "required": [
-                    "case"
+                    "case",
+                    "label",
+                    "videos",
+                    "parts"
                   ]
                 }
               }
@@ -4413,6 +4451,16 @@
         "tags": [
           "staging"
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovalAsk"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "it is in quarantine",
@@ -4496,7 +4544,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement, and the quarantine place composed from the request's folder the way the backend composes it.",
-        "description": "« Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on."
+        "description": "« Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. The ask names the videos the confirmation listed, and whose they are, as `deleteStagedMedia`'s: one more or one less is refused `library.folders_changed`, nothing moved."
       }
     },
     "/pipeline/status": {
@@ -10119,6 +10167,13 @@
           "releaseUndated": {
             "type": "boolean",
             "description": "the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813)"
+          },
+          "folderHolds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this journey's own: an act on the folder takes them all. The card then names the show, and no episode. Left out otherwise"
           }
         },
         "required": [
@@ -17038,6 +17093,13 @@
               "type": "string"
             },
             "description": "its media folders that would stay whatever the verdict, because the NFO in them names another medium, each `<category>/<media folder>`: never listed in `folders` on `deletes`"
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `deletes`, what its folders hold now, file by file, as an opaque text to hand back with `deleteLibraryItems`; null else"
           }
         },
         "required": [
@@ -17048,7 +17110,8 @@
           "tracker",
           "folders",
           "foldersGone",
-          "foldersOfAnotherMedium"
+          "foldersOfAnotherMedium",
+          "state"
         ]
       },
       "ComponentState": {
@@ -17829,6 +17892,84 @@
           "folder",
           "state",
           "since"
+        ]
+      },
+      "StagedVideo": {
+        "type": "object",
+        "description": "one video of a staged folder: its path below the folder, and its size.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "name",
+          "sizeBytes"
+        ]
+      },
+      "StagedPart": {
+        "type": "object",
+        "description": "what of a shared staged folder is one journey's own, and may go alone: every video whose episodes its release covers and no other journey's does.",
+        "properties": {
+          "journeyId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "the show and its episodes, as the queue names the act: « Silo · S01E02 »"
+          },
+          "case": {
+            "type": "string",
+            "enum": [
+              "keeps_files",
+              "only_copy",
+              "unknown"
+            ],
+            "description": "whether these files are the only copy"
+          },
+          "videos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StagedVideo"
+            }
+          }
+        },
+        "required": [
+          "journeyId",
+          "label",
+          "case",
+          "videos"
+        ]
+      },
+      "RemovalAsk": {
+        "type": "object",
+        "description": "what a confirmation showed as going, compared by the server to what is on the disk just before anything is touched, and again at the turn of an act that waited: one video more, or one less, is refused `library.folders_changed`.",
+        "properties": {
+          "videos": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StagedVideo"
+            },
+            "description": "every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted"
+          },
+          "journeyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the journey whose own part goes (`StagedPart`), with the files named after its videos: the folder, the other videos and their journeys stay. Null for the whole folder"
+          }
+        },
+        "required": [
+          "videos",
+          "journeyId"
         ]
       }
     },

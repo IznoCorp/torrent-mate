@@ -48,6 +48,8 @@ export type Doomed = {
   kind?: MediaKind;
   /** How many media folders the preview listed for it, when more than one: the deletion is told. */
   folders?: number;
+  /** What the preview said its folders hold: the deletion goes only while they hold exactly that. */
+  state?: string;
 };
 
 /**
@@ -532,7 +534,8 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // what the dialog promised would stay.
   const told = going.map((one) => {
     const folders = verdictOf(one)?.folders.length ?? 0;
-    return folders > 1 ? { ...one, folders } : one;
+    const state = verdictOf(one)?.state;
+    return { ...one, ...(folders > 1 ? { folders } : {}), ...(state == null ? {} : { state }) };
   });
   const followingNow = followedTitles?.() ?? [];
   // THE ONE READING of « is it followed » (`followedAs`, B-676), the sheet's own.

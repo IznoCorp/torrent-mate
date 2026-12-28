@@ -956,7 +956,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a staged folder from the disk
-         * @description « Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. A medium that holds a video it did not hold when the deletion was confirmed is refused `library.folders_changed` at its turn.
+         * @description « Supprimer » on a folder set aside (ruling 16; round 8, question 16 = B): a REAL deletion of the staging folder, journaled — not the quarantine « Abandonner » makes — after a confirmation that names the folder and says whether this copy is the only one. While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. The ask names the videos the confirmation listed, and whose they are: a folder several journeys share goes whole or by one journey's part, and one video more or less than listed is refused `library.folders_changed`, nothing removed.
          */
         delete: operations["deleteStagedMedia"];
         options?: never;
@@ -972,8 +972,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Whether a staged folder is the only copy of its files — POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture
-         * @description Read when « Supprimer »'s confirmation opens (M2): the torrent still in qBittorrent with its files (`keeps_files`), no torrent or a moved arrival (`only_copy`), or no answer from qBittorrent (`unknown`, treated as the only copy). The ingest row's `copied`/`moved` gives the provenance only; the backend answers from qBittorrent at the gesture. IN THE MAQUETTE THE CASE IS POSED, NOT READ (RULINGS 22): `keeps_files` on one folder by the harness, `only_copy` from a folder dropped by hand, `unknown` for any other.
+         * What a staged folder holds, and whether it is the only copy of its files — the case is POSED in the maquette (RULINGS 22); the backend reads the torrent's presence in qBittorrent at the gesture
+         * @description Read when « Supprimer »'s confirmation opens (M2): the torrent still in qBittorrent with its files (`keeps_files`), no torrent or a moved arrival (`only_copy`), or no answer from qBittorrent (`unknown`, treated as the only copy). The ingest row's `copied`/`moved` gives the provenance only; the backend answers from qBittorrent at the gesture. IN THE MAQUETTE THE CASE IS POSED, NOT READ (RULINGS 22): `keeps_files` on one folder by the harness, `only_copy` from a folder dropped by hand, `unknown` for any other. It also lists every video of the folder with its size, and each journey's own part when several share it: what the confirmation shows, and what `RemovalAsk` sends back. The folder's case is the worst of its journeys'.
          */
         get: operations["readStagedMediaCopies"];
         put?: never;
@@ -1012,7 +1012,7 @@ export interface paths {
         put?: never;
         /**
          * Quarantine a staged folder
-         * @description « Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on.
+         * @description « Abandonner » on a tunnel error (OPEN 10, ruled B): the folder is moved into the staging area's quarantine and the move journaled — after a confirmation that names the medium (NE-DOIT-PAS-6). While its tunnel runs, 202: the tunnel stops at its next step, so the medium is not filed meanwhile, and the act runs then; taken back (`cancelQueuedAct`), or refused at its turn, the tunnel goes on. The ask names the videos the confirmation listed, and whose they are, as `deleteStagedMedia`'s: one more or one less is refused `library.folders_changed`, nothing moved.
          */
         post: operations["discardStagedMedia"];
         delete?: never;
@@ -2411,6 +2411,8 @@ export interface components {
             releaseDate?: string;
             /** @description the film is announced with no release date, and the request waits on a search. Left out otherwise (row 813) */
             releaseUndated?: boolean;
+            /** @description every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this journey's own: an act on the folder takes them all. The card then names the show, and no episode. Left out otherwise */
+            folderHolds?: string[];
         };
         /** @description A library row as a LISTING shows it: facts, never a pre-formatted line (X4/X5) — the interface composes the line under the title from `year` and `kind` in its own words. The recents carry no category, so the category lives on LibraryItem. */
         LibraryRow: {
@@ -4548,6 +4550,8 @@ export interface components {
             foldersGone: number;
             /** @description its media folders that would stay whatever the verdict, because the NFO in them names another medium, each `<category>/<media folder>`: never listed in `folders` on `deletes` */
             foldersOfAnotherMedium: string[];
+            /** @description on `deletes`, what its folders hold now, file by file, as an opaque text to hand back with `deleteLibraryItems`; null else */
+            state: string | null;
         };
         /**
          * @description whether a service or a dependency answers. `unknown` is its own answer: with the engine down, what it watched is not « joignable » (K8-G1)
@@ -4756,6 +4760,30 @@ export interface components {
             position?: number | null;
             /** @description how many that queue holds; null when it is alone */
             queueLength?: number | null;
+        };
+        /** @description one video of a staged folder: its path below the folder, and its size. */
+        StagedVideo: {
+            name: string;
+            sizeBytes: number;
+        };
+        /** @description what of a shared staged folder is one journey's own, and may go alone: every video whose episodes its release covers and no other journey's does. */
+        StagedPart: {
+            journeyId: string;
+            /** @description the show and its episodes, as the queue names the act: « Silo · S01E02 » */
+            label: string;
+            /**
+             * @description whether these files are the only copy
+             * @enum {string}
+             */
+            case: "keeps_files" | "only_copy" | "unknown";
+            videos: components["schemas"]["StagedVideo"][];
+        };
+        /** @description what a confirmation showed as going, compared by the server to what is on the disk just before anything is touched, and again at the turn of an act that waited: one video more, or one less, is refused `library.folders_changed`. */
+        RemovalAsk: {
+            /** @description every video listed; null for a folder shown as one that cannot be read, which may be quarantined and never deleted */
+            videos: components["schemas"]["StagedVideo"][] | null;
+            /** @description the journey whose own part goes (`StagedPart`), with the files named after its videos: the folder, the other videos and their journeys stay. Null for the whole folder */
+            journeyId: string | null;
         };
     };
     responses: {
@@ -5304,6 +5332,8 @@ export interface operations {
                         providerId: string;
                         /** @description how many media folders `previewLibraryDeletion` listed for this medium, when more than one. A medium whose deletion would remove several folders is deleted whole only when this is their count, the folders `previewLibraryDeletion` lists (a folder the disks no longer list is not counted); absent or different, the request is refused `media.ambiguous` */
                         folders?: number | null;
+                        /** @description the `state` `previewLibraryDeletion` answered for it: it goes only while its folders hold exactly that, else `library.folders_changed`, nothing deleted */
+                        state?: string;
                     }[];
                 };
             };
@@ -6815,7 +6845,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovalAsk"];
+            };
+        };
         responses: {
             /** @description it is gone from the disk */
             200: {
@@ -6877,6 +6911,12 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         case: "keeps_files" | "only_copy" | "unknown";
+                        /** @description the show or the film, and every episode or video it holds: « Silo · S01E01, S01E02 » */
+                        label: string;
+                        /** @description every video of the folder; null when it cannot be read whole */
+                        videos: components["schemas"]["StagedVideo"][] | null;
+                        /** @description each journey's own part, the card's first; empty when no journey's files can go without another's */
+                        parts: components["schemas"]["StagedPart"][];
                     };
                 };
             };
@@ -6964,7 +7004,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemovalAsk"];
+            };
+        };
         responses: {
             /** @description it is in quarantine */
             200: {

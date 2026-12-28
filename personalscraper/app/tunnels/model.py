@@ -19,7 +19,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import NewType, Protocol
+from typing import Final, NewType, Protocol
 
 __all__ = [
     "BlockDetails",
@@ -33,6 +33,7 @@ __all__ = [
     "IllegalMove",
     "LiftedBlock",
     "MediumFiled",
+    "NO_CHOICE_DATE",
     "Reclassification",
     "ReleasePrecedence",
     "ReplacedRelease",
@@ -673,6 +674,23 @@ class Tunnel:
         self.folder_left_at = now
         self.updated_at = now
 
+    def leave_shared_folder(self, now: int) -> None:
+        """Record that this ended journey's own files left a folder other journeys are still on.
+
+        It names that folder no longer: the folder is the others', and the latest of them says what it is.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel has not ended.
+        """
+        if self.state is not TunnelState.DONE:
+            self._require("leave_shared_folder", TunnelState.CLOSED)
+        self.staging_path = None
+        self.folder_left_at = now
+        self.updated_at = now
+
     def folder_taken(self, medium: str, now: int) -> None:
         """Record that a reclassification took the folder an ended tunnel holds away from its name.
 
@@ -762,7 +780,7 @@ class FiledRelease:
         tunnel_id: The tunnel that filed it.
         info_hash: Its torrent's hash; ``None`` for a folder dropped by hand.
         release_name: The release's name.
-        chosen_at: The release's choice date.
+        chosen_at: The release's choice date; :data:`NO_CHOICE_DATE` for one nobody dated.
         filed_at: When it was filed.
     """
 
@@ -819,6 +837,11 @@ class FiledReleases(Protocol):
             Its record, or ``None`` when no tunnel filed it.
         """
         ...
+
+
+#: What a release nobody dated counts as (a folder dropped by hand): older than any choice, as a copy with no record
+#: is (DESIGN § 2.8). It never files over an episode whose choice is dated, and any dated release files over it.
+NO_CHOICE_DATE: Final = 0
 
 
 class FilingPrecedence:
@@ -879,7 +902,7 @@ class EpisodeOwner:
 
     Attributes:
         tunnel: The tunnel.
-        chosen_at: Its release's choice date.
+        chosen_at: Its release's choice date; :data:`NO_CHOICE_DATE` for one nobody dated.
     """
 
     tunnel: Tunnel

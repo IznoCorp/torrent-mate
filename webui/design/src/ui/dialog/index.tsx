@@ -41,6 +41,7 @@ import {
   dialogWarning,
   option,
   optionLabel,
+  optionList,
   optionMark,
 } from "../variants";
 
@@ -73,6 +74,33 @@ function CheckBlock({ block }: { block: Extract<DialogBlock, { type: "check" }> 
       <span className={optionMark({ kind: "check" })} />
       <span className={optionLabel()}>{block.label}</span>
     </button>
+  );
+}
+
+/**
+ * One of several acts, and what the one chosen touches.
+ *
+ * THE CHOICE BELONGS TO THIS BLOCK, like a box's value: the next confirmation opens on its own first option.
+ *
+ * @param props.block The block.
+ * @returns The options, then the chosen one's blocks.
+ */
+function ChoiceBlock({ block }: { block: Extract<DialogBlock, { type: "choice" }> }): ReactElement {
+  const [held, setHeld] = useState({ block, at: 0 });
+  const chosen = held.block === block ? held.at : 0;
+  return (
+    <>
+      <div className={`${optionList()} mb-5`} data-part="dialog/choice" role="radiogroup" aria-label={block.label}>
+        {block.options.map((one, at) => (
+          <button key={at} type="button" className={option()} role="radio" aria-checked={at === chosen}
+            onClick={() => { setHeld({ block, at }); block.choose(at); }}>
+            <span className={optionMark({ kind: "radio" })} />
+            <span className={optionLabel()}>{one.label}</span>
+          </button>
+        ))}
+      </div>
+      {block.options[chosen].body.map((inner, at) => <Block key={`${chosen}:${at}`} block={inner} />)}
+    </>
   );
 }
 
@@ -151,6 +179,8 @@ function Block({ block }: { block: DialogBlock }): ReactElement {
       );
     case "check":
       return <CheckBlock block={block} />;
+    case "choice":
+      return <ChoiceBlock block={block} />;
     default:
       return refuseDialogBlock(block);
   }

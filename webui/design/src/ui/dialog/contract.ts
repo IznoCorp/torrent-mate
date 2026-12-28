@@ -26,7 +26,10 @@ export type DialogBlock =
   /* ONE CHOICE THE CONFIRMATION CARRIES, with its default: a box the operator
      may uncheck before confirming. The producer keeps the value — `toggle` tells
      it — so the act it confirms reads what the box says. */
-  | { type: "check"; label: string; checked: boolean; toggle: (checked: boolean) => void };
+  | { type: "check"; label: string; checked: boolean; toggle: (checked: boolean) => void }
+  /* ONE OF SEVERAL ACTS, THE FIRST BY DEFAULT: what the one chosen touches is drawn under the options.
+     The producer keeps which — `choose` tells it. */
+  | { type: "choice"; label: string; options: { label: string; body: DialogBlock[] }[]; choose: (index: number) => void };
 
 export type DialogAction = {
   text: string;

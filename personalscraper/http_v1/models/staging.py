@@ -6,12 +6,15 @@ Written from the contract's ``staging`` operations. Two names stay as the contra
 
 from __future__ import annotations
 
+import unicodedata
 from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.tunnels.folder_parts import Confirmed, StagedVideo
+from personalscraper.app.tunnels.model import TunnelId
 from personalscraper.app.tunnels.read_model import StagingBuckets
-from personalscraper.app.tunnels.staging import Copies, Destination, Discarded, Enqueued
+from personalscraper.app.tunnels.staging import Contents, Destination, Discarded, Enqueued
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.cards import QueueCardModel, spelt
 
@@ -72,6 +75,55 @@ class Acknowledged(ContractModel):
     """
 
     ok: bool
+
+
+class StagedVideoModel(ContractModel):
+    """The contract's ``StagedVideo``: one video of a staged folder.
+
+    Attributes:
+        name: Its path below the folder.
+        size_bytes: Its size.
+    """
+
+    name: str
+    size_bytes: int = Field(ge=0)
+
+    @classmethod
+    def from_video(cls, video: StagedVideo) -> StagedVideoModel:
+        """Map one video.
+
+        Args:
+            video: The video.
+
+        Returns:
+            The body.
+        """
+        return cls(name=video.name, size_bytes=video.size_bytes)
+
+
+class RemovalAsk(ContractModel):
+    """``discardStagedMedia``'s and ``deleteStagedMedia``'s ask: what was shown as going.
+
+    Attributes:
+        videos: Every video the confirmation listed; null for a folder shown as one that cannot be read.
+        journey_id: The journey whose own videos go, the folder and the others staying; null for the whole folder.
+    """
+
+    videos: list[StagedVideoModel] | None
+    journey_id: str | None
+
+    def confirmed(self) -> Confirmed:
+        """Map the ask.
+
+        Returns:
+            What the removal was confirmed on.
+        """
+        return Confirmed(
+            videos=None
+            if self.videos is None
+            else tuple(StagedVideo(unicodedata.normalize("NFC", one.name), one.size_bytes) for one in self.videos),
+            journey_id=None if self.journey_id is None else TunnelId(self.journey_id),
+        )
 
 
 class DiscardedModel(ContractModel):
@@ -212,23 +264,62 @@ class StagingDestinationModel(ContractModel):
         return cls(id=destination.id, name=destination.name, file_type=destination.file_type)
 
 
+#: Whether the staging holds the only copy of some files.
+_Case = Literal["keeps_files", "only_copy", "unknown"]
+
+
+class StagedPartModel(ContractModel):
+    """The contract's ``StagedPart``: what of a shared folder is one journey's own.
+
+    Attributes:
+        journey_id: The journey.
+        label: Its show and its episodes.
+        case: Whether these files are the only copy.
+        videos: Its videos.
+    """
+
+    journey_id: str
+    label: str
+    case: _Case
+    videos: list[StagedVideoModel]
+
+
 class CopiesModel(ContractModel):
-    """``readStagedMediaCopies``'s answer: whether the staging holds the only copy.
+    """``readStagedMediaCopies``'s answer: what the folder holds, and whether the staging holds the only copy.
 
     Attributes:
         case: ``keeps_files``, ``only_copy`` or ``unknown``.
+        label: Its show or film, and every episode or video it holds.
+        videos: Every video of it; null when it cannot be read whole.
+        parts: Each journey's own part, the card's first; empty when no journey's files can go alone.
     """
 
-    case: Literal["keeps_files", "only_copy", "unknown"]
+    case: _Case
+    label: str
+    videos: list[StagedVideoModel] | None
+    parts: list[StagedPartModel]
 
     @classmethod
-    def from_copies(cls, copies: Copies) -> CopiesModel:
-        """Map the case.
+    def from_contents(cls, contents: Contents) -> CopiesModel:
+        """Map what a folder holds.
 
         Args:
-            copies: The verb's case.
+            contents: The read's answer.
 
         Returns:
             The body.
         """
-        return cls(case=copies.value)
+        return cls(
+            case=contents.copies.value,
+            label=contents.label,
+            videos=None if contents.videos is None else [StagedVideoModel.from_video(one) for one in contents.videos],
+            parts=[
+                StagedPartModel(
+                    journey_id=one.journey_id,
+                    label=one.label,
+                    case=one.copies.value,
+                    videos=[StagedVideoModel.from_video(video) for video in one.videos],
+                )
+                for one in contents.parts
+            ],
+        )

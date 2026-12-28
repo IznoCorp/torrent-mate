@@ -330,9 +330,11 @@ class DoomedMedium(MediaRefModel):
     Attributes:
         folders: How many media folders ``previewLibraryDeletion`` listed for it, when more than one:
             a medium in several folders goes whole only for a request that names their count.
+        state: The ``state`` ``previewLibraryDeletion`` answered for it: it goes only while its folders hold that.
     """
 
     folders: Annotated[int | None, Field(ge=1)] = None
+    state: str | None = None
 
 
 class DeleteLibraryItemsBody(ContractModel):
@@ -466,6 +468,7 @@ class LibraryDeletionPreview(ContractModel):
         folders: Its media folders on the disks, ``<category>/<media folder>``.
         folders_gone: Its media folders the index holds and the disks no longer list.
         folders_of_another_medium: Its media folders that would stay because their NFO names another medium.
+        state: On ``deletes``, what its folders hold now, to hand back with the deletion; ``None`` else.
     """
 
     ref: MediaRefModel
@@ -476,6 +479,7 @@ class LibraryDeletionPreview(ContractModel):
     folders: list[str]
     folders_gone: int
     folders_of_another_medium: list[str]
+    state: str | None
 
     @classmethod
     def from_preview(cls, preview: DeletionPreview) -> LibraryDeletionPreview:
@@ -497,6 +501,7 @@ class LibraryDeletionPreview(ContractModel):
             folders=list(preview.folders),
             folders_gone=preview.folders_gone,
             folders_of_another_medium=list(preview.folders_of_another),
+            state=preview.state,
         )
 
 

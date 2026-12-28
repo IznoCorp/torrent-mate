@@ -45,6 +45,30 @@ export function copiesOf(title: string): string {
   return dropped ? ONLY_COPY : UNKNOWN;
 }
 
+/** The size every staged video is posed with: no fixture records one (RULINGS 22). */
+const POSED_BYTES = 4_200_000_000;
+
+/**
+ * What a staged folder holds, posed as one video of its name: no fixture records a folder's files (RULINGS 22).
+ *
+ * @param title The folder.
+ * @returns What a confirmation lists.
+ */
+export function contentsOf(title: string): components["schemas"]["RemovalAsk"] & { case: string; label: string; parts: [] } {
+  return { case: copiesOf(title), label: title, videos: [{ name: `${title}.mkv`, sizeBytes: POSED_BYTES }], parts: [], journeyId: null };
+}
+
+/**
+ * Whether an ask names exactly what the folder holds, as the server compares it to the disk.
+ *
+ * @param title The folder.
+ * @param body The ask.
+ * @returns True when nothing more, nor less, would go than was shown.
+ */
+export function asShown(title: string, body: unknown): boolean {
+  return JSON.stringify((body as { videos?: unknown } | undefined)?.videos) === JSON.stringify(contentsOf(title).videos);
+}
+
 /**
  * Poses a folder's case until the layer is next reset — a derivation, shown as one (RULINGS 22).
  *

@@ -46,6 +46,7 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.model import (
+    NO_CHOICE_DATE,
     BlockReason,
     ClosureReason,
     EpisodeOwner,
@@ -1076,12 +1077,15 @@ class EngineKernels:
             media_type: The medium's type, as the verify read it.
 
         Returns:
-            The bound rule; ``None`` without the records, or for a tunnel whose medium or choice date
-            is not known (it files as the batch does).
+            The bound rule; ``None`` without the records, for a tunnel whose medium is not known, or for a
+            film nobody dated (it files as the batch does). A show nobody dated files by the rule all the same,
+            older than any choice: its folder may hold other journeys' episodes, each owed its own record.
         """
-        if self.filings is None or tunnel.media_key is None or tunnel.chosen_at is None:
+        if self.filings is None or tunnel.media_key is None:
             return None
-        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, tunnel.chosen_at)
+        if tunnel.chosen_at is None and media_type == "movie":
+            return None
+        bound = FilingPrecedence(self.filings).for_release(tunnel.media_key, _chosen_at(tunnel))
         brought, otherwise = self._owners_in_folder(tunnel) if media_type != "movie" else ({}, None)
         bound = replace(bound, brought=brought, otherwise=otherwise)
         return replace(bound, on_filed=partial(self._record_filed_soft, tunnel, bound, media_type))
@@ -1099,7 +1103,7 @@ class EngineKernels:
         carries): the safe side, which never replaces a newer copy in place.
 
         Args:
-            tunnel: The tunnel that files; its choice date is known.
+            tunnel: The tunnel that files.
 
         Returns:
             Each episode a name covers with its owner, and the owner of every other episode; the
@@ -1107,8 +1111,7 @@ class EngineKernels:
         """
         from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — the engine is reached lazily
 
-        assert tunnel.chosen_at is not None  # a precedence is only bound for a dated tunnel
-        own = EpisodeOwner(tunnel, tunnel.chosen_at)
+        own = EpisodeOwner(tunnel, _chosen_at(tunnel))
         if not isinstance(self.filings, FolderTunnels) or tunnel.staging_path is None:
             return {}, own
         open_here = self.filings.on_staging_path(tunnel.staging_path)
@@ -1118,14 +1121,13 @@ class EngineKernels:
         brought: dict[tuple[int, int], EpisodeOwner] = {}
         candidates = [own]
         for other in sharing.values():
-            if other.chosen_at is None:
-                continue
+            chosen_at = _chosen_at(other)
             covered = covered_episodes(other.release_name or "") or other.carried
             if not covered and other is not tunnel:
-                candidates.append(EpisodeOwner(other, other.chosen_at))
+                candidates.append(EpisodeOwner(other, chosen_at))
             for key in covered:
-                if key not in brought or brought[key].chosen_at < other.chosen_at:
-                    brought[key] = EpisodeOwner(other, other.chosen_at)
+                if key not in brought or brought[key].chosen_at < chosen_at:
+                    brought[key] = EpisodeOwner(other, chosen_at)
         return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(
@@ -1170,6 +1172,18 @@ class EngineKernels:
             )
         _learn_carried(tunnel, media_type, result)
         log.info("tunnel.filed_recorded", tunnel_id=tunnel.id, units=len(units), kept_newer=list(result.kept_newer))
+
+
+def _chosen_at(tunnel: Tunnel) -> int:
+    """When a tunnel's release was chosen, as the filing judges it.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Its choice date; older than any for a release nobody dated, never the date it was dropped on.
+    """
+    return NO_CHOICE_DATE if tunnel.chosen_at is None else tunnel.chosen_at
 
 
 def _learn_carried(tunnel: Tunnel, media_type: str, result: DispatchResult) -> None:

@@ -36,6 +36,7 @@ from personalscraper.http_v1.models.staging import (
     EnqueuedModel,
     ReclassifiedModel,
     ReclassifyAsk,
+    RemovalAsk,
     StagingBucketsModel,
     StagingDestinationModel,
 )
@@ -160,13 +161,15 @@ def continue_staged_media(
 )
 def discard_staged_media(
     media_id: MediaIdParam,
+    ask: RemovalAsk,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> Any:
-    """Move a staged medium into the quarantine, journaled (« Abandonner »).
+    """Move a staged medium, or one journey's part of it, into the quarantine, journaled (« Abandonner »).
 
     Args:
         media_id: The staged medium.
+        ask: The videos shown as going, and whose they are.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -176,9 +179,10 @@ def discard_staged_media(
 
     Raises:
         AppNotFound: ``media.not_found``.
+        AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
     """
-    discarded = app_services.acts.discard_staged(signed_in, media_id)
+    discarded = app_services.acts.discard_staged(signed_in, media_id, ask.confirmed())
     if isinstance(discarded, QueuedAct):
         return _waits(discarded)
     return DiscardedModel.from_discarded(discarded).model_dump(by_alias=True)
@@ -232,13 +236,15 @@ def enqueue_for_resolution(
 )
 def delete_staged_media(
     media_id: MediaIdParam,
+    ask: Annotated[RemovalAsk, Body()],
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> DeletedModel | JSONResponse:
-    """Remove a staged medium from the disk, journaled (« Supprimer »).
+    """Remove a staged medium, or one journey's part of it, from the disk, journaled (« Supprimer »).
 
     Args:
         media_id: The staged medium.
+        ask: The videos shown as going, and whose they are.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -247,10 +253,11 @@ def delete_staged_media(
 
     Raises:
         AppNotFound: ``media.not_found``.
+        AppConflict: ``library.folders_changed`` when the videos are not those shown; nothing is touched.
         AppUnavailable: ``library.unavailable`` when the journal does not answer.
         AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.
     """
-    deleted = app_services.acts.delete_staged(signed_in, media_id)
+    deleted = app_services.acts.delete_staged(signed_in, media_id, ask.confirmed())
     if isinstance(deleted, QueuedAct):
         return _waits(deleted)
     return DeletedModel(ok=True, journaled=deleted.journaled)
@@ -359,7 +366,7 @@ def read_staged_media_copies(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> CopiesModel:
-    """Whether the staging holds the only copy of a staged medium's files.
+    """What a staged folder holds, whose it is, and whether the staging holds the only copy of it.
 
     Args:
         media_id: The staged medium.
@@ -367,7 +374,7 @@ def read_staged_media_copies(
         app_services: The application services.
 
     Returns:
-        ``keeps_files``, ``only_copy`` or ``unknown``.
+        Its videos, each journey's own part, and ``keeps_files``, ``only_copy`` or ``unknown``.
 
     Raises:
         AppNotFound: ``media.not_found``, for a medium whose card the actor does not read too: the answer
@@ -378,5 +385,5 @@ def read_staged_media_copies(
             staging = app_services.tunnels.cards().staging(signed_in)
             if media_id not in {card.media_id for card in (*staging.stuck, *staging.moving, *staging.settled)}:
                 raise StagedMediumNotFound(media_id)
-        copies = app_services.tunnels.staged.copies(signed_in, media_id)
-    return CopiesModel.from_copies(copies)
+        contents = app_services.tunnels.staged.contents(signed_in, media_id)
+    return CopiesModel.from_contents(contents)

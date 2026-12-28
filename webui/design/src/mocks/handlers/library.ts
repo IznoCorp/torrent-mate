@@ -305,13 +305,13 @@ export function libraryRoutes(): MockRoute[] {
       const previews: Schemas["LibraryDeletionPreview"][] = media.map((one) => {
         const rows = holdersOf(state.library, one);
         const show = incompleteHolding(one);
-        const none = { owedUntil: null, tracker: null, folders: [], foldersGone: 0, foldersOfAnotherMedium: [] };
+        const none = { owedUntil: null, tracker: null, folders: [], foldersGone: 0, foldersOfAnotherMedium: [], state: null };
         if (rows.length === 0 && show === undefined)
           return { ref: one, verdict: "refused", reason: "media.not_found", ...none };
         if (rows.length > 1) return { ref: one, verdict: "refused", reason: "media.ambiguous", ...none };
         const folders = [`${rows[0]?.category ?? "tv_shows"}/${rows[0]?.title ?? show?.title ?? ""}`];
         const kept = state.deletionKept[`${one.provider}:${one.providerId}`];
-        if (kept === undefined) return { ref: one, verdict: "deletes", reason: null, ...none, folders };
+        if (kept === undefined) return { ref: one, verdict: "deletes", reason: null, ...none, folders, state: folders.join() };
         return {
           ref: one,
           verdict: "keeps",
@@ -321,6 +321,7 @@ export function libraryRoutes(): MockRoute[] {
           folders,
           foldersGone: 0,
           foldersOfAnotherMedium: kept.reason === "another_medium" ? folders : [],
+          state: null,
         };
       });
       return { media: previews };

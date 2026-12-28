@@ -98,6 +98,8 @@ export function TodoTab(): ReactElement {
   // AN ACT ON THE CARD'S FOLDER CARRIES THE CARD'S OWN STAGED MEDIUM beside its verb (row 106): two
   // cards share a title, and a verb re-finding its card by title could reach the other's folder.
   const onFolder = (card: QueueCard) => ({ [`data-${STAGED_MEDIUM}`]: carriedMedium(card.mediaId) });
+  // AND ITS JOURNEY where the act removes: several journeys share a folder, and this one's part comes first.
+  const removes = (card: QueueCard) => ({ ...onFolder(card), [`data-${JOURNEY_ID}`]: carriedId(card.journeyId) });
   // A TUNNEL'S ACT CARRIES THE CARD'S OWN JOURNEY beside its verb (served-state P1): the tunnel's key the
   // card served, never found again by the title two cards share. A CARD NO TUNNEL CARRIES YET (`journeyId`
   // null) is not offered the act — no title stands in for the key.
@@ -114,7 +116,7 @@ export function TodoTab(): ReactElement {
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
-        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } },
+        { label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...removes(card) } },
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
@@ -232,7 +234,7 @@ export function TodoTab(): ReactElement {
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),
-                            attributes: { "data-staging-delete": card.title, ...onFolder(card) },
+                            attributes: { "data-staging-delete": card.title, ...removes(card) },
                           },
                         ],
                         card,
