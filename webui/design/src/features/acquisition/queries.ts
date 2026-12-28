@@ -3,6 +3,7 @@
 // THE QUEUE ITSELF IS `lib/queue.ts` — two surfaces read it, and invariant 7
 // forbids one feature importing another. What is here is this surface's alone:
 // the reserve of suggestions its deck draws, and the follows it lists.
+import i18next from "i18next";
 import { heldRights, useRights } from "../../lib/account";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { isOwn } from "../../lib/rights";
@@ -14,6 +15,7 @@ import { queueKey, useAcquisitionQueue, type AcquisitionQueue } from "../../lib/
 import { store, useUiState } from "../../lib/store-access";
 import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
+import { scheduleInWords } from "../../lib/setting-words";
 import { sentIdentity } from "./sent-identity";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
@@ -127,6 +129,24 @@ export function isReserveRead(): boolean {
  */
 export function reserveUnavailable(): Schemas["SuggestionsUnavailable"] | undefined {
   return suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.unavailable ?? undefined;
+}
+
+/**
+ * How often the deck is rebuilt, in words.
+ *
+ * HOW OFTEN IT IS REBUILT IS THE SCHEDULE'S TO SAY, as Système says it: a fixed « chaque semaine » stood over a
+ * daily job. A read that does not tell it says nothing of it.
+ *
+ * @param page The deck's first page; the one held by default.
+ * @returns The sentence, or undefined when the layer said nothing of it.
+ */
+export function rebuiltWords(
+  page = suggestionsCache?.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey),
+): string | undefined {
+  const schedule = page?.refresh;
+  if (schedule == null) return undefined;
+  return schedule.cron === null ? i18next.t("discover.about.notRebuilt")
+    : i18next.t("discover.about.rebuilt", { schedule: scheduleInWords(schedule.cron) });
 }
 
 /** Whether the layer holds more cards than the ones read: the last page gave a cursor, and no load answered nothing. */

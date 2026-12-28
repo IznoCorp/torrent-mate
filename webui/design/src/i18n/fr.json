@@ -5075,6 +5075,8 @@
     "skip": "Passer",
     "onTmdb": " sur TMDB",
     "emptyReserve": "Aucune suggestion pour le moment.",
+    "noSeedRest": "Une suggestion ressemble à un titre de votre médiathèque ou à un titre suivi : la médiathèque est vide et rien n'est suivi.",
+    "noSeedNext": "Rangez ou suivez un premier film ou une première série pour en recevoir.",
     "noSourceLead": "Aucune suggestion ne peut arriver.",
     "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
     "noSourceCause": {

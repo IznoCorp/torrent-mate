@@ -5075,6 +5075,8 @@
     "skip": "Skip",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
+    "noSeedRest": "A suggestion resembles a title of your library or a followed one: the library is empty and nothing is followed.",
+    "noSeedNext": "File or follow a first film or show to receive some.",
     "noSourceLead": "No suggestion can come.",
     "noSourceRest": "Suggestions come from providers that recommend, and none is active:",
     "noSourceCause": {

@@ -69,7 +69,7 @@ def run(
         step_boundary: Opens the context; ``None`` opens ``per_step_boundary``.
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
-        on_report: Told the run's summary (asked, failed, stored, remaining, fresh, details_remaining,
+        on_report: Told the run's summary (asked, failed, stored, remaining, fresh, withdrawn, details_remaining,
             synopses_stored, synopses_remaining; rules_matched, rules_failed, rules_requested and rules_unread
             when a follow rule was due).
 
@@ -119,6 +119,7 @@ def run(
             "stored": report.stored,
             "remaining": report.remaining,
             "fresh": report.fresh,
+            "withdrawn": report.withdrawn,
             "details_remaining": report.details_remaining,
             "synopses_stored": synopses_stored,
             "synopses_remaining": synopses_remaining,

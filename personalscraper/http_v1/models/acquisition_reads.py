@@ -417,11 +417,11 @@ class SuggestionsUnavailableModel(ContractModel):
     """The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.
 
     Attributes:
-        reason: ``no_source``: no provider that recommends is able to run.
-        sources: The recommenders, each with why it is no source.
+        reason: ``no_source``: no provider that recommends is able to run; ``no_seed``: nothing is held nor followed.
+        sources: The recommenders, each with why it is no source; empty for ``no_seed``.
     """
 
-    reason: Literal["no_source"]
+    reason: Literal["no_source", "no_seed"]
     sources: list[MissingSourceModel]
 
 
@@ -535,6 +535,8 @@ class SuggestionPageModel(ContractModel):
                     ],
                 )
                 if page.no_source
+                else SuggestionsUnavailableModel(reason="no_seed", sources=[])
+                if page.nothing_to_resemble
                 else None
             ),
             totals=(
