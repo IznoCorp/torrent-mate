@@ -71,6 +71,7 @@ describe("what the quarantine holds", () => {
 
     expect(html).toContain("Un torrent du client a ses fichiers dans ce dossier");
     expect(html).toMatch(/data-part="quarantine\/entry"[^>]*disabled/);
+    expect(html).not.toContain("quarantine/delete");
   });
 
   it("says it is empty, and offers no deletion to an account that may not", () => {

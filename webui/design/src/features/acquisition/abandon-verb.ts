@@ -31,7 +31,7 @@ function heldCards(): Schemas["QueueCard"][] {
   const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
     queryKey: ["/api/v1/acquisition/to-handle"],
   }) ?? [];
-  return held.flatMap(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.blocked ?? [])]);
+  return held.flatMap(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.inFlight ?? []), ...(queue?.blocked ?? [])]);
 }
 
 /**

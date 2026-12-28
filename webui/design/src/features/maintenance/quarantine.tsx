@@ -97,7 +97,7 @@ export function QuarantineSection(): ReactElement {
               </span>
             </button>
           ))}
-          {mayDelete ? (
+          {mayDelete ? (entries.every((entry) => entry.kept !== null) ? null : (
             <button
               type="button"
               className={actionButton({ kind: "panelAction", size: "screen", tone: "danger" })}
@@ -111,7 +111,7 @@ export function QuarantineSection(): ReactElement {
                   count: going.length, size: sizeOf(going.reduce((bytes, entry) => bytes + entry.sizeBytes, 0)),
                 })}
             </button>
-          ) : <p className={guidance()}>{t("screens.maintenance.quarantine.noRight")}</p>}
+          )) : <p className={guidance()}>{t("screens.maintenance.quarantine.noRight")}</p>}
         </div>
       )}
     </>
