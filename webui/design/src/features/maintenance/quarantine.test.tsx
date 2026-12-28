@@ -75,7 +75,7 @@ describe("what the quarantine holds", () => {
   });
 
   it("says it could not be read, never that it is empty", () => {
-    const client = new QueryClient();
+    const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
     client.getQueryCache().build(client, { queryKey: ["/api/v1/staging/quarantine"] })
       .setState({ status: "error", error: { status: 503, code: "staging.quarantine_unreadable" } as unknown as Error });
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(QuarantineSection))).replace(/\u00a0/g, " ");

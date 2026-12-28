@@ -174,7 +174,7 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
  * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
  * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
  * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
- * know. A short form carries no name, no way out and no full stop.
+ * know. A short form carries no name, no way out and no full stop; the checks a verification refused for are its cause.
  *
  * @param reason The code and its facts.
  * @returns The few words; `null` for a code the catalogue holds no short form for.
@@ -183,7 +183,8 @@ export function shortReasonInWords(reason: StepReason): string | null {
   const group = `reasons.short.${reason.code}`;
   const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`) : null;
+  const checksSaid = worded("checks", reason.params.checks ?? []);
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;
 }
 
 /**
