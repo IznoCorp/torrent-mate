@@ -98,6 +98,8 @@ class AppStore:
         # Python's sqlite3 does not make concurrent use of one connection safe: the
         # repositories over it hold this one lock around every use.
         self._conn_lock = threading.RLock()
+        #: Whether an :meth:`immediate` is open; read and written under ``_conn_lock``.
+        self._writing = False
 
     def _ensure_open(self) -> sqlite3.Connection:
         """Open the connection and migrate the schema on first access.
@@ -133,6 +135,9 @@ class AppStore:
     def immediate(self) -> Iterator[None]:
         """Run the calls inside as one transaction holding the writer lock.
 
+        One opened inside another is part of it: what it wrote is undone alone when it raises, and nothing is
+        committed before the outer one ends.
+
         Yields:
             Nothing; every write inside commits on exit, or none does.
 
@@ -144,19 +149,50 @@ class AppStore:
         # The lock spans the whole transaction: no other thread's statement may land
         # inside it on the shared connection; this thread's calls re-enter it.
         with self._conn_lock:
+            if self._writing:
+                with self._savepoint(conn):
+                    yield
+                return
             conn.execute("BEGIN IMMEDIATE")
+            self._writing = True
             try:
                 yield
             except BaseException:
+                self._writing = False
                 # SQLite may already have ended the transaction (SQLITE_FULL, IOERR): a bare
                 # ROLLBACK would then raise and hide the block's own error.
                 safe_rollback(conn)
                 raise
+            self._writing = False
             try:
                 conn.execute("COMMIT")
             except BaseException:
                 safe_rollback(conn)
                 raise
+
+    @contextmanager
+    def _savepoint(self, conn: sqlite3.Connection) -> Iterator[None]:
+        """Run the calls inside as one step of the open transaction.
+
+        Args:
+            conn: The connection, its transaction open.
+
+        Yields:
+            Nothing.
+
+        Raises:
+            BaseException: Whatever the block raised, once what it wrote is undone.
+        """
+        conn.execute("SAVEPOINT nested")
+        try:
+            yield
+        except BaseException:
+            # SQLite may already have ended the whole transaction: then there is nothing left to undo.
+            if conn.in_transaction:
+                conn.execute("ROLLBACK TO nested")
+                conn.execute("RELEASE nested")
+            raise
+        conn.execute("RELEASE nested")
 
     @contextmanager
     def snapshot(self) -> Iterator[None]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import os
+import threading
 import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -25,6 +26,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.acts.service import HandActs
+from personalscraper.app.composition import LazyProviders
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.ids import RunUid
@@ -32,6 +34,7 @@ from personalscraper.app.supervisor.launcher import HELD_EXIT, kill_mark, mark_k
 from personalscraper.app.supervisor.model import (
     RequestState,
     RunKind,
+    RunOptions,
     RunRequest,
     RunTrigger,
     TunnelAction,
@@ -684,6 +687,145 @@ class TestAStagedMediumItsTunnelCarries:
         tunnel = tunnels.get(TunnelId("tunnel-1"))
         assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
         assert stop_read or not mark.exists()
+
+    def test_an_act_queued_while_the_last_other_is_taken_back_keeps_its_stop(
+        self, v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A deletion asked while « Abandonner » lets the tunnel go: the tunnel stops for it, and goes on after it."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        mark = kill_mark(staging.paths.data_dir, carried.uid)
+        acts = _services(client).acts
+        waiting_on = acts._waiting_on
+        answers: list[Any] = []
+        asking = threading.Thread(
+            target=lambda: answers.append(client.delete(f"/staging/media/{carried.media_id}")), daemon=True
+        )
+
+        def asked_meanwhile(tunnel_id: str | None, *, but: RunUid | None = None) -> tuple[RunRequest, ...]:
+            """The letting go found no other act: the deletion is asked before it withdraws the stop."""
+            found = waiting_on(tunnel_id, but=but)
+            if but is not None and asking.ident is None:
+                asking.start()
+                asking.join(1.0)
+            return found
+
+        monkeypatch.setattr(acts, "_waiting_on", asked_meanwhile)
+
+        assert client.delete(f"/acts/{discard}").status_code == 200
+        asking.join(30.0)
+
+        [answer] = answers
+        assert answer.status_code == 202
+        assert mark.exists()
+        assert client.delete(f"/acts/{answer.json()['act']}").status_code == 200
+        assert not mark.exists()
+
+    def test_an_act_refused_at_its_turn_no_longer_keeps_the_tunnel_stopped(
+        self, v1_client: Callable[..., TestClient], staging: Config
+    ) -> None:
+        """The deletion is refused, its request not settled yet: the « Abandonner » taken back lets the tunnel go."""
+        client = v1_client(rights=_CONTROL)
+        carried = _Carried(client, staging)
+        delete = client.delete(f"/staging/media/{carried.media_id}").json()["act"]
+        discard = client.post(f"/staging/media/{carried.media_id}/discard").json()["act"]
+        carried.stops(client, staging)
+        (carried.folder / "second.mkv").write_bytes(b"yy")
+        services = _services(client)
+        request = services.app_store.runs.get(RunUid(delete))
+        assert request is not None
+        request.admit(os.getpid(), time.time())
+        services.app_store.runs.save(request)
+        assert services.acts.perform(request, lambda: None).result is ActResult.REFUSED
+
+        assert client.delete(f"/acts/{discard}").status_code == 200
+
+        tunnel = services.app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and tunnel.state is not TunnelState.BLOCKED
+
+
+class _Down:
+    """A metadata provider that does not answer."""
+
+    def __getattr__(self, name: str) -> Callable[..., Any]:
+        """Any of its operations.
+
+        Args:
+            name: The operation.
+
+        Returns:
+            One that fails.
+        """
+
+        def fails(*_args: Any, **_kwargs: Any) -> Any:
+            """No answer."""
+            raise ConnectionError("provider down")
+
+        return fails
+
+
+class TestAnUnsortedItemSentTwice:
+    """« Envoyer à l'identification » asked by two accounts while a run holds the staging."""
+
+    @pytest.fixture
+    def asked(
+        self, v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[TestClient, TestClient, str, str, Path]:
+        """Both asks queued, the run ended.
+
+        Args:
+            v1_client: The client factory.
+            staging: The staging tree.
+            monkeypatch: Pytest's patcher.
+
+        Returns:
+            The two accounts' clients, their acts, and the item's folder.
+        """
+        monkeypatch.setattr(LazyProviders, "get", lambda self, provider: _Down())
+        entry = next(one for one in staging.staging_dirs if one.file_type == "other" and one.role is None)
+        folder = staging.paths.staging_dir / folder_name(entry) / "The.Wild.Robot.2024.1080p-GRP"
+        folder.mkdir()
+        (folder / "disc.iso").write_bytes(b"x")
+        first, second = v1_client(rights=_CONTROL), v1_client(role=LISTED_ROLE_ID)
+        runs = _services(first).app_store.runs
+        run = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-a"), time.time() - 1)
+        run.admit(os.getpid(), time.time())
+        runs.insert(run)
+        path = f"/staging/media/{media_id_for(f'{folder_name(entry)}/{folder.name}')}/enqueue"
+        acts = [one.post(path, json={"mediaKind": "movie"}).json()["act"] for one in (first, second)]
+        run.settle(acts_module.Settlement.SUCCESS, time.time())
+        runs.save(run)
+        return first, second, acts[0], acts[1], folder
+
+    def test_the_second_finds_it_sent_and_is_not_said_refused(
+        self, asked: tuple[TestClient, TestClient, str, str, Path], staging: Config
+    ) -> None:
+        """The first moved the item among the films: the second ends done, with nothing left to do."""
+        first, second, act_one, act_two, folder = asked
+        assert act_one != act_two
+        assert _run(first, staging, act_one) == 0
+        assert not folder.exists()
+
+        assert _run(second, staging, act_two) == 0
+
+        assert [(act["outcome"], act["reason"]) for act in _acts(second) if act["uid"] == act_two] == [
+            ("done", "media.not_found")
+        ]
+
+    def test_an_item_gone_from_the_staging_is_still_refused(
+        self, asked: tuple[TestClient, TestClient, str, str, Path], staging: Config
+    ) -> None:
+        """Nobody sent it: it was removed by hand, and the act says it did nothing."""
+        first, _second, act_one, _act_two, folder = asked
+        (folder / "disc.iso").unlink()
+        folder.rmdir()
+
+        assert _run(first, staging, act_one) == FAILED_EXIT
+
+        assert [(act["outcome"], act["reason"]) for act in _acts(first) if act["uid"] == act_one] == [
+            ("refused", "media.not_found")
+        ]
 
 
 def test_an_act_whose_worker_died_midway_is_said_interrupted(

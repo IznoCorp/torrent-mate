@@ -408,6 +408,7 @@ class StagedShown:
         folder: Its folder then.
         tunnel_id: The tunnel that carried it, if any.
         videos: The sizes of its videos, sorted; ``None`` when the folder could not be read whole.
+        folder_id: What the disk knows its folder by, which a move inside the staging keeps; ``None`` when unread.
     """
 
     media_id: str
@@ -415,6 +416,22 @@ class StagedShown:
     folder: Path
     tunnel_id: TunnelId | None
     videos: tuple[int, ...] | None
+    folder_id: int | None
+
+
+def _folder_id(folder: Path) -> int | None:
+    """What the disk knows a folder by (its inode), whatever it is called or moved to on that disk.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        It; ``None`` when the folder cannot be read.
+    """
+    try:
+        return folder.stat().st_ino
+    except OSError:
+        return None
 
 
 def _video_sizes(folder: Path) -> tuple[int, ...] | None:
@@ -520,7 +537,32 @@ class StagedMedia:
             folder=staged.folder,
             tunnel_id=None if tunnel is None else tunnel.id,
             videos=_video_sizes(staged.folder),
+            folder_id=_folder_id(staged.folder),
         )
+
+    def already_sent(self, folder_id: int | None) -> bool:
+        """Whether an unsorted item is among the films or the shows now: sending it to identification moved it there.
+
+        A film's folder is put in its kind's directory, a show's below the folder of its show.
+
+        Args:
+            folder_id: What the disk knew its folder by when the act was confirmed.
+
+        Returns:
+            Whether it is; ``False`` when its folder was not read then.
+        """
+        if folder_id is None:
+            return False
+        for entry, child in self._folders():
+            if entry.file_type not in _MEDIA_FILE_TYPES:
+                continue
+            try:
+                below = [one for one in child.iterdir() if one.is_dir()]
+            except OSError:
+                below = []
+            if any(_folder_id(folder) == folder_id for folder in (child, *below)):
+                return True
+        return False
 
     def as_shown(self, media_id: str, tunnel_id: TunnelId | None, videos: Sequence[int] | None) -> str:
         """Find a medium an act waited on, wherever its tunnel took it, and refuse one that grew since.
