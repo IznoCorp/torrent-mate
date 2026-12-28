@@ -55,9 +55,13 @@ one a person edited, or one written before the record existed. A video or a subt
 A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
 written is not recorded. The sheets an episode correction writes are recorded too.
 
-A staged film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, then the language and the
-forced or SDH mark, an idx/sub pair together, two of one language kept apart. Nothing is renamed over a file, and a
-subtitle of another cut, year, title or video keeps its name. A film already in the library is not touched.
+A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then
+« forced » (`Film.sdh.en.srt`, `Film.fr.forced.srt`), an idx/sub pair together, two of one language kept apart. The
+language comes after `sdh`: Plex's reader of local files takes the last word for the language, and `sdh` is Southern
+Kurdish's code; its server finds `sdh` between any two dots. A name given once is kept. Nothing is renamed over a file,
+and a subtitle of another cut, year, title or video keeps its name. In the library, the subtitles follow the video only
+when a correction renames it; until the new sheet is written, a correction refused gives them and the video their names
+back.
 
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
 the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
