@@ -3,7 +3,7 @@
 #
 # USE. Wrap anything that starts browsers, builds, or a parallel test run:
 #
-#   sh scripts/heavy.sh [--class browser|rule|test|build] "<who>" <command...>
+#   sh scripts/heavy.sh [--class test|build] "<who>" <command...>
 #   sh scripts/heavy.sh --held      # prints the runs admitted, or « free » (exit 1)
 #   sh scripts/heavy.sh --budget    # prints the capacity, the reserves and what is left
 #   sh scripts/heavy.sh --plex-decision <suspended|-> <latest|-> < sessions.xml
@@ -38,25 +38,7 @@
 #
 # WAITERS ARE SERVED IN THE ORDER THEY ASKED (B-472). Each one writes a ticket
 # in `queue/`, named by the second it asked and its pid, and only the oldest
-# ticket whose process is alive may be admitted — save a head that is held off
-# for a reason of its own (below).
-#
-# A HEAD HELD OFF FOR A REASON OF ITS OWN DOES NOT STOP WHAT THAT REASON DOES NOT
-# CONCERN (2026-12-24). Strict first-in first-out stopped eight to fourteen small
-# demands behind a browser waiting for memory a test does not need. A head the budget refuses says why in a marker of its own, `held/<ticket>`
-# (never in `queue/`, whose every name is read as a pid): the reason, its class, its
-# memory floor, the second it was first refused for that reason and the second it was
-# first refused for memory. The marker follows the head's reason, whatever it is, until
-# the head is admitted, withdrawn or dead. One reason lets a later waiter pass it:
-#   memory  a waiter whose memory floor is strictly lower passes, for at most
-#           HEAVY_PASS_SECONDS (900) from the head's FIRST refusal for memory, which
-#           no change of reason resets (a passer takes cores, the head turns to the
-#           budget and back to memory: the clock goes on): past it the head holds
-#           a reservation, nothing behind it is admitted until it is in.
-# Every other reason (plex, budget, idle, pressure, load) stays strict first-in
-# first-out: it concerns the machine, not the head. Among those who pass, the order
-# stays first-in first-out. The marker is read outside the admission's mutex: a stale
-# read costs one turn of 3 s, never a double count, for `room_fits` decides under it.
+# ticket whose process is alive may be admitted.
 #
 # EVERY LINE IS TIMED, and the start says how long the run waited (B-495).
 # Every line also goes to a persistent log, `~/Library/Logs/heavy.log`
@@ -75,7 +57,7 @@
 # never a pid reused by someone else) are stopped, terminated, then killed.
 #
 # WHAT WAS ADMITTED IS WATCHED (B-701). An admission is one look; the incident
-# of 2026-10-05 was a `browser` run that started eight browsers and eight CPU
+# of 2026-10-05 was a run that started eight browsers and eight CPU
 # burners after it was admitted. Every GUARD_SECONDS the watcher counts the
 # run's browsers (a browser process whose parent is not one) and its CPU; a run
 # beyond its class — more browsers than CLASS_MAX_BROWSERS, or more CPU than
@@ -90,7 +72,6 @@ QUEUE="$HOME_DIR/queue"
 RUNNING="$HOME_DIR/running"
 SUSPENDED="$HOME_DIR/suspended"
 ADMIT="$HOME_DIR/admit"
-HELD="$HOME_DIR/held"
 
 CAPACITY_CORES=${HEAVY_CAPACITY_CORES:-8}
 MACOS_RESERVE_CORES=1
@@ -120,12 +101,6 @@ GUARD_STRIKES=${HEAVY_GUARD_STRIKES:-10}
 # machine's capacity less two cores.
 CPU_COST_FACTOR=4
 CPU_HEADROOM_CORES=2
-
-# How long a head held off for memory may be passed by a waiter with a lower floor: 15 minutes.
-# In heavy.log (2026-12-08 to 12-24) the eleven memory holds that ended lasted 7 to 466 s, and the
-# longest waits of 2026-12-24, behind a head, 380 to 760 s: 900 s is twice the longest memory hold,
-# above every wait seen, and the low end of the 15 to 20 minutes the row asked for.
-PASS_SECONDS=${HEAVY_PASS_SECONDS:-900}
 
 LOG_FILE=${HEAVY_LOG:-$HOME/Library/Logs/heavy.log}
 LOG_MAX_BYTES=${HEAVY_LOG_MAX_BYTES:-1048576}
@@ -392,16 +367,16 @@ if [ "${1:-}" = "--budget" ]; then
     exit 0
 fi
 
-RUN_CLASS="browser"
+RUN_CLASS="test"
 if [ "${1:-}" = "--class" ]; then
-    RUN_CLASS=${2:?--class needs a name: browser, rule, test or build}
+    RUN_CLASS=${2:?--class needs a name: test or build}
     shift 2
 fi
 # `env "$RUN_TAG" "$@"` below prints the WHOLE environment, secrets included, when it has no
 # command, and takes a leading option for its own. Refuse both before anything is admitted: an
 # option where the name should be (`--help`), no command, or a command that starts with a dash.
 usage() {
-    echo "usage: sh scripts/heavy.sh [--class browser|rule|test|build] \"<who>\" <command...>" >&2
+    echo "usage: sh scripts/heavy.sh [--class test|build] \"<who>\" <command...>" >&2
     exit 2
 }
 [ "$#" -ge 2 ] || usage
@@ -410,19 +385,15 @@ case "$2" in -*) usage ;; esac
 WHO=$1
 shift
 
-# Each class's cost in cores, measured: a run of two browsers about 1.5,
-# `pytest -n 2` about 2, a build about 3. `rule` is a browser run with a lower
-# memory floor; the script that builds tm-design runs under it. And the browsers (main executables,
-# as `weigh` counts them) a class may hold at once before the watcher stops it:
-# 6 for a `browser` or a `rule` run, 4 for a `test` run (one per worker, with room),
-# 2 for a `build` (a build starts none; two is a margin, not a budget).
+# Each class's cost in cores, measured: `pytest -n 2` about 2, a build about 3. And the
+# browsers (main executables, as `weigh` counts them) a class may hold at once before the
+# watcher stops it: 4 for a `test` run (one per worker, with room), 2 for a `build` (a
+# build starts none; two is a margin, not a budget).
 case "$RUN_CLASS" in
-    browser) CLASS_COST=1.5; CLASS_FLOOR_MB=4096; CLASS_MAX_BROWSERS=6 ;;
-    rule)    CLASS_COST=1.5; CLASS_FLOOR_MB=2560; CLASS_MAX_BROWSERS=6 ;;
     test)    CLASS_COST=2;   CLASS_FLOOR_MB=3072; CLASS_MAX_BROWSERS=4 ;;
     build)   CLASS_COST=3;   CLASS_FLOOR_MB=3072; CLASS_MAX_BROWSERS=2 ;;
     *)
-        echo "heavy: unknown class '$RUN_CLASS' — say browser, rule, test or build" >&2
+        echo "heavy: unknown class '$RUN_CLASS' — say test or build" >&2
         exit 64
         ;;
 esac
@@ -478,7 +449,7 @@ room_fits() {
 
 say "wants $COST cores (class $RUN_CLASS), ${FREE_FLOOR_MB}MB free, normal memory pressure"
 
-mkdir -p "$QUEUE" "$RUNNING" "$HELD" 2>/dev/null || true
+mkdir -p "$QUEUE" "$RUNNING" 2>/dev/null || true
 if [ ! -d "$QUEUE" ] || [ ! -w "$QUEUE" ] || [ ! -d "$RUNNING" ] || [ ! -w "$RUNNING" ]; then
     say "cannot use $HOME_DIR as the budget's home — running unbudgeted"
     exec "$@"
@@ -486,7 +457,6 @@ fi
 
 ticket="$QUEUE/$(printf '%012d.%08d' "$ASKED" "$$")"
 entry="$RUNNING/$$"
-held_marker="$HELD/${ticket##*/}"
 echo "$WHO" > "$ticket"
 
 marker="$SUSPENDED/$$"
@@ -668,44 +638,15 @@ watch_run() {
 
 release() {
     reap_run
-    rm -f "$ticket" "$entry" "$marker" "$held_marker"
+    rm -f "$ticket" "$entry" "$marker"
     [ "$(cat "$ADMIT/pid" 2>/dev/null)" = "$$" ] && rm -rf "$ADMIT"
 }
 trap 'release; exit 130' INT TERM
 trap release EXIT
 
-# Whether the ticket named $1 may be passed by this run: its marker says it is held off for
-# memory and this run's floor is strictly lower, not past PASS_SECONDS. Every other reason, a missing or unreadable marker,
-# and a bound spent, say no.
-may_pass() {
-    reason=$(sed -n 1p "$HELD/$1" 2>/dev/null)
-    [ "$reason" = memory ] || return 1
-    held_floor=$(sed -n 3p "$HELD/$1" 2>/dev/null)
-    memory_since=$(sed -n 5p "$HELD/$1" 2>/dev/null)
-    case "$held_floor$memory_since" in *[!0-9]*|"") return 1 ;; esac
-    [ "$FREE_FLOOR_MB" -lt "$held_floor" ] && [ "$(( $(date +%s) - memory_since ))" -le "$PASS_SECONDS" ]
-}
-
-# Removes the markers whose ticket is gone or whose process is dead, like a dead ticket. A
-# marker being written (`<ticket>.tmp`) belongs to its ticket too: a writer killed between its
-# write and its move leaves one that falls with the ticket, and a live writer's is never taken.
-sweep_held() {
-    for stale in "$HELD"/*; do
-        [ -f "$stale" ] || continue
-        stale_name=${stale##*/}
-        stale_name=${stale_name%.tmp}
-        stale_pid=$(expr "${stale_name##*.}" + 0 2>/dev/null) || stale_pid=""
-        if [ ! -f "$QUEUE/$stale_name" ] || [ -z "$stale_pid" ] || ! kill -0 "$stale_pid" 2>/dev/null; then
-            rm -f "$stale"
-        fi
-    done
-}
-
-# 0 when this run's ticket is the first one, in the order they asked, whose process is alive
-# and that it may not pass; a ticket whose process is gone is removed on the way. A run passes
-# a head only for the reasons `may_pass` allows; `passing` says which, for the log.
+# 0 when this run's ticket is the first one, in the order they asked, whose process is
+# alive; a ticket whose process is gone is removed on the way.
 my_turn() {
-    passing=""
     for waiting in "$QUEUE"/*; do
         [ -f "$waiting" ] || continue
         waiter=$(expr "${waiting##*.}" + 0 2>/dev/null) || waiter=""
@@ -714,29 +655,9 @@ my_turn() {
             continue
         fi
         [ "$waiting" = "$ticket" ] && return 0
-        may_pass "${waiting##*/}" || return 1
-        passing=$(sed -n 1p "$HELD/${waiting##*/}")
+        return 1
     done
     return 0
-}
-
-# Says in a marker why this run's ticket is refused, for whoever may pass for that reason; a
-# reason nobody may pass for is said too, so that the marker, and the clock in it, live as long
-# as the ticket. The reason keeps its first second while it does not change; the first second
-# of a refusal for memory is never reset, which is what the bound counts from: a passer that
-# takes cores turns the head to the budget and back to memory, and a clock that restarted would
-# let a steady line of passers hold the head for ever. Written whole then moved, so no reader
-# sees half of it.
-mark_held() {
-    held_since=$(date +%s)
-    memory_since=""
-    if [ -f "$held_marker" ]; then
-        [ "$(sed -n 1p "$held_marker" 2>/dev/null)" = "$refused_by" ] && held_since=$(sed -n 4p "$held_marker" 2>/dev/null)
-        memory_since=$(sed -n 5p "$held_marker" 2>/dev/null)
-    fi
-    [ "$refused_by" = memory ] && [ -z "$memory_since" ] && memory_since=$held_since
-    printf '%s\n%s\n%s\n%s\n%s\n' "$refused_by" "$RUN_CLASS" "$FREE_FLOOR_MB" "$held_since" "$memory_since" > "$held_marker.tmp" 2>/dev/null &&
-        mv -f "$held_marker.tmp" "$held_marker" 2>/dev/null
 }
 
 # The admission is decided under a short mutex, so two runs never both count
@@ -755,26 +676,20 @@ take_admit() {
 
 turn_announced=0
 room_said=""
-passing_said=""
 while :; do
-    sweep_held
     if ! my_turn; then
         [ "$turn_announced" -eq 0 ] && say "waiting behind an older demand in $QUEUE"
         turn_announced=1
         sleep 3
         continue
     fi
-    [ "$passing" != "$passing_said" ] && [ -n "$passing" ] && say "passing an older demand held off for $passing"
-    passing_said=$passing
     take_admit
     if room_fits; then
         printf '%s\n%s\n%s\n%s\n' "$WHO" "$RUN_CLASS" "$COST" "$(date +%s)" > "$entry"
         rm -rf "$ADMIT"
-        rm -f "$held_marker"
         break
     fi
     rm -rf "$ADMIT"
-    mark_held
     # Said when the reason changes, so a long wait stays readable.
     [ "$refused_by" != "$room_said" ] && say "holding off — $refusal"
     room_said=$refused_by

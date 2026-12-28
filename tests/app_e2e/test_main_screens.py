@@ -32,6 +32,9 @@ _SCREENS: Final = (
     "/media/tmdb/949",
 )
 
+#: The full screens: they are laid over the frame, its bar and its « + » included.
+_FULL_SCREENS: Final = ("/settings/ranking", "/add", "/media/tmdb/949")
+
 #: The screens the bottom bar leads to: the bar must be drawn there, not only uncovered.
 _BAR_SCREENS: Final = ("/acquisition", "/media", "/trackers", "/discover")
 
@@ -68,7 +71,7 @@ def test_every_main_screen_holds_at_a_phone_width(app_server: AppServer, signed_
         found = {
             "raised": list(raised),
             "overflowing": page.evaluate(_OVERFLOWING),
-            "covered": page.evaluate(_COVERED),
+            "covered": [] if address in _FULL_SCREENS else page.evaluate(_COVERED),
             "empty": len(page.locator("main").first.inner_text().strip()) == 0,
             "no bar": address in _BAR_SCREENS and not page.locator("#nav button").first.is_visible(),
         }
