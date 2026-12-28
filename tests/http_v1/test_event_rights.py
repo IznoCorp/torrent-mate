@@ -235,7 +235,7 @@ def test_the_rights_a_few_events_ask() -> None:
     assert EVENT_RIGHTS["RunSettled"] == SignedIn()
     assert EVENT_FIELDS["RunSettled"] == ("kind",)
     assert EVENT_RIGHTS["LibraryScanCompleted"] == AnyOf(
-        frozenset({Right.LIBRARY_READ, Right.LIBRARY_DELETE, Right.SYSTEM_VIEW})
+        frozenset({Right.LIBRARY_READ, Right.LIBRARY_DELETE, Right.LIBRARY_RESCRAPE, Right.SYSTEM_VIEW})
     )
     assert EVENT_RIGHTS["ConfigurationChanged"] == AnyOf(
         frozenset({Right.CONFIGURATION_VIEW, Right.TRACKERS_VIEW, Right.SYSTEM_VIEW})

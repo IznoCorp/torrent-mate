@@ -2839,7 +2839,6 @@
             "title": "Correction"
           },
           "files": {
-            "default": 0,
             "title": "Files",
             "type": "integer"
           },
@@ -2875,7 +2874,12 @@
           }
         },
         "required": [
-          "status"
+          "status",
+          "act",
+          "correction",
+          "title",
+          "name",
+          "files"
         ],
         "title": "EpisodeCorrected",
         "type": "object"

@@ -26,7 +26,6 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final, Protocol
 
-from personalscraper._fs_utils import is_apple_double
 from personalscraper.core.filing_port import FiledRecords
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import fold_text
@@ -142,7 +141,6 @@ def companions_of(video: Path) -> list[str] | None:
     """
     stem = fold_text(video.stem)
     names = [one.name for one in os.scandir(video.parent) if one.is_file(follow_symlinks=False)]
-    names = [name for name in names if not is_apple_double(name)]
     others = [fold_text(PurePosixPath(name).stem) for name in names if is_video(name) and name != video.name]
     if stem in others:
         return None

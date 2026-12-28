@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 82 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 82`), together with a factory for each class in
+The catalogue defines exactly 83 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 83`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any

@@ -39,7 +39,16 @@ if TYPE_CHECKING:
 
 log = get_logger("app.library.off_catalogue")
 
-__all__ = ["CandidateShow", "CatalogueSeason", "OffCatalogue", "OffCatalogueFile", "OffCatalogueShow", "ShowOfFile"]
+__all__ = [
+    "AcceptedEpisode",
+    "CandidateShow",
+    "CatalogueEpisode",
+    "CatalogueSeason",
+    "OffCatalogue",
+    "OffCatalogueFile",
+    "OffCatalogueShow",
+    "ShowOfFile",
+]
 
 #: How many catalogued episodes are shown near a file.
 NEARBY: Final = 3

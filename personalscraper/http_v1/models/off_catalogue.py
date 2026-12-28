@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
-from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.library.episode_correction import (
     CorrectionBlock,
     CorrectionDone,
@@ -15,8 +14,13 @@ from personalscraper.app.library.episode_correction import (
     EpisodeTarget,
 )
 from personalscraper.app.library.identity import Provider
-from personalscraper.app.library.off_catalogue import CandidateShow, OffCatalogueFile, OffCatalogueShow
-from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
+from personalscraper.app.library.off_catalogue import (
+    AcceptedEpisode,
+    CandidateShow,
+    CatalogueEpisode,
+    OffCatalogueFile,
+    OffCatalogueShow,
+)
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 
@@ -389,11 +393,11 @@ class EpisodeCorrected(ContractModel):
     """
 
     status: Literal["done", "queued"]
-    act: str | None = None
-    correction: int | None = None
-    title: str | None = None
-    name: str | None = None
-    files: int = 0
+    act: str | None
+    correction: int | None
+    title: str | None
+    name: str | None
+    files: int
 
     @classmethod
     def of(cls, answer: CorrectionDone | str) -> EpisodeCorrected:
@@ -406,8 +410,15 @@ class EpisodeCorrected(ContractModel):
             The body.
         """
         if isinstance(answer, str):
-            return cls(status="queued", act=answer)
-        return cls(status="done", correction=answer.id, title=answer.title, name=answer.name, files=answer.files)
+            return cls(status="queued", act=answer, correction=None, title=None, name=None, files=0)
+        return cls(
+            status="done",
+            act=None,
+            correction=answer.id,
+            title=answer.title,
+            name=answer.name,
+            files=answer.files,
+        )
 
 
 def _fields(one: object) -> dict[str, object]:
