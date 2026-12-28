@@ -106,12 +106,13 @@ class CliRunRecorder:
 
 
 @contextmanager
-def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
+def cli_run_row(config: Config, command: str, *, dry_run: bool = False) -> Iterator[CliRunRecorder]:
     """Record this CLI invocation as a ``pipeline_run`` row (see module doc).
 
     Args:
         config: The loaded config (``app_db_path`` hosts the run table).
         command: The CLI command name (``'follow-detect'`` / ``'grab'``).
+        dry_run: Whether the command changes nothing: its row then says so, and is nobody's last pass.
 
     Yields:
         An :class:`CliRunRecorder` — call ``record_counts`` with the
@@ -137,7 +138,7 @@ def cli_run_row(config: Config, command: str) -> Iterator[CliRunRecorder]:
                 writer.insert(
                     run_uid,
                     trigger=trigger,
-                    dry_run=False,
+                    dry_run=dry_run,
                     pid=os.getpid(),
                     kind="maintenance",
                     command=command,

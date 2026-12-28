@@ -200,9 +200,11 @@ export function announcedAfter(
 /**
  * A follow's completeness, the season figures of a FOLLOWED series (NE-DOIT-PAS-1).
  *
+ * NEVER ASKED OF A FILM: it has no season, and its address answers 404.
+ *
  * @param follow The follow, or undefined for a medium nobody follows — then nothing is asked.
  * @returns The query.
  */
 export function useFollowCompleteness(follow: Parameters<typeof followKeyOf>[0] & { title: string } | undefined) {
-  return useQuery({ ...completenessQuery(follow?.title ?? "", follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined });
+  return useQuery({ ...completenessQuery(follow?.title ?? "", follow === undefined ? null : followKeyOf(follow)), enabled: follow !== undefined && follow.kind !== "movie" });
 }

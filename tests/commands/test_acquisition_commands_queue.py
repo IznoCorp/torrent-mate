@@ -24,6 +24,7 @@ from typer.testing import CliRunner
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.errors import RefusalCode
+from personalscraper.app.history.run_reader import RunHistoryIndex
 from personalscraper.app.store.store import AppStore, build_app_store
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import (
@@ -588,3 +589,33 @@ class TestNoQueue:
         assert t("cli_core.run.supervisor_state_unreadable") in _line(result.output)
         assert no_direct_pass == []
         assert app_db.read_bytes() == garbage
+
+
+@pytest.mark.parametrize(
+    ("typed", "command"),
+    [
+        (["follow", "detect", "--dry-run"], "follow-detect"),
+        (["search", "--dry-run"], "search"),
+        (["grab", "--dry-run"], "grab"),
+        (["library-index", "--dry-run"], "library-index"),
+    ],
+)
+def test_a_dry_run_is_recorded_as_one_and_is_no_last_pass(
+    test_config: Config, library_db: Path, typed: list[str], command: str
+) -> None:
+    """The row says it is a trial, so Système never reads it as the last whole pass.
+
+    Args:
+        test_config: The synthetic configuration.
+        library_db: The database holding ``pipeline_run``.
+        typed: The command line.
+        command: The name its row is recorded under.
+    """
+    with patch("personalscraper.app.jobs.index.run", side_effect=SystemExit(0)):
+        runner.invoke(app, typed)
+
+    with sqlite3.connect(str(library_db)) as conn:
+        rows = conn.execute("SELECT dry_run FROM pipeline_run WHERE command = ?", (command,)).fetchall()
+    assert rows == [(1,)]
+    with RunHistoryIndex(library_db).reader() as reader:
+        assert reader.last_run_of(command) is None
