@@ -2098,6 +2098,10 @@
           "none_one": "{{count}} passes the profile, not better than the version in place",
           "none_other": "{{count}} pass the profile, none better than the version in place"
         },
+        "held_copy": {
+          "only_one": "{{count}} matching the profile: it is the version already in place",
+          "only_other": "{{count}} matching the profile: all are the version already in place"
+        },
         "over_size": {
           "aboveCeiling_one": "{{count}} release above the maximum size ({{size}} GiB)",
           "aboveCeiling_other": "{{count}} releases above the maximum size ({{size}} GiB)"
@@ -3228,6 +3232,7 @@
       "notFreeleech": "not freeleech",
       "notReleased": "not released yet",
       "allFiltered": "off profile",
+      "nothingBetter": "nothing better",
       "filteredAndLimit": "off profile and {{limit}}",
       "searchAwaited": "waiting for a search",
       "rungsInProgress": {

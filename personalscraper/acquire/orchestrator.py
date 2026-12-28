@@ -93,7 +93,7 @@ from personalscraper.acquire.domain import (
 )
 from personalscraper.acquire.events import GrabFailed, TrackerAuthFailed
 from personalscraper.acquire.film_year import FilmYearUnresolved
-from personalscraper.acquire.held_copy import above_held
+from personalscraper.acquire.held_copy import above_held, is_held_release
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
@@ -1550,14 +1550,20 @@ class GrabOrchestrator:
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
             )
-            starved = sum(1 for survivor in screened.survivors if survivor.seeders < self._ranking.min_seeders)
+            # THE COPY IN PLACE, found alone, is no dead swarm (the replay of 2026-12-28): its hash is excluded, and
+            # the replacement's search said « no seeders » of a release eighty people shared.
+            in_place = self._held_among(item, screened.survivors)
+            others = [survivor for survivor in screened.survivors if survivor not in in_place]
+            starved = sum(1 for survivor in others if survivor.seeders < self._ranking.min_seeders)
             refusals = dict(screened.refusals)
             if starved:
                 refusals[RefusalCause.SEEDERS] = starved
+            if in_place:
+                refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
-                exit_path="no_seeders",
+                exit_path="all_filtered" if in_place and not others else "no_seeders",
                 ranked=[],
                 top=None,
                 raw_count=chosen.own_hits,
@@ -1569,7 +1575,10 @@ class GrabOrchestrator:
         # A REPLACEMENT TAKES ONLY WHAT IS BETTER THAN THE COPY IN PLACE (row 1012): its want carries the held
         # copy's facts, and a release the ranking does not score strictly above that copy is refused here,
         # for the search and for the grab alike. Nothing better: the search concluded, with its cause.
+        held_ranked = len(self._held_among(item, [one for one, _score in ranked]))
         ranked, not_better = self._above_held(item, ranked)
+        # The copy in place itself is counted apart: it is not a worse release, it is the same one.
+        not_better -= held_ranked
         if not ranked:
             log.info("acquire.search.nothing_above_held", kind=item.kind, raw_hits=chosen.raw_hits, refused=not_better)
             # The cost limits filtered before the floor: what they refused is counted beside it, with its figure.
@@ -1582,7 +1591,10 @@ class GrabOrchestrator:
                 cost_limits=self._cost_limits,
             )
             refusals = dict(screened.refusals)
-            refusals[RefusalCause.NOT_BETTER] = not_better
+            if not_better:
+                refusals[RefusalCause.NOT_BETTER] = not_better
+            if in_place := self._held_among(item, screened.survivors):
+                refusals[RefusalCause.HELD_COPY] = len(in_place)
             if chosen.identity_dropped:
                 refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
             return _SearchChainResult(
@@ -1623,6 +1635,8 @@ class GrabOrchestrator:
             refusals[RefusalCause.SEEDERS] = starved
         if not_better:
             refusals[RefusalCause.NOT_BETTER] = not_better
+        if in_place := self._held_among(item, screened.survivors):
+            refusals[RefusalCause.HELD_COPY] = len(in_place)
         if doubtful:
             log.info("acquire.search.no_year_stated", title=title, kept_for_a_pick=doubtful)
             refusals[RefusalCause.YEAR] = doubtful
@@ -1687,6 +1701,21 @@ class GrabOrchestrator:
         if not causes or not causes <= {RefusalCause.OVER_SIZE, RefusalCause.NOT_FREELEECH}:
             return None
         return CHOSEN_RELEASE_OVER_SIZE if RefusalCause.OVER_SIZE in causes else CHOSEN_RELEASE_NOT_FREELEECH
+
+    def _held_among(
+        self, item: WantedItem, releases: list[TrackerResult] | tuple[TrackerResult, ...]
+    ) -> list[TrackerResult]:
+        """The releases that are the very copy a replacement would replace.
+
+        Args:
+            item: The wanted item; its criteria name the held copy when it is a replacement's.
+            releases: The releases found.
+
+        Returns:
+            Those that are the copy in place, on whatever tracker; none for a want that replaces nothing.
+        """
+        held = held_copy_of(item.criteria_json)
+        return [] if held is None else [one for one in releases if is_held_release(one, held)]
 
     def _above_held(
         self, item: WantedItem, ranked: list[tuple[TrackerResult, int]]

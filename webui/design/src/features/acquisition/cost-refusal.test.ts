@@ -53,6 +53,11 @@ describe("the word of a search that kept nothing", () => {
     expect(costDoorBesideProfile(refusals(causes), i18next.t)?.setting).toBe(setting);
   });
 
+  it.each([[{ held_copy: 1 }], [{ not_better: 2, language: 1 }]])(
+    "%j is no matter of the profile: nothing better than the copy in place", (causes) => {
+      expect(filteredWord(refusals(causes), i18next.t)).toBe("rien de mieux"); // french-ok: the rendered word, asserted
+    });
+
   it.each([[{ language: 3 }], [{ over_size: 2, seeders: 1 }], [{ title: 3 }]])(
     "%j stays the profile's: no limit accounts for it alone", (causes) => {
       expect(filteredWord(refusals(causes), i18next.t)).toBe("hors profil"); // french-ok: the rendered word, asserted

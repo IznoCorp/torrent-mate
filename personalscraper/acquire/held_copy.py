@@ -33,7 +33,15 @@ from personalscraper.core.units import ByteSize
 if TYPE_CHECKING:
     from personalscraper.api.tracker._ranking import RankingConfig
 
-__all__ = ["QUALITY_FIELDS", "HeldCopy", "above_held", "compared_fields", "resolution_named", "source_named"]
+__all__ = [
+    "QUALITY_FIELDS",
+    "HeldCopy",
+    "above_held",
+    "compared_fields",
+    "is_held_release",
+    "resolution_named",
+    "source_named",
+]
 
 #: The fields of a release a held copy can answer: what its files say of it.
 QUALITY_FIELDS: tuple[str, ...] = ("resolution", "source", "size")
@@ -79,6 +87,19 @@ def compared_fields(held: HeldCopy) -> tuple[str, ...]:
     return tuple(name for name in QUALITY_FIELDS if known[name] is not None)
 
 
+def is_held_release(release: TrackerResult, held: HeldCopy) -> bool:
+    """Whether a tracker's release is the very one the copy in place was filed from, whatever tracker holds it.
+
+    Args:
+        release: The release found.
+        held: The copy in place.
+
+    Returns:
+        ``True`` when it is; ``False`` too when no grab recorded what the copy was filed from.
+    """
+    return held.release is not None and same_release(release, held.release, held.size_bytes)
+
+
 def above_held(
     ranked: list[tuple[TrackerResult, int]],
     held: HeldCopy,
@@ -99,8 +120,7 @@ def above_held(
         refused. A copy whose facts are unknown refuses its own release alone.
     """
     offered = len(ranked)
-    if held.release is not None:
-        ranked = [pair for pair in ranked if not same_release(pair[0], held.release, held.size_bytes)]
+    ranked = [pair for pair in ranked if not is_held_release(pair[0], held)]
     if not held.known:
         return ranked, offered - len(ranked)
     fields = compared_fields(held)

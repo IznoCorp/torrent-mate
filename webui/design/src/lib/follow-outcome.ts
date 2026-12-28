@@ -20,6 +20,8 @@ const TITLE_CAUSE = "title";
 
 /** The cause a replacement's search names for a release the ranking does not score above the copy in place (row 1012). */
 const NOT_BETTER_CAUSE = "not_better";
+/** A release found that is the very copy a replacement would replace. */
+const HELD_COPY_CAUSE = "held_copy";
 
 /** The cause a film's search names when no release left states a year and another film bears its title. */
 const YEAR_CAUSE = "year";
@@ -216,7 +218,10 @@ export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFu
   const alone = limitWord(costCause(refusals), refusals, t);
   if (alone !== null) return alone;
   const beside = limitWord(costBesideProfile(refusals), refusals, t);
-  return beside === null ? t("surfaces.ladder.allFiltered") : t("surfaces.ladder.filteredAndLimit", { limit: beside });
+  if (beside !== null) return t("surfaces.ladder.filteredAndLimit", { limit: beside });
+  // A REPLACEMENT'S SEARCH: what it left matches the profile, it is no better than what is in place.
+  const noBetter = refusals != null && countOf(refusals, NOT_BETTER_CAUSE) + countOf(refusals, HELD_COPY_CAUSE) > 0;
+  return t(noBetter ? "surfaces.ladder.nothingBetter" : "surfaces.ladder.allFiltered");
 }
 
 /** The word of a cost limit; null without one, or where the ceiling it names is not served. */
@@ -307,7 +312,8 @@ function rowCode(season: number, episode: number | undefined): string {
  *
  * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
  * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
- * was taken, whatever the profile refused beside them, so it is said with its own count. So are the releases kept for
+ * was taken, whatever the profile refused beside them, so it is said with its own count. The copy in place, found
+ * alone (`held_copy`), is said for what it is. So are the releases kept for
  * a person's pick because no name states the year (`year`).
  *
  * @param refusals What the search stored.
@@ -317,7 +323,9 @@ function rowCode(season: number, episode: number | undefined): string {
 export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string | null {
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
   const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
-  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter });
+  const inPlace = countOf(refusals, HELD_COPY_CAUSE);
+  if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter + inPlace });
+  if (inPlace > 0) return t("screens.acquisition.refused.held_copy.only", { count: inPlace });
   const yearUnsaid = countOf(refusals, YEAR_CAUSE);
   if (yearUnsaid > 0) return t("screens.acquisition.refused.year.notStated", { count: yearUnsaid });
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);

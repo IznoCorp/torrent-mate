@@ -121,11 +121,12 @@ class _Registry:
         return {}
 
 
-def _orchestrator(results: list[TrackerResult]) -> GrabOrchestrator:
+def _orchestrator(results: list[TrackerResult], min_seeders: int = 0) -> GrabOrchestrator:
     """An orchestrator over a tracker that answers *results*.
 
     Args:
         results: What the fake tracker answers.
+        min_seeders: The ranking's seeders minimum.
 
     Returns:
         The orchestrator, with no torrent client.
@@ -134,7 +135,7 @@ def _orchestrator(results: list[TrackerResult]) -> GrabOrchestrator:
         tracker_registry=_Registry(results),  # type: ignore[arg-type]
         torrent_client=None,
         event_bus=EventBus(),
-        ranking=RANKING,
+        ranking=RANKING.model_copy(update={"min_seeders": min_seeders}),
         title_resolver=lambda _item: "Quiet Harbour",
         year_resolver=lambda _item: 2021,
         original_language_resolver=lambda _item: "en",
@@ -255,6 +256,43 @@ class TestTheSearch:
         assert verdict.outcome == "all_filtered"
         assert verdict.found == 0 and verdict.ranked == ()
         assert dict(verdict.refusals) == {RefusalCause.NOT_BETTER: 2}
+
+    def test_the_copy_in_place_found_alone_is_said_for_what_it_is(self) -> None:
+        """Its hash is excluded: the search concluded « no seeders » of a release well shared, cause unsaid.
+
+        The replay of 2026-12-28: « sans conclusion », « Non vérifié », on every search of a replacement.
+        """
+        held = _release("1080p", seeders=89)
+        assert held.info_hash is not None
+        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8 * _GB, release=held.title))
+
+        verdict = _orchestrator([held]).search(want, QualityProfile(), exclude_hashes=frozenset({held.info_hash}))
+
+        assert (verdict.outcome, verdict.found) == ("all_filtered", 0)
+        assert dict(verdict.refusals) == {RefusalCause.HELD_COPY: 1}
+
+    def test_the_copy_in_place_is_counted_apart_from_what_is_worse(self) -> None:
+        """The same release on another tracker, and a worse one: each under its own cause."""
+        same, worse = _release("1080p"), _release("720p")
+        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8 * _GB, release=same.title))
+
+        verdict = _orchestrator([same, worse]).search(want, QualityProfile())
+
+        assert verdict.outcome == "all_filtered"
+        assert dict(verdict.refusals) == {RefusalCause.NOT_BETTER: 1, RefusalCause.HELD_COPY: 1}
+
+    def test_a_dead_swarm_beside_the_copy_in_place_is_still_one(self) -> None:
+        """What nobody shares is what a later search may take: it keeps its cause and its outcome."""
+        held, dead = _release("1080p", seeders=89), _release("2160p", seeders=0)
+        assert held.info_hash is not None
+        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8 * _GB, release=held.title))
+
+        verdict = _orchestrator([held, dead], min_seeders=1).search(
+            want, QualityProfile(), exclude_hashes=frozenset({held.info_hash})
+        )
+
+        assert verdict.outcome == "no_seeders"
+        assert dict(verdict.refusals) == {RefusalCause.SEEDERS: 1, RefusalCause.HELD_COPY: 1}
 
     def test_only_the_releases_above_the_copy_are_ranked(self) -> None:
         """The candidates a person may pick are the better ones alone."""
