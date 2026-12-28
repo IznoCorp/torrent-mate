@@ -35,7 +35,7 @@ from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json
 from personalscraper.acquire.domain import WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of, other_film_taken
 from personalscraper.acquire.reconcile import owned_for
-from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, triage_skip_reason
+from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.search_schedule import next_search
@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._stall_watch import ReplacementWithheld
     from personalscraper.acquire.domain import FollowedSeries
     from personalscraper.acquire.ratio_cost import RatioCost
+    from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.acquisition.completeness import OwnershipReader
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
@@ -720,6 +721,20 @@ class SharedTorrentClient:
             raise
         except TORRENT_LISTING_ERRORS as exc:
             raise ApiError(provider=_NO_CLIENT, http_status=0, message=type(exc).__name__) from exc
+
+    def every(self) -> Sequence[TorrentItem]:
+        """List every torrent the client holds, whoever's: for reading, never acting.
+
+        Returns:
+            Them.
+
+        Raises:
+            Exception: Whatever the client raises when it cannot list; ``ApiError`` when none answers.
+        """
+        with shared_torrent_client(self._torrent) as client:
+            if client is None:
+                raise ApiError(provider=_NO_CLIENT, http_status=0, message="no client configured")
+            return list_whole(client)
 
     def download(self, info_hash: str) -> Download | None:
         """Read one torrent's progress, and whether the instance's own triage leaves it alone.

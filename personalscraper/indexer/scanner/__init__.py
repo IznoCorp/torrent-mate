@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.core.read_throttle import TokenBucket
 from personalscraper.indexer._throttle import set_active_bucket
 from personalscraper.indexer.breaker import DiskCircuitBreaker
+from personalscraper.indexer.drift import retire_dispatch_marks
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -466,6 +467,12 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
     if mode == ScanMode.enrich:
         _purge_non_video_stream_rows(conn)
         conn.commit()
+
+    # Before any walk compares, renames or counts: the rows an earlier scan wrote for a copy under way.
+    if mode in (ScanMode.full, ScanMode.incremental, ScanMode.quick):
+        retire_dispatch_marks(conn, [d.id for d in disks])
+        if conn.in_transaction and db_path is not None:
+            conn.commit()  # each worker walks on a connection of its own
 
     # Bundle the read-only per-disk parameters once so the orchestrator
     # helpers receive a single, well-typed context object.

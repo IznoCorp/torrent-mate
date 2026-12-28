@@ -205,7 +205,7 @@ function queuedDeletion(ref: MediaRef, title: string): Schemas["LibraryDeletion"
     },
   });
   return {
-    ref, outcome: "queued", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0,
+    ref, outcome: "queued", reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false,
     foldersOfAnotherMedium: [], act,
   };
 }
@@ -220,7 +220,7 @@ function deleteOne(one: MediaRef): Schemas["LibraryDeletion"] {
   const state = mockState();
   const rows = holdersOf(state.library, one);
   const show = incompleteHolding(one);
-  const none = { ref: one, foldersDeleted: 0, foldersPartlyDeleted: 0, foldersOfAnotherMedium: [], act: null };
+  const none = { ref: one, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, foldersOfAnotherMedium: [], act: null };
   const kept = state.deletionKept[keyOf(one)];
   if (kept !== undefined)
     return {

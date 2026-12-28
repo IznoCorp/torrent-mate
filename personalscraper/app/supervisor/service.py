@@ -91,6 +91,7 @@ ACT_OPERATIONS: Final[Mapping[ActVerb, str]] = {
     ActVerb.DELETE_STAGED: "deleteStagedMedia",
     ActVerb.ENQUEUE_STAGED: "enqueueForResolution",
     ActVerb.ABANDON_JOURNEY: "abandonJourney",
+    ActVerb.DELETE_QUARANTINED: "deleteQuarantined",
 }
 
 

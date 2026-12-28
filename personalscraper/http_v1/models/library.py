@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acts.service import QueuedAct, QueuedDeletion
-from personalscraper.app.library.deletion import DeletionPreview, KeptReason, MediaDeletion
+from personalscraper.app.library.deletion import DeletionPreview, KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import (
     CategoryCount,
@@ -377,6 +377,7 @@ class LibraryDeletion(ContractModel):
             gone, their removal having failed on the way.
         folders_of_another_medium: Its media folders left in place because their NFO names another medium,
             ``<category>/<media folder>``; on ``deleted`` as on ``kept``.
+        plex_follows: Whether Plex is told apart that folders went, after this answer.
         act: On ``queued``, the act that waits, as ``readQueuedActs`` lists it; ``None`` otherwise.
     """
 
@@ -388,6 +389,7 @@ class LibraryDeletion(ContractModel):
     folders_deleted: int
     folders_partly_deleted: int
     folders_of_another_medium: list[str]
+    plex_follows: bool
     act: str | None
 
     @classmethod
@@ -411,6 +413,7 @@ class LibraryDeletion(ContractModel):
             folders_deleted=0,
             folders_partly_deleted=0,
             folders_of_another_medium=[],
+            plex_follows=False,
             act=queued.uid,
         )
 
@@ -435,6 +438,7 @@ class LibraryDeletion(ContractModel):
             folders_deleted=deletion.folders_deleted,
             folders_partly_deleted=deletion.folders_partial,
             folders_of_another_medium=list(deletion.folders_of_another),
+            plex_follows=deletion.plex is PlexOutcome.FOLLOWING,
             act=None,
         )
 

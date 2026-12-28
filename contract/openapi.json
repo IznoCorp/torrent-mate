@@ -6685,6 +6685,151 @@
         ]
       }
     },
+    "/staging/quarantine": {
+      "get": {
+        "operationId": "readQuarantine",
+        "x-rights": "system.view",
+        "summary": "What the staging's quarantine holds",
+        "tags": [
+          "staging"
+        ],
+        "description": "The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read.",
+        "responses": {
+          "200": {
+            "description": "what the quarantine holds, the heaviest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/QuarantinedEntry"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entries"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "x-unseeded": "what « Abandonner » set aside in the staging of the machine: no fixture of the engine holds one."
+      },
+      "delete": {
+        "operationId": "deleteQuarantined",
+        "x-rights": "pipeline.control",
+        "summary": "Delete chosen entries of the staging's quarantine for good",
+        "tags": [
+          "staging"
+        ],
+        "responses": {
+          "200": {
+            "description": "what became of each entry, in request order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/QuarantinedDeletion"
+                      }
+                    }
+                  },
+                  "required": [
+                    "entries"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entries": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "description": "the entry"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "its `state`, as it was shown"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "entries"
+                ]
+              }
+            }
+          }
+        },
+        "x-unseeded": "derived from the request and from what the quarantine holds.",
+        "description": "Each entry is judged again under its lock: only a direct child of the staging's quarantine, in the state it was shown, that no torrent of the client has its files in and none of whose files is kept elsewhere under another name. The answer says what became of each; one something holds is queued (product-intent § 6). 503 `library.unavailable` when the deletion journal does not answer; 403 `instance.forbidden_write` for a quarantine outside a sandbox's roots; nothing is deleted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/acquisition/journeys/{journeyId}/plex-match": {
       "post": {
         "operationId": "resolvePlexMatch",
@@ -16169,6 +16314,10 @@
           "resumedAt": {
             "type": "number",
             "description": "when the engine saw the cause lifted and the rung resumed, epoch seconds"
+          },
+          "stopped": {
+            "type": "boolean",
+            "description": "whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block"
           }
         },
         "required": [
@@ -16718,7 +16867,7 @@
               "kept",
               "queued"
             ],
-            "description": "`deleted`: its folders, its library row and its Plex entry went; `kept`: it is still in the library; `queued`: a run, a dispatch or another deletion holds it, so its deletion waits its turn (`act`), carries what was confirmed and is judged again then (product-intent § 6)"
+            "description": "`deleted`: its folders and its library row went (its Plex entry follows, `plexFollows`); `kept`: it is still in the library; `queued`: a run, a dispatch or another deletion holds it, so its deletion waits its turn (`act`), carries what was confirmed and is judged again then (product-intent § 6)"
           },
           "reason": {
             "type": [
@@ -16761,6 +16910,10 @@
             "minimum": 0,
             "description": "how many of its media folders are still on the disks with part of their files gone, their removal having failed on the way: 0 on `deleted`"
           },
+          "plexFollows": {
+            "type": "boolean",
+            "description": "whether folders went that Plex is told of apart, after this answer: the deletion does not wait for Plex's scan"
+          },
           "foldersOfAnotherMedium": {
             "type": "array",
             "items": {
@@ -16784,6 +16937,7 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
+          "plexFollows",
           "foldersOfAnotherMedium",
           "act"
         ]
@@ -16803,7 +16957,7 @@
       },
       "QueuedAct": {
         "type": "object",
-        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one.",
+        "description": "One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey, the deletion of an entry of the quarantine. Several asks of one act on one medium by one account are one.",
         "properties": {
           "uid": {
             "type": "string",
@@ -16817,9 +16971,10 @@
               "discard_staged",
               "delete_staged",
               "enqueue_staged",
-              "abandon_journey"
+              "abandon_journey",
+              "delete_quarantined"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `deleteQuarantined` for one entry"
           },
           "title": {
             "type": "string",
@@ -16843,7 +16998,7 @@
               "number",
               "null"
             ],
-            "description": "when it ended, Unix-epoch seconds; null before"
+            "description": "when it ended, Unix-epoch seconds; null before. A deletion ends when its folders are gone, Plex being told after (`plexFollows`)"
           },
           "waitReason": {
             "type": [
@@ -16880,7 +17035,7 @@
               "string",
               "null"
             ],
-            "description": "on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
+            "description": "on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise"
           },
           "owedUntil": {
             "type": [
@@ -16905,6 +17060,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "on `kept`: how many of its folders are still on the disks with part of their files gone, their removal having failed on the way"
+          },
+          "plexFollows": {
+            "type": "boolean",
+            "description": "whether folders went that Plex is told of apart, after the act ended: its scan can last as long as a large copy, and the medium leaves Plex once it is over"
           },
           "ref": {
             "oneOf": [
@@ -16961,6 +17120,7 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
+          "plexFollows",
           "ref",
           "mediaId",
           "journeyId",
@@ -17412,6 +17572,7 @@
           "step.more",
           "step.crashed",
           "step.skipped",
+          "step.stopped",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -17829,6 +17990,123 @@
           "folder",
           "state",
           "since"
+        ]
+      },
+      "QuarantinedEntry": {
+        "type": "object",
+        "description": "One entry of the staging's quarantine: a medium « Abandonner » set aside.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "what names it: its name in the quarantine"
+          },
+          "title": {
+            "type": "string",
+            "description": "the staged folder it was; its name in the quarantine when the deletion journal does not say"
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "where it was, relative to the staging; null when the journal does not say"
+          },
+          "setAsideAt": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "when it was set aside, Unix-epoch seconds; null when the journal does not say"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "what its files weigh"
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "how many they are"
+          },
+          "state": {
+            "type": "string",
+            "description": "what it holds now, handed back with its deletion: an entry that changed since is kept"
+          },
+          "kept": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "torrent_held",
+              "linked_elsewhere",
+              "client_unreadable",
+              "unreadable",
+              "changed",
+              "failed",
+              null
+            ],
+            "description": "why its deletion would be refused, null when it would go. `torrent_held`: the download client holds a torrent whose files are in it; `linked_elsewhere`: one of its files is also a file kept elsewhere; `client_unreadable`: the client does not answer, so whether a torrent needs it is not known; `unreadable`: it cannot be read whole; `changed`: it is no longer what was shown; `failed`: its removal failed on the way, part of it may be gone"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "origin",
+          "setAsideAt",
+          "sizeBytes",
+          "files",
+          "state",
+          "kept"
+        ]
+      },
+      "QuarantinedDeletion": {
+        "type": "object",
+        "description": "What became of one entry whose deletion was asked.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the entry"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "deleted",
+              "gone",
+              "kept",
+              "queued"
+            ],
+            "description": "`deleted`; `gone`: it was no longer there; `kept`: it is still there, and why; `queued`: a run or another writer holds the staging, so its deletion waits its turn (`act`) and is judged again then"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "torrent_held",
+              "linked_elsewhere",
+              "client_unreadable",
+              "unreadable",
+              "changed",
+              "failed",
+              null
+            ],
+            "description": "on `kept`, why; null otherwise. `torrent_held`: the download client holds a torrent whose files are in it; `linked_elsewhere`: one of its files is also a file kept elsewhere; `client_unreadable`: the client does not answer, so whether a torrent needs it is not known; `unreadable`: it cannot be read whole; `changed`: it is no longer what was shown; `failed`: its removal failed on the way, part of it may be gone"
+          },
+          "act": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "on `queued`, the act that waits, as `readQueuedActs` lists it; null otherwise"
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "reason",
+          "act"
         ]
       }
     },

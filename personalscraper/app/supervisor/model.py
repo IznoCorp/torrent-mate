@@ -243,6 +243,8 @@ class ActVerb(StrEnum):
     ENQUEUE_STAGED = "enqueue_staged"
     #: End a journey whose medium is filed.
     ABANDON_JOURNEY = "abandon_journey"
+    #: Delete one entry of the staging's quarantine for good.
+    DELETE_QUARANTINED = "delete_quarantined"
 
 
 @dataclass(frozen=True)

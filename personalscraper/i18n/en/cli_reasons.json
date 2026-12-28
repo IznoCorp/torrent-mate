@@ -12,7 +12,7 @@
       "content_missing": "{{name}}: files not found",
       "all_content_missing_one": "{{count}} download with no files: the volume may be unmounted",
       "all_content_missing_other": "{{count}} downloads with no files: the volume may be unmounted",
-      "insufficient_space": "{{name}}: not enough room in staging",
+      "insufficient_space": "{{name}}: not enough room in the sorting area",
       "client_removal_failed": "{{name}}: the client could not remove it ({{errorClass}})",
       "transfer_failed": "{{name}}: transfer failed",
       "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
@@ -40,7 +40,7 @@
       "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
       "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
       "failed": "{{name}}: sorting failed ({{errorClass}})",
-      "parked_left": "{{name}}: a copy the sort had set aside is still in the staging ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
+      "parked_left": "{{name}}: a copy the sort had set aside is still in the sorting area ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
     },
     "clean": {
       "extracted": "{{name}}: archive extracted",
@@ -158,7 +158,9 @@
       "would_clean_orphans_one": "{{count}} temporary leftover would be removed",
       "would_clean_orphans_other": "{{count}} temporary leftovers would be removed",
       "merge_backup_left": "Merge backup left in place, to check then clean by hand: {{path}}"
-    }
+    },
+    "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
+    "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was."
   },
   "errorClass": {
     "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",

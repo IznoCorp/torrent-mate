@@ -48,7 +48,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from types import FrameType, TracebackType
@@ -84,6 +84,7 @@ from personalscraper.app.supervisor.launcher import (
     PAUSED_EXIT,
     RUN_UID_ENV,
     kill_mark,
+    killed_by,
 )
 from personalscraper.app.supervisor.model import (
     HEARTBEAT_INTERVAL_S,
@@ -105,6 +106,7 @@ from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.lock import release_tunnel_locks_of, tunnel_locks_dir_for
 from personalscraper.logger import configure_logging, get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -960,9 +962,11 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
 
     job = request.tunnel_job
     tunnel_id = TunnelId(job.tunnel_id)
-    blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop)
+    by = killed_by(context.data_dir, request.uid)
+    reason = StepReason(StepReasonCode.STOPPED, {} if by is None else {"by": by})
+    blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop, reason=reason)
     if not blocked and release_tunnel_locks_of(os.getpid(), tunnel_locks_dir_for(context.data_dir)):
-        blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop)
+        blocked = block_failed_execution(tunnel_id, context, action=job.action, error=stop, reason=reason)
     tunnel = context.tunnels.get(tunnel_id)
     if not blocked and tunnel is not None and tunnel.state in (TunnelState.QUEUED, TunnelState.RUNNING):
         log.error("worker.tunnel_kill_unblocked", uid=request.uid, tunnel_id=job.tunnel_id, state=tunnel.state)
@@ -1036,8 +1040,11 @@ def act_body(opener: ActsOpener = _open_acts) -> ActBody:
             except ActHeld:
                 store.runs.record_outcome(request.uid, None)
                 return HELD_EXIT
-            store.runs.record_outcome(request.uid, end.to_json())
-        log.info("worker.act_ended", uid=request.uid, result=end.result, reason=end.code)
+            # SAID BEFORE PLEX IS WAITED FOR: what was asked is done, whatever its scan takes.
+            store.runs.record_outcome(request.uid, replace(end, ended_at=time.time()).to_json())
+            acts.say_ended(request)
+            log.info("worker.act_ended", uid=request.uid, result=end.result, reason=end.code)
+            acts.wait_for_plex()
         return 0 if end.result is ActResult.DONE else FAILED_EXIT
 
     return run_act

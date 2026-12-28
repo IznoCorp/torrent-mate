@@ -9,6 +9,7 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { followOffered } from "./follow-offer";
 import { requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
+import { filingAbandonFoot } from "./filing-abandon";
 import { useFollows, useTriggerOff } from "./queries";
 import { splitOnTrigger } from "./trigger-wait";
 import { useAcquisitionQueue } from "../../lib/queue";
@@ -92,6 +93,7 @@ export function NowTab(): ReactElement {
         : undefined,
       requestDropFoot(card, card.title, rights.id),
       episodeSetAsideFoot(card, card.title),
+      filingAbandonFoot(card),
     ].filter((foot) => foot !== undefined);
     return mediumCardMarkup(
       reason === undefined ? card : { ...card, reason },

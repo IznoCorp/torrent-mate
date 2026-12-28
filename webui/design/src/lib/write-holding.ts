@@ -95,6 +95,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   deleteLibraryItems: {
     method: "DELETE", template: "/library/items", holding: "never", gesture: "screens.media.delete",
   },
+  // THE ONLY COPY OFTEN: what the quarantine holds is on the machine and nowhere else.
+  deleteQuarantined: {
+    method: "DELETE", template: "/staging/quarantine", holding: "never", gesture: "screens.maintenance.quarantine.confirm.act",
+  },
   removeDownload: {
     method: "DELETE", template: "/acquisition/downloads/{infoHash}", holding: "never",
     gesture: "screens.torrents.remove",

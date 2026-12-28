@@ -59,7 +59,13 @@ from personalscraper.conf.staging import find_by_file_type, folder_name, staging
 from personalscraper.core import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
-from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    OP_DELETE,
+    journal_reachable,
+    lines_beginning,
+    list_recent,
+    record_destruction,
+)
 from personalscraper.ingest.ingest import copy_verified
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
@@ -88,6 +94,7 @@ __all__ = [
     "PlaceTaken",
     "Reclassified",
     "Restored",
+    "SetAside",
     "StagedMedia",
     "StagedMediumChanged",
     "StagedMediumNotFound",
@@ -102,6 +109,9 @@ log = get_logger("app.tunnels.staging")
 
 #: The quarantine, under the staging root: beside the categories, never one of them.
 QUARANTINE_DIR: Final = "_quarantine"
+
+#: What the journal's line of a move into the quarantine begins with; it ends ``<name> -> <where it was put>``.
+DISCARD_DETAIL: Final = "Discard staged medium: "
 
 #: Who the deletion journal names for the verbs: the web's operator, as v0 does.
 _JOURNAL_ACTOR: Final = "web"
@@ -323,6 +333,19 @@ class GrabRecords(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class SetAside:
+    """What the journal says of a medium put in the quarantine.
+
+    Attributes:
+        origin: The staging folder it was, absolute.
+        at: When it was put aside, epoch seconds.
+    """
+
+    origin: str
+    at: float
+
+
 class DestructionJournal(Protocol):
     """Where a destruction is traced before anyone may doubt it (``destructive_op`` of ``app.db``)."""
 
@@ -384,6 +407,18 @@ class LibraryJournal:
             and row.get("detail") == detail
             for row in list_recent(self._db_path, limit=_JOURNAL_READ_BACK)
         )
+
+    def set_aside(self) -> dict[str, SetAside]:
+        """Read what the journal says was put in the quarantine, the latest line speaking for a path.
+
+        Returns:
+            By the path it was put at; empty when the journal does not answer.
+        """
+        lines = lines_beginning(self._db_path, op=OP_DELETE, actor=_JOURNAL_ACTOR, prefix=DISCARD_DETAIL)
+        # The name may itself hold an arrow: the line ends with the path, which the quarantine names itself.
+        return {
+            detail.rpartition(" -> ")[2]: SetAside(origin=path, at=at) for at, path, detail in lines if " -> " in detail
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -743,7 +778,7 @@ class StagedMedia:
                     self._announce_moved(media_id)
                 raise
         self._grabs.close_path(str(staged.folder))
-        journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
+        journaled = self._journal.record(staged.folder, f"{DISCARD_DETAIL}{staged.folder.name} -> {quarantine}")
         self._release_hold(staged.folder)
         # Before the records go: only they say the medium removed is the one a tunnel holds.
         self._release_hold_moved_away(staged.folder)

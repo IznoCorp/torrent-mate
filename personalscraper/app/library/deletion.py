@@ -25,6 +25,7 @@ the folder's deletion takes them all.
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -47,6 +48,7 @@ __all__ = [
     "PLEX_SCAN_WAIT_S",
     "DeletionPreview",
     "DeletionReport",
+    "FollowUps",
     "KeptReason",
     "MediaDeletion",
     "PlexOutcome",
@@ -73,6 +75,41 @@ PLEX_SCAN_GRACE_S: Final[float] = 2.0
 PLEX_SCAN_POLL_S: Final[float] = 1.0
 
 
+class FollowUps:
+    """Runs what follows a deletion apart from its answer, each on a thread of its own.
+
+    A web process answers and forgets it; a worker waits for it before it exits (:meth:`wait`).
+    """
+
+    def __init__(self) -> None:
+        """Hold none yet."""
+        self._threads: list[threading.Thread] = []
+
+    def start(self, follow_up: Callable[[], object]) -> None:
+        """Start one.
+
+        Args:
+            follow_up: What to run; its failure is logged, nobody being left to hear it.
+        """
+
+        def run() -> None:
+            """Run it, and log what it raises."""
+            try:
+                follow_up()
+            except Exception:
+                log.exception("app.library.delete_follow_up_failed")
+
+        thread = threading.Thread(target=run, name="deletion-follow-up", daemon=True)
+        self._threads = [one for one in self._threads if one.is_alive()]
+        self._threads.append(thread)
+        thread.start()
+
+    def wait(self) -> None:
+        """Wait for every one started: each is bounded by the time a Plex scan is waited for."""
+        for thread in list(self._threads):
+            thread.join()
+
+
 class PlexOutcome(StrEnum):
     """How Plex was told of one medium's deletion."""
 
@@ -84,6 +121,8 @@ class PlexOutcome(StrEnum):
     """No Plex server is configured: nothing was asked."""
     NOT_NEEDED = "not_needed"
     """No folder of the medium was deleted: Plex was left alone."""
+    FOLLOWING = "following"
+    """Plex is told apart, after the deletion was answered: its scan can last as long as a large copy does."""
     TRASH_KEPT = "trash_kept"
     """Its section rescanned, the scan ended and the bundles cleaned, its trash kept on
     purpose (see :class:`TrashKept`): the medium leaves Plex at a later emptied trash."""

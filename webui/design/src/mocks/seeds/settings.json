@@ -976,30 +976,6 @@
     "settings": [
       {
         "file": "metadata",
-        "key": "metadata.providers.tmdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.tvdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.omdb.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.providers.trakt.enabled",
-        "type": "boolean",
-        "raw": true
-      },
-      {
-        "file": "metadata",
         "key": "metadata.priorities.episode_scraping.tvdb",
         "type": "number",
         "raw": 1
@@ -1009,24 +985,6 @@
         "key": "metadata.priorities.episode_scraping.tmdb",
         "type": "number",
         "raw": 2
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.defaults.language",
-        "type": "text",
-        "raw": "fr-FR"
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.defaults.fallback_language",
-        "type": "text",
-        "raw": "en-US"
-      },
-      {
-        "file": "metadata",
-        "key": "metadata.defaults.prefer_local_title",
-        "type": "boolean",
-        "raw": true
       },
       {
         "file": "metadata",

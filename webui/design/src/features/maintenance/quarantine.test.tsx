@@ -1,0 +1,130 @@
+// The quarantine in Maintenance: every entry with its size and its origin, and the chosen ones deleted once confirmed.
+//
+// WHAT MAKES THIS NON-VACUOUS. The act runs over the mock layer's own routes, so what is read after it is what is left.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { DialogDescriptor } from "../../ui/dialog/contract";
+import type { QuarantinedEntry } from "./quarantine-act";
+
+const seen = vi.hoisted(() => ({
+  opened: [] as unknown[], toasts: [] as string[], sent: [] as unknown[], answer: undefined as unknown, may: true,
+}));
+
+vi.mock("../../lib/shell-doors", () => ({
+  icons: {}, redraw: () => undefined, bridge: { back: () => undefined },
+  dialog: { open: (descriptor: unknown) => seen.opened.push(descriptor) },
+  toast: { show: ({ message }: { message: string }) => seen.toasts.push(message.replace(/\u00a0/g, " ")), hide: () => undefined },
+}));
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => seen.may }) }));
+vi.mock("../../lib/query-client", async (original) => ({
+  ...(await original<typeof import("../../lib/query-client")>()),
+  send: async (method: string, address: string, body: unknown) => {
+    seen.sent.push([method, address, body]);
+    if (seen.answer instanceof Error || (seen.answer as { status?: number } | undefined)?.status !== undefined) throw seen.answer;
+    return seen.answer;
+  },
+}));
+
+const { QuarantineSection } = await import("./quarantine");
+const { askToEmpty } = await import("./quarantine-act");
+
+const entry = (id: string, over: Partial<QuarantinedEntry> = {}): QuarantinedEntry => ({
+  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, ...over,
+});
+
+/** The section as drawn over what the quarantine answered. */
+function drawn(entries: QuarantinedEntry[]): string {
+  const client = new QueryClient();
+  client.setQueryData(["/api/v1/staging/quarantine"], { entries });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(QuarantineSection))).replace(/\u00a0/g, " ");
+}
+
+/** Asks for the entries, then confirms. */
+async function empty(entries: QuarantinedEntry[]): Promise<void> {
+  askToEmpty(entries);
+  await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+}
+
+beforeEach(async () => {
+  await i18next.changeLanguage("fr");
+  seen.opened.length = seen.toasts.length = seen.sent.length = 0;
+  [seen.answer, seen.may] = [undefined, true];
+});
+
+describe("what the quarantine holds", () => {
+  it("lists each entry with its size, its files and where it came from, and nothing chosen", () => {
+    const html = drawn([entry("Heat (1995)"), entry("Release", { origin: null, setAsideAt: null })]);
+
+    expect(html).toContain("Heat (1995)");
+    expect(html).toContain("1,0 Gio, 3 fichiers");
+    expect(html).toContain("venait de 001-MOVIES/Heat (1995)");
+    expect(html).toContain("origine inconnue");
+    expect(html).not.toContain('aria-checked="true"');
+    expect(html).toMatch(/data-part="quarantine\/delete"[^>]*disabled/);
+  });
+
+  it("says why an entry a torrent needs stays, and does not let it be chosen", () => {
+    const html = drawn([entry("Seeding", { kept: "torrent_held" })]);
+
+    expect(html).toContain("Un torrent du client a ses fichiers dans ce dossier");
+    expect(html).toMatch(/data-part="quarantine\/entry"[^>]*disabled/);
+  });
+
+  it("says it is empty, and offers no deletion to an account that may not", () => {
+    expect(drawn([])).toContain("La quarantaine est vide");
+    seen.may = false;
+    expect(drawn([entry("Heat (1995)")])).not.toContain("quarantine/delete");
+  });
+});
+
+describe("deleting what was chosen", () => {
+  it("names each before anything is sent, then sends each in the state it was shown in", async () => {
+    seen.answer = { entries: [{ id: "Heat (1995)", outcome: "deleted", reason: null, act: null }] };
+    askToEmpty([entry("Heat (1995)")]);
+    expect(seen.sent).toEqual([]);
+    expect(JSON.stringify(seen.opened[0])).toContain("Heat (1995)");
+
+    seen.opened.length = 0;
+    await empty([entry("Heat (1995)")]);
+
+    expect(seen.sent).toEqual([["DELETE", "/api/v1/staging/quarantine", { entries: [{ id: "Heat (1995)", state: "state-Heat (1995)" }] }]]);
+    expect(seen.toasts.at(-1)).toBe("« Heat (1995) » supprimé de la quarantaine : 1,0 Gio libérés.");
+  });
+
+  it("never sends twice what is on its way", async () => {
+    let land: () => void = () => undefined;
+    seen.answer = new Promise((resolve) => { land = () => resolve({ entries: [] }); });
+    const first = empty([entry("Heat (1995)")]);
+    askToEmpty([entry("Heat (1995)")]);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect([seen.opened.length, seen.sent.length]).toEqual([1, 1]);
+    land();
+    await first;
+  });
+
+  it("says what stayed and why, beside what went", async () => {
+    seen.answer = { entries: [
+      { id: "Gone", outcome: "deleted", reason: null, act: null }, { id: "Held", outcome: "kept", reason: "torrent_held", act: null },
+    ] };
+    await empty([entry("Gone"), entry("Held")]);
+
+    const said = JSON.stringify(seen.opened[1]).replace(/\u00a0/g, " ");
+    expect(said).toContain("« Held » reste dans la quarantaine");
+    expect(said).toContain("« Gone » supprimé de la quarantaine");
+    expect(said).toContain("retirez d'abord ce torrent");
+  });
+
+  it("says that one waits its turn, and that a refusal deleted nothing", async () => {
+    seen.answer = { entries: [{ id: "Heat (1995)", outcome: "queued", reason: null, act: "act-1" }] };
+    await empty([entry("Heat (1995)")]);
+    expect(seen.toasts.at(-1)).toContain("En file : suppression de la quarantaine de « Heat (1995) »");
+
+    seen.opened.length = 0;
+    seen.answer = { status: 409, code: "nothing.known" };
+    await empty([entry("Heat (1995)")]);
+    expect(seen.toasts.at(-1)).toContain("rien n'a été supprimé");
+  });
+});

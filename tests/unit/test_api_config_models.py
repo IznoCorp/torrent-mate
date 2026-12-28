@@ -78,18 +78,21 @@ class TestRankingConfig:
 class TestMetadataConfig:
     """MetadataConfig model tests."""
 
-    def test_defaults(self) -> None:
-        """Default MetadataConfig has expected language defaults."""
-        cfg = MetadataConfig()
-        assert cfg.defaults.language == "fr-FR"
-        assert cfg.defaults.fallback_language == "en-US"
+    def test_an_overlay_holding_the_retired_switches_still_loads(self) -> None:
+        """The switches and languages nothing read are dropped, never refused: installed overlays hold them."""
+        held = {
+            "providers": {"trakt": {"enabled": False}},
+            "defaults": {"language": "fr-FR"},
+            "priorities": {"episode_scraping": {"tvdb": 1}},
+        }
+        cfg = MetadataConfig.model_validate(held)
+        assert cfg.model_dump().keys() == {"priorities", "episode_scraping_policy", "season_pack_policy"}
+        assert cfg.priorities.episode_scraping == {"tvdb": 1}
 
-    def test_providers_parsed(self) -> None:
-        """Providers dict is parsed correctly."""
-        data = {"providers": {"tmdb": {"enabled": True}, "tvdb": {"enabled": False}}}
-        cfg = MetadataConfig.model_validate(data)
-        assert cfg.providers["tmdb"].enabled is True
-        assert cfg.providers["tvdb"].enabled is False
+    def test_a_key_nobody_knows_is_refused_still(self) -> None:
+        """Only the retired keys are dropped."""
+        with pytest.raises(ValueError, match="provider_switches"):
+            MetadataConfig.model_validate({"provider_switches": {}})
 
 
 class TestTorrentConfig:

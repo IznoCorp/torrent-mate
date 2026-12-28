@@ -49,6 +49,9 @@ const UNMATCHED_KEPT = 200;
 // after the last replayed event. A frame arrives in well under it.
 const REPLAY_QUIET_MS = 250;
 
+// HOW LONG A READ UNDER WAY IS WAITED FOR before an event asks it again over it: past it, the read is taken for lost.
+const READ_WAIT_MS = 15_000;
+
 /** The most recent events that arrived and matched no rule. */
 let unmatched: string[] = [];
 /** How many have arrived in all, which is the figure a rule reads. */
@@ -103,6 +106,28 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     }
   }
 
+  /*
+   * ONE READ OF A KEY AT A TIME, and one more after it when something moved meanwhile. Asked on every event, a read
+   * was cancelled and started again by the next one: while a medium climbed its rungs beside a copy that slows the
+   * server, no answer ever landed, and the card stayed up to 18 s behind (dev, 2026-12-28).
+   */
+  const reading = new Map<string, { since: number; again: boolean }>();
+  const ask = (key: readonly unknown[]): void => {
+    const hash = hashKey(key);
+    const under = reading.get(hash);
+    if (under !== undefined && Date.now() - under.since < READ_WAIT_MS) {
+      under.again = true;
+      return;
+    }
+    const mine = { since: Date.now(), again: false };
+    reading.set(hash, mine);
+    void queryClient.invalidateQueries({ queryKey: key }).catch(() => undefined).then(() => {
+      if (reading.get(hash) !== mine) return;
+      reading.delete(hash);
+      if (mine.again) ask(key);
+    });
+  };
+
   // WHAT A REPLAY HAS ASKED FOR, once per key. Asking the same read again
   // CANCELS the request in flight and starts another, so a reconnect replaying
   // N events used to cost N requests per key (prod, 2026-12-12: ~1,000 in two
@@ -116,7 +141,7 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     quiet = null;
     const keys = [...replayed.values()];
     replayed.clear();
-    for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
+    for (const key of keys) ask(key);
   };
 
   subscribeToEvents((event: RelayEvent) => {
@@ -131,7 +156,7 @@ export function installLiveUpdates(queryClient: QueryClient): void {
       claimed = true;
       for (const key of rule.keys) {
         if (event.replay === true) replayed.set(hashKey(key), key);
-        else void queryClient.invalidateQueries({ queryKey: key });
+        else ask(key);
       }
     }
     if (event.replay === true && replayed.size > 0) {

@@ -33,7 +33,7 @@ import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
-import { shortReasonInWords } from "../../lib/reasons";
+import { isStop, shortReasonInWords, stopInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -616,6 +616,8 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       // A STEP THAT FAILED says which step (B-671): a card of « À traiter » always
       // says its cause, never nothing — and the step outranks the bare token
       // `step_error` its rung carries (K4b-G8).
+      // STOPPED ON PURPOSE IS NO FAILURE: it says so, and by whom.
+      : medium.failedReason != null && isStop(medium.failedReason) ? escapeMarkup(stopInWords(medium.failedReason, medium.failedStep))
       : medium.failedStep ? escapeMarkup(failedStepSaid(medium.failedStep, medium.failedReason))
       // THE RELEASE HE PICKED WAS NOT TAKEN, AND WHY: the limit, on the card, never in the log alone.
       : medium.pickHeld ? escapeMarkup(heldPickSentence(medium.pickHeld, i18next.t) ?? "")

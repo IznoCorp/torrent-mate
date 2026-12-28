@@ -6,6 +6,12 @@ import SETTINGS from "./seeds/settings.json";
 const UNREAD = ["movie_scraping", "series_scraping", "recommendations", "notations"];
 
 describe("the mock's settings seed", () => {
+  it("holds none of the metadata switches and languages nothing reads", () => {
+    const keys = SETTINGS.flatMap((topic) => topic.settings.map((setting) => setting.key));
+
+    expect(keys.filter((key) => /^metadata\.(providers|defaults)\./.test(key))).toEqual([]);
+  });
+
   it("serves no order of providers that no code reads", () => {
     const keys = SETTINGS.flatMap((topic) => topic.settings.map((setting) => setting.key));
 

@@ -6,6 +6,9 @@ const ACTIONS_KEY = ["/api/v1/maintenance/actions"];
 /** The append-only record of what was destroyed, by whom and when. */
 const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 
+/** What the staging's quarantine holds. */
+const QUARANTINE_KEY = ["/api/v1/staging/quarantine"];
+
 /** A destructive command's last trial, read from the history. */
 const TRIAL_KEY = ["/api/v1/pipeline/history", "trial"];
 
@@ -39,6 +42,11 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
     because:
       "a staged folder discarded or deleted and a library deletion are each "
       + "journaled; a folder moved by hand reads the journal again and finds it as it was",
+  },
+  {
+    types: ["StagingChanged"],
+    keys: [QUARANTINE_KEY],
+    because: "a medium set aside enters the quarantine, and an entry deleted leaves it",
   },
   {
     types: ["ItemDispatched"],

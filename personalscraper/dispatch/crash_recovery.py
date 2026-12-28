@@ -44,8 +44,16 @@ from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_within_sandbox
 from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.core.dispatch_marks import (
+    COPY_RECORD_PREFIX,
+    DISPATCH_TMP_PREFIX,
+    LEGACY_DISPATCH_TMP_PREFIX,
+    MERGE_BACKUP_NAME,
+    REPLACE_NEW_PREFIX,
+    REPLACE_OLD_PREFIX,
+)
 from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, remove_emptied_tree
-from personalscraper.dispatch.copy_hold import COPY_RECORD_PREFIX, copy_running, forget_ended_copy
+from personalscraper.dispatch.copy_hold import copy_running, forget_ended_copy
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -53,25 +61,10 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 log = get_logger("crash_recovery")
 
 # ---------------------------------------------------------------------------
-# Orphan markers — the SINGLE home for these prefixes/names.
+# Orphan markers of the staging. Those of a library disk are ``core/dispatch_marks.py``'s, which the
+# indexer reads too.
 # ---------------------------------------------------------------------------
 
-#: Prefix of the staged-commit temp directory created during a dispatch move.
-#: Hidden (dot-prefixed) and placed beside the category folders, never inside
-#: one: a category folder is what a Plex library section scans, and Plex's
-#: folder watcher indexed the old in-category stage as a film or a show,
-#: keeping a dead « Tmp Dispatch <title> » item after the rename (row 131).
-DISPATCH_TMP_PREFIX = ".tmp_dispatch_"
-#: Prefix of the stage before row 131, ``<category>/_tmp_dispatch_<name>``: a
-#: crash under older code can still leave one, so the sweep keeps removing it.
-LEGACY_DISPATCH_TMP_PREFIX = "_tmp_dispatch_"
-#: Prefix of the new copy a film replace writes before its swap, and of the
-#: original it parks during the swap. Both sit beside the category folders under
-#: a hidden name, for the same reason as :data:`DISPATCH_TMP_PREFIX` (row 134).
-#: Neither is in :data:`ARTIFACT_TABLE`: after a crash mid-swap the parked copy
-#: may be the only copy of the original, so nothing sweeps it automatically.
-REPLACE_NEW_PREFIX = ".tmp_replace_new_"
-REPLACE_OLD_PREFIX = ".tmp_replace_old_"
 #: Prefix of the copy-stage temp directory created during ingest transfers.
 INGEST_TMP_PREFIX = ".ingest_tmp_"
 #: Prefix of the folder the sorter parks a staged film in while it replaces it
@@ -83,8 +76,6 @@ SORT_PARKED_PREFIX = ".tmp_sort_old_"
 #: (``<Title (Year)>.old.tmp``): a crash under older code can still leave one, so the sweep keeps
 #: giving it back.
 LEGACY_REPLACE_BACKUP_SUFFIX = ".old.tmp"
-#: Name of the merge-backup snapshot directory left inside a media folder.
-MERGE_BACKUP_NAME = ".merge_backup"
 #: A qBittorrent auth-lockout file is considered stale after this age (seconds).
 LOCKOUT_STALE_AGE_S = 3600
 #: The actor of the sweep's journal rows.

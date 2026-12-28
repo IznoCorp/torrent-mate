@@ -10,6 +10,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.acts.service import QuarantinedAnswer, QueuedAct
+from personalscraper.app.tunnels.quarantine import Quarantined, QuarantineKept
 from personalscraper.app.tunnels.read_model import StagingBuckets
 from personalscraper.app.tunnels.staging import Copies, Destination, Discarded, Enqueued
 from personalscraper.http_v1.contract import ContractModel
@@ -110,6 +112,133 @@ class DeletedModel(ContractModel):
 
     ok: bool
     journaled: bool
+
+
+#: Why an entry stays, with the ``null`` the contract lists among its members.
+_KeptOrNone = Annotated[
+    QuarantineKept | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*(reason.value for reason in QuarantineKept), None]}),
+]
+
+
+class QuarantinedModel(ContractModel):
+    """One entry of the staging's quarantine.
+
+    Attributes:
+        id: What names it.
+        title: The staged folder it was; its name in the quarantine when nothing says.
+        origin: Where it was, relative to the staging; ``None`` when nothing says.
+        set_aside_at: When it was put aside; ``None`` when nothing says.
+        size_bytes: What its files weigh.
+        files: How many they are.
+        state: What it holds now: handed back with its deletion, which refuses anything else.
+        kept: Why it would not be deleted; ``None`` when it would.
+    """
+
+    id: str
+    title: str
+    origin: str | None
+    set_aside_at: float | None = Field(description="epoch seconds")
+    size_bytes: int
+    files: int
+    state: str
+    kept: _KeptOrNone
+
+    @classmethod
+    def from_entry(cls, entry: Quarantined) -> QuarantinedModel:
+        """Map one entry.
+
+        Args:
+            entry: The service's entry.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            id=entry.id,
+            title=entry.title,
+            origin=entry.origin,
+            set_aside_at=entry.set_aside_at,
+            size_bytes=entry.size_bytes,
+            files=entry.files,
+            state=entry.state,
+            kept=entry.kept,
+        )
+
+
+class QuarantineModel(ContractModel):
+    """``readQuarantine``'s answer.
+
+    Attributes:
+        entries: What the quarantine holds, the heaviest first.
+    """
+
+    entries: list[QuarantinedModel]
+
+
+class QuarantinedChoice(ContractModel):
+    """One entry chosen.
+
+    Attributes:
+        id: Its name.
+        state: Its ``state`` as it was shown.
+    """
+
+    id: str
+    state: str
+
+
+class DeleteQuarantinedAsk(ContractModel):
+    """``deleteQuarantined``'s ask.
+
+    Attributes:
+        entries: The entries chosen.
+    """
+
+    entries: list[QuarantinedChoice] = Field(min_length=1)
+
+
+class QuarantinedDeletion(ContractModel):
+    """What became of one entry.
+
+    Attributes:
+        id: Its name.
+        outcome: ``deleted``; ``gone``, it was there no more; ``kept``; ``queued``, it waits its turn.
+        reason: Why it was kept; ``None`` otherwise.
+        act: On ``queued``, the act that waits; ``None`` otherwise.
+    """
+
+    id: str
+    outcome: Literal["deleted", "gone", "kept", "queued"]
+    reason: _KeptOrNone
+    act: str | None
+
+    @classmethod
+    def from_answer(cls, answer: QuarantinedAnswer) -> QuarantinedDeletion:
+        """Map one entry's answer.
+
+        Args:
+            answer: The service's answer.
+
+        Returns:
+            The body.
+        """
+        end = answer.end
+        if isinstance(end, QueuedAct):
+            return cls(id=answer.entry, outcome="queued", reason=None, act=end.uid)
+        if end.kept is not None:
+            return cls(id=answer.entry, outcome="kept", reason=end.kept, act=None)
+        return cls(id=answer.entry, outcome="deleted" if end.deleted else "gone", reason=None, act=None)
+
+
+class DeleteQuarantinedResult(ContractModel):
+    """``deleteQuarantined``'s answer.
+
+    Attributes:
+        entries: What became of each, in request order.
+    """
+
+    entries: list[QuarantinedDeletion]
 
 
 class ReclassifyAsk(ContractModel):

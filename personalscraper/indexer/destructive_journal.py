@@ -344,6 +344,36 @@ def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
         return []
 
 
+def lines_beginning(db_path: Path, *, op: str, actor: str, prefix: str) -> list[tuple[float, str, str]]:
+    """Read the lines of one act, told by how their sentence begins, the oldest first (fail-soft).
+
+    Args:
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
+        op: The operation kind.
+        actor: What did it.
+        prefix: How the stored sentence begins.
+
+    Returns:
+        ``(ts, path, detail)`` rows; empty on any error or missing store.
+    """
+    try:
+        if not db_path.exists():
+            return []  # no store holds no line; a read never creates the file
+        conn = connect_read_only(db_path, isolation_level=None)
+        try:
+            rows = conn.execute(
+                "SELECT ts, path, detail FROM destructive_op WHERE op = ? AND actor = ? AND substr(detail, 1, ?) = ?"
+                " ORDER BY ts, id",
+                (op, actor, len(prefix), prefix),
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        log.warning("destructive_journal.lines_failed", exc_info=True)
+        return []
+    return [(float(ts), str(path), str(detail)) for ts, path, detail in rows]
+
+
 @dataclass(frozen=True)
 class JournalEntry:
     """One ``destructive_op`` row, without its stored sentence.

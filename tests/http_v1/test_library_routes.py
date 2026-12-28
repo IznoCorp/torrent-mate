@@ -597,6 +597,7 @@ class TestDeleteLibraryItems:
                     "foldersDeleted": 1,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "plexFollows": False,
                     "act": None,
                 },
                 {
@@ -608,6 +609,7 @@ class TestDeleteLibraryItems:
                     "foldersDeleted": 1,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "plexFollows": False,
                     "act": None,
                 },
             ]
@@ -981,6 +983,7 @@ class TestDeleteLibraryItemsEndToEnd:
                     "foldersDeleted": 0,
                     "foldersPartlyDeleted": 0,
                     "foldersOfAnotherMedium": [],
+                    "plexFollows": False,
                     "act": None,
                 }
             ]
@@ -1018,6 +1021,7 @@ class TestDeleteLibraryItemsEndToEnd:
                     "folders": [f"{folder.parent.name}/{folder.name}"],
                     "foldersGone": 0,
                     "foldersOfAnotherMedium": [],
+                    "plexFollows": False,
                 }
             ]
         }
@@ -1116,6 +1120,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "foldersDeleted": 0,
                 "foldersPartlyDeleted": 0,
                 "foldersOfAnotherMedium": [],
+                "plexFollows": False,
                 "act": None,
             }
         ]
@@ -1151,6 +1156,7 @@ class TestDeleteLibraryItemsEndToEnd:
                 "foldersDeleted": 0,
                 "foldersPartlyDeleted": 0,
                 "foldersOfAnotherMedium": [],
+                "plexFollows": False,
                 "act": None,
             }
         ]

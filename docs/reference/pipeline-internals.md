@@ -97,7 +97,8 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   there: verified, put in place, the library brought up to date).
 - **The time left** is the rate of the last two minutes over what is left, said only once 30 s of figures founded it, and
   forgotten at a stall.
-- **The rate of the reports**: a change of state at once, else one every 10 s. Each is kept in `filing_progress` (`app.db`,
+- **The rate of the reports**: a change of state at once, else one every 10 s, and one every 2 s while the copy has
+  just begun (its first 20 s): a film copied in under ten seconds stood at 0 % until it was whole. Each is kept in `filing_progress` (`app.db`,
   migration 034, one row per tunnel and one for the run), then said by `FilingProgressed`. A killed worker leaves its row:
   it is read only while its tunnel runs its dispatch, or when written since the running run began.
 
@@ -113,9 +114,13 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
   source folder is removed. A failed verification removes the destination.
 - **Movie replace (`_movie.replace`).** Three phases: the new copy is written to `.tmp_replace_new_*`; the swap parks the
   original as `.tmp_replace_old_*` and renames the new copy into place, restoring the original if that fails; the
-  cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. After a
+  cleanup removes the parked original and the source, and only warns if it fails, the replace being complete. Before it,
+  a trailer the original had is moved into the new folder when that one came without any (`_carry_trailer`): never over
+  a file, never beside another trailer. After a
   crash in the swap the parked copy may be the only copy of the original, so the orphan sweep never removes the
   `.tmp_replace_*` folders.
+- **None of these is a medium.** The names are written once, in `core/dispatch_marks.py`; the indexer skips them wherever
+  it walks, and a scan retires the rows an earlier one wrote for them ([`indexer.md`](indexer.md#the-dispatchs-own-folders)).
 - **One writer, one origin (`copy_hold.py`).** A copy has a record, `<disk>/.tmp_copy_<digest>`. Its `flock` is held by the
   worker and inherited by every process of its rsync, so a lock obtained proves that nobody writes the stage. A leftover
   rsync, its worker killed outright, keeps the lock: it is stopped (SIGTERM, SIGKILL after 20 s) only when the process

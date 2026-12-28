@@ -31,9 +31,14 @@ from personalscraper.http_v1.models.staging import (
     ContinueAsk,
     CopiesModel,
     DeletedModel,
+    DeleteQuarantinedAsk,
+    DeleteQuarantinedResult,
     DiscardedModel,
     EnqueueAsk,
     EnqueuedModel,
+    QuarantinedDeletion,
+    QuarantinedModel,
+    QuarantineModel,
     ReclassifiedModel,
     ReclassifyAsk,
     StagingBucketsModel,
@@ -254,6 +259,61 @@ def delete_staged_media(
     if isinstance(deleted, QueuedAct):
         return _waits(deleted)
     return DeletedModel(ok=True, journaled=deleted.journaled)
+
+
+@router.get(
+    "/staging/quarantine",
+    operation_id="readQuarantine",
+    response_model=QuarantineModel,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def read_quarantine(
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> QuarantineModel:
+    """What the staging's quarantine holds.
+
+    Args:
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Each entry, its size, where it came from, and why it would be kept if anything needs it.
+    """
+    return QuarantineModel(
+        entries=[QuarantinedModel.from_entry(one) for one in app_services.tunnels.quarantine.read(signed_in)]
+    )
+
+
+@router.delete(
+    "/staging/quarantine",
+    operation_id="deleteQuarantined",
+    response_model=DeleteQuarantinedResult,
+    status_code=200,
+    responses=PROBLEM_RESPONSES,
+)
+def delete_quarantined(
+    ask: DeleteQuarantinedAsk,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> DeleteQuarantinedResult:
+    """Delete entries of the staging's quarantine for good, journaled.
+
+    Args:
+        ask: The entries chosen, each as it was shown.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        What became of each: deleted, gone already, kept and why, or waiting its turn while a writer holds the staging.
+
+    Raises:
+        AppUnavailable: ``library.unavailable`` when the journal does not answer.
+        AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.
+    """
+    answers = app_services.acts.delete_quarantined(signed_in, [(one.id, one.state) for one in ask.entries])
+    return DeleteQuarantinedResult(entries=[QuarantinedDeletion.from_answer(one) for one in answers])
 
 
 @router.post(

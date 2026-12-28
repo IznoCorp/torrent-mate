@@ -16,6 +16,8 @@ Functions:
   (future or pre-1970) before storing or comparing them.
 - :func:`apply_soft_deletes` — promote files that exceeded the strike threshold
   to soft-deleted state by setting ``deleted_at`` and inserting a tombstone.
+- :func:`retire_dispatch_marks` — soft-delete at once the rows an earlier scan
+  wrote for what a dispatch keeps on a disk while it copies.
 - :func:`reset_strikes_on_reappearance` — clear ``miss_strikes`` and
   ``deleted_at`` when a previously-struck file reappears on disk.
 - :func:`should_apply_drift_for_disk` — guard: returns ``False`` for any mount
@@ -34,6 +36,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
+from personalscraper.core.dispatch_marks import DISPATCH_PREFIXES, MERGE_BACKUP_NAME, inside_dispatch_mark
 from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.indexer import repair as _repair_mod
 from personalscraper.indexer.fingerprint import is_racy, xxh3_partial
@@ -516,7 +519,8 @@ def _soft_delete_file_row(conn: sqlite3.Connection, row: sqlite3.Row, now_second
         conn: Open SQLite connection.
         row: A row carrying ``id, path_id, filename, oshash, size_bytes, mtime_ns, miss_strikes``.
         now_seconds: Epoch seconds stamped on ``deleted_at`` and the tombstone.
-        reason: Why the file is retired (``'n_strikes'`` from the scanner,
+        reason: Why the file is retired (``'n_strikes'`` from the scanner, ``'dispatch_mark'`` for what a
+            dispatch keeps on a disk while it copies,
             ``'refresh_path'`` from a targeted refresh of a deleted folder).
     """
     file_id: int = row["id"]
@@ -640,6 +644,56 @@ def soft_delete_live_files_under(
     for row in rows:
         _soft_delete_file_row(conn, row, now_seconds, reason)
     return len(rows)
+
+
+# ---------------------------------------------------------------------------
+# retire_dispatch_marks
+# ---------------------------------------------------------------------------
+
+
+def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> int:
+    """Soft-delete the files a scan indexed inside what a dispatch keeps on a disk while it copies.
+
+    A scan running beside a copy indexed the stage, its record or a merge's backup
+    (:mod:`personalscraper.core.dispatch_marks`), and the row then outlived the copy: looked for, not found, still
+    counted as owned until enough full scans missed it. No walk visits those names now, and none is ever a
+    medium's: nothing is waited for. Only index rows change; no file on a disk is read nor touched.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_ids: PKs of the ``disk`` rows whose files are read.
+
+    Returns:
+        Number of rows soft-deleted.
+    """
+    now_seconds = int(time.time())
+    names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME)
+    # The candidates by SQL, wide; the names decide below, path by path.
+    wide = " OR ".join("instr(p.rel_path, ?) OR instr(mf.filename, ?)" for _ in names)
+    params = [name for name in names for _ in range(2)]
+    retired = 0
+    for disk_id in disk_ids:
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                f"""
+                SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes,
+                       p.rel_path
+                  FROM media_file mf
+                  JOIN path p ON p.id = mf.path_id
+                 WHERE p.disk_id = ? AND mf.deleted_at IS NULL AND ({wide})
+                """,  # noqa: S608 — only placeholders are interpolated
+                (disk_id, *params),
+            ).fetchall()
+        finally:
+            conn.row_factory = None
+        for row in rows:
+            if inside_dispatch_mark(f"{row['rel_path']}/{row['filename']}"):
+                _soft_delete_file_row(conn, row, now_seconds, "dispatch_mark")
+                retired += 1
+    if retired:
+        log.info("indexer.drift.dispatch_marks_retired", files=retired)
+    return retired
 
 
 # ---------------------------------------------------------------------------

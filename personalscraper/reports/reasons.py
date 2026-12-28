@@ -25,6 +25,7 @@ class StepReasonCode(StrEnum):
     MORE = "step.more"  # count: the reasons left out of a stored list
     CRASHED = "step.crashed"  # errorClass
     SKIPPED = "step.skipped"  # the step was not run, having nothing to work on
+    STOPPED = "step.stopped"  # by: who stopped it, left out when it is not known. Nothing failed.
 
     INGEST_COPIED = "step.ingest.copied"  # name
     INGEST_MOVED = "step.ingest.moved"  # name

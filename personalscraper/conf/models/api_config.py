@@ -28,10 +28,8 @@ __all__ = [
     "FcmConfig",
     "FcmWebConfig",
     "MetadataConfig",
-    "MetadataDefaults",
     "MetadataEpisodeScrapingPolicy",
     "MetadataPriorities",
-    "MetadataProviderConfig",
     "MetadataSeasonPackPolicy",
     "NotifyConfig",
     "NotifyProviderConfig",
@@ -56,16 +54,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 
-class MetadataProviderConfig(_StrictModel):
-    """Per-provider toggle in metadata.json5.
-
-    Attributes:
-        enabled: Whether this provider is active.
-    """
-
-    enabled: bool = True
-
-
 #: Marks an accepted field that no code reads: the settings catalogue leaves it out, so that Réglages never shows
 #: an order that changes nothing. The field stays in its model, a file still holding it is not refused.
 _UNREAD: Final[dict[str, JsonValue]] = {"unread": True}
@@ -83,20 +71,6 @@ class MetadataPriorities(_StrictModel):
     episode_scraping: dict[str, int] = Field(default_factory=dict)
     recommendations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
     notations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
-
-
-class MetadataDefaults(_StrictModel):
-    """Default settings for metadata scraping.
-
-    Attributes:
-        language: Preferred language code (e.g. "fr-FR").
-        fallback_language: Fallback when primary language is unavailable.
-        prefer_local_title: Use localized titles when available.
-    """
-
-    language: str = "fr-FR"
-    fallback_language: str = "en-US"
-    prefer_local_title: bool = True
 
 
 class MetadataEpisodeScrapingPolicy(_StrictModel):
@@ -176,22 +150,38 @@ class MetadataSeasonPackPolicy(_StrictModel):
     )
 
 
+#: Keys of ``metadata.json5`` nothing ever read: a provider runs because ``providers.json5`` lists it and its key is
+#: provisioned, and the languages are ``scraper.json5``'s.
+_RETIRED_METADATA_KEYS: Final = frozenset({"providers", "defaults"})
+
+
 class MetadataConfig(_StrictModel):
     """Top-level metadata.json5 model.
 
     Attributes:
-        providers: Per-provider enable/disable toggles.
         priorities: Per-use-case priority ordering.
-        defaults: Language and title preferences.
         episode_scraping_policy: Provider-lock and rename-on-unmatched contract.
         season_pack_policy: Whole-season single-file (Integrale) handling.
     """
 
-    providers: dict[str, MetadataProviderConfig] = Field(default_factory=dict)
     priorities: MetadataPriorities = Field(default_factory=MetadataPriorities)
-    defaults: MetadataDefaults = Field(default_factory=MetadataDefaults)
     episode_scraping_policy: MetadataEpisodeScrapingPolicy = Field(default_factory=MetadataEpisodeScrapingPolicy)
     season_pack_policy: MetadataSeasonPackPolicy = Field(default_factory=MetadataSeasonPackPolicy)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_retired_keys(cls, data: object) -> object:
+        """Drop the switches and languages nothing read, which installed overlays still hold.
+
+        Args:
+            data: The raw section.
+
+        Returns:
+            The section without them; anything else, an unknown key included, is left to validation.
+        """
+        if not isinstance(data, dict):
+            return data
+        return {key: value for key, value in data.items() if key not in _RETIRED_METADATA_KEYS}
 
 
 # ---------------------------------------------------------------------------

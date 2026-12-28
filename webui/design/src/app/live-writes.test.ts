@@ -22,7 +22,7 @@ describe("what each of these events refreshes", () => {
       ["/api/v1/acquisition/followed", "/api/v1/acquisition/suggestions", "/api/v1/acquisition/to-handle"]],
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
-    ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
+    ["StagingChanged", ["/api/v1/staging/media", "/api/v1/staging/quarantine", JOURNAL]],
     ["LibraryItemsDeleted",
       [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],

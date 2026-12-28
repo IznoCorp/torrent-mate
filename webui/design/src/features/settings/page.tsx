@@ -220,15 +220,13 @@ function searchable(text: string): string {
 }
 
 /**
- * What answers, for a setting, which secret its provider lacks — from the settings and secrets the layer read.
+ * What answers, for a setting, which secret its provider lacks — from the secrets the layer read.
  *
  * @returns A function from a setting to the absent key its row must name, or null.
  */
 function useMissingKeys(): (setting: Setting) => string | null {
-  const { data: topics = [] } = useSettings();
   const { data: secrets = [] } = useSecrets();
-  const every = flattenSettings(topics);
-  return (setting) => missingKeyOf(setting, every, secrets, SETTINGS_STATE.modifs);
+  return (setting) => missingKeyOf(setting, secrets);
 }
 
 /**

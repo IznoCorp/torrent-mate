@@ -26,6 +26,27 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/a
 // The requester token of a card a follow asked for.
 const ASKED_BY_FOLLOW = "follow";
 
+/** The cards on their way and those that wait for a hand, in the queue as read. */
+function heldCards(): Schemas["QueueCard"][] {
+  const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
+    queryKey: ["/api/v1/acquisition/to-handle"],
+  }) ?? [];
+  return held.flatMap(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.blocked ?? [])]);
+}
+
+/**
+ * What the confirmation says of a medium being filed: one that waits for its disk is taken out in time, one whose
+ * copy has begun may be filed before the act's turn, since a copy is never cut.
+ *
+ * @param mediaId The staged medium.
+ * @returns The sentence's key, or null for a medium no filing holds.
+ */
+function filingSaid(mediaId: string | null): "bodyWaiting" | "bodyCopying" | null {
+  if (mediaId === null) return null;
+  const filing = heldCards().find((card) => card.mediaId === mediaId)?.ladder?.find((rung) => rung.filing != null)?.filing;
+  return filing == null ? null : filing.state === "waiting" ? "bodyWaiting" : "bodyCopying";
+}
+
 /**
  * Whether the card a title names was asked for by a follow, in the queue as read.
  *
@@ -33,11 +54,7 @@ const ASKED_BY_FOLLOW = "follow";
  * @returns True when a follow asked for it.
  */
 function askedByFollow(title: string): boolean {
-  const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
-    queryKey: ["/api/v1/acquisition/to-handle"],
-  }) ?? [];
-  return held.some(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.blocked ?? [])]
-    .some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW));
+  return heldCards().some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW);
 }
 
 /**
@@ -85,6 +102,7 @@ async function quarantine(title: string, mediaId: string | null, tappedIn: numbe
 export function openAbandonConfirm(title: string, mediaId: string | null, control?: HTMLElement): void {
   const tappedIn = currentPanel();
   const say = (key: string) => i18next.t(`verbs.acquisition.abandon.${key}`, { title });
+  const filing = filingSaid(mediaId);
   const act = `abandon:${mediaId ?? title}`;
   if (actIsTaken(act)) {
     return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
@@ -97,6 +115,7 @@ export function openAbandonConfirm(title: string, mediaId: string | null, contro
         { text: say("bodyBefore") },
         { text: title, strong: true },
         { text: say("bodyAfter") },
+        ...(filing === null ? [] : [{ text: say(filing) }]),
         ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
       ],
     }],

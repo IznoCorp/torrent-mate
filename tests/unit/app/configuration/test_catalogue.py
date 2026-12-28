@@ -307,6 +307,28 @@ def test_an_order_nothing_reads_is_not_served_as_a_setting_even_when_a_file_hold
     assert [key for key in found if key.startswith(tuple(f"{order}." for order in _UNREAD_ORDERS))] == []
 
 
+def test_a_switch_nothing_reads_is_no_setting_even_when_a_file_holds_it(
+    config_dir: Path, actor_with: Callable[..., Actor]
+) -> None:
+    """Trakt's switch read « inactif » while Trakt answered: a provider runs by its chain and its key alone."""
+    (config_dir / "metadata.json5").write_text(
+        """{
+  metadata: {
+    providers: { trakt: { enabled: false }, tmdb: { enabled: true } },
+    priorities: { episode_scraping: { tvdb: 1 } },
+    defaults: { language: "fr-FR", fallback_language: "en-US", prefer_local_title: true },
+  },
+}
+""",
+        encoding="utf-8",
+    )
+
+    found = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert "metadata.priorities.episode_scraping.tvdb" in found
+    assert [key for key in found if key.startswith(("metadata.providers.", "metadata.defaults."))] == []
+
+
 def test_a_configuration_still_holding_an_unread_order_loads(config_dir: Path) -> None:
     """The field stays accepted and ignored: no deployed file is refused for the order it carries."""
     held = MetadataPriorities.model_validate({"recommendations": {"trakt": 1}, "notations": {"omdb": 1}})

@@ -51,8 +51,10 @@ describe("the events of a download client and its trackers", () => {
 });
 
 describe("the events of a cross-seed", () => {
-  it("CrossSeedDraftChanged moves what a rejection does: the trackers, the entries and the media's block", () => {
-    expect(refreshedBy("CrossSeedDraftChanged")).toEqual(refreshedBy("CrossSeedRejected"));
+  it("CrossSeedDraftChanged moves what a rejection does: the trackers, the entries and the media's block", async () => {
+    expect(refreshedBy("CrossSeedRejected")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, TRACKERS].sort());
+    // ONE READ OF A KEY AT A TIME: the first event's reads end before the second one's are asked.
+    await new Promise((ended) => setTimeout(ended, 0));
     expect(refreshedBy("CrossSeedDraftChanged")).toEqual([DOWNLOADS, MEDIA_CROSS_SEED, TRACKERS].sort());
   });
 });

@@ -12,7 +12,7 @@
       "content_missing": "{{name}} : fichiers introuvables",
       "all_content_missing_one": "{{count}} téléchargement sans fichiers : le volume est peut-être démonté",
       "all_content_missing_other": "{{count}} téléchargements sans fichiers : le volume est peut-être démonté",
-      "insufficient_space": "{{name}} : pas assez de place en transit",
+      "insufficient_space": "{{name}} : pas assez de place dans la zone de tri",
       "client_removal_failed": "{{name}} : le client n'a pas pu le retirer ({{errorClass}})",
       "transfer_failed": "{{name}} : transfert échoué",
       "transfer_refused": "{{name}} : transfert refusé sur {{path}}, rien n'a été modifié et la source est conservée",
@@ -40,7 +40,7 @@
       "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
       "folder_unlisted": "{{name}} : pas trié, le dossier déjà présent à destination n'a pas pu être lu en entier : ce qu'il contient est inconnu",
       "failed": "{{name}} : tri échoué ({{errorClass}})",
-      "parked_left": "{{name}} : une copie que le tri avait mise de côté est restée dans la zone de transit ({{path}}). C'est peut-être la seule complète : à comparer avec le dossier en place. « Abandonner » la met en quarantaine"
+      "parked_left": "{{name}} : une copie que le tri avait mise de côté est restée dans la zone de tri ({{path}}). C'est peut-être la seule complète : à comparer avec le dossier en place. « Abandonner » la met en quarantaine"
     },
     "clean": {
       "extracted": "{{name}} : archive extraite",
@@ -158,7 +158,9 @@
       "would_clean_orphans_one": "{{count}} reste temporaire serait retiré",
       "would_clean_orphans_other": "{{count}} restes temporaires seraient retirés",
       "merge_backup_left": "Sauvegarde de fusion laissée en place, à vérifier puis nettoyer à la main : {{path}}"
-    }
+    },
+    "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
+    "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était."
   },
   "errorClass": {
     "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",

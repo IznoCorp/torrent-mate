@@ -1,4 +1,4 @@
-// A key the source refuses is named so where Réglages shows it: the secret and the provider's switch (row 916).
+// A key the source refuses is named so where Réglages shows it: the secret and the source's place among the recommendations' (row 916).
 //
 // Trakt refused the key at every call while Réglages said it « définie ». The server serves each source's last
 // outcome; these pick the source a row names, and only a refusing one: an answer, an outage or a source never asked
@@ -11,8 +11,8 @@ import type { Setting } from "./types";
 const trakt = (outcome: RecommendationSource["outcome"]): RecommendationSource[] => [
   { provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: 1_786_347_600 },
 ];
-const SWITCH = { file: "metadata", key: "metadata.providers.trakt.enabled", type: "boolean", raw: true } as Setting;
-const PRIORITY = { file: "metadata", key: "metadata.priorities.notations.trakt", type: "number", raw: 1 } as Setting;
+const LISTED = { file: "providers", key: "providers.RecommendationProvider.trakt", type: "number", raw: 1 } as Setting;
+const RATINGS = { file: "providers", key: "providers.RatingProvider.trakt", type: "number", raw: 1 } as Setting;
 
 describe("refusingSecret", () => {
   it("names the source on the secret it refuses", () => {
@@ -29,15 +29,15 @@ describe("refusingSecret", () => {
 });
 
 describe("refusingProvider", () => {
-  it("names the source on its provider's switch", () => {
-    expect(refusingProvider(SWITCH, trakt("refused"))?.httpStatus).toBe(403);
+  it("names the source on its place among the recommendations'", () => {
+    expect(refusingProvider(LISTED, trakt("refused"))?.httpStatus).toBe(403);
   });
 
-  it("names nothing on a row that is not the switch", () => {
-    expect(refusingProvider(PRIORITY, trakt("refused"))).toBeUndefined();
+  it("names nothing on another order's row", () => {
+    expect(refusingProvider(RATINGS, trakt("refused"))).toBeUndefined();
   });
 
   it("names nothing once the source answers", () => {
-    expect(refusingProvider(SWITCH, trakt("answered"))).toBeUndefined();
+    expect(refusingProvider(LISTED, trakt("answered"))).toBeUndefined();
   });
 });
