@@ -10,7 +10,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
 import type { FiledDecision } from "../../lib/decision-resolution";
-import { openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
+import { correctedDecisionOf, openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
 
 /** What the decisions read answers with, once it wears the engine's names. */
@@ -58,6 +58,8 @@ export const DECISIONS_QUERY = {
 export function installDecisionLookup(queryClient: QueryClient): void {
   pendingDecisions = () =>
     (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.pending ?? [];
+  settledDecisions = () =>
+    (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.settled ?? [];
 }
 
 /**
@@ -80,23 +82,27 @@ export function pendingMediumOf(
 }
 
 /**
- * The waiting decision of a filed medium a folder names: one with no staged medium, answered by its own id.
+ * The decision of a filed medium a folder names, waiting or being corrected: one with no staged medium,
+ * answered by its own id.
  *
  * @param folder The folder the arbitration was opened on: the library folder, or a card's title.
  * @param carried The staged medium the door carried: a card that names one is a staged folder's.
  * @param cards Every card the cache holds.
+ * @param correction The settled decision « Corriger » named, if any.
  * @returns The decision and its journey; undefined where the folder is a staged one, or nothing waits on it.
  */
 export function filedDecisionOf(
   folder: string,
   carried: string | null | undefined,
   cards: readonly JoinedCard[],
+  correction?: unknown,
 ): FiledDecision | undefined {
   if (typeof carried === "string") return undefined;
   const medium = openedMedium(folder, carried, cards);
   const waiting = pendingDecisionOf(pendingDecisions?.() ?? [], folder, medium, openedJourney(folder, medium, cards));
-  return waiting === null || waiting.mediaId !== null ? undefined
-    : { decisionId: waiting.id, journeyId: waiting.journeyId };
+  const answered = waiting ?? correctedDecisionOf(settledDecisions?.() ?? [], folder, correction);
+  return answered === null || answered.mediaId !== null ? undefined
+    : { decisionId: answered.id, journeyId: answered.journeyId };
 }
 
 /**
@@ -112,3 +118,6 @@ export function filedFolderOf(journey: string | null): string | undefined {
 
 /** The pending decisions, read synchronously by the dying engine — filled at install. */
 export let pendingDecisions: (() => PendingDecision[]) | undefined;
+
+/** The settled decisions, read the same way. */
+let settledDecisions: (() => SettledDecision[]) | undefined;

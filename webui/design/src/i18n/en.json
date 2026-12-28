@@ -1282,6 +1282,8 @@
       "notMedia": "This is not a title",
       "note2Title": "Leaving as is does not mean ignoring.",
       "note2Body": "It means “later”: the folder stays on the machine, set aside, folded at the end of “To handle” — out of its count, never forgotten. You pick it up from there whenever you want.",
+      "correctTitle": "Nothing has changed yet.",
+      "correctBody": "This medium stays filed as it is until you choose. A choice rebuilds its details and renames its folder.",
       "settledHere": "This folder is already settled: it is no longer waiting for an answer.",
       "settledCorrect": "The medium is reached through its sheet: that is where its identity is corrected.",
       "settledSheet": "See the sheet",
@@ -3581,7 +3583,7 @@
         "provider_unreachable": "{{provider}} is not answering: identification is waiting.",
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
         "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
-        "identity_pending": "Identification is waiting for your choice: the scrape cannot decide alone.",
+        "identity_pending": "Identification is waiting for your choice.",
         "step_error": "A step failed: only a relaunch or an abandon unblocks it.",
         "kept_for_seeding": "Downloaded, but kept for seeding only: it will not be shelved while its torrent carries that tag in qBittorrent.",
         "already_taken": "Downloaded, but this instance already took this torrent once: it will not be shelved a second time. Drop the request, or pick another release.",
@@ -5101,7 +5103,7 @@
     "reason": {
       "similar_to_owned": {
         "named": "Because you have {{titles}}.",
-        "unnamed": "Close to what your library holds.",
+        "unnamed": "Suggested from your library, when the suggestions were last updated.",
         "counted_one": "Matched by {{figure}} title in your library.",
         "counted_other": "Matched by {{figure}} titles in your library.",
         "countedNamed_one": "Matched by {{figure}} title in your library, including {{titles}}.",

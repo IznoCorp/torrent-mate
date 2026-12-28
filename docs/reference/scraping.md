@@ -89,9 +89,11 @@ its scrape, and once more inside the dispatch, its locks held and nothing copied
 made since the scrape sends it back there, and a folder sent to arbitration by hand (trigger `manual`) stops it on
 `identity_pending`, which no clean match of the engine's settles. A tunnel paused past its scrape goes back to it too
 (`steps._start_rung`). From the dispatch's entry to the filing, « Corriger » and the choice are refused
-`decision.filing`: the medium is corrected from its sheet once filed. « Corriger » on a filed medium moves its decision to the library folder and names no
-staged medium: the interface joins it to its card by the journey and answers it by the decision's own id. The settled
-decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
+`decision.filing`: the medium is corrected from its sheet once filed. Opening « Corriger » on a filed medium writes
+nothing: the screen shows the settled decision's candidates and a search's, and the choice (`resolve`) alone moves the
+decision to the library folder, settles it and sends its correction to the scrape, or gives everything back when it is
+refused. One an earlier version re-opened on opening, never answered or left as it was, is given its verdict back by the
+watch cycle (`DecisionService.end_left_corrections`). The settled decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
 
 ## Artwork Recovery
 
