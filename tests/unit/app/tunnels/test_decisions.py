@@ -561,6 +561,27 @@ class TestCorrectAFiledMedium:
         assert _tunnel(store, "opened-1").state is TunnelState.DONE
         assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
 
+    def test_a_correction_its_scrape_refused_is_corrected_again(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """Another folder had the name: a second choice opens a correction of its own, and the first one ends."""
+        decision_id, library = film
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+        refused = _tunnel(store, "opened-1")
+        for request in store.runs.open_for_tunnel(refused.id):
+            request.abandon(2000.0)
+            store.runs.save(request)
+        refused.advance(Rung.SCRAPE, 2001)
+        refused.block(BlockReason.STEP_ERROR, {"error": "taken"}, 2002)
+        store.tunnels.save(refused)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+        again = _tunnel(store, "opened-2")
+        assert (again.media_key, again.filed_path) == ("movie:tmdb:27205", str(library))
+        assert _tunnel(store, "opened-1").state is TunnelState.DONE
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
+
     def test_a_choice_refused_gives_everything_back(
         self,
         service: DecisionService,
@@ -1406,7 +1427,7 @@ class TestAReopenHoldsAStagedTunnel:
     def test_a_filed_medium_whose_journey_the_pause_stopped_is_corrected(
         self, service: DecisionService, store: AppStore, db_path: Path, staging: Path, tmp_path: Path
     ) -> None:
-        """Paused between its filing and its Plex check: the correction opens, and the journey ends."""
+        """Paused between its filing and its Plex check: the choice alone corrects it, and the journey ends."""
         staged = staging / "001-MOVIES" / "Inception (2010)"
         library = tmp_path / "disk_a" / "Films" / "Inception (2010)"
         decision_id = _pending(db_path, staged)
@@ -1420,9 +1441,10 @@ class TestAReopenHoldsAStagedTunnel:
         store.tunnels.save(filed)
         self._asked(store, "filed-1", admitted=False)
 
-        assert service.reopen(_SYSTEM, str(decision_id)).folder == str(library)
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
 
-        assert _tunnel(store, "opened-1").block_reason is BlockReason.IDENTITY_PENDING
+        correction = _tunnel(store, "opened-1")
+        assert (correction.media_key, correction.filed_path) == ("movie:tmdb:64956", str(library))
         assert _tunnel(store, "filed-1").state is TunnelState.DONE
         assert _requests(store, "filed-1") == []
 

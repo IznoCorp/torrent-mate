@@ -320,3 +320,21 @@ def test_a_correction_refused_for_a_name_taken_says_so_and_stays_on_the_film_it_
         page.goto(app_server.origin + f"/media/tmdb/{_MAGNOLIA}?kind=movie")
     page.get_by_role("heading", name="Magnolia").first.wait_for()
     assert page.locator("[data-decision-correct]").count() == 0
+
+
+def test_choose_stands_at_the_right_edge_of_a_candidate_with_no_synopsis(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """On a wide window too: the card's content was as wide as its words, « Choisir » in the middle of the card."""
+    page = signed_in_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    _correct_from_the_sheet(app_server, page, filed)
+    page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
+
+    gaps = page.locator('[data-part="card/pick"]').evaluate_all(
+        "picks => picks.map(pick => pick.closest('.card').getBoundingClientRect().right"
+        " - pick.getBoundingClientRect().right)"
+    )
+
+    assert len(gaps) == 2
+    assert all(gap < 24 for gap in gaps), gaps
