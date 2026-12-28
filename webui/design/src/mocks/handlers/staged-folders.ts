@@ -3,6 +3,7 @@
 //
 // ITS OWN MODULE because the staging handlers are at their size ceiling; the
 // lists are declared here so the handlers import them, never the reverse.
+import type { components } from "../../contract/types";
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
 import type { HeldCard } from "../held-card";
