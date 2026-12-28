@@ -72,8 +72,7 @@ function valueOf(text: string, key: string): string {
   return text.slice(at + key.length + 2).split("|")[0];
 }
 
-// 27 aired numbers scattered between 1 and 98, 13 of them at 41 or below.
-const LOW = [1, 3, 5, 7, 9, 12, 15, 19, 22, 26, 30, 33, 40];
+// 14 aired numbers above 41.
 const HIGH = [44, 47, 50, 53, 57, 60, 64, 68, 71, 75, 80, 86, 91, 98];
 
 beforeEach(async () => {

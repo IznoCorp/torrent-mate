@@ -14,25 +14,18 @@ Two families of symbols live here:
   ingest catches ``TorrentAuthError`` / ``TorrentUnreachableError`` /
   ``TorrentLockoutError`` — never ``qbittorrentapi.LoginFailed`` and friends.
   They subclass :class:`ApiError` (the provider-uniform transport/response
-  error) so the ``TORRENT_*_ERRORS`` tuples and the commands-layer consumers
+  error) so the ``TORRENT_LISTING_ERRORS`` tuple and the commands-layer consumers
   keep catching them via the existing ``ApiError`` entry, and their
   ``http_status`` carries the auth/connection distinction (401/403/0).
 
-- **Transport-error tuples** (:data:`TORRENT_CONNECT_ERRORS` /
-  :data:`TORRENT_LISTING_ERRORS`) — broad ``except`` sets for the commands
-  layer, intentionally separated:
-
-  - :data:`TORRENT_CONNECT_ERRORS` — connection setup
-    (``build_active_torrent_client``, ``.login()``). Includes ``OSError``
-    because building a client may touch the filesystem (cert bundle, config).
-
-  - :data:`TORRENT_LISTING_ERRORS` — purely-network operations like
-    ``get_completed()`` / ``get_all_hashes()``. ``OSError`` is deliberately
-    dropped so a disk-full/permission error at the listing site surfaces as a
-    bug instead of being masked as "transport failure".
+- **Transport-error tuple** (:data:`TORRENT_LISTING_ERRORS`) — a broad ``except``
+  set for the commands layer: purely-network operations like
+  ``get_completed()`` / ``get_all_hashes()``. ``OSError`` is deliberately
+  left out so a disk-full/permission error at the listing site surfaces as a
+  bug instead of being masked as "transport failure".
 
 Programmer-class exceptions (``TypeError``, ``AttributeError``) are excluded
-from both tuples — they indicate a refactor regression and must bubble to
+from it — they indicate a refactor regression and must bubble to
 ``handle_cli_errors`` for visibility.
 
 :class:`UnsupportedCapabilityError` and :class:`QBitAuthLockoutError` are
@@ -81,7 +74,7 @@ class TorrentClientError(ApiError):
     Raised at the client→consumer boundary in place of provider library
     exceptions (``qbittorrentapi.*`` / ``transmission_rpc.*``) so consumers
     (ingest, watch, pipeline) never import those libraries. An
-    :class:`ApiError` subclass so the ``TORRENT_*_ERRORS`` tuples and the
+    :class:`ApiError` subclass so the ``TORRENT_LISTING_ERRORS`` tuple and the
     ``except ApiError`` consumers catch it unchanged and its ``http_status``
     field is available for branching (401 vs 403).
     """
@@ -110,15 +103,6 @@ class TorrentLockoutError(TorrentClientError):
     """
 
 
-TORRENT_CONNECT_ERRORS: tuple[type[BaseException], ...] = (
-    QBitAuthLockoutError,
-    ApiError,
-    ConnectionError,
-    OSError,
-    requests.RequestException,
-    qbittorrentapi.exceptions.APIError,
-)
-
 TORRENT_LISTING_ERRORS: tuple[type[BaseException], ...] = (
     QBitAuthLockoutError,
     ApiError,
@@ -129,7 +113,6 @@ TORRENT_LISTING_ERRORS: tuple[type[BaseException], ...] = (
 
 
 __all__ = [
-    "TORRENT_CONNECT_ERRORS",
     "TORRENT_LISTING_ERRORS",
     "QBitAuthLockoutError",
     "TorrentAuthError",

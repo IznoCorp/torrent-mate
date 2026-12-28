@@ -33,7 +33,7 @@ client:
   static table and makes no request.
 - The rate limit is unpublished: the defensive profile (0.5 rps) applies.
 - A normal key is blocked from torrent detail and from profile data (FAQ): this client
-  claims neither ``TorrentDetailsProvider`` nor ``AccountStatsReadable``, and the account's
+  does not claim ``AccountStatsReadable``, and the account's
   ratio stays UNKNOWN (T-1 = A) — nothing is computed locally in its place.
 - Some searches are answered **HTTP 2xx with no body at all** (seen on the preprod,
   2026-12-25). No capture records that answer (the 2026-10-04 ones are two searches that
@@ -211,8 +211,6 @@ class DigitalCoreClient(TorrentSearchable, CategoryListable):
     and
     :class:`~personalscraper.api.tracker._contracts.CategoryListable`, and
     deliberately not
-    :class:`~personalscraper.api.tracker._contracts.FreeleechAware`,
-    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider` nor
     :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable` (a normal key is
     blocked from torrent detail and profile data, so the ratio is UNKNOWN — nothing is
     computed locally in its place).

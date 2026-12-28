@@ -3,7 +3,7 @@
 Tracker: **v3x.club** (private French tracker, multi-content).
 Site: `https://v3x.club` — API: `https://api.v3x.club`.
 Client: `personalscraper/api/tracker/v3x.py` (`V3xClient`), a small JSON client over the shared
-`HttpTransport` (phase 3 of `docs/features/backend-bricks/trackers-t1/DESIGN.md`, § 3.2). It ships
+`HttpTransport` (phase 3 of `docs/features/backend-bricks/trackers-t1/DESIGN.md@b657c5957`, § 3.2). It ships
 **inert**: `enabled: false` in `config.example/tracker.json5`, and no activation without `V3X_API_KEY`.
 Its tests read the captures below (`tests/unit/test_v3x_client.py`); no tracker was called to build it.
 The client also reads the account statistics (`GET /api/me`, phase 5) and claims `AccountStatsReadable`.

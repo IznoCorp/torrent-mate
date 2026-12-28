@@ -500,7 +500,7 @@ def test_the_coded_refusal_names_why_the_probe_failed(rig: Rig, error: Exception
     """The coded twin of the refusal: the code and the reason, never the exception's text."""
     rig.clients["c411"] = _CapsClient(error)
 
-    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
+    assert rig.activation.probe_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
 
 
 @pytest.mark.parametrize(
@@ -513,19 +513,19 @@ def test_the_coded_refusal_of_a_client_that_cannot_be_built(rig: Rig, issue_code
         [TrackerConfigIssue(severity="error", code=issue_code, provider="c411", message="no")]
     )
 
-    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
+    assert rig.activation.probe_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, reason)
 
 
 def test_the_coded_refusal_of_an_unprobeable_tracker(rig: Rig) -> None:
     """A client with no probe is never taken for one that answers."""
     rig.clients["c411"] = _Searchless()
 
-    assert rig.activation.refusal_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, ProbeRefusal.UNPROBEABLE)
+    assert rig.activation.probe_code("c411") == (RefusalCode.TRACKER_STILL_FAILING, ProbeRefusal.UNPROBEABLE)
 
 
-def test_a_passing_coded_refusal_is_none_and_lifts_the_switch_off(rig: Rig) -> None:
-    """A probe that passes refuses nothing and lifts the switch-off, as ``refusal`` does."""
+def test_a_passing_coded_refusal_is_none_and_lifts_nothing(rig: Rig) -> None:
+    """A probe that passes refuses nothing; an ``identifierRefused`` switch-off stands until the switch is written."""
     rig.store.tracker_health.disable("c411", "identifierRefused", "refused", T0)
 
-    assert rig.activation.refusal_code("c411") is None
-    assert rig.health.disabled("c411") is False
+    assert rig.activation.probe_code("c411") is None
+    assert rig.health.disabled("c411") is True

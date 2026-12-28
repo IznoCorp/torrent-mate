@@ -27,7 +27,6 @@ import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
 import { dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
-import { pageNow, timeOfDay } from "../../lib/clock";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
 import { asMediaKind, mediaSearch, type MediaKind } from "../../lib/held-identity";
 import type { DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";

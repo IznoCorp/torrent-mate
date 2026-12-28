@@ -3,7 +3,7 @@
 
 A tracker client's unit tests read recorded answers from ``docs/reference/_samples/<tracker>/``;
 recording them is a live call with the operator's key, so he runs this script himself
-(``docs/features/backend-bricks/trackers-t1/DESIGN.md`` § 5, T-3 = B) and a session
+(``docs/features/backend-bricks/trackers-t1/DESIGN.md@b657c5957`` § 5, T-3 = B) and a session
 only ever reads the redacted files. No key enters an agent's context.
 
 Per tracker it calls, with raw ``requests`` and the key from ``.env``:

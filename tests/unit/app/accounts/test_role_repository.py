@@ -134,11 +134,3 @@ class TestRoles:
         """The role a start kind begins on."""
         role = repo.role_for_start("plexGuest")
         assert role is not None and role.id == "plex-guest"
-
-    def test_set_role_start_moves_the_start(self, repo: RoleRepository) -> None:
-        """The start kind now names the other role; the old one loses it."""
-        repo.set_role_start("plexGuest", "requester")
-        role = repo.role_for_start("plexGuest")
-        assert role is not None and role.id == "requester"
-        starts = {r.id: r.default_for for r in repo.roles()}
-        assert (starts["requester"], starts["plex-guest"]) == (frozenset({"plexGuest"}), frozenset())

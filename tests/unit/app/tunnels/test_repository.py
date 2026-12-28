@@ -184,7 +184,6 @@ def test_an_unknown_tunnel_is_none(repository: TunnelRepository) -> None:
     assert repository.get(TunnelId("nope")) is None
     assert repository.by_hash("f" * 40) is None
     assert repository.by_staging_path("/nowhere") is None
-    assert repository.open_for(99) is None
 
 
 def test_by_hash_finds_the_one_tunnel_of_a_hash(repository: TunnelRepository) -> None:
@@ -247,33 +246,6 @@ def test_by_staging_path_finds_the_latest_tunnel_of_a_folder(repository: TunnelR
     found = repository.by_staging_path("/staging/x")
     assert found is not None
     assert found.id == "t-new"
-
-
-@pytest.mark.parametrize(
-    ("state", "open_"),
-    [
-        (TunnelState.QUEUED, True),
-        (TunnelState.RUNNING, True),
-        (TunnelState.BLOCKED, True),
-        (TunnelState.CLOSED, False),
-        (TunnelState.DONE, False),
-    ],
-    ids=["queued", "running", "blocked", "closed", "done"],
-)
-def test_open_for_names_the_tunnel_still_on_its_way(
-    repository: TunnelRepository, state: TunnelState, open_: bool
-) -> None:
-    """An acquisition's open tunnel is the one neither closed nor done.
-
-    Args:
-        repository: The repository.
-        state: The tunnel's state.
-        open_: Whether a tunnel in that state is still on its way.
-    """
-    repository.save(Tunnel(id=TunnelId("t-1"), created_at=10, updated_at=20, wanted_id=7, state=state))
-
-    found = repository.open_for(7)
-    assert (found.id if found else None) == ("t-1" if open_ else None)
 
 
 def test_a_closure_is_seen_per_account(repository: TunnelRepository) -> None:

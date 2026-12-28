@@ -28,7 +28,6 @@ from __future__ import annotations
 import contextlib
 import copy
 import datetime
-import hashlib
 import json
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -90,18 +89,6 @@ BACKUPS_KEPT: Final = 10
 
 #: The master's key listing the overlays.
 _OVERLAYS_KEY: Final = "overlays"
-
-
-def digest_of(path: Path) -> str:
-    """Digest a file as the reads do.
-
-    Args:
-        path: The file.
-
-    Returns:
-        The SHA-256 of its bytes.
-    """
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 @dataclass(frozen=True)

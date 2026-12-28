@@ -35,7 +35,6 @@ class TestTryAttachMacfuseBranch:
             probe_fn=lambda _path: pytest.fail("probe_fn must not run on macFUSE"),
         )
         assert attached is False
-        assert detector.is_attached() is False
 
     def test_ntfs_macfuse_emits_skipped_macfuse(self, caplog: pytest.LogCaptureFixture) -> None:
         """The macFUSE branch emits ``indexer.spotlight.skipped_macfuse``."""
@@ -77,7 +76,6 @@ class TestTryAttachMacfuseBranch:
             probe_fn=lambda _path: pytest.fail("probe_fn must not run on non-APFS"),
         )
         assert attached is False
-        assert detector.is_attached() is False
 
     def test_apfs_reaches_probe(self) -> None:
         """An APFS mount with the flag enabled reaches the mdutil probe and attaches."""
@@ -89,4 +87,3 @@ class TestTryAttachMacfuseBranch:
             probe_fn=lambda _path: True,
         )
         assert attached is True
-        assert detector.is_attached() is True

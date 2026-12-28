@@ -84,11 +84,6 @@ log = get_logger("api.plex")
 #: not answer in a couple of seconds must not hold the dispatch step.
 _TIMEOUT: tuple[float, float] = (2.0, 5.0)
 
-#: One attempt. This is a trigger, not a business API — the next dispatch (or
-#: the operator) retries naturally, and a retry loop against a dead server would
-#: multiply the delay the pipeline pays for nothing.
-_ATTEMPTS = 1
-
 #: Timeouts for the coherence-guard calls, deliberately LARGER than ``_TIMEOUT``.
 #: The reason is the shape of the request, not a change of policy: a section
 #: listing is one multi-megabyte body (the operator's movie section answers ~2.8

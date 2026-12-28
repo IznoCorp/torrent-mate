@@ -37,7 +37,6 @@ from personalscraper.api.metadata._contracts import (
 )
 from personalscraper.api.metadata._tmdb_catalogue import TmdbCatalogueReads
 from personalscraper.api.metadata._tmdb_parsers import (
-    _build_image_url,
     parse_artwork,
     parse_external_ids,
     parse_keywords,
@@ -375,37 +374,11 @@ class TMDBClient(
             return False
         return True
 
-    def find_by_imdb(self, imdb_id: str) -> int | None:
-        """Resolve an IMDb id to a TMDB TV show id via the Find endpoint.
-
-        Uses ``GET /find/{imdb_id}?external_source=imdb_id`` — the reverse
-        cross-reference — and returns the id of the first TV result. Movies are
-        ignored here (the caller only needs the TV cross-reference to reach TVDB).
-
-        Args:
-            imdb_id: The IMDb id (e.g. ``"tt0137523"``).
-
-        Returns:
-            The TMDB TV show id, or ``None`` when the id resolves to no TV show
-            (or to a movie/person only).
-        """
-        params: dict[str, object] = {"external_source": "imdb_id"}
-        raw = self._transport.get(f"/find/{imdb_id}", params=params)
-        if not isinstance(raw, dict):
-            raise TypeError(f"Expected dict response, got {type(raw).__name__}")
-        tv_results = raw.get("tv_results")
-        if not isinstance(tv_results, list) or not tv_results:
-            return None
-        first = tv_results[0]
-        tmdb_id = first.get("id") if isinstance(first, dict) else None
-        return int(tmdb_id) if isinstance(tmdb_id, int) else None
-
     def find_ids_by_imdb(self, imdb_id: str) -> dict[str, int]:
         """Resolve an IMDb id to the TMDB ids it numbers, one per kind.
 
-        Uses ``GET /find/{imdb_id}?external_source=imdb_id``. Unlike :meth:`find_by_imdb`, which
-        keeps only the television result a TVDB cross-reference needs, this reads both result
-        lists: an IMDb id names one title, and that title is a film or a show.
+        Uses ``GET /find/{imdb_id}?external_source=imdb_id``. Both result
+        lists are read: an IMDb id names one title, and that title is a film or a show.
 
         Args:
             imdb_id: The IMDb id (e.g. ``"tt0137523"``).
@@ -429,29 +402,6 @@ class TMDBClient(
             if isinstance(tmdb_id, int):
                 found[kind] = tmdb_id
         return found
-
-    def get_tvdb_id(self, tv_id: int) -> int | None:
-        """Return the TVDB series id cross-referenced by a TMDB TV show, or None.
-
-        Reads ``GET /tv/{id}/external_ids`` and returns its ``tvdb_id`` directly
-        from the raw payload. This does NOT go through ``get_tv`` /
-        ``parse_media_details``: that parser keeps only string-valued external
-        ids, and TMDB returns ``tvdb_id`` as an integer — so the parsed
-        ``MediaDetails.external_ids`` never carries it (verified against the live
-        API). Reading the raw int here is the reliable cross-reference.
-
-        Args:
-            tv_id: The TMDB TV show id.
-
-        Returns:
-            The TVDB series id, or ``None`` when the show has no TVDB
-            cross-reference (or the field is absent/malformed).
-        """
-        raw = self._transport.get(f"/tv/{tv_id}/external_ids")
-        if not isinstance(raw, dict):
-            raise TypeError(f"Expected dict response, got {type(raw).__name__}")
-        tvdb_id = raw.get("tvdb_id")
-        return tvdb_id if isinstance(tvdb_id, int) else None
 
     def get_external_ids(self, tv_id: str | int) -> dict[str, str]:
         """Return the ids a TMDB TV show is known by elsewhere: TVDB's and IMDb's (row 924).
@@ -596,27 +546,6 @@ class TMDBClient(
             List of Video objects.
         """
         return self._fetch_videos(f"/{media_type}/{media_id}/videos", language)
-
-    def fetch_tv_season_videos(
-        self,
-        tv_id: int,
-        season_number: int,
-        language: str,
-    ) -> list[Video]:
-        """Fetch videos for a specific TV season.
-
-        Args:
-            tv_id: TMDB TV show ID.
-            season_number: Season number (1-indexed).
-            language: ISO 639-1 language filter.
-
-        Returns:
-            List of Video objects for this season (may be empty).
-        """
-        return self._fetch_videos(
-            f"/tv/{tv_id}/season/{season_number}/videos",
-            language,
-        )
 
     def _fetch_videos(self, endpoint: str, language: str) -> list[Video]:
         """Fetch videos, fail-soft on any error.
@@ -776,18 +705,6 @@ class TMDBClient(
         return episodes
 
     # -- Helpers ------------------------------------------------------------
-
-    def get_image_url(self, path: str, size: str = "w780") -> str:
-        """Build a full TMDB image URL from a file_path and size.
-
-        Args:
-            path: Image file_path from TMDB (e.g. "/abc.jpg").
-            size: Width code (e.g. "w500", "w780", "original").
-
-        Returns:
-            Full CDN URL, or empty string if path is empty.
-        """
-        return _build_image_url(path, size)
 
     def _search_paginated(
         self,

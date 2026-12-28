@@ -39,7 +39,6 @@ from xml.etree import ElementTree as ET
 
 from personalscraper.core.artwork_naming import ArtworkStatus, artwork_status
 from personalscraper.core.media_types import (
-    TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
     find_trailer_in_media_dir,
 )
@@ -58,7 +57,6 @@ MediaType = Literal["movie", "tvshow"]
 # ``{name}-trailer.{ext}`` form; TV shows use the ``Trailers/{name}.{ext}``
 # subfolder. Extensions mirror ``_KNOWN_TRAILER_EXTENSIONS`` in that module.
 _TRAILER_EXTENSIONS: tuple[str, ...] = ("mp4", "mkv", "webm")
-_TV_TRAILER_SUBFOLDER: str = TV_TRAILER_SUBFOLDER
 
 
 @dataclass(frozen=True)
@@ -296,10 +294,9 @@ def _trailer_present(directory: Path, media_type: MediaType) -> bool:
     """
     if media_type == "tvshow":
         # The SHARED rule, not a fourth copy of it. This predicate derives the
-        # ``trailer_found`` attribute, which is what SELECTS items for download
-        # (``find_items_without_trailer``). If it answers a narrower question
-        # than the downloader's own check, a show the downloader refuses to
-        # download stays in the missing query forever, run after run.
+        # ``trailer_found`` attribute, which must agree with the downloader's own check: if it answered a
+        # narrower question, a show the downloader refuses to download would
+        # read as missing forever.
         return find_trailer_in_media_dir(directory) is not None
 
     name = directory.name

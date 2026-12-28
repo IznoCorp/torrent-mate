@@ -237,10 +237,7 @@ def _upsert_file_row(
     # the walk stat'd the file and it is there, which is precisely the event both
     # the schema docstring (« Consecutive scans where this file was not found »)
     # and docs/reference/indexer.md (« the counter is reset to 0 the moment the
-    # file is observed again ») describe — and which only a RENAME performed
-    # (``drift.detect_rename``). ``reset_strikes_on_reappearance`` was written for
-    # the general case, is tested, and is reachable only through
-    # ``reconcile_file``, which has no production caller.
+    # file is observed again ») describe.
     #
     # Preserving the counter here made it a LIFETIME total rather than a
     # consecutive one: three absences months apart, with complete scans in between

@@ -4,7 +4,7 @@
 // settings read answers. The pending edits are not that read: they stay, and
 // the save compares the version each was made on, so a refresh never lets an
 // edit overwrite a change nobody saw.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import type { LiveRule } from "../../lib/live-rule";
 
 const SETTINGS_KEY = ["/api/v1/config/schema"];
 
@@ -22,12 +22,3 @@ export const settingsLiveRules: readonly LiveRule[] = [
       + "whether a restart is owed are read again",
   },
 ];
-
-/** What no event refreshes, and why. */
-export const settingsLiveExemptions: LiveExemptions = {
-  types: [],
-  keys: ["/api/v1/config/secrets"],
-  because:
-    "a secret's write emits no event (K8 § 2.9: after a SAVE commits), and the interface that "
-    + "wrote it reads the list again where it wrote",
-};

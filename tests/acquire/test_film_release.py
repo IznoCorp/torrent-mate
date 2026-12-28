@@ -214,7 +214,6 @@ def test_a_film_announced_with_no_date_reads_announced_undated(store: ConcreteAc
     _detect(store, _Tmdb(None, "Planned"))
 
     card = _card(store, fid)
-    assert card.announced_undated() is True
     assert awaited_of(card.release_date, card.unreleased, _TODAY) == Awaited(None)
 
 

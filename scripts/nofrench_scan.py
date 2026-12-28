@@ -15,6 +15,7 @@ import io
 import re
 import token as token_kinds
 import tokenize
+from functools import cache
 
 
 def python_string_literals(source: str) -> list[tuple[int, str]]:
@@ -139,7 +140,7 @@ def pragma_on(lines: list[str], line_no: int) -> str | None:
 
 # A TypeScript DECLARATION — the keyword that introduces a name, and the name.
 # Two arms read it: arm 2 asks whether the name is a word this codebase speaks,
-# arm 10 asks a dictionary whether it is French. One reader, so the two arms
+# the dictionary arm asks a dictionary whether it is French. One reader, so the two arms
 # cannot end up reading two different populations.
 TS_DECLARATION = re.compile(
     r"\b(?:const|let|var|function|class|interface|type|enum)\s+"
@@ -148,7 +149,8 @@ TS_DECLARATION = re.compile(
 )
 
 
-def python_declarations(source: str) -> list[tuple[str, int]]:
+@cache
+def python_declarations(source: str) -> tuple[tuple[str, int], ...]:
     """Returns every name a Python module DECLARES, with its line.
 
     Read through `ast` rather than by regex: a declaration is a syntactic fact,
@@ -180,7 +182,7 @@ def python_declarations(source: str) -> list[tuple[str, int]]:
             names.append((node.arg, getattr(node, "lineno", 0) or 0))
         elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
             names.append((node.name, node.lineno))
-    return names
+    return tuple(names)
 
 
 def code_only(source: str) -> str:

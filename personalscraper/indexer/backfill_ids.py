@@ -17,7 +17,7 @@ Two invariants drive the contract :
   backfill leaves it alone. This guards against an OMDb regression
   silently downgrading a previously-good IMDb score.
 
-Both functions return :class:`BackfillResult` carrying what *changed*
+Both functions return what *changed*
 so the caller can decide whether the row needs a DB write + NFO
 rewrite, or whether the pass is a no-op (DESIGN §5 idempotence — a
 second backfill pass on the same row must produce no further writes).
@@ -26,7 +26,7 @@ second backfill pass on the same row must produce no further writes).
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 # Provider families recognised by ``external_ids_json``. ``imdb`` is
@@ -56,32 +56,6 @@ class BackfillGap:
     def is_empty(self) -> bool:
         """``True`` when nothing is missing — the row is fully populated."""
         return not self.missing_id_families and not self.missing_rating_sources
-
-
-@dataclass
-class BackfillResult:
-    """Outcome of a single-row backfill merge.
-
-    Attributes:
-        external_ids_json: New JSON string for the row's
-            ``external_ids_json`` column. Identical to the input when
-            nothing changed.
-        ratings_json: New JSON string (or ``None``) for the row's
-            ``ratings_json`` column. Identical to the input when
-            nothing changed.
-        ids_added: Provider families whose series ID was newly added.
-        ratings_added: Rating sources whose entry was newly added.
-    """
-
-    external_ids_json: str
-    ratings_json: str | None
-    ids_added: list[str] = field(default_factory=list)
-    ratings_added: list[str] = field(default_factory=list)
-
-    @property
-    def changed(self) -> bool:
-        """``True`` when at least one field was added by the merge."""
-        return bool(self.ids_added or self.ratings_added)
 
 
 def detect_gaps(
@@ -219,7 +193,6 @@ def _load_json(raw: str | None) -> dict[str, Any] | None:
 
 __all__ = [
     "BackfillGap",
-    "BackfillResult",
     "detect_gaps",
     "merge_ids_without_overwrite",
     "merge_ratings_without_overwrite",

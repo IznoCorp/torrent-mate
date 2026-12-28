@@ -661,7 +661,7 @@ def test_a_tunnel_filing_into_the_lesser_copys_folder_is_waited_for(
 ) -> None:
     """The deletion takes the lesser copy's folder lock: held by a dispatch past the bound, nothing goes."""
     best, lesser = _two_copies_to_settle(shelf)
-    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+    monkeypatch.setitem(deleting.LibraryDeletion._hold.__kwdefaults__, "wait_s", 0.3)
 
     with lock.library_folder_lock(lesser.parent, shelf.config.paths.data_dir, timeout=0):
         refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")
@@ -680,7 +680,7 @@ def test_a_tunnel_filing_into_the_lesser_copys_folder_under_the_index_spelling_i
     link = tmp_path / "Disk2-link"
     link.symlink_to(shelf.roots[2])
     shelf.conn.execute("UPDATE disk SET mount_path = ? WHERE id = 2", (str(link),))
-    monkeypatch.setattr(deleting, "LIBRARY_FOLDER_WAIT_S", 0.3)
+    monkeypatch.setitem(deleting.LibraryDeletion._hold.__kwdefaults__, "wait_s", 0.3)
 
     with lock.library_folder_lock(link / _FOLDER, shelf.config.paths.data_dir, timeout=0):
         refused = shelf.run("--format", "json", "library-keep-best-copy", "--apply")

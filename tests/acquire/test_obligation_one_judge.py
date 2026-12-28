@@ -22,7 +22,6 @@ ALLOWED = {
     ("acquire/obligations.py", "owed_now"): "a write guard: a row stamped met is never stamped broken afterwards",
     ("acquire/store.py", "mark_satisfied"): "a write guard: the stamp is written once, never moved",
     ("acquire/store.py", "adopt_rule"): "a write guard: a rule is adopted only on a row never stamped",
-    ("acquire/store.py", "find_by_dispatched_path"): "no production caller (tests only): it decides nothing",
     ("acquire/store.py", "list_open"): "no production caller (tests only): it decides nothing",
 }
 _SQL = re.compile(r"satisfied_at\s+IS\s+(NOT\s+)?NULL", re.IGNORECASE)
@@ -97,12 +96,11 @@ def reader(obligation, conn):
     assert [line for _, line in _decisions(ast.parse(source))] == [3, 5, 6]
 
 
-def test_the_allowed_readers_have_no_production_caller() -> None:
-    """The two readers allowed as « tests only » are called by no module of the package."""
+def test_the_allowed_reader_has_no_production_caller() -> None:
+    """The reader allowed as « tests only » is called by no module of the package."""
     callers = []
     for path in sorted(PACKAGE.rglob("*.py")):
         text = path.read_text(encoding="utf-8")
-        for name in ("find_by_dispatched_path", "list_open"):
-            if re.search(rf"\.{name}\(", text):
-                callers.append(f"{path.relative_to(PACKAGE).as_posix()}: {name}")
+        if re.search(r"\.list_open\(", text):
+            callers.append(path.relative_to(PACKAGE).as_posix())
     assert callers == []

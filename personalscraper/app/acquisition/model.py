@@ -30,7 +30,6 @@ __all__ = [
     "Follow",
     "FollowId",
     "FollowRemoved",
-    "FollowShared",
     "InForce",
     "NotARequester",
     "QualityFloor",
@@ -81,10 +80,6 @@ class NotARequester(Exception):
 
 class FollowRemoved(Exception):
     """The act needs a standing follow, and its last requester left it."""
-
-
-class FollowShared(Exception):
-    """The generic pause was asked on a follow other accounts also asked for."""
 
 
 @dataclass(frozen=True)

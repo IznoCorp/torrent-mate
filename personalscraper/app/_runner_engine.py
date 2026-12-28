@@ -5,10 +5,6 @@ pipeline-queue) each re-implemented the same lifecycle — atomic run-row reserv
 subprocess spawn + output streaming, and terminal finalize — with subtle per-runner drift
 (WEB-BACKEND-01/02, ACQUIRE-04). This module owns that lifecycle exactly once:
 
-* :func:`reserve_run_row` — the single ``BEGIN IMMEDIATE`` + pid-alive guard +
-  ``INSERT`` reservation (lifted from ``app/decisions/reserve.py``); the three
-  route-side reservations now pass their own concurrency *guard* into it rather
-  than copying the transaction skeleton.
 * :func:`run_spawn_stream` — the single spawn → stream-capture → finalize lifecycle,
   parameterised by :class:`RunnerSpec`.
 * The shared subprocess helpers (:class:`RingBuffer`, :func:`get_redis`,
@@ -25,7 +21,6 @@ from __future__ import annotations
 import json
 import os
 import signal
-import sqlite3
 import subprocess
 import sys
 import threading
@@ -33,15 +28,11 @@ import time
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, NoReturn
 
 import redis as _redis
 
-from personalscraper.app.errors import AppConflict, AppRefusal
-from personalscraper.core.app_store import APP_MIGRATIONS_DIR
 from personalscraper.core.run_history_port import RunErrorCode
-from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
 
@@ -69,9 +60,6 @@ OUTCOME_KILLED = "killed"
 OUTCOME_INCOMPLETE = "incomplete"
 #: The run did all it was asked and found something to look at.
 OUTCOME_WARNED = "warned"
-
-#: Exit code used after a SIGTERM-initiated shutdown (128 + SIGTERM).
-SIGTERM_EXIT_CODE = 143
 
 #: The English line of the log recorded in ``error`` beside each :class:`RunErrorCode` the engine
 #: composes itself; the interface words the code in the reader's language, from the same facts.
@@ -380,108 +368,6 @@ def step_label(argv: list[str]) -> str:
 # ---------------------------------------------------------------------------
 # Run-row reservation (the ONE atomic reserve — WEB-BACKEND-02 / ACQUIRE-04)
 # ---------------------------------------------------------------------------
-
-
-def safe_rollback(conn: sqlite3.Connection) -> None:
-    """Roll back *conn* best-effort, ignoring "no transaction active" errors.
-
-    Args:
-        conn: The connection to roll back.
-    """
-    try:
-        conn.execute("ROLLBACK")
-    except sqlite3.OperationalError:
-        pass
-
-
-def reserve_run_row(
-    db_path: Path,
-    *,
-    run_uid: str,
-    kind: str,
-    command: str,
-    options_json: str,
-    dry_run: bool,
-    guard: Callable[[sqlite3.Connection], None] | None = None,
-    fail_closed: bool = False,
-    fail_closed_detail: str = "",
-    missing_db: Callable[[], None] | None = None,
-    pid: int | None = None,
-) -> None:
-    """Atomically run *guard* then reserve a running ``pipeline_run`` row.
-
-    Opens one connection under ``BEGIN IMMEDIATE`` so the caller's concurrency
-    *guard* (duplicate-action / per-decision / duplicate-queue) and the
-    ``pipeline_run`` INSERT are a single serialised transaction: a second
-    concurrent reservation blocks on the write lock, then observes the
-    freshly-inserted running row and is rejected by the guard, closing the
-    check→insert TOCTOU race. This is the single owner of that skeleton — the
-    three route-side reservations pass only their *guard* (WEB-BACKEND-02).
-
-    The row is reserved with *pid* (defaulting to the web process's pid, which is
-    guaranteed alive) — the caller updates it to the spawned runner's pid right
-    after spawn, matching the R8 pattern.
-
-    Args:
-        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
-        run_uid: The unique run identifier reserved by the caller.
-        kind: Run kind discriminator (``'maintenance'`` for every detached runner).
-        command: The ``command`` column value (e.g. ``'library-clean'``).
-        options_json: Canonical options JSON (stored + compared by the guard).
-        dry_run: ``True`` for a dry run.
-        guard: Optional concurrency guard run inside the transaction; it must
-            raise :class:`~personalscraper.app.errors.AppRefusal` to reject the reservation.
-        fail_closed: When ``True`` a DB ``OperationalError`` while verifying
-            concurrency raises 409 (*fail_closed_detail*) rather than proceeding
-            unreserved — for actions that WRITE and must never run without the
-            concurrency check.
-        fail_closed_detail: The French 409 detail used when *fail_closed* trips.
-        missing_db: Optional callback invoked when the DB file does not exist yet
-            (fresh install / test); it may raise (e.g. 428 dry-run-first) or be a
-            no-op. When ``None`` a missing DB is a silent no-op.
-        pid: The pid to reserve the row with; defaults to ``os.getpid()``.
-
-    Raises:
-        AppRefusal: Whatever *guard* raises, or 409 (*fail_closed_detail*) when
-            *fail_closed* and the DB cannot be read. The transaction is rolled
-            back before raising.
-    """
-    if not db_path.exists():
-        if missing_db is not None:
-            missing_db()
-        return
-
-    reserve_pid = os.getpid() if pid is None else pid
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    refuse_newer_schema(conn, APP_MIGRATIONS_DIR)
-    try:
-        apply_pragmas(conn)
-        conn.row_factory = sqlite3.Row
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            if guard is not None:
-                guard(conn)
-            conn.execute(
-                "INSERT INTO pipeline_run "
-                "(run_uid, trigger, dry_run, started_at, outcome, steps_json, pid, "
-                "kind, command, options_json) "
-                "VALUES (?, 'web', ?, ?, 'running', '[]', ?, ?, ?, ?)",
-                (run_uid, 1 if dry_run else 0, time.time(), reserve_pid, kind, command, options_json),
-            )
-            conn.execute("COMMIT")
-        except AppRefusal:
-            safe_rollback(conn)
-            raise
-        except sqlite3.OperationalError as exc:
-            safe_rollback(conn)
-            log.warning("runner_reserve_db_error", run_uid=run_uid, command=command, error=str(exc))
-            if fail_closed:
-                # Fail-CLOSED: the action WRITES and must never proceed without
-                # the concurrency check (Finding E) — refuse with the real reason.
-                raise AppConflict(fail_closed_detail) from exc
-            # Permissive (ro / write): proceed to spawn without a reserved row.
-    finally:
-        conn.close()
 
 
 # ---------------------------------------------------------------------------

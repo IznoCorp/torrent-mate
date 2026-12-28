@@ -58,7 +58,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -1427,39 +1427,6 @@ class _SeedSubStore:
                 )
             yield
 
-    def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
-        """Return the first active obligation for *dispatched_path*, or ``None``.
-
-        An obligation is "active" when it is neither satisfied nor released.
-
-        The path is compared through :func:`~personalscraper.core.path_forms.path_key` on both sides
-        (row 879): a row and a question that spell the path in two Unicode forms, or two letter cases,
-        name the same path.
-
-        Args:
-            path: The dispatched media path to look up (exact match).
-
-        Returns:
-            A :class:`SeedObligation` if found, else ``None``.
-        """
-        wanted = path_key(path)
-        self._conn.row_factory = sqlite3.Row
-        rows = self._conn.execute(
-            """
-            SELECT id, info_hash, source_tracker, dispatched_path,
-                   min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
-            FROM seed_obligation
-            WHERE dispatched_path IS NOT NULL
-              AND satisfied_at IS NULL
-              AND released_at IS NULL
-            ORDER BY id
-            """
-        ).fetchall()
-        row = next((r for r in rows if path_key(r["dispatched_path"]) == wanted), None)
-        return _row_to_seed(row) if row is not None else None
-
     def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
         """Return the dispatched torrents the provenance knows and no obligation row names, in any state.
 
@@ -1751,23 +1718,6 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
-    def mark_released(self, obligation_id: int, released_at: int) -> int:
-        """Set ``released_at``: the torrent is gone, nothing seeds any more.
-
-        Args:
-            obligation_id: Rowid of the obligation.
-            released_at: Unix epoch seconds.
-
-        Returns:
-            The number of rows updated (0 when already released).
-        """
-        with _write_tx(self._conn):
-            cur = self._conn.execute(
-                "UPDATE seed_obligation SET released_at = ? WHERE id = ? AND released_at IS NULL",
-                (released_at, obligation_id),
-            )
-            return cur.rowcount
-
     def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
         """Set ``released_at`` and why: the first release stands.
 
@@ -1863,96 +1813,6 @@ class _SeedSubStore:
                 "UPDATE seed_obligation SET breached_at = ? WHERE id = ?",
                 (breached_at, obligation_id),
             )
-
-    def mark_breached_under(self, path: Path, breached_at: int) -> int:
-        """Set ``breached_at`` on every active obligation under *path*.
-
-        Counts what :meth:`mark_breached_rows_under` marks.
-
-        Args:
-            path: Absolute path whose active obligations should be breached.
-            breached_at: Unix epoch seconds to stamp on ``breached_at``.
-
-        Returns:
-            The number of obligation rows updated.
-        """
-        return len(self.mark_breached_rows_under(path, breached_at))
-
-    def mark_breached_rows_under(
-        self,
-        path: Path,
-        breached_at: int,
-        *,
-        owed: Callable[[SeedObligation], bool] | None = None,
-    ) -> list[SeedObligation]:
-        """Set ``breached_at`` on every active obligation under *path*, and return the rows marked.
-
-        Marks the breach (DESIGN §7.3) for all still-active obligations whose
-        ``dispatched_path`` is either exactly *path* OR a descendant of *path*
-        (by whole components in the one guard spelling, the same match as
-        :meth:`find_active_under`, so ``D/child`` is matched but ``D-other`` / ``Dx``
-        are not, whatever the Unicode form or case of either side). Only rows
-        where ``released_at IS NULL`` are touched, and only those not already
-        breached (``breached_at IS NULL``), so a re-run is idempotent and marks,
-        so returns, nothing.
-
-        This avoids the id-juggling the deletion-time caller would otherwise
-        need: :meth:`find_active_under` returns value objects WITHOUT the row
-        id. The candidates are chosen and marked inside one write transaction,
-        and the rows come back from the marking statement itself (``RETURNING``,
-        which repeats the ``released_at`` / ``breached_at`` conditions), so what
-        is returned is exactly what this call marked, never a row another writer
-        marked.
-
-        Args:
-            path: Absolute path whose active obligations should be breached.
-            breached_at: Unix epoch seconds to stamp on ``breached_at``.
-            owed: Whether a candidate row is breached, asked of each row under *path* inside the write
-                transaction, so the row judged is the row marked; a row it answers ``False`` for (met, or
-                its torrent's files not broken) is left unmarked (row 1013). ``None`` marks every
-                candidate. Whatever it raises rolls the transaction back: nothing is marked.
-
-        Returns:
-            The obligations this call marked, as they stand once marked.
-
-        Raises:
-            Exception: Whatever *owed* or the store raises, once the transaction is rolled back.
-        """
-        self._conn.row_factory = sqlite3.Row
-        with _write_tx(self._conn):
-            candidates = self._conn.execute(
-                """
-                SELECT id, info_hash, source_tracker, dispatched_path,
-                       min_seed_time_s, min_ratio, added_at,
-                       satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                       satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
-                FROM seed_obligation
-                WHERE dispatched_path IS NOT NULL
-                  AND released_at IS NULL
-                  AND breached_at IS NULL
-                """
-            ).fetchall()
-            under = [r for r in candidates if is_same_or_under(r["dispatched_path"], path)]
-            # A row *owed* frees is no breach (row 1013): only the rows it holds breached are marked.
-            ids = [r["id"] for r in under if owed is None or owed(_row_to_seed(r))]
-            if not ids:
-                return []
-            marks = ", ".join("?" for _ in ids)
-            rows = self._conn.execute(
-                f"""
-                UPDATE seed_obligation
-                SET breached_at = ?
-                WHERE id IN ({marks})
-                  AND released_at IS NULL
-                  AND breached_at IS NULL
-                RETURNING id, info_hash, source_tracker, dispatched_path,
-                          min_seed_time_s, min_ratio, added_at,
-                          satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                          satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
-                """,  # noqa: S608 — only "?" placeholders are formatted in; the ids are bound
-                (breached_at, *ids),
-            ).fetchall()
-        return [_row_to_seed(row) for row in rows]
 
 
 class _RatioSubStore:

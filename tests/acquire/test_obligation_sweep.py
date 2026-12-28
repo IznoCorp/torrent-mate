@@ -353,8 +353,8 @@ def test_satisfied_and_released_rows_are_never_rewritten(store: ConcreteAcquireS
     oid = _add(store)
     assert store.seed.mark_satisfied(oid, 10) == 1
     assert store.seed.mark_satisfied(oid, 20) == 0
-    assert store.seed.mark_released(oid, 30) == 1
-    assert store.seed.mark_released(oid, 40) == 0
+    assert store.seed.release(oid, 30, "goneFromClient") == 1
+    assert store.seed.release(oid, 40, "goneFromClient") == 0
     assert store.seed.mark_satisfied(oid, 50) == 0
     assert store.seed.mark_absent(oid, 60) == 0
     row = _row(store, oid)

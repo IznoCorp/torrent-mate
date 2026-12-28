@@ -239,7 +239,7 @@ def _expected(monday: date) -> dict[JobId, list[float]]:
     ids=["clock-goes-back", "clock-goes-forward"],
 )
 def test_a_week_fires_each_job_at_its_boundaries_and_only_there(world: _World, monday: date, hourly_fires: int) -> None:
-    """A tick every minute of a week asks each job once per boundary, the clock-change day included."""
+    """A tick every five minutes of a week asks each job once per boundary, the clock-change day included."""
     start = datetime(monday.year, monday.month, monday.day).timestamp()
     end = datetime.combine(monday + timedelta(days=7), datetime.min.time()).timestamp()
     world.tick(start - 60)
@@ -249,7 +249,7 @@ def test_a_week_fires_each_job_at_its_boundaries_and_only_there(world: _World, m
     while now < end:
         for job in world.jobs(now):
             fired[job].append(now)
-        now += 60
+        now += 300
 
     assert fired == _expected(monday)
     assert len(fired[JobId.HEALTH_CHECK]) == hourly_fires

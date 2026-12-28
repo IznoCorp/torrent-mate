@@ -11,8 +11,8 @@ import { pushCatalogues, shellBundles, substituteWorker } from "./worker-source.
 // the import in `src/styles/theme.css`, and NOT the `@source` rules beside it:
 // v4 scans the project root automatically, and an `@source` rule ADDS to that
 // scan rather than replacing it. Naming your sources confines nothing, and
-// believing otherwise is how 936 bytes of the maquette once leaked into the
-// production bundle. `scripts/check-tailwind-confinement.py` holds both ends.
+// believing otherwise is how 936 bytes of the maquette once leaked into another
+// bundle.
 import tailwindcss from "@tailwindcss/vite";
 
 const ROOT = resolve(import.meta.dirname);

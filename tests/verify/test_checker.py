@@ -270,17 +270,6 @@ class TestCheckTvshow:
         renamed = next(r for r in results if r.name == "episode_renamed")
         assert renamed.passed, renamed.message
 
-    def test_the_checker_helpers_read_the_shared_pattern(self, checker: MediaChecker, tmp_path: Path) -> None:
-        """``MediaChecker``'s own helpers read the one pattern: a year-season episode and its NFO are read."""
-        season = tmp_path / "Invented Show (1929)" / "Saison 1946"
-        season.mkdir(parents=True)
-        (season / "S1946E14 - Invented Title.mkv").write_bytes(b"\x00")
-        nfo = season / "S1946E14 - Invented Title.nfo"
-        nfo.write_text("<episodedetails/>")
-
-        assert MediaChecker._find_unrenamed_episodes([season]) == []
-        assert checker._episode_nfo_paths(season.parent) == [nfo]
-
     @pytest.mark.parametrize("name", ["S01E1000 - Invented Title.mkv", "S01E10-99 - Invented Title.mkv"])
     def test_a_name_dispatch_misreads_stays_refused(self, checker: MediaChecker, tmp_path: Path, name: str) -> None:
         """A four-digit episode, or a bare range past dispatch's bound, still blocks the show."""

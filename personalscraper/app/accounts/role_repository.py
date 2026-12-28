@@ -168,20 +168,3 @@ class RoleRepository:
         """
         row = self._conn.execute("SELECT role_id FROM role_start WHERE start = ?", (start,)).fetchone()
         return self.role(row[0]) if row else None
-
-    @serialised
-    def set_role_start(self, start: StartKind, role_id: RoleId) -> None:
-        """Name the role a start kind begins on, replacing the previous one.
-
-        Args:
-            start: The start kind.
-            role_id: The role.
-
-        Raises:
-            sqlite3.IntegrityError: On an unknown role.
-        """
-        self._conn.execute(
-            "INSERT INTO role_start (start, role_id) VALUES (?, ?)"
-            " ON CONFLICT (start) DO UPDATE SET role_id = excluded.role_id",
-            (start, role_id),
-        )

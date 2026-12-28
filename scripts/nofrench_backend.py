@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""The three arms that COUNT the backend's user texts (arms 14, 15 and 16).
+"""The three arms that COUNT the backend's user texts (arms 11, 12 and 13).
 
 The operator's rule (2026-10-04): the code and its comments are English, and the
 texts a user reads — messages, notifications, CLI — are carried by a fr/en
 translation layer (`personalscraper.i18n`). `personalscraper/` held about six
 hundred such texts written straight into the code the day this arm was added, so
-neither can be REFUSED in one day. Both are COUNTING RATCHETS in the manner of
-`check_test_prose`: the figure is published every run, may go down, and is
+neither can be REFUSED in one day. Both are COUNTING RATCHETS:
+the figure is published every run, may go down, and is
 refused going up. Baselines live in `scripts/french-exemption-baseline.json`.
 
 * **Backend French** (`backend_french_literals`) — a string literal under
