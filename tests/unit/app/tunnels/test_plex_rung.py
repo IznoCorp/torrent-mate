@@ -414,6 +414,13 @@ def test_a_right_guid_under_another_title_blocks(world: _World) -> None:
     )
 
 
+def test_a_right_guid_under_our_title_and_its_year_passes(world: _World) -> None:
+    """Plex adds the year to a title several media bear: the id settles it, no one is asked."""
+    world.plex.scan(world.folder, _HELD, title="Inception (2010)")
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
 def test_a_show_is_compared_on_its_tvdb_id(world: _World) -> None:
     """A show's identity is its ``tvshow.nfo``'s TVDB id; its Plex item is found by its folder."""
     (world.folder / "Inception.nfo").unlink()

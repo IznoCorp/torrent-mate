@@ -3431,6 +3431,7 @@
       "byEngine": "the engine, alone",
       "when": "When",
       "state": "Decision",
+      "notApplied": "This choice is not applied: the folder keeps the identity it had.",
       "correct": "Correct"
     },
     "card": {
@@ -5850,6 +5851,7 @@
         "root_videos_kept_one": "{{name}}: {{count}} video at the root, none removed without a proven merge",
         "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
         "merge_identity_unverified": "{{name}}: not merged into the folder already holding its name, their identity could not be verified",
+        "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
         "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
         "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
         "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",

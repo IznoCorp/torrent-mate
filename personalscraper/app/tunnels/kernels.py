@@ -747,6 +747,7 @@ class EngineKernels:
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
                 params={"folder": result.folder_taken},
+                step_reason=StepReason(StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": result.folder_taken}),
             )
         if result.action == "error":
             self._follow(folder, result.media_path)

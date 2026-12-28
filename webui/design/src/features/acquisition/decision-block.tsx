@@ -29,8 +29,15 @@ declare module "../../ui/panel/contract" {
   }
 }
 
-/** A medium, as the block finds its decision: its title, and its provider ids when known. */
-export type DecisionSubject = { title: string; ids?: Record<string, string | number | null | undefined> };
+/**
+ * A medium, as the block finds its decision: its title, and its provider ids when known, with the kind they are of
+ * (null while nothing says it).
+ */
+export type DecisionSubject = {
+  title: string;
+  ids?: Record<string, string | number | null | undefined>;
+  kind?: string | null;
+};
 
 /**
  * The provider ids a medium is known by.
@@ -45,9 +52,13 @@ const namesOf = (subject: DecisionSubject) =>
  * The medium's latest settled decision, or none — nothing while one is pending.
  *
  * THE ONE DERIVATION both sheets read. A decision is the medium's when its
- * choice names one of the medium's provider ids, or, lacking ids, when its
- * folder or its title is the medium's. The settled list is newest first, so the first
- * match is the latest.
+ * choice names one of the medium's provider ids under its kind (TMDB numbers films
+ * and shows apart), or, lacking ids, when its folder or its title is the medium's.
+ * The settled list is newest first, so the first match is the latest.
+ *
+ * A CHOICE NOT APPLIED IS NOT WHAT ITS FOLDER IS (`heldAs`): the decision stays on the
+ * medium the folder is held as, whose sheet corrects it again, and is never the chosen
+ * medium's, whose sheet would open another medium's folder.
  *
  * @param decisions The decisions read, both lists.
  * @param subject The medium.
@@ -57,11 +68,14 @@ export function settledDecisionOf(decisions: Decisions | undefined, subject: Dec
   if (decisions === undefined) return null;
   if (decisions.pending.some((pending) => pending.title === subject.title)) return null;
   const known = namesOf(subject);
-  const byId = (decision: SettledDecision) =>
-    decision.choice !== undefined &&
-    known.some(([provider, id]) => provider === decision.choice!.provider && String(id) === String(decision.choice!.id));
+  const byId = (decision: SettledDecision) => {
+    const named = decision.heldAs === undefined ? decision.choice : decision.heldAs;
+    return named != null && decision.kind === subject.kind &&
+      known.some(([provider, id]) => provider === named.provider && String(id) === String(named.id));
+  };
   const byTitle = (decision: SettledDecision) =>
-    decision.folder === subject.title || decision.title === subject.title || decision.choice?.title === subject.title;
+    decision.folder === subject.title || decision.title === subject.title ||
+    (decision.heldAs === undefined && decision.choice?.title === subject.title);
   return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
 }
 
@@ -83,7 +97,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
       ? ["choice", t("surfaces.decision.chosen"),
-         choiceWords(decision.choice, namesOf(subject).length > 0 ? subject.title : undefined)]
+         choiceWords(decision.choice, namesOf(subject).length > 0 && decision.heldAs === undefined ? subject.title : undefined)]
       : ["state", t("surfaces.decision.state"), state?.[1] ?? decision.state],
     ["count", t("surfaces.decision.among"), t("surfaces.decision.candidates", { count: decision.candidates.length })],
     ["author", t("surfaces.decision.by"),
@@ -104,6 +118,9 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
             <span>{value}</span>
           </div>
         ))}
+        {decision.heldAs === undefined ? null : (
+          <p className={ruleNote()} data-decision-part="not-applied">{t("surfaces.decision.notApplied")}</p>
+        )}
         {decision.state === "resolved" ? null : (
           <p className={ruleNote()} data-decision-part="sentence">
             {decisionStateDetail(decision.state)}

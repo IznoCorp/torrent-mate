@@ -19,7 +19,11 @@ import pytest
 
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import TunnelAction, TunnelJob
-from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.blocks import RungRefused
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.steps import _step_error_details
+from personalscraper.core.run_history_port import RunErrorCode
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.app_e2e.conftest import AppServer
 
@@ -181,3 +185,67 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     assert resolved.value.status == 200
     page.get_by_text("identified").first.wait_for()
     _magnolia_is_asked(filed, "search_override")
+
+
+def _refuse_its_scrape(filed: _Filed) -> None:
+    """Stop the correction as its scrape does where another library folder bears the name it gives.
+
+    Args:
+        filed: The film.
+    """
+    refusal = RungRefused(
+        "scrape failed: another library folder is named 'Magnolia (1999)'",
+        code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
+        params={"folder": "Magnolia (1999)"},
+        step_reason=StepReason(StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": "Magnolia (1999)"}),
+    )
+    tunnel, _asked = filed.correction()
+    store = AppStore(filed.config.app_db_path)
+    try:
+        for request in store.runs.open_for_tunnel(tunnel.id):
+            request.abandon(1400.0)
+            store.runs.save(request)
+        tunnel.advance(Rung.SCRAPE, tunnel.updated_at + 1)
+        tunnel.block(BlockReason.STEP_ERROR, _step_error_details(refusal), tunnel.updated_at + 1)
+        store.tunnels.save(tunnel)
+    finally:
+        store.close()
+
+
+def test_a_correction_refused_for_a_name_taken_says_so_and_stays_on_the_film_it_left(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """The card names the folder in the way; the film's own sheet corrects again, the other film's opens nothing."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+        page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+    _refuse_its_scrape(filed)
+
+    page.goto(app_server.origin + "/acquisition?tab=todo")
+    page.get_by_text("Another library folder is already named “Magnolia (1999)”").first.wait_for()
+
+    page.goto(app_server.origin + "/media/tmdb/949?kind=movie")
+    page.locator(f'[data-decision-correct="{filed.decision_id}"]').wait_for()
+    with page.expect_response(lambda response: response.url.endswith("/decisions/")):
+        page.goto(app_server.origin + f"/media/tmdb/{_MAGNOLIA}?kind=movie")
+    page.get_by_role("heading", name="Magnolia").first.wait_for()
+    assert page.locator("[data-decision-correct]").count() == 0
+
+
+def test_choose_stands_at_the_right_edge_of_a_candidate_with_no_synopsis(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """On a wide window too: the card's content was as wide as its words, « Choisir » in the middle of the card."""
+    page = signed_in_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    _correct_from_the_sheet(app_server, page, filed)
+    page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
+
+    gaps = page.locator('[data-part="card/pick"]').evaluate_all(
+        "picks => picks.map(pick => pick.closest('.card').getBoundingClientRect().right"
+        " - pick.getBoundingClientRect().right)"
+    )
+
+    assert len(gaps) == 2
+    assert all(gap < 24 for gap in gaps), gaps

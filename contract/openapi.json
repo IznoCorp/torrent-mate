@@ -13605,6 +13605,22 @@
           "title"
         ]
       },
+      "HeldIdentity": {
+        "type": "object",
+        "description": "a medium by its provider's number",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "provider"
+        ]
+      },
       "SettledDecision": {
         "type": "object",
         "properties": {
@@ -13666,6 +13682,17 @@
           },
           "settledBy": {
             "$ref": "#/components/schemas/DecisionAuthor"
+          },
+          "heldAs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HeldIdentity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "served only on a filed medium's correction its scrape has not applied (refused, or not run yet): the medium the folder is still held as, which `choice` is not. Null where nothing says which. Absent, `choice` is what the folder is"
           }
         },
         "required": [
@@ -19445,6 +19472,7 @@
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
           "step.scrape.join_name_taken",
+          "step.scrape.library_folder_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.episode_nfo_failed",

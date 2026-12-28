@@ -82,7 +82,9 @@ its scrape, and once more inside the dispatch, its locks held and nothing copied
 made since the scrape sends it back there, and a folder sent to arbitration by hand (trigger `manual`) stops it on
 `identity_pending`, which no clean match of the engine's settles. A tunnel paused past its scrape goes back to it too
 (`steps._start_rung`). From the dispatch's entry to the filing, « Corriger » and the choice are refused
-`decision.filing`: the medium is corrected from its sheet once filed. « Corriger » on a filed medium moves its decision to the library folder and names no
+`decision.filing`: the medium is corrected from its sheet once filed. A journey the pause stopped between two rungs is
+corrected as one at rest: it keeps the state of a run, and its request waiting says no worker is on it
+(`service.climbs`). « Corriger » on a filed medium moves its decision to the library folder and names no
 staged medium: the interface joins it to its card by the journey and answers it by the decision's own id. The settled
 decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
 
