@@ -100,6 +100,12 @@ export type MockState = {
   deletedTitles: string[];
   /** The identifiers several folders hold (§ 8): none in the seed. */
   sameIdMedia: Schemas["SameIdMedium"][];
+  /** The episodes the catalogue does not know (B-475): none in the seed, a dial gives them. */
+  offCatalogue: {
+    shows: Schemas["OffCatalogueShow"][];
+    /** The episodes said right, each by its show's id and its numbers. */
+    accepted: string[];
+  };
   /**
    * THE MEDIA A DELETION KEEPS, by `provider:providerId`, and why (operator
    * ruling R2, 2026-10-05). A kept medium is not a refusal: the request goes
@@ -296,6 +302,7 @@ const seeded = (): MockState => ({
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
   sameIdMedia: [],
+  offCatalogue: { shows: [], accepted: [] },
   deletionKept: {},
   notificationsOff: {},
   rejectedSuggestions: {},
@@ -375,6 +382,8 @@ export type MockDials = {
   setMaintenanceLeavesNoRun: (leaves: boolean) => void;
   setRunPlexEndedAfter: (ended: "verified" | "failed" | "blocked" | null, subject: string) => void;
   setRunJourney: (cardHeld: boolean) => void;
+  /** Gives the queue of the episodes the catalogue does not know its shows. */
+  setOffCatalogue: (shows: Schemas["OffCatalogueShow"][]) => void;
   setDeletionKept: (
     ref: { provider: string; providerId: string },
     reason: NonNullable<Schemas["LibraryDeletion"]["reason"]>,
@@ -404,6 +413,9 @@ export const mockDials: MockDials = {
   },
   setMaintenanceLeavesNoRun: (leaves: boolean) => {
     mockState().maintenanceLeavesNoRun = leaves;
+  },
+  setOffCatalogue: (shows) => {
+    mockState().offCatalogue = { shows, accepted: [] };
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };

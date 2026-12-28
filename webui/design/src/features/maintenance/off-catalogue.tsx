@@ -1,0 +1,241 @@
+// « Épisodes hors catalogue » — the queue of the files whose number the provider's catalogue lacks, by show.
+//
+// THE FACT, WITHOUT A JUDGMENT (B-475): the file, where it is, the number it bears, and what the catalogue holds near
+// it. Under each, the one answer: it is right. A whole season or show is answered at once, since one
+// show counted otherwise by its provider may hold hundreds.
+import { useState, type ReactElement } from "react";
+import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
+import { useFlights } from "../../lib/acts-in-flight";
+import { sizeOf } from "../../lib/byte-size";
+import { dayOf } from "../../lib/clock";
+import { identityAttributes } from "../../lib/held-identity";
+import { Disclosure } from "../../ui/disclosure";
+import { TopicRow } from "../../ui/topic-row";
+import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import {
+  actionButton, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading,
+} from "../../ui/variants";
+import {
+  accept, ANSWERING, episodesNamed, say, seasonNamed, takeBack, useOffCatalogue, type OffCatalogueFile,
+  type OffCatalogueShow,
+} from "./off-catalogue-acts";
+
+/** The rubric that is no group of commands: the episodes the provider's catalogue does not know. */
+export const OFF_CATALOGUE = "off-catalogue";
+
+/** How many files are drawn before the rest is asked for. */
+const DRAWN = 20;
+
+/** The look of an answer under a row. */
+const ANSWER = actionButton({ kind: "panelAction", tone: "plain" });
+
+/**
+ * The way to a show's sheet, which every medium named here has (NE-DOIT-PAS-9): the shell's own door answers the tap.
+ *
+ * @param props.title The show.
+ * @param props.of Its address.
+ * @returns The control.
+ */
+function SheetLink({ title, of }: { title: string; of: OffCatalogueShow["ref"] }): ReactElement {
+  return (
+    <button type="button" className={ANSWER} data-mediasheet={title} {...identityAttributes({ [of.provider]: of.providerId }, "show")}>
+      {say("sheet")}
+    </button>
+  );
+}
+
+/**
+ * What the catalogue holds near a file's number.
+ *
+ * @param file The file.
+ * @returns « Le catalogue a : S01E09 Titre, … ».
+ */
+export function nearbyWords(file: OffCatalogueFile): string {
+  const episodes = file.nearby.map((one) => {
+    const number = `S${String(one.season).padStart(2, "0")}E${String(one.episode).padStart(2, "0")}`;
+    return one.title === null ? number : `${number} ${one.title}`;
+  });
+  return say("nearby", { episodes: episodes.join(", ") });
+}
+
+/**
+ * One file: what it is, what the catalogue holds near it, and the answer.
+ *
+ * @param props.show Its show.
+ * @param props.file The file.
+ * @returns The row.
+ */
+function FileRow({ show, file }: { show: OffCatalogueShow; file: OffCatalogueFile }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  return (
+    <li className={factRow()} data-part="off-catalogue/file">
+      <div className={factRowBody()}>
+        <span className={factName({ wraps: true })}>{file.name}</span>
+        <span className={factValue()}>{sizeOf(file.sizeBytes)}</span>
+        <span className={factDetail()}>{`${episodesNamed(file)} · ${file.disk} · ${file.folder}`}</span>
+        <span className={factDetail()}>{nearbyWords(file)}</span>
+        <div className={factDetail()}>
+          <div className={factActions()}>
+            <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, [file], episodesNamed(file))}>
+              {say("right")}
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * One season of a show: its files, and the one answer for all of them.
+ *
+ * @param props.show The show.
+ * @param props.season The season.
+ * @param props.files Its files.
+ * @returns The section.
+ */
+function SeasonFiles({ show, season, files }: { show: OffCatalogueShow; season: number; files: OffCatalogueFile[] }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  const [drawn, setDrawn] = useState(DRAWN);
+  const where = `${show.title} · ${seasonNamed(season)}`;
+  return (
+    <section className="flex flex-col gap-3 mt-5" data-part="off-catalogue/season">
+      <h3 className={sectionHeading()}>{seasonNamed(season)}</h3>
+      {files.length > 1 ? (
+        <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, files, where)}>
+          {say("rightSeason", { count: files.length })}
+        </button>
+      ) : null}
+      <ol className={factList()}>
+        {files.slice(0, drawn).map((file) => <FileRow key={file.id} show={show} file={file} />)}
+      </ol>
+      {files.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("more", { count: files.length - drawn })}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * One show, folded: how many files wait, what the catalogue holds, then its seasons.
+ *
+ * @param props.show The show.
+ * @param props.open Whether it is drawn open: the only show of the queue is.
+ * @returns The fold.
+ */
+function ShowFiles({ show, open }: { show: OffCatalogueShow; open: boolean }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  const seasons = [...new Set(show.files.map((file) => file.season))];
+  const holds = show.seasons.map((one) => say("seasonHolds", { season: seasonNamed(one.season), count: one.episodes }));
+  return (
+    <Disclosure data-part="off-catalogue/show" open={open} summary={say("showLine", { title: show.title, count: show.files.length })}>
+      <p className={factDetail()}>{say("catalogueHolds", { provider: show.ref.provider.toUpperCase(), seasons: holds.join(", ") })}</p>
+      {show.catalogueReadAt === null
+        ? null : <p className={factDetail()}>{say("catalogueReadAt", { date: dayOf(show.catalogueReadAt) })}</p>}
+      <SheetLink title={show.title} of={show.ref} />
+      {seasons.length > 1 ? (
+        <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, show.files, show.title)}>
+          {say("rightShow", { count: show.files.length })}
+        </button>
+      ) : null}
+      {seasons.map((season) => (
+        <SeasonFiles key={season} show={show} season={season} files={show.files.filter((file) => file.season === season)} />
+      ))}
+    </Disclosure>
+  );
+}
+
+/**
+ * One show with files somebody said are right, folded: each can be asked about again.
+ *
+ * @param props.show The show, with those files.
+ * @returns The fold.
+ */
+function AcceptedShow({ show }: { show: OffCatalogueShow }): ReactElement {
+  const client = useQueryClient();
+  const held = useFlights().has(ANSWERING);
+  const [drawn, setDrawn] = useState(DRAWN);
+  const { files } = show;
+  return (
+    <Disclosure data-part="off-catalogue/accepted" summary={say("showLine", { title: show.title, count: files.length })}>
+      <SheetLink title={show.title} of={show.ref} />
+      {files.length > 1 ? (
+        <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, files)}>
+          {say("takeBackShow", { count: files.length })}
+        </button>
+      ) : null}
+      <ol className={factList()}>
+        {files.slice(0, drawn).map((file) => (
+          <li key={file.id} className={factRow()}>
+            <div className={factRowBody()}>
+              <span className={factName({ wraps: true })}>{file.name}</span>
+              <span className={factDetail()}>{episodesNamed(file)}</span>
+              <div className={factDetail()}>
+                <div className={factActions()}>
+                  <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, [file])}>
+                    {say("takeBack")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {files.length > drawn ? (
+        <button type="button" className={ANSWER} onClick={() => setDrawn(drawn + DRAWN)}>
+          {say("more", { count: files.length - drawn })}
+        </button>
+      ) : null}
+    </Disclosure>
+  );
+}
+
+/**
+ * The rubric's row among Maintenance's, with how many files wait.
+ *
+ * @returns The row.
+ */
+export function OffCatalogueRow(): ReactElement {
+  const { t } = useTranslation();
+  const waiting = useOffCatalogue().data?.shows.reduce((sum, show) => sum + show.files.length, 0);
+  const count = waiting === undefined ? "" : say("count", { count: waiting });
+  return (
+    <TopicRow title={say("title")} subtitle={say("explanation")} value={`${count}${t("screens.maintenance.arrow")}`}
+      target={{ "data-maintopic": OFF_CATALOGUE }} />
+  );
+}
+
+/**
+ * The whole queue, under its rubric.
+ *
+ * @returns The shows, then what was said right.
+ */
+export function OffCatalogue(): ReactElement {
+  const queue = useOffCatalogue();
+  if (queue.data === undefined) {
+    return queue.isError
+      ? <SurfaceError subject={say("errorSubject")} failure={queue.error ?? undefined} />
+      : <Skeletons count={3} shape="card" />;
+  }
+  const { shows, accepted, uncompared } = queue.data;
+  return (
+    <>
+      {shows.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
+      {uncompared === 0 ? null : <p className={factDetail()} data-part="off-catalogue/uncompared">{say("uncompared", { count: uncompared })}</p>}
+      {shows.map((show) => <ShowFiles key={`${show.ref.provider}:${show.ref.providerId}`} show={show} open={shows.length === 1} />)}
+      {accepted.length === 0 ? null : (
+        <>
+          <h2 className={sectionHeading()} data-part="heading">{say("acceptedTitle")}</h2>
+          <p className={factDetail()}>{say("acceptedHint")}</p>
+          {accepted.map((show) => <AcceptedShow key={`${show.ref.provider}:${show.ref.providerId}`} show={show} />)}
+        </>
+      )}
+    </>
+  );
+}

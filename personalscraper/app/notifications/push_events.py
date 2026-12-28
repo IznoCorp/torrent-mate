@@ -26,6 +26,9 @@
   component answers again. A component and the breaker of its name are
   one outage: whichever is pushed first silences the other.
 
+An acquisition entering « À traiter » has no event either: :class:`~.to_handle.ToHandleWatch` hands what waits for a
+person to :meth:`PushRelay.push_to_handle`, as ``acquisition.to_handle``, or ``.several`` for more than one.
+
 The health check has no event: it hands what it found to :meth:`PushRelay.push_health_finding`, as
 ``system.service_down`` or one of its variants, pushed once until what is found changes or a healthy pass.
 
@@ -49,6 +52,7 @@ import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Final, Protocol
+from urllib.parse import quote
 from weakref import WeakKeyDictionary, ref
 
 from personalscraper.acquire.events import (
@@ -79,6 +83,7 @@ from personalscraper.pipeline_events import StepErrored
 if TYPE_CHECKING:
     from personalscraper.app.accounts.model import Account
     from personalscraper.app.notifications.push_memory import PushMemory
+    from personalscraper.app.notifications.to_handle import WaitingItem
     from personalscraper.app.store.store import AppStore
     from personalscraper.core.event_bus import EventBus, SubscriptionToken
     from personalscraper.core.identity import MediaRef
@@ -114,6 +119,8 @@ _SERVICE_DOWN: Final = "system.service_down"
 _KEY_REFUSED: Final = "system.service_down.key_refused"
 _SUPERVISOR_DOWN: Final = "system.supervisor_down"
 _ARRIVED: Final = "acquisition.arrived"
+_TO_HANDLE: Final = "acquisition.to_handle"
+_TO_HANDLE_SEVERAL: Final = "acquisition.to_handle.several"
 
 #: The types whose pushes are kept as in-app notices, by prefix: what the machine says of itself.
 _KEPT_PREFIX: Final = "system."
@@ -141,6 +148,9 @@ _TRACKERS_LINK: Final = "/trackers?list=trackers"
 
 #: Where a system push lands.
 _SYSTEM_LINK: Final = "/system"
+
+#: Where what waits for a person lands: « À traiter ».
+_TO_HANDLE_LINK: Final = "/acquisition?tab=todo"
 
 #: The kind a medium's sheet is addressed with (``?kind=``), by the family label its filing's event carries
 #: (``DispatchSpec.bus_source``).
@@ -635,6 +645,30 @@ class PushRelay:
                 memory.remember(key, True, UNTIL_REARMED_S)
 
         self._relay(_RUN_FAILED, _JOB_FAILED, lambda: {"job": job}, _SYSTEM_LINK, object_key=job, settled=settled)
+
+    def push_to_handle(self, account_id: str, items: Sequence[WaitingItem], settled: Callable[[bool], None]) -> None:
+        """Push one account what waits for it in « À traiter »: the item by its name, or how many there are.
+
+        One item's tap opens its journey over the list; several open the list.
+
+        Args:
+            account_id: The account; told nothing when it lost the right or switched the type off.
+            items: What waits, at least one.
+            settled: Told whether a device took the push.
+        """
+        several = len(items) > 1
+        first = items[0]
+        params: dict[str, str | float] = {"count": len(items)} if several else {"title": first.title}
+        panel = "" if several or first.journey_id is None else f"&panel=journey:{quote(first.journey_id, safe='')}"
+        self._relay(
+            _TO_HANDLE,
+            _TO_HANDLE_SEVERAL if several else _TO_HANDLE,
+            lambda: params,
+            f"{_TO_HANDLE_LINK}{panel}",
+            object_key=None if several else first.key,
+            settled=settled,
+            only=lambda: (account_id,),
+        )
 
     def on_disk_full(self, event: DiskFullWarning) -> None:
         """Push ``system.disk_full``, or its variant when the warning names a followed download.

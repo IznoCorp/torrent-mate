@@ -65,6 +65,18 @@ class CatalogueView:
         with self._lock:
             return self._catalogue.episodes(*key)
 
+    def read_at(self, key: tuple[str, str]) -> float | None:
+        """When a show's catalogue was last read at its provider.
+
+        Args:
+            key: ``(provider, id)`` as :func:`catalogue_key` names it.
+
+        Returns:
+            Epoch seconds, or ``None`` when it was never fetched.
+        """
+        with self._lock:
+            return self._catalogue.fetched_at(*key)
+
     def owned_pairs(self, row: IndexItem) -> set[tuple[int, int]]:
         """The ``(season, episode)`` pairs the library holds under a show's ids.
 

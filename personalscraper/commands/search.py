@@ -101,7 +101,7 @@ def search(
     # builds GrabCore when a client is present), so the command builds the
     # orchestrator + service inline — see _build_search_service.
     with (
-        cli_run_row(config, "search") as run_rec,
+        cli_run_row(config, "search", dry_run=dry_run) as run_rec,
         per_step_boundary(config, settings, build_torrent_client=False) as app_context,
     ):
         redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")

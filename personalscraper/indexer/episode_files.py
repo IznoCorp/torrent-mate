@@ -1,0 +1,110 @@
+"""The episode files of the index, with the numbers it holds for each."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Final
+
+from personalscraper.core.identity import ItemId
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.indexer.release_linker import parse_episode_span
+
+__all__ = ["EpisodeFile", "episode_files"]
+
+_FILES_SQL: Final = """
+SELECT f.id, s.item_id, f.filename, f.size_bytes, p.rel_path, d.label, s.number, e.number, last.number
+FROM media_file f
+JOIN media_release r ON r.id = f.release_id
+JOIN episode e ON e.id = r.episode_id
+JOIN season s ON s.id = e.season_id
+LEFT JOIN episode last ON last.id = r.episode_end_id
+JOIN path p ON p.id = f.path_id
+JOIN disk d ON d.id = p.disk_id
+WHERE f.deleted_at IS NULL
+ORDER BY s.item_id, s.number, e.number, f.filename, f.id
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class EpisodeFile:
+    """One live video of an episode, or of consecutive ones.
+
+    Attributes:
+        file_id: ``media_file.id``.
+        item_id: The show's row.
+        name: The file's name, as the index spells it.
+        size_bytes: Its indexed size.
+        directory: Its directory below the disk's root, as the index spells it.
+        disk: ``disk.label``.
+        season: Its season.
+        first: Its first episode.
+        last: Its last one: *first* itself for a single episode.
+    """
+
+    file_id: int
+    item_id: ItemId
+    name: str
+    size_bytes: int
+    directory: str
+    disk: str
+    season: int
+    first: int
+    last: int
+
+    @property
+    def numbers(self) -> range:
+        """The episodes it holds.
+
+        Returns:
+            Its numbers in its season.
+        """
+        return range(self.first, self.last + 1)
+
+
+def _span_end(name: str, first: int, recorded: int | None) -> int:
+    """The last episode of a file: what the index recorded, else what its name says.
+
+    Args:
+        name: The file's name.
+        first: Its first episode.
+        recorded: The index's last episode, ``None`` for a single one or a span never recorded.
+
+    Returns:
+        The last episode, never below the first.
+    """
+    if recorded is not None:
+        return max(first, recorded)
+    span = parse_episode_span(name)
+    return span[1] if span is not None and span[0] == first else first
+
+
+def episode_files(conn: sqlite3.Connection) -> list[EpisodeFile]:
+    """Read the live episode videos of every show.
+
+    Args:
+        conn: An open connection to ``library.db``.
+
+    Returns:
+        The files, by show, season, episode then name. A subtitle, an image or a NFO is none.
+    """
+    found = []
+    for row in conn.execute(_FILES_SQL):
+        file_id, item, name, size, directory, disk, season, first, last = row
+        if PurePosixPath(name).suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS:
+            continue
+        found.append(
+            EpisodeFile(
+                file_id=file_id,
+                item_id=ItemId(item),
+                name=name,
+                size_bytes=size,
+                directory=directory,
+                disk=disk,
+                season=season,
+                first=first,
+                last=_span_end(name, first, last),
+            )
+        )
+    return found

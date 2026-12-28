@@ -163,11 +163,10 @@ function pendingSeasons(target: MediumTarget): { queryKey: readonly unknown[]; q
   const held = identityOf(target);
   const address = providerAddress(follow?.ids ?? held?.ids, follow?.kind ?? held?.kind);
   if (address === null) return null;
-  // NEVER ASKED OF A FILM: its seasons address answers 404 `media.not_found`, so only a show is read.
-  if (address.kind !== "movie") {
-    const query = seasonsQuery(address.provider, address.id, address.kind);
-    if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
-  }
+  // NEVER ASKED OF A FILM: its seasons and its completeness answer 404 `media.not_found`, at every redraw.
+  if (address.kind === "movie") return null;
+  const query = seasonsQuery(address.provider, address.id, address.kind);
+  if (sharedQueryClient.getQueryData(query.queryKey) === undefined) return query;
   // AND A FOLLOW'S COMPLETENESS, which a followed series' season figures read
   // (NE-DOIT-PAS-1): the panel waits for it as it waits for the seasons.
   // UNDER THE FOLLOW'S OWN TITLE, where the facts and the season block read it.
