@@ -15,7 +15,7 @@ import io
 import re
 import token as token_kinds
 import tokenize
-from functools import lru_cache, cache
+from functools import cache
 
 
 def python_string_literals(source: str) -> list[tuple[int, str]]:

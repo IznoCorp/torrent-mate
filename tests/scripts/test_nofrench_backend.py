@@ -27,7 +27,7 @@ def load_guard():
 
 guard = load_guard()
 
-# Escapes, so this file adds no French to the `tests/` ratchet (arm 10); the
+# Escapes, so this file holds no French; the
 # fixture module written under `tmp_path` holds the real accented text.
 FRENCH = "T\u00e9l\u00e9chargement termin\u00e9"
 

@@ -20,7 +20,7 @@ import fnmatch
 import re
 import subprocess
 import unicodedata
-from functools import lru_cache, cache
+from functools import cache
 from pathlib import Path
 from _repo_paths import MAQUETTE
 
@@ -594,7 +594,6 @@ def relative(path: Path) -> str:
     return text[len(_ROOT_PREFIX) :] if text.startswith(_ROOT_PREFIX) else str(path.relative_to(ROOT))
 
 
-@cache
 def read(path: Path) -> str:
     """Returns a source file's text, BOM included or not.
 
