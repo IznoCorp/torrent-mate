@@ -1,15 +1,17 @@
 // The episodes the provider's catalogue does not know: the read, « it is right », and the way back.
 //
 // NOTHING IS JUDGED (B-475): a file whose number the catalogue lacks is right, or misnumbered, and only a person can
-// tell. « C'est juste » takes it out of the queue for good and touches no file.
+// tell. « C'est juste » takes it out of the queue for good and touches no file. « C'est un autre épisode » renames the
+// file and its companions within its show, after every new name was shown.
 //
-// WHAT WAS SHOWN IS WHAT IS ANSWERED: every file is sent as the list gave it, and one that changed since is refused by
-// the server.
+// WHAT WAS SHOWN IS WHAT IS DONE: every file is sent as the list gave it, a correction gives back the state its
+// preview read (`seen`), and a file that changed since is refused by the server.
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { takeAct } from "../../lib/act-taken";
 import { flightOf, fly, watchFlights } from "../../lib/acts-in-flight";
 import type { Schemas } from "../../lib/contract-schemas";
+import { sayQueued } from "../../lib/queued-acts";
 import { HELD, read, send } from "../../lib/query-client";
 import type { Rights } from "../../lib/rights";
 import { dialog, toast } from "../../lib/shell-doors";
@@ -17,9 +19,14 @@ import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 
 export type OffCatalogueShow = Schemas["OffCatalogueShow"];
 export type OffCatalogueFile = Schemas["OffCatalogueFile"];
+export type EpisodeCorrection = Schemas["EpisodeCorrection"];
+export type CorrectionPreview = Schemas["EpisodeCorrectionPreview"];
 
 /** The queue as the server answers it. */
-type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number };
+type Queue = { shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; corrections: EpisodeCorrection[] };
+
+/** What a person says a file is, within its show. */
+export type Target = { season: number; episode: number; lastEpisode: number };
 
 const ADDRESS = "/api/v1/library/off-catalogue";
 
@@ -37,6 +44,30 @@ export function useOffCatalogue() {
 /** Whether the account may read and answer the queue. */
 export function mayAnswer(rights: Rights): boolean {
   return rights.holds("library.rescrape");
+}
+
+/** Where the preview of a file's correction is read. */
+const previewOf = (file: number): string => `${ADDRESS}/${file}/correction`;
+
+/**
+ * What a correction would rename, read again each time what is said changes.
+ *
+ * @param file The file.
+ * @param target What it is said to be; null while the form is not whole.
+ */
+export function useCorrectionPreview(file: number, target: Target | null) {
+  const asked = new URLSearchParams(target === null ? {} : {
+    season: String(target.season), episode: String(target.episode), lastEpisode: String(target.lastEpisode),
+  });
+  const address = previewOf(file);
+  return useQuery({
+    queryKey: [address, asked.toString()],
+    queryFn: async () => read<CorrectionPreview>(address, asked),
+    enabled: target !== null,
+    // THE DISK AND THE CLIENT ARE READ BY IT: an answer of a minute ago is no answer.
+    gcTime: 0,
+    retry: false,
+  });
 }
 
 /** Every act of this subject under one name: while one is out, no other leaves. */
@@ -79,8 +110,8 @@ export function episodesNamed(file: Pick<OffCatalogueFile, "season" | "episode" 
 /**
  * Says why an answer was not taken, or that its outcome is not known.
  *
- * NO ANSWER IS NOT « NOT DONE »: the answer may be kept already when the network gives up. Only a refusal says that
- * nothing changed.
+ * NO ANSWER IS NOT « NOT DONE »: the files may be renamed already when the network gives up, and a breakdown may come
+ * after the first of them. Only a refusal says that nothing changed.
  *
  * @param failure What `send()` threw.
  */
@@ -91,7 +122,10 @@ function sayFailed(failure: unknown): void {
 
 /** Reads again what an answer moves. */
 async function readAgain(client: QueryClient): Promise<void> {
-  await client.invalidateQueries({ queryKey: [ADDRESS] });
+  const moved = [
+    ADDRESS, "/api/v1/library/incomplete", "/api/v1/acquisition/followed", "/api/v1/media", "/api/v1/maintenance/destructive-log",
+  ];
+  await client.invalidateQueries({ predicate: ({ queryKey }) => moved.includes(String(queryKey[0])) });
 }
 
 /**
@@ -198,6 +232,111 @@ export function accept(client: QueryClient, show: OffCatalogueShow, answered: re
     ],
     actions: [
       { text: say("confirm.act"), tone: "primary", run: go },
+      { text: say("confirm.cancel"), tone: "ghost", dismiss: true },
+    ],
+  });
+}
+
+/** What the server answers of a correction or of its undo. */
+type Corrected = Schemas["EpisodeCorrected"];
+
+/** What the server answers of a closing. */
+type Closed = { status: "done" | "queued"; act: string | null; correction: number };
+
+/**
+ * Renames a file as the episode it is, exactly as its preview said.
+ *
+ * A REFUSAL READS THE PREVIEW AGAIN: what was shown is no longer what the disk holds, and the same names would be
+ * refused for ever.
+ *
+ * @param client The cache.
+ * @param show The show it is filed under.
+ * @param file The file.
+ * @param target What it is.
+ * @param seen The preview's.
+ * @returns Once its end was said.
+ */
+export async function correct(
+  client: QueryClient, show: OffCatalogueShow, file: OffCatalogueFile, target: Target, seen: string,
+): Promise<void> {
+  await fly(ANSWERING, String(file.id), async () => {
+    const end = takeAct(ANSWERING, say("correcting"));
+    if (end === null) return;
+    try {
+      const answer = await send<Corrected>("POST", `${ADDRESS}/${file.id}/correct`, { ...target, seen });
+      if (answer === HELD || answer === undefined) return;
+      if (answer.status === "queued") sayQueued("correct_episode", show.title, answer.act);
+      else toast?.show({ message: say("corrected", { name: String(answer.name) }) });
+    } catch (failure) {
+      sayFailed(failure);
+      await client.invalidateQueries({ queryKey: [previewOf(file.id)] });
+    } finally {
+      await readAgain(client);
+      end();
+    }
+  });
+}
+
+/**
+ * Puts a corrected file back.
+ *
+ * @param client The cache.
+ * @param one The correction.
+ * @returns Once its end was said.
+ */
+export async function undo(client: QueryClient, one: EpisodeCorrection): Promise<void> {
+  await fly(ANSWERING, `correction-${one.id}`, async () => {
+    const end = takeAct(ANSWERING, say("undoing"));
+    if (end === null) return;
+    try {
+      const answer = await send<Corrected>("POST", `${ADDRESS}/corrections/${one.id}/undo`);
+      if (answer === HELD || answer === undefined) return;
+      if (answer.status === "queued") sayQueued("undo_correction", one.title, answer.act);
+      else {
+        const left = answer.leaves.length === 0 ? "" : ` ${say("undoneLeaves", { names: answer.leaves.join(", ") })}`;
+        toast?.show({ message: `${say("undone", { name: one.before })}${left}` });
+      }
+    } catch (failure) {
+      sayFailed(failure);
+    } finally {
+      await readAgain(client);
+      end();
+    }
+  });
+}
+
+/**
+ * Closes a correction whose undo will not go by itself, once the person has read what is lost and where each file is.
+ *
+ * @param client The cache.
+ * @param one The correction.
+ */
+export function dismiss(client: QueryClient, one: EpisodeCorrection): void {
+  const go = () => void fly(ANSWERING, `correction-${one.id}`, async () => {
+    const end = takeAct(ANSWERING, say("dismissing"));
+    if (end === null) return;
+    try {
+      const answer = await send<Closed>("POST", `${ADDRESS}/corrections/${one.id}/dismiss`);
+      if (answer === HELD || answer === undefined) return;
+      if (answer.status === "queued") sayQueued("close_correction", one.title, answer.act);
+      else toast?.show({ message: say("dismissed") });
+    } catch (failure) {
+      sayFailed(failure);
+    } finally {
+      await readAgain(client);
+      end();
+    }
+  });
+  const lines = [
+    say("dismiss.effect"),
+    ...(one.formerNfo ? [say("dismiss.formerNfo")] : []),
+    ...(one.stays === null || one.stays.length === 0 ? [] : [say("stays"), ...one.stays]),
+  ];
+  dialog?.open({
+    heading: say("dismiss.heading"),
+    body: lines.map((text) => ({ type: "paragraph" as const, runs: [{ text }] })),
+    actions: [
+      { text: say("dismiss.act"), tone: "primary", run: go },
       { text: say("confirm.cancel"), tone: "ghost", dismiss: true },
     ],
   });

@@ -4,11 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import contract from "../../../../../contract/openapi.json";
 import { dayOf } from "../../lib/clock";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { Message } from "../../ui/toast";
-import type { OffCatalogueFile, OffCatalogueShow } from "./off-catalogue-acts";
+import type { CorrectionPreview, EpisodeCorrection, OffCatalogueFile, OffCatalogueShow } from "./off-catalogue-acts";
 
 const opened: DialogDescriptor[] = [];
 const toasts: Message[] = [];
@@ -19,7 +20,7 @@ let answer: unknown;
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   sharedQueryClient: undefined,
-  read: async () => ({ shows: [], accepted: [], uncompared: 0 }),
+  read: async () => ({ shows: [], accepted: [], uncompared: 0, corrections: [] }),
   send: async (_method: string, address: string, body: unknown) => {
     sent.push({ address, body });
     if (answer instanceof Error) throw answer;
@@ -34,8 +35,10 @@ vi.mock("../../lib/shell-doors", () => ({
 /** A text as the markup writes it. */
 const written = (text: string) => text.replaceAll("'", "&#x27;");
 
-const { accept, offCatalogueQuery, takeBack } = await import("./off-catalogue-acts");
+const { accept, correct, dismiss, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
+const { CorrectionForm, PreviewLines, targetOf } = await import("./off-catalogue-form");
+const { refusalWords } = await import("../../lib/refusal");
 
 const say = (key: string, options?: Record<string, string | number>) =>
   i18next.t(`screens.maintenance.offCatalogue.${key}`, options);
@@ -56,13 +59,26 @@ function show(...files: OffCatalogueFile[]): OffCatalogueShow {
   };
 }
 
+/** A correction that is whole and can be undone. */
+const CORRECTION: EpisodeCorrection = {
+  id: 4, title: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, state: "corrected", block: null, closable: false,
+  formerNfo: true, stays: [], leaves: [], ref: { provider: "tvdb", providerId: "502" },
+};
+
+/** What the server refuses a correction with. */
+const refusedBy = (reason: string) =>
+  Object.assign(new Error("refused"), { status: 409, code: "library.correction_refused", params: { reason } });
+
+/** The fifth episode of season 1. */
+const FIFTH = { season: 1, episode: 5, lastEpisode: 5 };
+
 let client: QueryClient;
 
 /** The queue's markup over what the server answered. */
 function drawn(
-  shows: OffCatalogueShow[], left: { accepted?: OffCatalogueShow[]; uncompared?: number } = {},
+  shows: OffCatalogueShow[], left: { accepted?: OffCatalogueShow[]; uncompared?: number; corrections?: EpisodeCorrection[] } = {},
 ): string {
-  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, ...left });
+  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, corrections: [], ...left });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OffCatalogue)));
 }
 
@@ -123,6 +139,8 @@ describe("the episodes the catalogue does not know", () => {
     const acts = [
       async () => accept(client, show(file(12)), [file(12)], "one"),
       async () => takeBack(client, show(file(12)), [file(12)]),
+      async () => correct(client, show(file(12)), file(12), FIFTH, "state-1"),
+      async () => undo(client, CORRECTION),
     ];
     for (const failure of [new TypeError("Failed to fetch"), Object.assign(new Error("breakdown"), { status: 500, code: "internal" })]) {
       for (const act of acts) {
@@ -173,4 +191,145 @@ describe("the episodes the catalogue does not know", () => {
     await vi.waitFor(() => expect(sent.at(-1)?.body).toMatchObject({ episodes: [{ name: "S01E12 - Demo.mkv" }, { name: "S01E12 - Twin.mkv" }] }));
   });
 
+});
+
+describe("the correction of an episode", () => {
+  it("sends what the preview showed, once, and says the new name", async () => {
+    answer = { status: "done", act: null, correction: 4, title: "Demo", name: "S01E05 - Five.mkv", files: 2, leaves: [] };
+    expect(targetOf("1", "5", file(12))).toEqual(FIFTH);
+    const act = () => correct(client, show(file(12)), file(12), FIFTH, "state-1");
+    await Promise.all([act(), act()]);
+    expect(sent).toEqual([{ address: "/api/v1/library/off-catalogue/12/correct", body: { ...FIFTH, seen: "state-1" } }]);
+    expect(toasts.at(-1)?.message).toBe(say("corrected", { name: "S01E05 - Five.mkv" }));
+  });
+
+  it("reads the preview again after a refusal", async () => {
+    const preview = ["/api/v1/library/off-catalogue/12/correction", "season=1&episode=5&lastEpisode=5"];
+    client.setQueryData(preview, { seen: "state-1" });
+    answer = refusedBy("name_taken");
+    await correct(client, show(file(12)), file(12), FIFTH, "state-1");
+    expect(toasts.at(-1)?.message).toBe(say("block.name_taken"));
+    expect(client.getQueryState(preview)?.isInvalidated).toBe(true);
+  });
+
+  it("says on the form that another show is not handled here", () => {
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client },
+      createElement(CorrectionForm, { show: show(file(12)), file: file(12) })));
+    expect(html).toContain(written(say("form.sameShowOnly")));
+  });
+
+  it("keeps the count of a file of several episodes, and waits for a whole number", () => {
+    expect(targetOf("0", "1", file(12, { lastEpisode: 13 }))).toEqual({ season: 0, episode: 1, lastEpisode: 2 });
+    for (const typed of ["", "a", "1.5"]) expect(targetOf("1", typed, file(12))).toBeNull();
+    expect(targetOf("", "1", file(12))).toBeNull();
+  });
+
+  it("shows every new name, or why there is none", () => {
+    const preview: CorrectionPreview = {
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, left: ["a.nfo"],
+      renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
+    };
+    const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
+    for (const name of ["a.mkv", "→ b.mkv", "a.srt", "→ b.srt", written(say("left", { count: 1, names: "a.nfo" })), written(say("watched"))])
+      expect(html).toContain(name);
+    const held = renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, renames: [], block: "episode_held" } }));
+    expect(held).toContain("role=\"alert\"");
+    expect(held).not.toContain("b.mkv");
+  });
+
+  it("words every reason a correction is refused", () => {
+    const reasons = Object.keys(i18next.getResource("fr", "translation", "screens.maintenance.offCatalogue.block") as object);
+    const asked = contract.components.schemas.EpisodeCorrection.properties.block.enum.filter((one) => one !== null);
+    expect(reasons.sort()).toEqual([...asked].sort());
+    for (const reason of asked)
+      expect(refusalWords(refusedBy(reason), "screens.maintenance.offCatalogue.refused")).toBe(say(`block.${reason}`));
+  });
+
+  it("offers the undo of a whole correction, and no closing", () => {
+    const html = drawn([], { corrections: [CORRECTION] });
+    expect(html).toContain(say("undo"));
+    expect(html).not.toContain('disabled=""');
+    expect(html).not.toContain(say("dismiss.act"));
+    expect(html).toContain(written(say("latelyHint")));
+  });
+
+  it("says why the undo waits, and offers no closing", () => {
+    const html = drawn([], { corrections: [{ ...CORRECTION, block: "disk_unreachable" }] });
+    expect(html).toContain('disabled=""');
+    expect(html).toContain(written(say("noUndo", { reason: say("block.disk_unreachable") })));
+    expect(html).not.toContain(say("dismiss.act"));
+  });
+
+  it("offers the closing of one whose undo is blocked, and says how the place is freed only when it can be", () => {
+    const taken = drawn([], { corrections: [{ ...CORRECTION, block: "name_taken", closable: true }] });
+    expect(taken).toContain(written(say("undoBlocked", { reason: say("block.name_taken") })));
+    expect(taken).toContain(say("dismiss.act"));
+    const gone = drawn([], { corrections: [{ ...CORRECTION, block: "replaced", closable: true }] });
+    expect(gone).toContain(written(say("undoGone", { reason: say("block.replaced") })));
+  });
+
+  it("says one is under way, with nothing to tap", () => {
+    const html = drawn([], { corrections: [{ ...CORRECTION, state: "under_way", ref: null }] });
+    expect(html).toContain(say("correcting"));
+    expect(html).not.toContain("<button");
+  });
+
+  it("says where each file of a stopped one is, or that it is not known", () => {
+    const stays = ["tv/Demo/S01E05 - Five.mkv", "tv/Demo/S01E12 - Demo.srt"];
+    const html = drawn([], { corrections: [{ ...CORRECTION, state: "stopped", stays }] });
+    expect(html).toContain(written(say("stopped")));
+    for (const place of stays) expect(html).toContain(place);
+    expect(html).toContain(say("undo"));
+    const unread = drawn([], { corrections: [{ ...CORRECTION, state: "stopped", stays: null, block: "unreadable" }] });
+    expect(unread).toContain(written(say("staysUnknown")));
+    expect(unread).not.toContain(say("dismiss.act"));
+  });
+
+  it("says before and after the undo which sheet it leaves", async () => {
+    const one = { ...CORRECTION, leaves: ["S01E05 - Five.nfo"] };
+    expect(drawn([], { corrections: [one] })).toContain(written(say("undoLeaves", { names: "S01E05 - Five.nfo" })));
+    answer = { status: "done", act: null, correction: 4, title: "Demo", name: one.before, files: 1, leaves: one.leaves };
+    await undo(client, one);
+    expect(toasts.at(-1)?.message).toBe(`${say("undone", { name: one.before })} ${say("undoneLeaves", { names: "S01E05 - Five.nfo" })}`);
+  });
+
+  it("closes only once it has said what is lost and where the files are", async () => {
+    const blocked = { ...CORRECTION, state: "stopped" as const, block: "replaced" as const, closable: true, stays: ["tv/Demo/S01E12 - Demo.srt"] };
+    dismiss(client, blocked);
+    expect(sent).toHaveLength(0);
+    for (const words of [say("dismiss.formerNfo"), blocked.stays[0]]) expect(JSON.stringify(opened[0].body)).toContain(words);
+    dismiss(client, { ...blocked, formerNfo: false });
+    expect(JSON.stringify(opened[1].body)).not.toContain(say("dismiss.formerNfo"));
+    answer = { status: "done", act: null, correction: 4 };
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(say("dismissed")));
+    expect(sent.at(-1)?.address).toBe("/api/v1/library/off-catalogue/corrections/4/dismiss");
+  });
+
+  it("says an act that waits is queued, never done", async () => {
+    const queued = (verb: string) => i18next.t("acts.taken", { what: i18next.t(`acts.what.${verb}`), title: "Demo" });
+    answer = { status: "queued", act: "act-1", correction: null, title: null, name: null, files: 0, leaves: [] };
+    await correct(client, show(file(12)), file(12), FIFTH, "state-1");
+    expect(toasts.at(-1)?.message).toBe(queued("correct_episode"));
+    await undo(client, CORRECTION);
+    expect(toasts.at(-1)?.message).toBe(queued("undo_correction"));
+    dismiss(client, CORRECTION);
+    opened[0].actions[0].run?.();
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(queued("close_correction")));
+  });
+
+  it("reads the follows again: their count of episodes moved", async () => {
+    answer = { status: "done", act: null, correction: 4, title: "Demo", name: "a", files: 1, leaves: [] };
+    client.setQueryData(["/api/v1/acquisition/followed"], []);
+    await undo(client, CORRECTION);
+    expect(client.getQueryState(["/api/v1/acquisition/followed"])?.isInvalidated).toBe(true);
+  });
+
+  it("leads to the sheet of the show, and draws the corrections twenty at a time", () => {
+    const html = drawn([], { corrections: Array.from({ length: 45 }, (_, id) => ({ ...CORRECTION, id })) });
+    expect(html).toContain('data-mediasheet="Demo" data-provider="tvdb" data-provider-id="502"');
+    expect(html.match(/data-part="off-catalogue\/correction"/g)).toHaveLength(20);
+    expect(html).toContain(say("moreCorrections", { count: 25 }));
+    expect(drawn([], { corrections: [{ ...CORRECTION, ref: null }] })).not.toContain("data-mediasheet");
+  });
 });

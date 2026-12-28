@@ -105,6 +105,8 @@ export type MockState = {
     shows: Schemas["OffCatalogueShow"][];
     /** The episodes said right, each by its show's id and its numbers. */
     accepted: string[];
+    /** The files corrected, with what the queue lists of it. */
+    corrected: { file: number; view: Schemas["EpisodeCorrection"] }[];
   };
   /**
    * THE MEDIA A DELETION KEEPS, by `provider:providerId`, and why (operator
@@ -302,7 +304,7 @@ const seeded = (): MockState => ({
   library: copyOf<Schemas["LibraryItem"][]>(LIBRARY_ITEMS),
   deletedTitles: [],
   sameIdMedia: [],
-  offCatalogue: { shows: [], accepted: [] },
+  offCatalogue: { shows: [], accepted: [], corrected: [] },
   deletionKept: {},
   notificationsOff: {},
   rejectedSuggestions: {},
@@ -415,7 +417,7 @@ export const mockDials: MockDials = {
     mockState().maintenanceLeavesNoRun = leaves;
   },
   setOffCatalogue: (shows) => {
-    mockState().offCatalogue = { shows, accepted: [] };
+    mockState().offCatalogue = { shows, accepted: [], corrected: [] };
   },
   setDeletionKept: (ref, reason, owedUntil = null) => {
     mockState().deletionKept[`${ref.provider}:${ref.providerId}`] = { reason, owedUntil };

@@ -93,6 +93,10 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   // The episodes the catalogue does not know: read and answered by who may rescrape.
   readOffCatalogue: "library.rescrape",
   acceptOffCatalogue: "library.rescrape",
+  previewEpisodeCorrection: "library.rescrape",
+  correctEpisode: "library.rescrape",
+  undoEpisodeCorrection: "library.rescrape",
+  dismissEpisodeCorrection: "library.rescrape",
   readLibraryItems: "library.read",
   readLibraryIndex: "library.read",
   readLibraryCategories: "library.read",
