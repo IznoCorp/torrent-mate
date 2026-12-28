@@ -498,6 +498,170 @@ class TestUnresolve:
 
 
 # ---------------------------------------------------------------------------
+# a filed medium corrected by the choice alone
+# ---------------------------------------------------------------------------
+
+
+class TestCorrectAFiledMedium:
+    """« Corriger » on a filed medium: the page writes nothing, the choice does it all, a refusal undoes it all."""
+
+    @pytest.fixture
+    def film(self, store: AppStore, db_path: Path, staging: Path, tmp_path: Path) -> tuple[int, Path]:
+        """A film filed under the engine's own match, its Plex check waiting.
+
+        Returns:
+            Its decision and its library folder.
+        """
+        staged = staging / "001-MOVIES" / "Inception (2010)"
+        library = tmp_path / "disk_a" / "Films" / "Inception (2010)"
+        decision_id = DecisionWriter(db_path).record_engine_match(
+            staged, "movie", "Inception", 2010, _CANDIDATES, "tmdb", 27205, None
+        )
+        assert decision_id is not None
+        _filed(store, staged, library, plex_block=BlockReason.PLEX_MATCH)
+        return decision_id, library
+
+    def test_the_choice_alone_corrects_it(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """No reopen before it: one resolve opens the correction on the library folder and sends it to its scrape."""
+        decision_id, library = film
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+
+        row = _row(db_path, decision_id)
+        assert (row["status"], row["staging_path"], row["settled_by"]) == ("resolved", str(library), "operator")
+        assert json.loads(str(row["resolution_json"]))["provider_id"] == 64956
+        assert _tunnel(store, "opened-1").state is TunnelState.QUEUED
+        assert _requests(store, "opened-1") == [TunnelJob(TunnelAction.RESUME, TunnelId("opened-1"))]
+        assert _tunnel(store, "filed-1").state is TunnelState.DONE
+
+    def test_a_correction_its_scrape_refused_is_corrected_again(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """Another folder had the name: a second choice opens a correction of its own, still held as the film was."""
+        decision_id, library = film
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+        refused = _tunnel(store, "opened-1")
+        for request in store.runs.open_for_tunnel(refused.id):
+            request.abandon(2000.0)
+            store.runs.save(request)
+        refused.advance(Rung.SCRAPE, 2001)
+        refused.block(BlockReason.STEP_ERROR, {"error": "taken"}, 2002)
+        store.tunnels.save(refused)
+
+        service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
+
+        again = _tunnel(store, "opened-2")
+        assert (again.state, again.media_key, again.filed_path) == (
+            TunnelState.QUEUED,
+            "movie:tmdb:27205",
+            str(library),
+        )
+        assert _tunnel(store, "opened-1").state is TunnelState.DONE
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
+
+    def test_a_choice_refused_gives_everything_back(
+        self,
+        service: DecisionService,
+        store: AppStore,
+        db_path: Path,
+        film: tuple[int, Path],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The correction's journey is refused after the re-opening: the verdict and the Plex check are as before."""
+        decision_id, _library = film
+        before = {key: value for key, value in _row(db_path, decision_id).items() if key != "updated_at"}
+
+        def refused(self: TunnelService, actor: Actor, tunnel_id: TunnelId) -> None:
+            raise MediumFiling(tunnel_id)
+
+        monkeypatch.setattr(TunnelService, "settle_identity", refused)
+        with pytest.raises(MediumFiling):
+            service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+
+        after = {key: value for key, value in _row(db_path, decision_id).items() if key != "updated_at"}
+        assert after == before
+        assert _tunnel(store, "opened-1").state is TunnelState.DONE
+        assert _tunnel(store, "filed-1").rung is Rung.PLEX
+        assert _tunnel(store, "filed-1").state is TunnelState.QUEUED
+
+    def test_a_filing_that_runs_refuses_the_choice(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """Its journey runs: refused ``decision.started``, nothing moved."""
+        decision_id, _library = film
+        running = _tunnel(store, "filed-1")
+        running.resume(2000)
+        running.advance(Rung.PLEX, 2001)
+        store.tunnels.save(running)
+
+        with pytest.raises(DecisionStarted):
+            service.resolve(_SYSTEM, str(decision_id), "tmdb", 64956)
+
+        assert _row(db_path, decision_id)["status"] == "resolved"
+        assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
+
+    def test_left_as_it_is_keeps_its_verdict(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """Re-opened, then left « tel quel »: resolved again by the engine, so it can still be corrected."""
+        decision_id, _library = film
+        service.reopen(_SYSTEM, str(decision_id))
+
+        assert service.dismiss(_SYSTEM, str(decision_id)) == "resolved"
+
+        row = _row(db_path, decision_id)
+        assert (row["status"], row["settled_by"]) == ("resolved", "engine")
+        assert json.loads(str(row["resolution_json"]))["provider_id"] == 27205
+
+    @pytest.mark.parametrize("left", ["pending", "dismissed"])
+    def test_one_left_by_an_earlier_version_is_given_back(
+        self, service: DecisionService, store: AppStore, db_path: Path, film: tuple[int, Path], left: str
+    ) -> None:
+        """Re-opened by the page and never answered, or dismissed: the watch cycle gives the verdict back."""
+        decision_id, library = film
+        service.reopen(_SYSTEM, str(decision_id))
+        with closing(sqlite3.connect(db_path)) as conn, conn:
+            conn.execute("UPDATE scrape_decision SET status = ?, created_at = 1 WHERE id = ?", (left, decision_id))
+
+        assert service.end_left_corrections(_SYSTEM) == 1
+
+        row = _row(db_path, decision_id)
+        assert (row["status"], row["settled_by"], row["staging_path"]) == ("resolved", "engine", str(library))
+        assert service.end_left_corrections(_SYSTEM) == 0
+        if left == "pending":
+            assert _tunnel(store, "opened-1").state is TunnelState.DONE
+
+    def test_one_just_reopened_is_still_answered(
+        self, service: DecisionService, db_path: Path, film: tuple[int, Path]
+    ) -> None:
+        """A page of the earlier version is open: its re-opening waits its ten minutes."""
+        decision_id, _library = film
+        service.reopen(_SYSTEM, str(decision_id))
+        with closing(sqlite3.connect(db_path)) as conn, conn:
+            conn.execute("UPDATE scrape_decision SET created_at = 1500 WHERE id = ?", (decision_id,))
+
+        assert service.end_left_corrections(_SYSTEM) == 0
+        assert _row(db_path, decision_id)["status"] == "pending"
+
+    def test_a_staged_folder_left_as_it_is_is_no_correction(
+        self, service: DecisionService, store: AppStore, db_path: Path, staging: Path
+    ) -> None:
+        """A folder of the staging, re-opened and dismissed: it stays set aside, whatever choice it kept."""
+        folder = staging / "001-MOVIES" / "Inception 2010"
+        folder.mkdir(parents=True)
+        decision_id = _pending(db_path, folder)
+        writer = DecisionWriter(db_path)
+        writer.resolve(decision_id, "tmdb", 27205)
+        writer.reopen(decision_id, _CANDIDATES)
+        writer.dismiss(decision_id)
+
+        assert service.end_left_corrections(_SYSTEM) == 0
+        assert _row(db_path, decision_id)["status"] == "dismissed"
+
+
+# ---------------------------------------------------------------------------
 # reopen (O-11 A) and row 119
 # ---------------------------------------------------------------------------
 

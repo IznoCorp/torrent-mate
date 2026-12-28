@@ -22822,7 +22822,7 @@
     },
     "/decisions/{decisionId}/dismiss": {
       "post": {
-        "description": "Leave the folder as it is: the pending decision dismissed, nothing re-scraped.\n\nArgs:\n    decision_id: The decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``dismissed``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "description": "Leave the folder as it is: the pending decision dismissed, nothing re-scraped.\n\nArgs:\n    decision_id: The decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state: ``dismissed``, or ``resolved`` for a filed medium that kept its choice.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
         "operationId": "dismissDecision",
         "parameters": [
           {

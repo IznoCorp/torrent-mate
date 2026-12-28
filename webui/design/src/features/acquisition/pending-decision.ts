@@ -81,6 +81,30 @@ export function pendingDecisionOf(
   );
 }
 
+/** What « Corriger » opened the screen with, on a filed medium: its settled decision, and what it can become. */
+export type Correction = { id: string; candidates: SettledDecision["candidates"] };
+
+/**
+ * The settled decision of a FILED medium the screen was opened to correct.
+ *
+ * It waits on nothing: only the act that opened the screen says it is being corrected.
+ *
+ * @param settled The settled decisions.
+ * @param folder The folder the screen is opened on.
+ * @param correction What « Corriger » opened the screen with, or nothing.
+ * @returns The decision with those candidates, or null where the folder's is not being corrected.
+ */
+export function correctedDecisionOf(
+  settled: readonly SettledDecision[],
+  folder: string,
+  correction: unknown,
+): SettledDecision | null {
+  const opened = correction as Correction | null | undefined;
+  const found = settled.find((entry) => entry.id === opened?.id && entry.mediaId === null &&
+    entry.folder.normalize("NFC") === folder.normalize("NFC"));
+  return found === undefined || !opened ? null : { ...found, candidates: opened.candidates };
+}
+
 /**
  * The decision of a folder left as it is (« Laisser tel quel »), which a choice answers still.
  *

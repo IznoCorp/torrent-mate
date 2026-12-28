@@ -55,7 +55,7 @@ describe("a suggestion's reason", () => {
     "says a whole sentence for %s when the server can name no title",
     (code) => {
       const why: Reason = { code, titles: [], count: null };
-      expect(whole(why)).toMatch(/^Proche de .+\.$/);
+      expect(whole(why)).toMatch(/^(Proposé d'après|Proche de) .+\.$/); // french-ok: the rendered words this test asserts
       expect(emphasised(why)).toEqual([]);
     },
   );

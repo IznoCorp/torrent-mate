@@ -115,17 +115,27 @@ describe("a pending decision is addressed by its own id (row 141, gap 1)", () =>
 // REGRESSION (review of torrent-mate#997, finding 2): a settled decision keeps its id, so a stale
 // pending id (a double tap, another session settling first) is refused as the server refuses it.
 describe("a settled decision's id, asked to settle again", () => {
-  it("is refused 409 `decision.not_pending` by a resolve and a dismiss, the decision left settled", () => {
-    const pending = pendingOn(SWAT);
-    const pick = { provider: pending.candidates[0].provider, providerId: pending.candidates[0].id };
-    call("POST", verbOf(pending, "resolve"), {}, pick);
+  it("is refused 409 `decision.not_pending` by a resolve and a dismiss while its medium is staged", () => {
+    const staged = decisions().settled.find((one) => one.state === "resolved" && one.mediaId !== null) as Row;
+    const pick = { provider: "tmdb", providerId: 334 };
 
     for (const verb of ["resolve", "dismiss"]) {
-      const answer = call("POST", verbOf(pending, verb), {}, pick);
+      const answer = call("POST", verbOf(staged, verb), {}, pick);
       expect(answer.status, verb).toBe(409);
       expect(answer.payload.code, verb).toBe("decision.not_pending");
     }
-    expect(decisions().settled.find((one) => one.id === pending.id)?.state).toBe("resolved");
+    expect(decisions().settled.find((one) => one.id === staged.id)?.choice).toEqual(staged.choice);
+  });
+
+  it("takes the choice that corrects a filed medium, in the one request", () => {
+    const filed = decisions().settled.find((one) => one.state === "resolved" && one.mediaId === null) as Row;
+
+    const answer = call("POST", verbOf(filed, "resolve"), {}, { provider: "tmdb", providerId: 334, title: "Magnolia" });
+
+    expect(answer.status).toBe(200);
+    const after = decisions();
+    expect(after.pending.some((one) => one.id === filed.id)).toBe(false);
+    expect(after.settled.find((one) => one.id === filed.id)?.choice).toMatchObject({ provider: "tmdb", id: 334 });
   });
 
   it("is still searched, as the server searches any decision it has", () => {

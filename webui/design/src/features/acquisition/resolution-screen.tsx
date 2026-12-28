@@ -44,7 +44,7 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
-import { leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { correctedDecisionOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
@@ -108,8 +108,11 @@ export function ResolutionScreen() {
   ];
   const medium = openedMedium(folder, carried, cards);
   // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
-  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
+  const waiting = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
     leftDecisionOf(decisions?.settled ?? [], medium);
+  // A FILED MEDIUM BEING CORRECTED: its decision is settled and stays so until a candidate is chosen.
+  const corrected = waiting ? null : correctedDecisionOf(settledDecisions, folder, ui.resolveCorrection);
+  const decision = waiting ?? (corrected && { ...corrected, kept: corrected.choice });
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
   const settledName = folder.startsWith("/") ? folderName(folder) : folder;
@@ -128,7 +131,7 @@ export function ResolutionScreen() {
   // cards count too: a decision is found through the medium they carry.
   const unread = !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
-  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== decision);
+  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one.id !== corrected?.id);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
   // the decision is found through that very `folder` — so the two legacy branches
@@ -236,7 +239,8 @@ export function ResolutionScreen() {
                   {t("screens.resolution.searchManually")}
                 </button>
               </div>
-              <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
+              {/* A FILED MEDIUM IS NOT LEFT « TEL QUEL »: nothing was asked of it, and leaving the screen is enough. */}
+              {corrected ? null : <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action"
                   data-leave={folder || undefined} data-staged-medium={medium ?? undefined}>
                   <Icon paths={icons.check} />
@@ -253,10 +257,10 @@ export function ResolutionScreen() {
                     {t("screens.resolution.notMedia")}
                   </button>
                 )}
-              </div>
+              </div>}
               <div className={guidance()} data-part="guidance">
-                <b>{t("screens.resolution.note2Title")}</b>{" "}
-                {t("screens.resolution.note2Body")}
+                <b>{t(corrected ? "screens.resolution.correctTitle" : "screens.resolution.note2Title")}</b>{" "}
+                {t(corrected ? "screens.resolution.correctBody" : "screens.resolution.note2Body")}
               </div>
             </>
           )}

@@ -33,14 +33,16 @@ import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePath
 from typing import Final, Literal
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.decisions.search import BoundSearch, ProviderSearchError
-from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppUnavailable, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
@@ -90,6 +92,9 @@ _MOVIE_PROVIDER: Final = "tmdb"
 
 #: The settled states a reopen takes back: a verdict the operator gave.
 _REOPENABLE: Final = frozenset({"resolved", "dismissed"})
+
+#: How long a filed medium's re-opened decision waits for a choice before its verdict is given back.
+LEFT_CORRECTION_S: Final = 600.0
 
 #: The decision's columns, in :class:`DecisionRow`'s order.
 _COLUMNS: Final = (
@@ -712,12 +717,53 @@ class DecisionService:
         aside = self._aside(row.staging_path)
         # Left as it is, the folder is answered again while every journey on it is set aside.
         left = row.status == "dismissed" and bool(aside) and not self._on_their_way(row.staging_path)
-        if row.status != "pending" and not left:
+        # A FILED MEDIUM IS CORRECTED BY THE CHOICE ITSELF: opening « Corriger » wrote nothing.
+        corrected = row if not left and row.status in _REOPENABLE and self._filed_only(row) is not None else None
+        if row.status != "pending" and not left and corrected is None:
             raise DecisionNotPending(row.id)
         if provider not in _PROVIDERS or via not in ("pick", "search_override"):
             raise AppBadRequest(f"no provider {provider!r} or route {via!r}", code=RefusalCode.REQUEST_INVALID)
         if row.media_kind == "movie" and provider != _MOVIE_PROVIDER:
             raise AppBadRequest("a film is identified by TMDB", code=RefusalCode.REQUEST_INVALID)
+        if corrected is None:
+            return self._settle(actor, row, aside, provider, provider_id, via=via, title=title)
+        self._take_back_to_choose(actor, corrected, _candidates(corrected))
+        try:
+            return self._settle(actor, self._row(decision_id), [], provider, provider_id, via=via, title=title)
+        except AppRefusal:
+            self._give_back(actor, corrected)
+            raise
+
+    def _settle(
+        self,
+        actor: Actor,
+        row: DecisionRow,
+        aside: list[Tunnel],
+        provider: str,
+        provider_id: int,
+        *,
+        via: str,
+        title: str | None,
+    ) -> RunAsked | None:
+        """Settle a waiting decision with a choice, and send its journeys on (:meth:`resolve`).
+
+        Args:
+            actor: Who resolves.
+            row: The decision, pending or left as it is.
+            aside: The journeys set aside on its folder.
+            provider: The provider of the medium chosen.
+            provider_id: Its id there.
+            via: How it was reached.
+            title: Its title, as it was shown.
+
+        Returns:
+            The request the tunnel's run answers, if one is asked.
+
+        Raises:
+            DecisionNotPending: It was settled since.
+            DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing written.
+            MediumFiling: A tunnel is filing the medium: the decision still waits.
+        """
         self._take_up_each(row, aside)
         # The tunnels the choice reaches: every one on its way with the folder, its scrape still ahead
         # (a filed medium past its scrape is corrected by a tunnel of its own, O-11 A).
@@ -843,6 +889,55 @@ class DecisionService:
         row = self._row(decision_id)
         if row.status not in _REOPENABLE:
             raise DecisionNotSettled(row.id)
+        return self._take_back_to_choose(actor, row, None)
+
+    def _filed_only(self, row: DecisionRow) -> Tunnel | None:
+        """The tunnel that filed a decision's medium, when nothing of it is staged any more.
+
+        Args:
+            row: The decision.
+
+        Returns:
+            The newest one; ``None`` for a medium still staged, or never filed.
+        """
+        tunnels = self._tunnels_of(row.staging_path)
+        if any(tunnel.carries_staged_folder for tunnel in tunnels) or self._aside(row.staging_path):
+            return None
+        return next((tunnel for tunnel in tunnels if tunnel.filed_path is not None), None)
+
+    def _give_back(self, actor: Actor, row: DecisionRow) -> None:
+        """Give a filed medium's decision and journey back: its correction was refused after it was re-opened.
+
+        Args:
+            actor: Who corrected.
+            row: The decision, as it stood settled.
+        """
+        folder = self._row(str(row.id)).staging_path
+        self._undo_reopen(row)
+        for tunnel in self._on_their_way(folder):
+            self._tunnels.keep_identity(actor, tunnel.id)
+        self._announce(row.id)
+
+    def _take_back_to_choose(
+        self, actor: Actor, row: DecisionRow, candidates: list[DecisionCandidate] | None
+    ) -> Reopened:
+        """Put a settled decision back to a choice, and its journeys with it (:meth:`reopen`).
+
+        Args:
+            actor: Who corrects.
+            row: The decision, settled.
+            candidates: What it offers; ``None`` searches the providers afresh.
+
+        Returns:
+            The decision pending again, the folder it settles now and how many candidates it offers.
+
+        Raises:
+            DecisionNotSettled: It was not settled any more.
+            MediumFiling: A tunnel is filing the medium: nothing moved.
+            DecisionStarted: A tunnel carrying or filing the medium runs: nothing moved.
+            DecisionFolderTaken: Another decision holds the medium's library folder: nothing moved.
+            DecisionMediumGone: No tunnel and no staged folder carries the medium: nothing moved.
+        """
         tunnels = self._tunnels_of(row.staging_path)
         # A tunnel still carrying the staged folder makes the medium a staged one, whatever older tunnel
         # filed from that path before (a show's earlier episode, a film's previous release): the O-11 A
@@ -861,7 +956,8 @@ class DecisionService:
         if filed is None and not held and not self._staged(row):
             raise DecisionMediumGone(row.id)
         folder = row.staging_path if filed is None or filed.filed_path is None else filed.filed_path
-        candidates = self._fresh_candidates(row)
+        if candidates is None:
+            candidates = self._fresh_candidates(row)
         candidates_json = json.dumps([candidate.model_dump() for candidate in candidates])
         # The decision first: it is the write that can refuse (another decision holds the library
         # folder), and then nothing has moved. A tunnel move refused after it gives the row back.
@@ -909,17 +1005,20 @@ class DecisionService:
             raise DecisionStarted(row.id)
 
     @requires("dismissDecision")
-    def dismiss(self, actor: Actor, decision_id: str) -> None:
+    def dismiss(self, actor: Actor, decision_id: str) -> Literal["resolved", "dismissed"]:
         """Leave the folder as it is: the pending decision dismissed, the automatic result kept, nothing re-scraped.
 
         A staged tunnel waiting on the decision passes its scrape and goes on with that result when the
         engine identified its medium before; one the engine never identified ends, its folder left in
         the staging. A correction's tunnel (a filed medium's) ends, and the tunnel that filed the medium
-        is given its Plex check back.
+        is given its Plex check back: its decision keeps the choice it was filed under, resolved again.
 
         Args:
             actor: Who dismisses.
             decision_id: The decision.
+
+        Returns:
+            The decision's state: ``resolved`` for a filed medium that kept its choice, else ``dismissed``.
 
         Raises:
             DecisionNotFound: No such decision.
@@ -934,12 +1033,52 @@ class DecisionService:
         on_their_way = self._on_their_way(row.staging_path)
         if any(runs(tunnel, self._store.runs.open_for_tunnel(tunnel.id)) for tunnel in on_their_way):
             raise DecisionStarted(row.id)
-        if not self._write(lambda writer: writer.dismiss(row.id)):
+        kept = row.resolution is not None and any(tunnel.filed for tunnel in on_their_way)
+        if not self._write(lambda writer: writer.take_back(row.id) if kept else writer.dismiss(row.id)):
             raise DecisionNotPending(row.id)
         self._announce(row.id)
         for tunnel in on_their_way:
             self._tunnels.keep_identity(actor, tunnel.id)
-        log.info("app.tunnels.decisions.dismissed", decision_id=row.id, account_id=actor.account_id)
+        log.info("app.tunnels.decisions.dismissed", decision_id=row.id, kept=kept, account_id=actor.account_id)
+        return "resolved" if kept else "dismissed"
+
+    @requires("dismissDecision")
+    def end_left_corrections(self, actor: Actor) -> int:
+        """Give their verdict back to the filed media whose decision was re-opened and never answered.
+
+        « Corriger » wrote its re-opening when the page opened: a page left without a choice kept the medium in
+        « À traiter », and one left « tel quel » could be corrected no more. The supervisor looks at each watch
+        cycle; a decision re-opened less than :data:`LEFT_CORRECTION_S` ago may still be answered.
+
+        A look that fails is logged: the next cycle looks again.
+
+        Args:
+            actor: The system.
+
+        Returns:
+            How many decisions were given back.
+
+        Raises:
+            AppForbidden: ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        given = 0
+        try:
+            for row in self._records_read(lambda records: records.listed()):
+                # A re-opened filed medium's decision is on its library folder, its choice kept.
+                if row.resolution is None or Path(row.staging_path).is_relative_to(self._staging_root):
+                    continue
+                if row.status == "dismissed":
+                    given += self._write(partial(DecisionWriter.take_back, decision_id=row.id))
+                    self._announce(row.id)
+                elif row.status == "pending" and self._clock() - row.created_at >= LEFT_CORRECTION_S:
+                    with suppress(DecisionStarted, DecisionNotPending):
+                        self.dismiss(actor, str(row.id))
+                        given += 1
+        except Exception:  # a housekeeping look never stops the supervisor's loop
+            log.exception("app.tunnels.decisions.left_corrections_failed")
+        if given:
+            log.info("app.tunnels.decisions.left_corrections_ended", decisions=given)
+        return given
 
     @requires("dismissDecision")
     def dismiss_waiting_on(self, actor: Actor, folder: Path) -> bool:
@@ -1331,6 +1470,7 @@ class DecisionService:
             created_at=row.created_at,
             resolved_at=row.resolved_at,
             settled_by=row.settled_by,
+            resolution_json=row.resolution_json,
         )
         self._write(lambda writer: writer.undo_reopen(row.id, settled))
         log.warning("app.tunnels.decisions.reopen_given_back", decision_id=row.id)

@@ -75,7 +75,11 @@ vi.mock("../../lib/engine-drawing", () => ({
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => held.state,
   useStoreContent: () => 0,
-  store: { read: () => ({ state: held.state }), touch: () => undefined },
+  store: {
+    read: () => ({ state: held.state }),
+    write: (patch: Record<string, unknown>) => void Object.assign(held.state, patch),
+    touch: () => undefined,
+  },
 }));
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
@@ -223,12 +227,12 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(held.opened).toEqual([FOLDER]);
   });
 
-  // A FILED MEDIUM'S DECISION MOVES to its library folder: opened on the staging one, the screen said « aucun
-  // média identifié » and no act reached the decision (replay of 2026-12-28, D2).
+  // FILED SINCE THE SCREEN WAS READ: its decision moved to its library folder, and opened on the staging one the
+  // screen said « aucun média identifié » (replay of 2026-12-28, D2).
   it("opens the operator's own choice on the folder the server answered", async () => {
     const library = "/disk/shows/Furious (2023)";
     held.answer = { decisionId: "decision-7", folder: library, candidatesCount: 2 };
-    await correct(settledDecision("operator", null));
+    await correct(settledDecision("operator", MEDIUM));
     expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
     expect(held.opened).toEqual([library]);
   });
@@ -241,12 +245,33 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(held.shown).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.enqueue_staged"), title: "Winter Harbour" })]);
   });
 
-  // FILED SINCE: a correction refused while it was being filed is sent here, and found no act.
-  it("re-opens a filed medium's by its id, and offers it", async () => {
-    held.settled = [settledDecision("engine", null)];
+  // OPENING WRITES NOTHING on a filed medium: re-opened by the tap, a screen looked at and left kept the film in
+  // « À traiter » and took « Corriger » off its sheet (replay of 2026-12-28, second pass).
+  it.each(["engine", "operator"] as const)("only searches for a filed medium the %s identified, and opens it", async (by) => {
+    held.settled = [settledDecision(by, null)];
     expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
-    await correct(settledDecision("engine", null));
-    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+    held.answer = [{ provider: "tmdb", id: 334, title: "Magnolia", score: 0.5 }];
+    await correct(settledDecision(by, null));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/search"]);
+    expect(held.opened).toEqual([FOLDER]);
+    const drawn = drawnScreen();
+    expect(drawn).toContain("Magnolia");
+    expect(drawn).toContain(i18next.t("screens.resolution.correctBody").split("'")[0]);
+    expect(drawn).not.toContain("data-leave");
+  });
+
+  it("offers what the decision offered when the search of a filed medium is refused", async () => {
+    held.refusal = { status: 503, detail: "", code: "provider.unavailable" };
+    const decision = settledDecision("engine", null);
+    await correct(decision);
+    expect(held.opened).toEqual([FOLDER]);
+    expect(held.shown).toEqual([]);
+    expect((held.state.resolveCorrection as { candidates: unknown }).candidates).toEqual(decision.candidates);
+  });
+
+  it("draws a filed medium's settled decision, with no candidate, on a screen no « Corriger » opened", () => {
+    held.settled = [settledDecision("engine", null)];
+    expect(drawnScreen()).toContain(i18next.t("screens.resolution.settledHere").split("'")[0]);
   });
 
   it("says a medium being filed is, and where its correction goes on", async () => {
@@ -255,13 +280,6 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(held.opened).toEqual([]);
     expect(held.shown).toEqual([i18next.t("refusals.decision.filing")]);
     expect(held.shown[0]).toContain("médiathèque");
-  });
-
-  it("re-opens the operator's own choice by its id, staged medium or none", async () => {
-    held.settled = [settledDecision("operator", null)];
-    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
-    await correct(settledDecision("operator", null));
-    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
   });
 
   it("re-opens the operator's own choice by its id even where it names a staged medium", async () => {

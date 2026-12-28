@@ -1198,7 +1198,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Choose a candidate and re-scrape */
+        /**
+         * Choose a candidate and re-scrape
+         * @description Answers a decision that waits, or one left as it is. On the settled decision of a FILED medium it is « Corriger » whole: the decision is re-opened on the library folder and settled with the choice in one request, and given back as it stood when that is refused (`decision.started`, `decision.folder_taken`, `decision.medium_gone`). Opening the candidates therefore writes nothing.
+         */
         post: operations["resolveDecision"];
         delete?: never;
         options?: never;
