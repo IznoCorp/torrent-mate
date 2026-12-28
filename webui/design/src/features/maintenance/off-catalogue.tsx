@@ -1,7 +1,8 @@
 // « Épisodes hors catalogue » — the queue of the files whose number the provider's catalogue lacks, by show.
 //
 // THE FACT, WITHOUT A JUDGMENT (B-475): the file, where it is, the number it bears, and what the catalogue holds near
-// it. Under each, the one answer: it is right. A whole season or show is answered at once, since one show counted otherwise by its provider may hold hundreds.
+// it. Under each, the one answer: it is right. A whole season or show is answered at once, since one
+// show counted otherwise by its provider may hold hundreds.
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
