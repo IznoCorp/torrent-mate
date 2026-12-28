@@ -7793,6 +7793,7 @@
           "over_size",
           "not_freeleech",
           "not_better",
+          "held_copy",
           "year"
         ],
         "title": "RefusalCause",
@@ -24628,7 +24629,7 @@
     },
     "/staging/media/{mediaId}/continue": {
       "post": {
-        "description": "Resume the tunnel carrying a staged medium (\u00ab Continuer \u00bb).\n\n``left`` leaves the folder as it is: the decision waiting on it is dismissed, and nothing asks again\nuntil the person does. Any other outcome resumes, and so does ``left`` where no decision waits;\n``resolved`` agrees with a candidate. A title is no identity: ``choice`` is logged, not applied, and\na pick is applied by ``resolveDecision``, which the interface calls where a decision waits.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The outcome agreed with, and the title picked.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_in_tunnel``, or ``library.locked``.",
+        "description": "Resume the tunnel carrying a staged medium (\u00ab Continuer \u00bb).\n\n``left`` leaves the folder as it is: the decision waiting on it is dismissed, and nothing asks again\nuntil the person does. Any other outcome resumes, a folder left as it is taken up again, and so does\n``left`` where no decision waits; ``resolved`` agrees with a candidate. A title is no identity:\n``choice`` is logged, not applied, and a pick is applied by ``resolveDecision``, which the interface\ncalls where a decision waits or was left.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The outcome agreed with, and the title picked.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_in_tunnel``, or ``library.locked``.",
         "operationId": "continueStagedMedia",
         "parameters": [
           {

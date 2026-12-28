@@ -332,7 +332,8 @@ export function pipelineRoutes(): MockRoute[] {
     }),
     route("pausePipeline", POST, "/pipeline/pause", () => {
       const state = mockState();
-      if (state.pipelineState === RUNNING) {
+      // AT REST TOO: the pause is a sentinel, whatever runs (`app/tunnels/levers.py`).
+      if (state.pipelineState !== PAUSED) {
         state.pipelineState = PAUSED;
         state.pausedSince = scenario().now;
       }
@@ -341,7 +342,8 @@ export function pipelineRoutes(): MockRoute[] {
     route("resumePipeline", POST, "/pipeline/resume", () => {
       const state = mockState();
       if (state.pipelineState === PAUSED) {
-        state.pipelineState = RUNNING;
+        // BACK TO WHAT IT HELD: a run where one was going, nothing where it was asked at rest.
+        state.pipelineState = state.pipelineSince === null ? IDLE : RUNNING;
         state.pausedSince = null;
       }
       return { state: state.pipelineState };

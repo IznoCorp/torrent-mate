@@ -641,6 +641,7 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
     """
     if tunnel.pass_filed_dispatch(ctx.now()):
         ctx.tunnels.save(tunnel)
+        _end_left_beside(tunnel, Rung.DISPATCH, ctx)
         log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)
 
 
@@ -792,6 +793,61 @@ def _step_error_details(exc: Exception) -> BlockDetails:
     return details
 
 
+def _take_along(tunnel: Tunnel, rung: Rung, folder: Path | None, renamed: Path, ctx: TunnelRunContext) -> None:
+    """Name a folder renamed after the sort on every other tunnel that shares it.
+
+    The episodes of one show share its folder. One left on the old name shared nothing any more: its
+    episode was recorded under the release that filed the folder, and it ended ``files_absent``.
+
+    Args:
+        tunnel: The tunnel whose rung renamed the folder, under the folder's lock.
+        rung: The rung; the ingest and the sort put a medium of their own somewhere, and take nobody along.
+        folder: The folder before, if any.
+        renamed: The folder after.
+        ctx: The run's context.
+    """
+    if rung in (Rung.INGEST, Rung.SORT) or renamed == folder or not isinstance(ctx.tunnels, FiledRecords):
+        return
+    for other in ctx.tunnels.on_staging_path(str(folder)):
+        if other.id != tunnel.id and (other.carries_staged_folder or other.holds_set_aside):
+            other.staging_path = str(renamed)
+            ctx.tunnels.save(other)
+
+
+def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
+    """End the journeys a person left on the folder this tunnel just filed, each on what became of its release.
+
+    Nothing runs them, and their folder left with the filing: one whose release is in place ends done, filed;
+    one a later choice outranks closes ``superseded``, the release in place its winner; one no record speaks of
+    closes ``files_absent``, as an open tunnel over a vanished folder does.
+
+    A failure is logged, never raised: the medium is filed.
+
+    Args:
+        tunnel: The tunnel, saved.
+        rung: The rung it just passed; only its dispatch files.
+        ctx: The run's context.
+    """
+    if rung is not Rung.DISPATCH or tunnel.staging_path is None or not isinstance(ctx.tunnels, FiledRecords):
+        return
+    try:
+        if not tunnel.filed or Path(tunnel.staging_path).exists():
+            return
+        for left in ctx.tunnels.on_staging_path(tunnel.staging_path):
+            if not left.holds_set_aside:
+                continue
+            left.take_up(ctx.now())
+            left.resume(ctx.now())
+            if _filed_by_sibling(left, ctx):
+                _done(left, ctx)
+                continue
+            winner = _held_by_sibling_filing(left, ctx)
+            gone = RungVanished(ClosureReason.FILES_ABSENT, f"filed with {tunnel.staging_path}, unrecorded")
+            _end(left, left.rung, gone if winner is None else RungSuperseded(winner), ctx)
+    except Exception:
+        log.error("tunnel.left_beside_not_ended", tunnel_id=tunnel.id, exc_info=True)
+
+
 def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, Path]) -> TunnelRunOutcome:
     """Run each rung's kernel from *start*, persisting the entry and the exit of each.
 
@@ -851,10 +907,12 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
         if moved is not None:
+            _take_along(tunnel, rung, medium, moved, ctx)
             medium = moved
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
+        _end_left_beside(tunnel, rung, ctx)
         ctx.filing_settled()
     return _done(tunnel, ctx)
 

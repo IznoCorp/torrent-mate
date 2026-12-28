@@ -11,6 +11,7 @@ import { SETTLED_LISTS, correctionRefusal, disagrees, served } from "./plex-ques
 import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
+import { settleLeft } from "./decisions";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { epochOfDay } from "../../lib/clock";
 import type { components } from "../../contract/types";
@@ -296,7 +297,11 @@ export function stagingRoutes(): MockRoute[] {
       "/staging/media/{mediaId}/continue",
       (request) => {
         const asked = request.parameters.mediaId;
-        if (text(request.body, "outcome") === LEFT_AS_IT_IS) return { ok: setAside(asked) };
+        if (text(request.body, "outcome") === LEFT_AS_IT_IS) {
+          // The decision that waited on it is dismissed with it, as the server's is.
+          settleLeft(asked);
+          return { ok: setAside(asked) };
+        }
         return { ok: continueMedia(asked, text(request.body, "choice")) };
       },
     ),

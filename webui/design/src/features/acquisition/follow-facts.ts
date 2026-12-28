@@ -37,7 +37,7 @@ import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
-  inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
+  heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
 } from "../../lib/arrival-slots";
 import { originLine, plexFoundNothing, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
@@ -95,6 +95,8 @@ export type FollowFacts = {
    * card's own sentence of it and offers no identification.
    */
   triageWait: string | null;
+  /** What holds its journey up by itself (`pipeline_paused`, `medium_held`), or null: the panel says its card's sentence. */
+  heldUp: string | null;
   /** Waiting to be taken. */
   toTake: boolean;
   /** Waiting for the operator to resolve it. */
@@ -458,8 +460,10 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A DOWNLOAD COMPLETE THE TRIAGE LEAVES ALONE (seeding only, or not this instance's): its panel says the reason its
   // card says, never the rung « copie… » as one under way, and offers no identification — no folder stands behind it.
   const triageReason = acquisition === undefined ? null : triageWait(acquisition);
-  const standing = triageReason !== null
-    ? i18next.t(`surfaces.ladder.causeShort.${triageReason}`)
+  // HELD BY THE PAUSE, OR BY ITS FOLDER: « en cours d'acquisition » stood over a journey the pause had stopped.
+  const heldReason = acquisition === undefined ? null : heldUp(acquisition);
+  const standing = triageReason !== null || heldReason !== null
+    ? i18next.t(`surfaces.ladder.causeShort.${triageReason ?? heldReason}`)
     // A FILM THAT IS NOT OUT YET (row 813): the panel says the date its card says.
     : acquisition?.releaseDate != null || acquisition?.releaseUndated === true
     ? awaitedReleaseLabel(acquisition)
@@ -580,6 +584,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       ? nothingFound ? i18next.t("surfaces.ladder.notFound", { rung: standing }) : standing
       : null,
     triageWait: triageReason,
+    heldUp: heldReason,
     toTake,
     toResolve,
     toProfile,

@@ -1459,6 +1459,32 @@ def test_a_staging_recreated_empty_off_its_volume_releases_nothing(
     assert [tunnel.id for tunnel in store.tunnels.listed()] == [first]
 
 
+def test_a_folder_gone_is_held_no_longer_by_a_journey_left_before_the_latest(
+    store: AppStore, config: Config, volume: dict[str, bool]
+) -> None:
+    """One left as it is, a later one closed on the same folder, then the folder deleted: neither comes back.
+
+    Only the latest tunnel of the name was read: the one left before it came back on the next folder of that name.
+    """
+    folder = _stage(config, "002-TVSHOWS", "Silo (2023)")
+    for at, name in enumerate(("left", "closed"), start=1):
+        tunnel = Tunnel(id=TunnelId(name), created_at=at, updated_at=at, staging_path=str(folder))
+        tunnel.advance(Rung.SCRAPE, at)
+        if name == "left":
+            tunnel.block(BlockReason.IDENTITY_PENDING, {}, at)
+            tunnel.done(at)
+        else:
+            tunnel.close(ClosureReason.FILES_ABSENT, None, at)
+        store.tunnels.save(tunnel)
+    shutil.rmtree(folder)
+
+    _environment_watch(config, store).tick(None, 5000)
+
+    left = store.tunnels.get(TunnelId("left"))
+    assert left is not None
+    assert (left.set_aside, left.folder_left_at) == (True, 5000)
+
+
 def test_a_folder_gone_from_a_mounted_volume_is_released(
     store: AppStore, config: Config, volume: dict[str, bool]
 ) -> None:

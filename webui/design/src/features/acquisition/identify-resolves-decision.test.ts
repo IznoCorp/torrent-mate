@@ -12,24 +12,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLElement) => void>());
 const sent = vi.hoisted(() => [] as { method: string; address: string; body: unknown }[]);
-const answer = vi.hoisted(() => ({ refuse: false }));
+const answer = vi.hoisted(() => ({ refuse: false as boolean | object }));
 // What the SERVER answers the decisions read with.
-const server = vi.hoisted(() => ({ pending: [] as unknown[] }));
+const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[] }));
 const said = vi.hoisted(() => [] as string[]);
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 // THE SENTENCE IS ITS KEY: what is asserted is which sentence is said, not how fr.json words it.
-vi.mock("i18next", () => ({ default: { t: (key: string) => key, exists: () => false } }));
+vi.mock("i18next", () => ({ default: { t: (key: string) => key, exists: (key: string) => key.endsWith("decision.not_pending") } }));
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => void verbs.set(name, act),
 }));
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
-  isRequestFailure: () => false,
-  read: async () => ({ pending: server.pending, settled: [] }),
+  isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
+  read: async () => ({ pending: server.pending, settled: server.settled }),
   send: async (method: string, address: string, body: unknown) => {
     sent.push({ method, address, body });
-    if (answer.refuse) throw new Error("refused");
+    if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
     return { ok: true };
   },
 }));
@@ -105,6 +105,7 @@ beforeEach(() => {
   sent.length = 0;
   said.length = 0;
   answer.refuse = false;
+  server.settled = [];
   state.current = { resolveTarget: FOLDER, resolveMedium: MEDIUM, page: "add" };
 });
 
@@ -167,6 +168,40 @@ describe("an identification from the add screen", () => {
   });
 });
 
+describe("a folder left as it is", () => {
+  it("is associated through the decision that was dismissed, never merely continued", async () => {
+    arrange("none");
+    server.settled = [{ ...WAITING, state: "dismissed" }];
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent.map(({ address }) => address)).toEqual([`/api/v1/decisions/${DECISION}/resolve`]);
+  });
+
+  it("is not taken for a decision resolved already", async () => {
+    arrange("none");
+    server.settled = [{ ...WAITING, state: "resolved" }];
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent.map(({ address }) => address)).toEqual([`/api/v1/staging/media/${MEDIUM}/continue`]);
+  });
+});
+
+describe("a refusal", () => {
+  it("is said with the server's reason", async () => {
+    arrange("cached");
+    answer.refuse = { status: 409, code: "decision.not_pending" };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(said).toEqual(["refusals.decision.not_pending"]);
+  });
+});
+
 describe("a candidate picked on the arbitration", () => {
   /**
    * Taps a candidate's « Choisir » as the card draws it: its title in the value, its provider and id on the element.
@@ -198,6 +233,26 @@ describe("a candidate picked on the arbitration", () => {
         body: { provider: "tmdb", providerId: 87108, via: "pick" },
       },
     ]);
+  });
+
+  it("says the choice taken at the tap, and identified only once the server answered", async () => {
+    arrange("cached");
+    const atTheTap: string[] = [];
+    const taps = pickCandidate("tmdb", "87108");
+    atTheTap.push(...said);
+    await taps;
+
+    expect(atTheTap).toEqual(["verbs.acquisition.chosen"]);
+    expect(said).toEqual(["verbs.acquisition.chosen", "verbs.acquisition.identified"]);
+  });
+
+  it("says why the server refused it", async () => {
+    arrange("cached");
+    answer.refuse = { status: 409, code: "decision.not_pending" };
+
+    await pickCandidate("tmdb", "87108");
+
+    expect(said).toEqual(["verbs.acquisition.chosen", "refusals.decision.not_pending"]);
   });
 
   it("only continues the folder when the tap carries no identity, never guessing one from the title", async () => {

@@ -623,6 +623,28 @@ def library_index_command(
                 drained = drain_if_present(conn, cfg.indexer)
                 log.debug("indexer.cli.index.outbox_drained", count=drained)
 
+                # --- Settle the folders gone (full mode, after the ghosts and the pending deletions) ---
+                # A walk visits what is there: the row of a folder deleted earlier was never read again.
+                gone_folders = 0
+                if scan_mode is ScanMode.full and not result.budget_exhausted:
+                    from personalscraper.indexer.repair import settle_gone_folders  # noqa: PLC0415
+
+                    for d in filtered_disks:
+                        # A disk whose ghosts were too many to retire keeps its folders too.
+                        if d.id in result.unfinished_disk_ids or d.label in (*ghost_capped, *ghost_failed):
+                            continue
+                        try:
+                            gone_folders += settle_gone_folders(conn, d, dry_run=dry_run)
+                        except sqlite3.Error as folder_exc:
+                            log.warning(
+                                "indexer.cli.index.gone_folders_failed",
+                                disk_id=d.id,
+                                error=str(folder_exc),
+                                error_type=type(folder_exc).__name__,
+                            )
+                    if conn.in_transaction:
+                        conn.commit()
+
                 # --- Take the fingerprint of what this run left ---
                 if not dry_run:
                     walked = {d.id for d in filtered_disks} - set(result.unfinished_disk_ids) if walks else agreeing
@@ -655,6 +677,8 @@ def library_index_command(
                     # A dry run strikes nothing, so an item whose last live
                     # files this run would tombstone is not listed yet.
                     "ghost_items_lower_bound": dry_run,
+                    # Folders of deleted media taken out of the index, or that would be.
+                    "gone_folders": gone_folders,
                     "dry_run": dry_run,
                     "rebuild": rebuild,
                     # The requested disks whose walk did not finish, and whether a

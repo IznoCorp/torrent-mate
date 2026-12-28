@@ -557,7 +557,7 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
-    def _holders(self) -> tuple[set[str], dict[str, Tunnel]]:
+    def _holders(self) -> tuple[set[str], dict[str, Tunnel], list[Tunnel]]:
         """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest that ended holding it.
 
         A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
@@ -565,7 +565,8 @@ class ArrivalWatch:
 
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
-            folder it still holds, closed ``superseded`` or left as it is by a person (not seen gone since).
+            folder it still holds, closed ``superseded`` or left as it is by a person (not seen gone since);
+            and every tunnel a person left on its folder, the latest there or not.
         """
         tunnels = self._tunnels.listed()
         open_on = {
@@ -573,9 +574,9 @@ class ArrivalWatch:
             for tunnel in tunnels
             if tunnel.staging_path is not None and tunnel.carries_staged_folder
         }
-        return open_on, ended_holds(tunnels, self._staging_root)
+        return open_on, ended_holds(tunnels, self._staging_root), [one for one in tunnels if one.holds_set_aside]
 
-    def _release_gone(self, held: dict[str, Tunnel], listed: set[str], now: float) -> None:
+    def _release_gone(self, held: dict[str, Tunnel], left: list[Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
 
         A folder a reclassification took away, which can be put back (``folder_taken_by``), is not
@@ -583,11 +584,16 @@ class ArrivalWatch:
 
         Args:
             held: By ``mediaId``, the closed tunnels holding a folder; a released one leaves it.
+            left: The tunnels a person left on their folder, which none of them holds once it is gone.
             listed: The ``mediaId`` of the folders the staging lists now.
             now: The tick's epoch.
         """
-        for media_id, tunnel in list(held.items()):
-            if media_id in listed or tunnel.staging_path is None:
+        released = {one.id: one for one in (*held.values(), *left)}
+        for tunnel in released.values():
+            if tunnel.staging_path is None:
+                continue
+            media_id = staging_media_id(tunnel.staging_path, self._staging_root)
+            if media_id in listed:
                 continue
             # A relative path is under the staging root; an absolute one stays itself.
             path = Path(self._staging_root) / tunnel.staging_path
@@ -604,7 +610,7 @@ class ArrivalWatch:
                 continue
             current.folder_left(int(now))
             self._tunnels.save(current)
-            del held[media_id]
+            held.pop(media_id, None)
             log.info("tunnel.folder_left", tunnel_id=current.id, staging_path=current.staging_path)
 
     def _dropped(self, now: float) -> list[StagedFolder]:
@@ -625,11 +631,11 @@ class ArrivalWatch:
             Them; none while a worker, a pipeline-lane writer or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
-        open_on, held = self._holders()
+        open_on, held, left = self._holders()
         if not self._quiet():
             return []
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
-        self._release_gone(held, set(media_ids), now)
+        self._release_gone(held, left, set(media_ids), now)
         # Read after the folders: a reclassification records before it moves.
         records = self._tunnels.reclassifications()
         skipped = open_on | held.keys() | reclassified_places(records, self._staging_root)

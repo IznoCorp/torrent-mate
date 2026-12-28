@@ -244,6 +244,28 @@ class TestAdmission:
         lanes.tick()
         assert lanes.request(uid).state is RequestState.RUNNING
 
+    def test_the_tunnels_its_worker_stopped_stay_written_on_it(
+        self, lanes: _Lanes, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its worker wrote them after the tick read the act: put back in the queue from that copy, they were lost."""
+        uid = lanes.act("tunnel-1", tunnel="tunnel-1").uid
+        lanes.tick()
+        read_exit = lanes.launcher.exit_code
+
+        def exits_as_it_is_read(pid: int) -> int | None:
+            """The worker writes its stops, then exits, between the tick's read of the act and that of its exit."""
+            running = lanes.request(uid)
+            if running.state is RequestState.RUNNING and not running.hand_act.confirmed.get("stopped"):
+                running.stops_also(["tunnel-1"])
+                lanes.store.runs.save(running)
+            return read_exit(pid)
+
+        monkeypatch.setattr(lanes.launcher, "exit_code", exits_as_it_is_read)
+        lanes.ends(uid, HELD_EXIT)
+        lanes.tick()
+
+        assert lanes.request(uid).hand_act.confirmed["stopped"] == ["tunnel-1"]
+
     def test_a_run_waits_for_the_act_that_runs(self, lanes: _Lanes) -> None:
         """No writer starts beside a deletion."""
         lanes.act()
