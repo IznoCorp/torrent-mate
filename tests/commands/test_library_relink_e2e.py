@@ -555,3 +555,32 @@ def test_relink_rebind_apply_binds_episodes_and_is_idempotent(tmp_path, test_con
     assert "rebound=0" in second.output, second.output
     assert "Looney Tunes:" not in second.output, second.output
     assert _file_bindings(db_path) == after_first
+
+
+def test_relink_gives_back_a_span_another_file_wrote(tmp_path, test_config) -> None:
+    """Two files that start at one episode and share a release each get their own, whichever end it holds."""
+    db_path = make_synthetic_db(tmp_path)
+    cfg = make_test_config_with_db(test_config, db_path)
+    mount = tmp_path / "mount"
+    mount.mkdir()
+    folder = "Orbit (2020)/Saison 02"
+    _seed_null_release_files(db_path, mount, folder, "S02E06-E08.mkv", "Orbit")
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute("UPDATE media_item SET kind = 'show', category_id = 'tv_shows'")
+        conn.execute(
+            "INSERT INTO media_file (release_id, path_id, filename, size_bytes, mtime_ns, scan_generation,"
+            " last_verified_at) SELECT NULL, path_id, 'S02E06-E07.mkv', 1, 1, 1, 1 FROM media_file"
+        )
+    with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
+        assert run_cli(["library-relink", "--apply"]).exit_code == 0
+        with sqlite3.connect(str(db_path)) as conn:
+            conn.execute("UPDATE media_file SET release_id = (SELECT MIN(release_id) FROM media_file)")
+        result = run_cli(["library-relink", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    with sqlite3.connect(str(db_path)) as conn:
+        ends = conn.execute(
+            "SELECT f.filename, e.number FROM media_file f JOIN media_release r ON r.id = f.release_id"
+            " JOIN episode e ON e.id = r.episode_end_id"
+        ).fetchall()
+    assert dict(ends) == {"S02E06-E08.mkv": 8, "S02E06-E07.mkv": 7}

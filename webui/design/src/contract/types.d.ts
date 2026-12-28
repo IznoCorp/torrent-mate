@@ -2461,7 +2461,7 @@ export interface paths {
         put?: never;
         /**
          * Put a corrected file back
-         * @description The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 404 `media.not_found` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.
+         * @description The video, its companions and what its NFO said go back where they were; of a correction that stopped, what was renamed does. An NFO that came after the correction stays (`leaves`). Refused 409 `library.correction_refused` with `params.reason` (the correction's `block`), 409 `library.folders_changed` when it is not the one `seen` names, 404 `media.not_found` when no such correction stands, thirty days after it too. 500 `internal` when it stopped on the way: it is listed as `stopped`, and taken up again. `status: queued` as `correctEpisode`.
          */
         post: operations["undoEpisodeCorrection"];
         delete?: never;
@@ -2481,7 +2481,7 @@ export interface paths {
         put?: never;
         /**
          * Close a correction that cannot be undone
-         * @description For one that is `closable`: every file stays where it is, and can be corrected again; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands. `status: queued` while a scan or a correction writes the index.
+         * @description For one that is `closable`: every file stays where it is; the text of the former NFO is dropped. No file is touched. Refused 409 `library.folders_changed` when it can be undone, or may be later, or is not the one `seen` names, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands. `status: queued` while a scan or a correction writes the index.
          */
         post: operations["dismissEpisodeCorrection"];
         delete?: never;
@@ -3120,10 +3120,10 @@ export interface components {
             /** @description epoch seconds */
             at: number;
             /**
-             * @description what was done, as a code
+             * @description what was done, as a code; `correction-closed`: the correction of an episode file closed by a person, no file touched
              * @enum {string}
              */
-            op: "overwrite" | "delete" | "metadata-refresh" | "move";
+            op: "overwrite" | "delete" | "metadata-refresh" | "move" | "correction-closed";
             path: string;
             /** @description the medium's title, when the server knows it */
             title: string | null;
@@ -3149,6 +3149,8 @@ export interface components {
             partial?: boolean;
             /** @description how the act ended is not known: it was begun and nothing says it done (it still runs, or the server stopped in the middle of it), or the torrent client failed after it was asked. Never read as done. False for an act whose end is recorded */
             unconfirmed?: boolean;
+            /** @description the name a `move` gave; null for another operation, or when the row does not say */
+            renamedTo?: string | null;
         };
         DeletionJournal: {
             total: number;
@@ -4909,7 +4911,7 @@ export interface components {
              * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
              * @enum {string|null}
              */
-            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
         };
         /** @description What deleting ONE medium would do now, read without deleting anything: the deletion's own verdict, from the same plan (its library row, its folders on the disks), the same deletion authority asked of each folder and the same sandbox guard. Nothing is locked: a deletion asked afterwards may still be refused `library.locked`, and a folder's seeding may change between the two. */
         LibraryDeletionPreview: {
@@ -5463,10 +5465,10 @@ export interface components {
             /** @description its name before */
             before: string;
             /**
-             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the old names; null when it is not known */
             takenBy: string | null;
             /** @description whether `dismissEpisodeCorrection` takes it: its undo will not go by itself (the video replaced or gone, an old name or number taken) */
@@ -5488,14 +5490,16 @@ export interface components {
             stays: string[] | null;
             /** @description the show */
             title: string;
+            /** @description which act it is: an undo or a closing gives it back with the id */
+            seen: string;
         };
         /** @description what a correction would do */
         EpisodeCorrectionPreview: {
             /**
-             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
+             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: the disk, a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is gone from the disk, or is another one; `stopped`: a correction of this file stopped on the way, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `number_unreadable`: the index cannot read the number back from a name (a thousand and over); `other_span`: the file holds another number of episodes than asked; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed, and every file was read back under the name it had; `outside_sandbox`: the folder lies outside this environment's roots
              * @enum {string|null}
              */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "other_span" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `name_taken`, the file that bears one of the names; null when it is not known */
             takenBy: string | null;
             /** @description the NFO an earlier correction wrote under the new name, as the journal proves, which this one's replaces; null when there is none */
@@ -5537,6 +5541,11 @@ export interface components {
             title: string | null;
             /** @description of an undo done, the NFO that came after the correction, left where it is; empty otherwise */
             leaves: string[];
+        };
+        /** @description which correction an undo or a closing is about */
+        CorrectionBody: {
+            /** @description the correction's `seen`, as it was shown: its number alone does not say of what file it is */
+            seen: string;
         };
     };
     responses: {
@@ -10867,7 +10876,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionBody"];
+            };
+        };
         responses: {
             /** @description what was put back */
             200: {
@@ -10900,7 +10913,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionBody"];
+            };
+        };
         responses: {
             /** @description what became of it */
             200: {

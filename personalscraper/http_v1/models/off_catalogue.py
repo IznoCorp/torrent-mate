@@ -174,6 +174,7 @@ class EpisodeCorrectionModel(ContractModel):
 
     Attributes:
         id: What its undo names.
+        seen: Which act it is: an undo or a closing gives it back.
         title: The show.
         before: The video's name before.
         after: Its name once corrected.
@@ -189,6 +190,7 @@ class EpisodeCorrectionModel(ContractModel):
     """
 
     id: int
+    seen: str
     title: str
     before: str
     after: str
@@ -215,6 +217,7 @@ class EpisodeCorrectionModel(ContractModel):
         ref = None if one.show is None else MediaRefModel(provider=Provider(one.show[0]), provider_id=one.show[1])
         return cls(
             id=one.id,
+            seen=one.seen,
             title=one.title,
             before=one.before,
             after=one.after,
@@ -464,6 +467,16 @@ class CorrectEpisodeBody(ContractModel):
             The target.
         """
         return EpisodeTarget(self.season, self.episode, self.last_episode)
+
+
+class CorrectionBody(ContractModel):
+    """``undoEpisodeCorrection``'s and ``dismissEpisodeCorrection``'s request.
+
+    Attributes:
+        seen: The ``seen`` the correction was shown with: its number alone does not say of what file it is.
+    """
+
+    seen: str
 
 
 class EpisodeCorrected(ContractModel):

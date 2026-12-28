@@ -346,12 +346,13 @@ class HandActs:
         return self._queue(actor, act)
 
     @requires("undoEpisodeCorrection")
-    def undo_correction(self, actor: Actor, correction_id: int) -> CorrectionDone | QueuedAct:
+    def undo_correction(self, actor: Actor, correction_id: int, *, seen: str) -> CorrectionDone | QueuedAct:
         """Put a corrected episode file back, now or once nothing holds its folders.
 
         Args:
             actor: Who asks.
             correction_id: The correction.
+            seen: What the page showed of it, which the act's turn compares again.
 
         Returns:
             What was put back, or the act that waits.
@@ -360,27 +361,28 @@ class HandActs:
             AppRefusal: Any refusal of the act but ``library.locked``; nothing is renamed nor queued.
         """
         try:
-            return self._corrections.undo(actor, correction_id, wait_s=DIRECT_WAIT_S)
+            return self._corrections.undo(actor, correction_id, seen=seen, wait_s=DIRECT_WAIT_S)
         except AppConflict as exc:
             if exc.code not in _HELD:
                 raise
-        going = self._corrections.going_back(correction_id)
+        going = self._corrections.going_back(correction_id, seen)
         act = HandAct(
             verb=ActVerb.UNDO_CORRECTION,
             target=str(correction_id),
             title=going.title,
-            confirmed={"correction_id": correction_id},
+            confirmed={"correction_id": correction_id, "seen": seen},
             paths=going.paths,
         )
         return self._queue(actor, act)
 
     @requires("dismissEpisodeCorrection")
-    def close_correction(self, actor: Actor, correction_id: int) -> QueuedAct | None:
+    def close_correction(self, actor: Actor, correction_id: int, *, seen: str) -> QueuedAct | None:
         """Close a correction whose undo will not go, now or once nothing writes the index.
 
         Args:
             actor: Who asks.
             correction_id: The correction.
+            seen: What the page showed of it, which the act's turn compares again.
 
         Returns:
             ``None`` when it is closed, or the act that waits.
@@ -389,17 +391,17 @@ class HandActs:
             AppRefusal: Any refusal of the act but ``library.locked``; it stands, and nothing is queued.
         """
         try:
-            self._corrections.dismiss(actor, correction_id, wait_s=DIRECT_WAIT_S)
+            self._corrections.dismiss(actor, correction_id, seen=seen, wait_s=DIRECT_WAIT_S)
             return None
         except AppConflict as exc:
             if exc.code not in _HELD:
                 raise
-        going = self._corrections.going_closed(correction_id)
+        going = self._corrections.going_closed(correction_id, seen)
         act = HandAct(
             verb=ActVerb.CLOSE_CORRECTION,
             target=str(correction_id),
             title=going.title,
-            confirmed={"correction_id": correction_id},
+            confirmed={"correction_id": correction_id, "seen": seen},
             paths=going.paths,
         )
         return self._queue(actor, act)
@@ -751,11 +753,11 @@ class HandActs:
             return ActEnd(ActResult.DONE)
         if act.verb is ActVerb.UNDO_CORRECTION:
             begin()
-            self._corrections.undo(actor, said["correction_id"], wait_s=0)
+            self._corrections.undo(actor, said["correction_id"], seen=str(said.get("seen", "")), wait_s=0)
             return ActEnd(ActResult.DONE)
         if act.verb is ActVerb.CLOSE_CORRECTION:
             begin()
-            self._corrections.dismiss(actor, said["correction_id"], wait_s=0)
+            self._corrections.dismiss(actor, said["correction_id"], seen=str(said.get("seen", "")), wait_s=0)
             return ActEnd(ActResult.DONE)
         if act.verb is ActVerb.ABANDON_JOURNEY:
             begin()

@@ -128,6 +128,19 @@ def _seen(client: TestClient, file_id: int) -> str:
     return str(body["seen"])
 
 
+def _shown(client: TestClient) -> dict[str, str]:
+    """What the page gives back of the one correction it lists.
+
+    Args:
+        client: The client.
+
+    Returns:
+        The request's body.
+    """
+    [correction] = client.get(_QUEUE).json()["corrections"]
+    return {"seen": str(correction["seen"])}
+
+
 def _correct(client: TestClient, file_id: int, seen: str) -> Any:
     """Confirm it.
 
@@ -175,7 +188,7 @@ def test_a_correction_is_done_at_once_and_undone(v1_client: Callable[..., TestCl
     [correction] = client.get(_QUEUE).json()["corrections"]
     assert (correction["state"], correction["block"], correction["ref"]) == ("corrected", None, _REF)
 
-    undone = client.post(f"{_QUEUE}/corrections/{correction['id']}/undo")
+    undone = client.post(f"{_QUEUE}/corrections/{correction['id']}/undo", json={"seen": correction["seen"]})
     assert undone.json()["status"] == "done", undone.text
     assert orbit.names() == ["S01E12 - Wrong.fr.srt", "S01E12 - Wrong.mkv"]
 
@@ -198,7 +211,7 @@ def test_a_held_folder_queues_the_correction_then_its_undo(
 
     [correction] = client.get(_QUEUE).json()["corrections"]
     with orbit.held():
-        undo = client.post(f"{_QUEUE}/corrections/{correction['id']}/undo").json()
+        undo = client.post(f"{_QUEUE}/corrections/{correction['id']}/undo", json={"seen": correction["seen"]}).json()
     assert undo["status"] == "queued"
     assert _run(client, test_config, undo["act"]) == 0
     assert orbit.names() == ["S01E12 - Wrong.fr.srt", "S01E12 - Wrong.mkv"]
@@ -228,7 +241,7 @@ def test_an_act_refused_at_its_turn_says_why(
     client = v1_client(rights=_RIGHTS)
     [correction] = [_correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]]
     with orbit.held():
-        undo = client.post(f"{_QUEUE}/corrections/{correction}/undo").json()
+        undo = client.post(f"{_QUEUE}/corrections/{correction}/undo", json=_shown(client)).json()
     (orbit.season / "S01E12 - Wrong.mkv").write_bytes(b"came meanwhile")
 
     assert _run(client, test_config, undo["act"]) == FAILED_EXIT
@@ -248,18 +261,19 @@ def test_a_correction_that_cannot_be_undone_is_closed_where_it_stands(
     client = v1_client(rights=_RIGHTS)
     done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
     address = f"{_QUEUE}/corrections/{done}/dismiss"
-    refused = client.post(address)
+    body = _shown(client)
+    refused = client.post(address, json=body)
     assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
     (orbit.season / "S01E12 - Wrong.mkv").write_bytes(b"came since")
     [blocked] = client.get(_QUEUE).json()["corrections"]
     assert (blocked["state"], blocked["block"], blocked["closable"]) == ("corrected", "name_taken", True)
     before = orbit.names()
 
-    assert client.post(address).json() == {"status": "done", "act": None, "correction": done}
+    assert client.post(address, json=body).json() == {"status": "done", "act": None, "correction": done}
 
     assert client.get(_QUEUE).json()["corrections"] == []
     assert orbit.names() == before
-    assert client.post(address).status_code == 404
+    assert client.post(address, json=body).status_code == 404
 
 
 def test_closing_during_a_scan_waits_its_turn(
@@ -272,7 +286,7 @@ def test_closing_during_a_scan_waits_its_turn(
     before = orbit.names()
 
     with indexer_lock(Path(test_config.indexer.db_path)):
-        closing = client.post(f"{_QUEUE}/corrections/{done}/dismiss").json()
+        closing = client.post(f"{_QUEUE}/corrections/{done}/dismiss", json=_shown(client)).json()
         assert (closing["status"], closing["correction"]) == ("queued", done)
         [act] = _acts(client)
         assert (act["uid"], act["verb"], act["title"]) == (closing["act"], "close_correction", "Orbit")
@@ -321,7 +335,23 @@ def test_the_queue_asks_the_rescrape_right(v1_client: Callable[..., TestClient],
     assert client.get(_QUEUE).status_code == 403
     assert _correct(client, orbit.file_id, "s").status_code == 403
     assert client.get(f"{_QUEUE}/{orbit.file_id}/correction", params=_TARGET).status_code == 403
-    assert client.post(f"{_QUEUE}/corrections/1/undo").status_code == 403
-    assert client.post(f"{_QUEUE}/corrections/1/dismiss").status_code == 403
+    assert client.post(f"{_QUEUE}/corrections/1/undo", json={"seen": ""}).status_code == 403
+    assert client.post(f"{_QUEUE}/corrections/1/dismiss", json={"seen": ""}).status_code == 403
     episode = {"ref": _REF, "season": 1, "episode": 12, "lastEpisode": 12, "name": "S01E12.mkv", "sizeBytes": 1}
     assert client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": True}).status_code == 403
+
+
+@pytest.mark.parametrize("act", ["undo", "dismiss"])
+def test_a_stale_page_touches_no_other_correction(
+    v1_client: Callable[..., TestClient], orbit: _Orbit, act: str
+) -> None:
+    """A number with what another line showed is refused, and a body that says nothing is no request."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    after = orbit.names()
+
+    refused = client.post(f"{_QUEUE}/corrections/{done}/{act}", json={"seen": "another line"})
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "library.folders_changed")
+    assert client.post(f"{_QUEUE}/corrections/{done}/{act}").status_code == 400
+    assert orbit.names() == after

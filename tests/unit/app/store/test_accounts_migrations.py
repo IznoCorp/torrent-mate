@@ -284,3 +284,28 @@ class TestAccountDemotionMigration:
 
 class TestAccountLanguageMigration:
     """``006`` on a file that already holds accounts."""
+
+
+def test_a_corrections_id_is_never_given_again(tmp_path: Path) -> None:
+    """A correction made before keeps its id, and no later one takes an id a page may still show, its own included."""
+    db_path = _file_at(tmp_path, 37)
+    columns = "corrected_by, title, disk_id, root, moves, size_bytes, mtime_ns, begun_at, twins"
+    added = f"INSERT INTO episode_correction ({columns}) VALUES ('a', 'Orbit', 1, '/d', '[]', 1, 1, 1.0, '[]')"
+    conn = _connect(db_path)
+    conn.executescript(f"{added}; {added}; DELETE FROM episode_correction WHERE id = 2;")
+    conn.close()
+
+    store = AppStore(db_path)
+    try:
+        store.push.live_for("nobody")
+    finally:
+        store.close()
+
+    conn = _connect(db_path)
+    assert conn.execute("SELECT id, title FROM episode_correction").fetchall()[0][0] == 1
+    given = conn.execute(added).lastrowid
+    conn.execute("DELETE FROM episode_correction")
+    again = conn.execute(added).lastrowid
+    conn.close()
+    assert given is not None and again is not None
+    assert (given > 2, again > given) == (True, True)

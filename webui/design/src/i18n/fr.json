@@ -2556,8 +2556,10 @@
         "overwrite": "contenu remplacé par une nouvelle version",
         "delete": "supprimé",
         "metadata-refresh": "fichiers d'accompagnement réécrits (le journal ne notait pas encore lesquels)",
-        "move": "renommé ou déplacé"
+        "move": "renommé ou déplacé",
+        "correction-closed": "correction d'épisode fermée, aucun fichier touché"
       },
+      "renamed": "renommé : « {{before}} » devient « {{after}} »",
       "rewritten": {
         "named": "réécrit : {{what}}",
         "noEpisode": "{{sentence}}, aucun épisode écrasé",
@@ -2818,6 +2820,7 @@
           "unreadable": "Le disque, un dossier ou la fiche (NFO) ne peut pas être lu.",
           "file_changed": "Le fichier sur le disque n'est plus celui que l'application connaît : lancez une analyse de la médiathèque, puis revenez.",
           "unknown_episode": "Le catalogue ne connaît pas cet épisode. Si le numéro actuel est le bon, répondez « C'est juste ».",
+          "other_span": "Ce fichier ne contient pas ce nombre d'épisodes : rechargez la page.",
           "episode_held": "La médiathèque a déjà un fichier pour cet épisode : il n'est jamais remplacé ici.",
           "name_taken": "Un fichier porte déjà un de ces noms : il n'est jamais écrasé.",
           "shared_name": "Une autre vidéo du dossier porte le même nom : impossible de savoir à laquelle sont les sous-titres.",
@@ -2841,7 +2844,7 @@
         "dismiss": {
           "act": "Fermer la correction",
           "heading": "Fermer cette correction ?",
-          "effect": "Aucun fichier n'est renommé ni supprimé. La correction ne pourra plus être annulée, et le fichier pourra de nouveau être corrigé.",
+          "effect": "Aucun fichier n'est renommé ni supprimé. Le fichier garde le nom qu'il a, et la correction ne pourra plus être annulée. Il ne revient dans cette liste que si le catalogue ne connaît pas son numéro.",
           "formerNfo": "L'ancienne fiche (NFO), gardée pour l'annulation, est perdue pour de bon."
         },
         "hideForm": "Masquer le formulaire",

@@ -267,8 +267,8 @@ of another show is not handled, and the form says so.
 - A correction is listed (`corrections`) and undone for thirty days (`episode_correction`, `app.db`). Its state is read on the
   disk: `under_way`, `corrected`, or `stopped`, which stays listed whatever its age, with where each file is (`stays`, null when
   the disk cannot be read). One whose undo cannot go says why (`block`); when it will not go by itself (`closable`: the video
-  replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is touched, and the former NFO's
-  text is dropped. An NFO that came after the correction stays at the undo (`leaves`).
+  replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is touched, the former NFO's
+  text is dropped, and the journal says so (`correction-closed`), with the correction's own files. An NFO that came after the correction stays at the undo (`leaves`).
 - An NFO that stands alone under a corrected name (its video went, or an undo left it) refuses the next correction to that
   episode, `name_taken`, and is named (`takenBy`): it is never overwritten. One that an earlier correction wrote, letter for
   letter, as the digest in the journal's intent proves, gives way to the video's own NFO (`replacesNfo`), or becomes the NFO of
@@ -278,6 +278,10 @@ of another show is not handled, and the form says so.
   another correction's undo put back is added to them.
 - With no torrent client configured, the seeding records decide, asked of the show's folder, as a dispatch records it: a show
   that owes, or records that cannot be read, refuse (`seeding_unknown`).
+- The span is the file's own, read from its name: two files that start at one episode hold two releases in the index, and a
+  file of several episodes is said to be as many (`other_span`).
+- An id is never given twice, and an undo or a closing gives back what its line showed (`seen`): a page left open is refused
+  (`library.folders_changed`) rather than acting on another file's correction.
 - An act refused at its turn in the queue carries its reason (`correctionBlock`).
 - The corrected NFO keeps only the file's own technical facts until the show is next rescraped.
 
