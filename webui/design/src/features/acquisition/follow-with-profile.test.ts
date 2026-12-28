@@ -86,12 +86,19 @@ describe("what was ticked before the add", () => {
   const ticked = () => renderToStaticMarkup(createElement(() => createElement("i", null, JSON.stringify(useScreenDraft(PAGE, NOTHING)[0]))));
 
   // LEFT THERE, the page of the title now followed offered them as changes to save on a profile others share.
-  it.each(["added", "refused", "held"])("is dropped once the add is %s", async (came) => {
+  it.each(["added", "held"])("is dropped once the add is %s", async (came) => {
     served = { came, follow: {} };
     keepDraft(PAGE, { floor: 720 });
     expect(ticked()).toContain("720");
     await verbs.get("follow")!("Dune", act({ fkind: "movie", followIds: '{"tmdb":"438631"}', followProfile: '{"floor":"720p"}' }));
     expect(ticked()).toBe("<i>{}</i>");
+  });
+
+  it("stays ticked when the add is refused, for the next try", async () => {
+    served = { came: "refused", follow: {} };
+    keepDraft(PAGE, { floor: 720 });
+    await verbs.get("follow")!("Dune", act({ fkind: "movie", followIds: '{"tmdb":"438631"}', followProfile: '{"floor":"720p"}' }));
+    expect(ticked()).toContain("720");
   });
 });
 

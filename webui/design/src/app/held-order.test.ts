@@ -80,6 +80,21 @@ describe("two writes about one thing, the network gone", () => {
     expect(await heldBody("PATCH", "/api/v1/roles/r1")).toEqual({ name: "Friends", rights: ["library.read"] });
   });
 
+  it("keeps a title's first profile save under the second, which is made over it", async () => {
+    const { outbox } = await layer();
+    const { heldProfile, saveProfile } = await import("../lib/own-quality");
+    const client = { refetchQueries: async () => undefined } as never;
+    expect(await heldProfile("tvdb:1")).toBeUndefined();
+    expect(await saveProfile(client, "tvdb:1", { floor: "1080p", override: { sources: ["BluRay"] } })).toEqual({ kind: "held" });
+    // What the page draws and changes: read back, the override being written whole.
+    const waiting = await heldProfile("tvdb:1");
+    await saveProfile(client, "tvdb:1", { override: { ...waiting?.override, codecs: ["x264"] } });
+    offline = false;
+    await outbox.departAll();
+
+    expect(received.map((one) => one.body)).toEqual([{ floor: "1080p", override: { sources: ["BluRay"], codecs: ["x264"] } }]);
+  });
+
   it("sends an undo made once the network is back AFTER the act that still waits", async () => {
     const { send, outbox } = await layer();
     await send("POST", "/api/v1/pipeline/pause");

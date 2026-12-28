@@ -47,12 +47,13 @@ import {
   type ProfileParts,
   useAcceptedAudio,
   useFollowAt,
+  useHeldProfile,
 } from "../../lib/own-quality";
 import { pendingEdits } from "../../lib/pending-edits-door";
 import { useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { MediaKind } from "../../lib/held-identity";
-import { mayLower, overrideWords, restricts, sameOverride, unconfirmed, type ProfileOverride } from "../../lib/profile-override";
+import { overrideWords, restricts, sameOverride, type ProfileOverride } from "../../lib/profile-override";
 import { AddProfile } from "./profile-add";
 import { ExceptionChoice, FloorChoice, OverrideChoices, ProfileApplied, underFloor, type ProfileDraft } from "./profile-choices";
 import { ProfileFrame } from "./profile-frame";
@@ -195,17 +196,20 @@ function FollowProfile({ subject }: { subject: string }) {
   // THE FLOOR IS THE ACCOUNT'S OWN, the exception the acquisition's: an Admin who did not ask for it settles the
   // second alone, and the first would be refused.
   const ownFloor = settable && isRequester(follow, rights);
-  const stored = (follow?.ownQuality ?? null) as Resolution | null;
+  // A SAVE THE NETWORK HAS NOT TAKEN YET IS WHAT STANDS HERE: drawn, and what the next change is made over.
+  const [waiting, rereadWaiting] = useHeldProfile(key);
+  const own = (follow?.ownQuality ?? null) as Resolution | null;
+  const stored = waiting?.floor === undefined ? own : waiting.floor as Resolution | null;
   // THE CHOICE IS A DRAFT until « Enregistrer »: a field is left out while nothing was picked, and the stored one is
   // drawn. It outlives the screen (`lib/screen-draft.ts`): « Retour » asks what becomes of it.
   const address = `/quality/${subject}`;
   const [draft, setDraft] = useScreenDraft(address, UNTOUCHED);
-  const storedException = follow?.subtitlesAccepted === true;
+  const storedException = waiting?.subtitlesAccepted ?? follow?.subtitlesAccepted === true;
   const [saving, setSaving] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
   const chosen = draft.floor === undefined ? stored : draft.floor;
   const exception = draft.exception ?? storedException;
-  const storedOverride = follow?.profileOverride ?? NOTHING;
+  const storedOverride = waiting?.override ?? follow?.profileOverride ?? NOTHING;
   const override = draft.override ?? storedOverride;
   const overrideMoved = !sameOverride(override, storedOverride);
   const changesProfile = (ownFloor && chosen !== null) || exception || !sameOverride(override, NOTHING);
@@ -214,8 +218,8 @@ function FollowProfile({ subject }: { subject: string }) {
   // WHAT THE SAVE STARTS IS SAID BEFORE IT: the requests the profile refused are searched at once, and downloaded.
   const searches = changes > 0 && (exception !== storedException || overrideMoved || floorMoves(chosen, follow!))
     ? follow?.refusedByProfile ?? 0 : 0;
-  const inPlace = follow?.replacedCopy;
-  const inForce: Resolution | null = follow === undefined || chosen === stored || !floorMoves(chosen, follow) ? (follow?.quality ?? null) as Resolution | null : chosen;
+  // THE FLOOR IN FORCE is the highest among the requesters': one's own lower one is not what applies.
+  const inForce = follow === undefined || chosen === own || !floorMoves(chosen, follow) ? follow?.quality ?? null : chosen;
   // FROM THE CACHE (invariant 4). THE MEDIUM'S RELEASES, not every release: the count is of what this medium was offered.
   const { data: listed } = useReleases(
     title ? baseTitle(title) : "",
@@ -251,7 +255,8 @@ function FollowProfile({ subject }: { subject: string }) {
     try {
       const answered = await saveProfile(client, key, parts);
       taken = answered.kind !== "refused";
-      if (answered.kind === "saved") setDraft(UNTOUCHED);
+      if (answered.kind === "held") await rereadWaiting();
+      if (taken) setDraft(UNTOUCHED);
       words = answered.kind === "saved" ? profileSaved(parts, follow ?? {}, answered.follow, t)
         : answered.kind === "held" ? t("screens.profile.held") : answered.words;
     } finally {
@@ -280,7 +285,7 @@ function FollowProfile({ subject }: { subject: string }) {
       ) : null}
       {/* WHICH PROFILE APPLIES, AND WHAT THIS TITLE CHANGES IN IT: what is ticked now, for who may settle it. */}
       {follow ? (
-        <ProfileApplied floor={ownFloor ? chosen : follow.quality ?? null} exception={exception} override={override} />
+        <ProfileApplied floor={inForce} exception={exception} override={override} />
       ) : null}
 
       {settable ? (
@@ -290,6 +295,7 @@ function FollowProfile({ subject }: { subject: string }) {
           ) : (
             <p className={ruleNote()} data-part="profile/floor-not-own">{t("screens.profile.floorNotOwn")}</p>
           )}
+          <p className={qualityHint()} data-part="profile/shared">{t("screens.profile.shared")}</p>
           <OverrideChoices override={override} floor={ownFloor ? chosen : null} onChange={(next) => choose({ ...draft, override: next })} />
           <ExceptionChoice accepted={exception} onChoose={(accepted) => choose({ ...draft, exception: accepted })} />
           {changesProfile ? (
@@ -351,16 +357,9 @@ function FollowProfile({ subject }: { subject: string }) {
 
       {unfollowed ? null : <p className={ruleNote()}>{t("screens.profile.rulenote")}</p>}
 
-      {/* WHAT A REPLACEMENT TAKES WAS FIXED BY WHO CONFIRMED IT: changed since, the profile narrows it, never widens it.
-          A copy whose resolution or source is unknown is not replaced at all meanwhile. */}
-      {settable && inPlace !== undefined && unconfirmed({ floor: inForce, subtitlesAccepted: exception, override }, inPlace) ? (
-        <p className={ruleNote()} data-part="profile/keeps-better">
-          {t(inPlace.resolution === undefined || inPlace.source === undefined ? "screens.profile.waitsConfirmation" : "screens.profile.keepsBetter")}
-        </p>
-      ) : settable && inPlace !== undefined && mayLower(override, inPlace) ? (
-        <p className={ruleNote()} data-part="profile/may-lower">
-          {t("screens.profile.mayLower", { held: [inPlace.resolution, inPlace.source].filter(Boolean).join(" ") })}
-        </p>
+      {/* A REPLACEMENT TAKES A BETTER VERSION OR NONE: the title's profile narrows that, and nothing here lowers it. */}
+      {follow?.replacing === true ? (
+        <p className={ruleNote()} data-part="profile/replacing">{t("screens.profile.replacing")}</p>
       ) : null}
       {settable && searches > 0 ? (
         <p className={ruleNote()} data-part="profile/searches">{t("screens.profile.startsSearch", { count: searches })}</p>
@@ -369,7 +368,7 @@ function FollowProfile({ subject }: { subject: string }) {
         <SaveAction
           offered={changes > 0}
           saving={saving}
-          outcome={outcome}
+          outcome={outcome ?? (waiting === undefined ? null : t("screens.profile.held"))}
           onSave={() => void save()}
         />
       ) : null}

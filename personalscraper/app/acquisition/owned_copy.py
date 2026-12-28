@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.delete_authority import (
@@ -22,60 +22,21 @@ from personalscraper.acquire.delete_authority import (
     DeleteAuthority,
     ReplacementSeedDuty,
 )
-from personalscraper.acquire.desired import ProfileOverride, QualityProfile, held_copy_of, quality_profile_from_json
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
-from personalscraper.app.acquisition.model import QualityFloor
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import FollowedSeries, WantedItem
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.app.acquisition.held_films import HeldFilms
     from personalscraper.core.identity import MediaRef
 
 log = get_logger("app.acquisition.owned_copy")
 
-__all__ = ["OwnedCopy", "OwnedCopyReader", "ProfileInForce", "combined_duty", "filing_authority", "to_confirm_again"]
+__all__ = ["OwnedCopy", "OwnedCopyReader", "combined_duty", "filing_authority"]
 
 #: The duties from the gentlest to the gravest: a film held in several folders reads its gravest.
 _GRAVITY: tuple[str, ...] = (SEED_DUTY_NONE, SEED_DUTY_ELSEWHERE, SEED_DUTY_UNKNOWN, SEED_DUTY_WAITS)
-
-
-@dataclass(frozen=True)
-class ProfileInForce:
-    """The quality profile a film is searched under, as a replacement's confirmation shows it, then sends it back.
-
-    THE CONFIRMATION FIXES THE WHOLE OF IT for the replacement: what is confirmed is what was shown.
-
-    Attributes:
-        floor: The resolution floor in force, ``None`` for none.
-        subtitles_accepted: Whether a release subtitled in French is taken as well.
-        override: What the film changes in the profile for itself.
-    """
-
-    floor: QualityFloor | None = None
-    subtitles_accepted: bool = False
-    override: ProfileOverride = field(default_factory=ProfileOverride)
-
-    @classmethod
-    def of(cls, profile: QualityProfile) -> ProfileInForce:
-        """Read it from the engine's profile.
-
-        Args:
-            profile: The profile a follow stores, or the one a replacement was confirmed under.
-
-        Returns:
-            The profile; a floor no requester can set reads none, as the follow's own page reads it.
-        """
-        floor = profile.min_resolution
-        return cls(
-            floor=QualityFloor(int(floor)) if floor is not None and int(floor) in list(QualityFloor) else None,
-            subtitles_accepted="VOSTFR" in profile.required_audio,
-            override=profile.override,
-        )
 
 
 @dataclass(frozen=True)
@@ -90,9 +51,6 @@ class OwnedCopy:
         replacing: A replacement of the film is already asked and not ended.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
-        profile: The profile the film's replacement is fixed under once confirmed: its follow's, whoever chose it,
-            the plain one when no follow stands, ``None`` when the follows cannot be read.
-        confirmable: The replacement asked may be confirmed again (:func:`to_confirm_again`): a second ask is taken.
     """
 
     seed_duty: str | None
@@ -101,32 +59,6 @@ class OwnedCopy:
     replacing: bool
     folders: tuple[str, ...] = ()
     quality: str | None = None
-    profile: ProfileInForce | None = field(default_factory=ProfileInForce)
-    confirmable: bool = False
-
-
-def to_confirm_again(store: AcquireStore, row: FollowedSeries) -> WantedItem | None:
-    """The request of a standing replacement whose film's profile is no longer the one it was confirmed under.
-
-    The replacement goes on within what was confirmed; the person who may delete from the library may confirm it
-    again under the profile in force now. A release already taken is past confirming.
-
-    Args:
-        store: The open acquire store.
-        row: The film's follow.
-
-    Returns:
-        The request; ``None`` when nothing is left to confirm.
-    """
-    if row.id is None or row.kind != "movie" or not row.replace_owned or row.removed_at is not None:
-        return None
-    want = store.wanted.find(
-        followed_id=row.id, kind="movie", season=None, episode=None, statuses=tuple(sorted(OPEN_WANTED_STATUSES))
-    )
-    held = None if want is None or want.grabbed_hash else held_copy_of(want.criteria_json)
-    if held is None or quality_profile_from_json(row.quality_profile_json) == held.confirmed:
-        return None
-    return want
 
 
 def combined_duty(duties: list[ReplacementSeedDuty | None]) -> ReplacementSeedDuty | None:
@@ -184,16 +116,13 @@ class OwnedCopyReader:
         if film is None:
             return None
         duty = self._duty(film.folders)
-        replacing, confirmable, profile = self._follow(ref)
         return OwnedCopy(
             seed_duty=None if duty is None else duty.duty,
             seed_owed_until=None if duty is None else duty.owed_until,
             disk_readable=film.disk_readable,
-            replacing=replacing,
+            replacing=self._replacing(ref),
             folders=film.names,
             quality=film.quality,
-            profile=profile,
-            confirmable=confirmable,
         )
 
     def _duty(self, folders: tuple[Path, ...]) -> ReplacementSeedDuty | None:
@@ -214,8 +143,8 @@ class OwnedCopyReader:
             log.warning("app.acquisition.owned_copy.unread", error=type(exc).__name__)
             return None
 
-    def _follow(self, ref: MediaRef) -> tuple[bool, bool, ProfileInForce | None]:
-        """What the STANDING film follow under *ref* says of a replacement.
+    def _replacing(self, ref: MediaRef) -> bool:
+        """Whether a STANDING film follow under *ref* carries a replacement asked and not ended.
 
         The server's own test for refusing a second ask (``FollowService.ask_replacement``): a removed
         follow keeps its flag while its torrent is in flight, and a new ask of it is accepted, so the
@@ -225,23 +154,15 @@ class OwnedCopyReader:
             ref: The film's provider ids.
 
         Returns:
-            Whether a replacement is asked and not ended; whether it may be confirmed again; the profile in
-            force, whoever chose it. An unreadable store reads no replacement and ``None`` (logged).
+            True when one does; an unreadable store reads ``False`` (logged).
         """
         try:
             with closing(self._open_store()) as store:
-                rows = [row for row in store.follow.find_all_by_refs([(ref, "movie")])[0] if row.removed_at is None]
-                return (
-                    any(row.replace_owned for row in rows),
-                    any(to_confirm_again(store, row) is not None for row in rows),
-                    next(
-                        (ProfileInForce.of(quality_profile_from_json(row.quality_profile_json)) for row in rows),
-                        ProfileInForce(),
-                    ),
-                )
+                rows = store.follow.find_all_by_refs([(ref, "movie")])[0]
         except Exception as exc:  # noqa: BLE001 — the dialog then reads no replacement asked
             log.warning("app.acquisition.owned_copy.follows_unread", error=type(exc).__name__)
-            return False, False, None
+            return False
+        return any(row.replace_owned and row.removed_at is None for row in rows)
 
 
 @contextmanager

@@ -1179,9 +1179,8 @@
       "startsSearch_other": "À l'enregistrement, les {{count}} demandes que le profil avait refusées sont recherchées de nouveau tout de suite, et téléchargées si une version convient. Les autres gardent leur heure.",
       "addStartsSearch": "Dès l'ajout, ce qui est déjà sorti est recherché, et téléchargé si une version convient.",
       "bareMulti": "Un MULTi dont le nom ne dit pas quel doublage il porte est écarté aussi : cochez MULTI pour le garder.",
-      "mayLower": "Ce qui passe en premier ici peut faire prendre une version inférieure à celle en place ({{held}}) : elle la remplacera.",
-      "keepsBetter": "Un remplacement est déjà demandé, confirmé sous un autre profil. Seule sera prise une version que ces deux profils acceptent et que le classement général note au-dessus de celle en place, tant qu'une personne autorisée à supprimer de la médiathèque ne l'a pas confirmé de nouveau, depuis « Remplacer ».",
-      "waitsConfirmation": "Un remplacement est déjà demandé, confirmé sous un autre profil, et la définition ou la source de la version en place n'est pas connue. Rien ne sera pris tant qu'une personne autorisée à supprimer de la médiathèque ne l'a pas confirmé de nouveau, depuis « Remplacer »."
+      "shared": "Ce réglage vaut pour tous ceux qui ont demandé ce titre : le dernier changement l'emporte. Seule la résolution minimale est propre à chacun, et la plus haute s'applique.",
+      "replacing": "Un remplacement est demandé : seule une version meilleure que la vôtre sera prise, selon le classement général. Le profil de ce titre peut écarter des versions, jamais en faire prendre une moins bonne : ce qui passe en premier et l'exception VOSTFR n'y changent rien."
     },
     "add": {
       "back": "Retour",
@@ -2084,6 +2083,10 @@
         "track": {
           "notKept_one": "{{count}} trouvée, pas avec une piste française gardée pour ce titre",
           "notKept_other": "{{count}} trouvées, aucune avec une piste française gardée pour ce titre"
+        },
+        "better_off_profile": {
+          "setAside_one": "{{count}} meilleure que la version en place, écartée par le profil de ce titre",
+          "setAside_other": "{{count}} meilleures que la version en place, écartées par le profil de ce titre"
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
@@ -4518,11 +4521,6 @@
       "searched": "Une nouvelle version sera recherchée et téléchargée. ",
       "staysUntilFiled": "La version en place reste dans votre médiathèque jusqu'à ce que la nouvelle soit rangée : elle la remplacera alors.",
       "onlyBetter": "Seule une version que votre classement note au-dessus de celle en place sera prise : tant qu'il n'y en a pas, rien n'est téléchargé ni remplacé.",
-      "profile": "Profil de ce film",
-      "profileUnread": {
-        "heading": "Profil de ce film non lu.",
-        "text": "Le profil de ce film n'a pas pu être lu : cette confirmation ne dit pas quelle version sera prise. Le serveur en décide."
-      },
       "uncompared": {
         "heading": "Qualité en place inconnue.",
         "text": "La qualité de la version en place n'a pas pu être lue : la nouvelle version ne lui sera pas comparée. Elle sera choisie par votre profil et votre classement seuls, et peut être de qualité inférieure ou identique."
@@ -4542,11 +4540,7 @@
       "cancel": "Annuler",
       "asked": "Remplacement de « {{title}} » demandé — la version en place reste jusqu'à ce que la nouvelle soit rangée.",
       "refused": "Le serveur a refusé le remplacement : rien n'a été demandé.",
-      "unread": "La version en place n'a pas pu être lue : rien n'a été demandé.",
-      "mayLower": {
-        "heading": "Une version inférieure peut être prise.",
-        "text": "Le profil de ce film fait passer en premier un autre critère que celui de la version en place ({{held}}) : une version inférieure peut la remplacer. Ouvrez son profil de qualité pour le changer."
-      }
+      "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
     }
   },
   "acts": {

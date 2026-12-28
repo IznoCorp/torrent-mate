@@ -182,10 +182,16 @@ export function MediaDetails({
             ) : null}{" "}
             {/* A FILM IN PLACE IS REPLACED, never added again: the act asks first, saying the folder and
                 the quality that go and that the copy stays until the new one is filed (DOIT-8,
-                `replace-film.ts`). By the film's TMDB id, which is what the request sends. IT STAYS WHILE
-                A REPLACEMENT RUNS: a profile changed since is confirmed from here, and an ask with nothing to confirm
-                is answered « déjà demandé ». */}
-            {replaceId === null ? null : (
+                `replace-film.ts`). By the film's TMDB id, which is what the request sends. While the
+                replacement runs, the act is the way to its card: one replacement at a time. */}
+            {replaceId === null ? null : acquiring ? (
+              acquisitionPanel !== null ? (
+                <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-panel={acquisitionPanel}>
+                  <Icon paths={icons.right} />
+                  {t("screens.media.seeAcquisition")}
+                </button>
+              ) : null
+            ) : (
               <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-replacefilm={replaceId}>
                 <Icon paths={icons.refresh} />
                 {t("screens.media.replace")}

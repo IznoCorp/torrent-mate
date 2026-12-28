@@ -5,6 +5,7 @@ The operator, 2026-08-30: « une surcharge propre à l'acquisition, jamais l'éd
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -70,6 +71,19 @@ def _follow(
     assert row is not None
     world.settle_all()
     return row
+
+
+def _breaks(*_args: object, **_kwargs: object) -> None:
+    """Fail as the store does on a full disk.
+
+    Args:
+        *_args: Ignored.
+        **_kwargs: Ignored.
+
+    Raises:
+        sqlite3.OperationalError: Always.
+    """
+    raise sqlite3.OperationalError("database or disk is full")
 
 
 def _refused(world: FollowWorld, row: int, season: int, *causes: RefusalCause) -> int:
@@ -315,6 +329,39 @@ def test_the_three_parts_are_one_write_and_one_search(world: FollowWorld) -> Non
 
     assert (view.quality, view.profile_override, view.subtitles_accepted) == (QualityFloor.P1080, DISC, True)
     assert _prime_rows(world) == [(refused,)]
+
+
+EVERYTHING = ChosenProfile(floor=QualityFloor.P1080, subtitles_accepted=True, override=DISC)
+
+
+@pytest.mark.parametrize("failing", ["set_profile_override", "search_refused_again"])
+def test_a_profile_write_that_fails_leaves_nothing_of_itself(
+    world: FollowWorld, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """The floor and the exception are written first: a failure after them undoes both, and asks no pass."""
+    row = _follow(world)
+    refused = _refused(world, row, 1, RefusalCause.SOURCE)
+    before, asked = world.row(row), world.primes()
+    monkeypatch.setattr(type(world.store.follow), failing, _breaks)
+
+    with pytest.raises(sqlite3.OperationalError):
+        world.follows.set_profile(actor(ALICE), SHOW, EVERYTHING)
+
+    assert (world.row(row), world.primes(), _due(world, refused)) == (before, asked, [False])
+
+
+@pytest.mark.parametrize("failing", ["set_profile_override", "search_refused_again"])
+def test_an_add_whose_profile_cannot_be_written_adds_nothing(
+    world: FollowWorld, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """The title would be searched under a profile nobody chose: neither the follow nor its request stands."""
+    monkeypatch.setattr(type(world.store.follow), failing, _breaks)
+
+    with pytest.raises(sqlite3.OperationalError):
+        world.follows.create(actor(ALICE), SHOW, title="Nebula", kind="show", year=2020, profile=EVERYTHING)
+
+    assert world.store.follow.find_all_by_ref(SHOW.ref(), kind="show") == []
+    assert world.primes() == []
 
 
 @pytest.mark.parametrize(

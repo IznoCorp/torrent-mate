@@ -220,10 +220,10 @@ async function follow(title: string, kind: string,
     answeredFollow = came?.follow;
   } finally {
     answered();
-    // THE ADD HAS ENDED, whatever became of it: its choices are nobody's changes any more. Left there, the page of the
-    // title now followed offered them to be saved over the profile everyone who asked for it shares.
-    forgetAddDraft(ids);
   }
+  // THE ADD WAS TAKEN: its choices are nobody's changes any more. Left there, the page of the title now followed offered
+  // them to be saved over the profile everyone who asked for it shares. REFUSED, they stay ticked for the next try.
+  if (outcome !== "refused") forgetAddDraft(ids);
   if (outcome === "refused") {
     toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });
     // AND WHAT THE ACT WROTE IN PLACE IS PUT BACK by whoever wrote it: the

@@ -418,7 +418,6 @@ def _run_dry(
                     ).survivors,
                     held_copy_of(item.criteria_json),
                     registry.ranking,
-                    profile,
                     exclude_hashes=tried,
                     media_kind=item.kind,
                 )

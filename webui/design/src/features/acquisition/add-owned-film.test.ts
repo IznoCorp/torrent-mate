@@ -68,7 +68,7 @@ fillToastDoor({ show: ({ message }: { message: string }) => void said.push(messa
 
 const COPY = {
   seedDuty: "none", seedOwedUntil: null, diskReadable: true, replacing: false,
-  folders: ["films/Dune (2021)"], quality: "1080p", profile: { floor: null, subtitlesAccepted: false, override: {} }, confirmable: false,
+  folders: ["films/Dune (2021)"], quality: "1080p",
 };
 const ownedFilm = {
   title: "Dune", kind: "movie", year: 2021, owned: true, followed: false, ids: { tmdb: 438631 }, poster: null, ownedCopy: COPY,
@@ -194,7 +194,7 @@ describe("a film the library already holds, on the « + » screen", () => {
     expect(held.sent).toEqual([{
       method: "POST",
       address: "/api/v1/acquisition/replacements",
-      body: { title: "Dune", kind: "movie", year: 2021, provider: "tmdb", providerId: 438631, confirmed: COPY.profile },
+      body: { title: "Dune", kind: "movie", year: 2021, provider: "tmdb", providerId: 438631 },
     }]);
     expect(said).toEqual([i18next.t("verbs.replacement.asked", { title: "Dune" })]);
     expect(actsOf(0).find((act) => "replace" in act.target)).toMatchObject({ desactive: true });

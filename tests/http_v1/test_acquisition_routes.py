@@ -1253,39 +1253,40 @@ def test_a_replacement_answers_the_films_follow_replacing(v1_client: ClientFacto
     assert [(one["title"], one.get("replacing")) for one in listed] == [("Heat", True)]
 
 
-def test_the_follow_serves_the_copy_replaced_and_how_many_requests_the_profile_refused(
-    v1_client: ClientFactory, test_config: Config
-) -> None:
-    """``replacedCopy`` and ``refusedByProfile``, read in the answers the profile's page draws; neither where none."""
+def test_the_follow_serves_how_many_requests_the_profile_refused(v1_client: ClientFactory, test_config: Config) -> None:
+    """``refusedByProfile`` counts a better copy the profile set aside, and never « none better »."""
     client = _holding_heat(v1_client(rights=MEMBER_WITH_QUALITY | {Right.LIBRARY_DELETE}))
-    plain = _follow(client, SILO)
-    assert "replacedCopy" not in plain and "refusedByProfile" not in plain
-
-    shown = {"floor": None, "subtitlesAccepted": False, "override": {}}
-    asked = client.post("/acquisition/replacements", json={**HEAT_REPLACEMENT, "confirmed": shown})
+    assert "refusedByProfile" not in _follow(client, SILO)
+    asked = client.post("/acquisition/replacements", json=HEAT_REPLACEMENT)
     assert asked.status_code == 200, asked.text
-    assert asked.json()["replacedCopy"] == {
-        "resolution": "2160p",
-        "source": "BluRay",
-        "confirmed": shown,
-        "confirmable": False,
-    }
 
-    store = build_acquire_store(test_config.acquire)
-    try:
-        (follow,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=949), kind="movie")
-        assert follow.id is not None
-        (want,) = store.wanted.list_for_followed(follow.id, kind="movie")
-        assert want.id is not None
-        store.wanted.claim_for_search(want.id, 10)
-        refused = SearchRefusals(raw=1, causes={RefusalCause.NOT_BETTER: 1})
-        store.wanted.record_search_outcome(want.id, "all_filtered", 0, refusals=refused)
-        store.wanted.set_status(want.id, "pending")
-    finally:
-        store.close()
-    served = {one["title"]: one for one in client.get("/acquisition/followed").json()}
-    assert served["Heat"]["refusedByProfile"] == 1
-    assert served["Heat"]["replacedCopy"]["resolution"] == "2160p"
+    def served_after(cause: RefusalCause) -> int | None:
+        """What Heat's follow serves once a search refused its one release.
+
+        Args:
+            cause: Why.
+
+        Returns:
+            Its ``refusedByProfile``; ``None`` when left out.
+        """
+        store = build_acquire_store(test_config.acquire)
+        try:
+            (follow,) = store.follow.find_all_by_ref(MediaRef(tmdb_id=949), kind="movie")
+            assert follow.id is not None
+            (want,) = store.wanted.list_for_followed(follow.id, kind="movie")
+            assert want.id is not None
+            store.wanted.claim_for_search(want.id, 10)
+            store.wanted.record_search_outcome(
+                want.id, "all_filtered", 0, refusals=SearchRefusals(raw=1, causes={cause: 1})
+            )
+            store.wanted.set_status(want.id, "pending")
+        finally:
+            store.close()
+        (heat,) = [one for one in client.get("/acquisition/followed").json() if one["title"] == "Heat"]
+        return heat.get("refusedByProfile")
+
+    assert served_after(RefusalCause.NOT_BETTER) is None
+    assert served_after(RefusalCause.BETTER_OFF_PROFILE) == 1
 
 
 def test_what_an_acquisition_may_choose_is_what_the_engine_reads() -> None:

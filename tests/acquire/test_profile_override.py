@@ -1,7 +1,8 @@
 """What one acquisition's own override does to the engine: what it refuses, what it puts first.
 
 The operator's words of 2026-08-30: « une surcharge propre à l'acquisition, jamais l'édition du profil lui-même ».
-The override is part of the effective profile, so the search, the grab, a pick and a replacement read it alike.
+The override is part of the effective profile, so the search, the grab and a pick read it alike;
+a replacement: ``test_replacement_profile_only_restricts``.
 
 Every title and group below is invented.
 """
@@ -21,7 +22,6 @@ from personalscraper.acquire.desired import (
     OVERRIDE_SOURCES,
     OVERRIDE_TRACKS,
     SUBTITLES_ACCEPTED,
-    HeldCopy,
     ProfileOverride,
     QualityProfile,
     Resolution,
@@ -32,7 +32,6 @@ from personalscraper.acquire.desired import (
     quality_profile_to_json,
 )
 from personalscraper.acquire.domain import held_pick_of
-from personalscraper.acquire.held_copy import serving_trackers
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.acquire.profile_override import ranking_for
 from personalscraper.acquire.refusals import RefusalCause
@@ -349,34 +348,7 @@ class TestWhatItPutsFirst:
 
 
 class TestTheEnginesOtherReaders:
-    """A replacement's floor and a person's pick read the same profile."""
-
-    def test_a_replacement_compares_with_what_this_title_prefers(self) -> None:
-        """He prefers a BluRay to the WEB-DL in place, and x265 beside: the copy is scored by the same preference."""
-        web, disc = _named("MULTi.1080p.WEB-DL.x264"), _named("MULTi.720p.BluRay.x264")
-        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8_000_000_000))
-
-        plain = _orchestrator([web, disc]).search(want, QualityProfile())
-        overridden = _orchestrator([web, disc]).search(want, _overridden(prefers={"resolution": "720p"}))
-
-        assert dict(plain.refusals) == {RefusalCause.NOT_BETTER: 2}
-        assert [one.tracker_id for one, _score in overridden.ranked] == [disc.tracker_id]
-
-    def test_a_tracker_serves_a_replacement_under_what_this_title_prefers(self) -> None:
-        """Compared under the general ranking, a tracker holding what he prefers was asked again for nothing."""
-        want = _want(HeldCopy(resolution="1080p", source="WEB-DL", size_bytes=8_000_000_000))
-        profile = _overridden(prefers={"resolution": "720p"})
-
-        with patch("personalscraper.acquire.orchestrator.serving_trackers", wraps=serving_trackers) as asked:
-            _orchestrator([_named("MULTi.720p.BluRay.x264")]).search(want, profile)
-
-        found, held, ranking, read = asked.call_args.args
-        assert read is profile
-        served = [
-            serving_trackers(found, held, ranking, one, exclude_hashes=frozenset(), media_kind="movie")
-            for one in (profile, QualityProfile())
-        ]
-        assert served == [{"c411"}, frozenset()]
+    """A search and a person's pick read the same profile."""
 
     def test_the_search_says_what_the_override_refused(self) -> None:
         """Its verdict names the demand, so the card says why nothing was taken."""

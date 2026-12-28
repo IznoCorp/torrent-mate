@@ -25,7 +25,6 @@ from personalscraper.conf.models._ranking import RankingBonuses, RankingConfig, 
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.http_v1.models.acquisition import ProfileInForceModel
 from personalscraper.http_v1.models.media import ProviderIdValue
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
 
@@ -172,10 +171,6 @@ class OwnedCopyModel(ContractModel):
         replacing: A replacement of the film is already asked and not ended.
         folders: The copy's media folders as the library names them: what the replacement replaces.
         quality: The frame size of its largest video file, ``None`` when its streams were never read.
-        profile: The film's profile in force, whoever chose it, which a confirmation fixes for the replacement;
-            ``None`` when it cannot be read.
-        confirmable: The replacement asked may be confirmed again: the film's profile is no longer the one it was
-            confirmed under.
     """
 
     seed_duty: _SeedDuty
@@ -184,8 +179,6 @@ class OwnedCopyModel(ContractModel):
     replacing: bool
     folders: list[str]
     quality: str | None
-    profile: ProfileInForceModel | None
-    confirmable: bool
 
     @classmethod
     def from_copy(cls, copy: OwnedCopy) -> OwnedCopyModel:
@@ -204,8 +197,6 @@ class OwnedCopyModel(ContractModel):
             replacing=copy.replacing,
             folders=list(copy.folders),
             quality=copy.quality,
-            profile=None if copy.profile is None else ProfileInForceModel.from_profile(copy.profile),
-            confirmable=copy.confirmable,
         )
 
 

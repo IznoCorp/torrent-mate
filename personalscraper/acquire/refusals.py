@@ -83,6 +83,9 @@ class RefusalCause(StrEnum):
     #: strictly above the copy in place. A worse release, or an identical one, never replaces a film.
     NOT_BETTER = "not_better"
 
+    #: A replacement's want: scored above the copy in place, and set aside by the acquisition's own profile alone.
+    BETTER_OFF_PROFILE = "better_off_profile"
+
     #: A replacement's want: the release IS the copy in place, the one its torrent brought or the same on
     #: another tracker. It says nothing of its quality nor of its seeders: there is nothing to take from it.
     HELD_COPY = "held_copy"
@@ -93,7 +96,7 @@ class RefusalCause(StrEnum):
 
 
 #: The causes a change of the acquisition's profile may lift: the demands of its floor, its audio, its override, and
-#: what its ranking leaves (a replacement's floor, the releases kept for a person's pick).
+#: the releases kept for a person's pick. « Not better » is not one: the general ranking alone says it.
 PROFILE_CAUSES: Final = frozenset(
     {
         RefusalCause.LANGUAGE,
@@ -101,7 +104,7 @@ PROFILE_CAUSES: Final = frozenset(
         RefusalCause.SOURCE,
         RefusalCause.CODEC,
         RefusalCause.TRACK,
-        RefusalCause.NOT_BETTER,
+        RefusalCause.BETTER_OFF_PROFILE,
         RefusalCause.YEAR,
     }
 )

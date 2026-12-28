@@ -1179,9 +1179,8 @@
       "startsSearch_other": "On saving, the {{count}} requests the profile had refused are searched again at once, and downloaded if a version suits. The others keep their hour.",
       "addStartsSearch": "As soon as it is added, what is already released is searched, and downloaded if a version suits.",
       "bareMulti": "A MULTi whose name does not say which dubbing it carries is discarded too: tick MULTI to keep it.",
-      "mayLower": "What comes first here may take a version lower than the one in place ({{held}}): it will replace it.",
-      "keepsBetter": "A replacement is already requested, confirmed under another profile. Only a version both profiles accept and the general ranking scores above the one in place is taken, until someone allowed to delete from the library confirms it again, from “Replace”.",
-      "waitsConfirmation": "A replacement is already requested, confirmed under another profile, and the resolution or the source of the version in place is not known. Nothing is taken until someone allowed to delete from the library confirms it again, from “Replace”."
+      "shared": "This setting holds for everyone who asked for this title: the last change wins. Only the minimum resolution is each person's own, and the highest applies.",
+      "replacing": "A replacement is requested: only a version better than yours will be taken, by the general ranking. This title's profile can set versions aside, never have a lesser one taken: what comes first and the VOSTFR exception change nothing here."
     },
     "add": {
       "back": "Back",
@@ -2084,6 +2083,10 @@
         "track": {
           "notKept_one": "{{count}} found, not with a French track kept for this title",
           "notKept_other": "{{count}} found, none with a French track kept for this title"
+        },
+        "better_off_profile": {
+          "setAside_one": "{{count}} better than the version in place, set aside by this title's profile",
+          "setAside_other": "{{count}} better than the version in place, set aside by this title's profile"
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
@@ -4518,11 +4521,6 @@
       "searched": "A new version will be searched for and downloaded. ",
       "staysUntilFiled": "The version in place stays in your library until the new one is filed, which then replaces it.",
       "onlyBetter": "Only a version your ranking scores above the one in place is taken: while there is none, nothing is downloaded or replaced.",
-      "profile": "This film's profile",
-      "profileUnread": {
-        "heading": "This film's profile was not read.",
-        "text": "This film's profile could not be read: this confirmation does not say which version will be taken. The server decides."
-      },
       "uncompared": {
         "heading": "Quality in place unknown.",
         "text": "The quality of the version in place could not be read: the new version will not be compared with it. It is chosen by your profile and your ranking alone, and may be of lower or identical quality."
@@ -4542,11 +4540,7 @@
       "cancel": "Cancel",
       "asked": "Replacement of “{{title}}” asked — the version in place stays until the new one is filed.",
       "refused": "The server refused the replacement: nothing was asked.",
-      "unread": "The version in place could not be read: nothing was asked.",
-      "mayLower": {
-        "heading": "A lower version may be taken.",
-        "text": "This film's profile puts first something else than the version in place has ({{held}}): a lower version may replace it. Open its quality profile to change that."
-      }
+      "unread": "The version in place could not be read: nothing was asked."
     }
   },
   "acts": {

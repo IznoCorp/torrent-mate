@@ -40,12 +40,10 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
-    HeldCopy,
     ProfileOverride,
     accepts_subtitles,
     cadence_from_json,
     effective_cadence,
-    held_copy_of,
     override_of,
     quality_profile_from_json,
     source_criteria_from_json,
@@ -93,7 +91,6 @@ from personalscraper.app.acquisition.model import (
     Unset,
     Via,
 )
-from personalscraper.app.acquisition.owned_copy import ProfileInForce, to_confirm_again
 from personalscraper.app.acquisition.refusals import (
     refuse_already_asked,
     refuse_ambiguous,
@@ -323,7 +320,6 @@ class FollowView:
         profile_override: What this acquisition changes in the quality profile for itself; empty when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again, and downloads when a
             release then suits; 0 while the follow is paused.
-        replaced_copy: The copy in place a film's replacement is compared with; ``None`` for any other follow.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
     """
@@ -361,8 +357,6 @@ class FollowView:
     grab_failed: str | None = None
     profile_override: ProfileOverride = field(default_factory=ProfileOverride)
     refused_by_profile: int = 0
-    replaced_copy: HeldCopy | None = None
-    replacement_confirmable: bool = False
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -627,15 +621,7 @@ class FollowService:
         return self._after_write(actor, key, follow.id, started, again)
 
     @requires("askReplacement")
-    def ask_replacement(
-        self,
-        actor: Actor,
-        key: AcquisitionKey,
-        *,
-        title: str,
-        year: int | None,
-        confirmed: ProfileInForce | None = None,
-    ) -> FollowView:
+    def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
         """Replace a film the library holds: its follow asks it again, the copy held excluded (row 1012).
 
         ONE acquire transaction writes the whole ask: the follow created, joined or revived (``createFollow``'s
@@ -644,19 +630,15 @@ class FollowService:
         ``tried_hashes``, so the search never picks the copy in place, and the held copy's facts (resolution,
         source, size, as the library knows them) in its criteria, so the engine takes no release the ranking
         does not score strictly above it. A copy whose resolution the library never read sets no floor: the
-        confirmation said so. WHAT IT MAY TAKE IS FIXED HERE: the whole profile in force is kept beside those
-        facts when it is the one the confirmation showed (*confirmed*), else the plain one, and a profile changed
-        since narrows the replacement, never widens it. Asked while a replacement of the film stands, it is refused,
-        one replacement at a time, unless it confirms the profile in force since. The flag lives until the
-        replacement ends (the filing, the want abandoned, its torrent removed, its staged medium abandoned), never
-        at the enqueue. The prime runs after the commit.
+        confirmation said so. Asked while a replacement of the film stands, it is refused: one replacement at
+        a time. The flag lives until the replacement ends (the filing, the want abandoned, its torrent removed,
+        its staged medium abandoned), never at the enqueue. The prime runs after the commit.
 
         Args:
             actor: Who asks; needs ``library.delete`` (the held copy is what the filing replaces).
             key: The film's key.
             title: Its title, for a new follow.
             year: Its year, for a new follow; read from the provider when the client sends none.
-            confirmed: The film's profile as the confirmation showed it; ``None`` when it could not be read.
 
         Returns:
             The follow as the actor reads it, ``replacing`` true.
@@ -679,9 +661,6 @@ class FollowService:
             raise refuse_not_held(key)
         now = int(self._clock())
         owner = self._owner()
-        facts = held.facts()
-        if (standing_again := self._confirmed_again(actor, key, facts, confirmed, owner)) is not None:
-            return standing_again
         if year is None:
             year = self._film_year(key, title)
         with self._guarded(key) as store:
@@ -705,10 +684,15 @@ class FollowService:
             store.follow.set_replace_owned(int(follow.id))
             tried = sorted({one for folder in held.folders for one in store.seed.hashes_filed_under(folder)})
             want = self._replacement_want(store, key, int(follow.id), now, held_hashes=frozenset(tried))
-            row = repository.row(follow.id)
-            self._carry_copy(store, want, facts, confirmed, row)
+            # THE REQUEST CARRIES THE COPY IN PLACE, as the library knows it now: the engine takes no release
+            # the ranking does not score strictly above it (``acquire/held_copy.py``). On the want kept or
+            # reopened as on a new one, its other criteria left as they are.
+            current = store.wanted.get(want)
+            criteria = source_criteria_from_json(None if current is None else current.criteria_json)
+            store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=held.facts())))
             for info_hash in tried:
                 store.wanted.append_tried_hash(want, info_hash)
+            row = repository.row(follow.id)
         log.info(
             "app.follows.replacement_asked",
             followed_id=follow.id,
@@ -726,64 +710,6 @@ class FollowService:
                 else SeriesFollowed(media_ref=row.media_ref, title=row.title)
             )
         return self._after_write(actor, key, follow.id, started or (row is not None and row.active))
-
-    @staticmethod
-    def _carry_copy(
-        store: AcquireStore, want: int, facts: HeldCopy, shown: ProfileInForce | None, row: FollowedSeries | None
-    ) -> None:
-        """Write on a replacement's request the copy in place, and the profile the replacement is confirmed under.
-
-        The engine takes no release the ranking does not score strictly above that copy (``acquire/held_copy.py``).
-        On the request kept or reopened as on a new one, its other criteria are left as they are.
-
-        Args:
-            store: The open store, its transaction open.
-            want: The request.
-            facts: The copy in place, as the library knows it now.
-            shown: The profile the confirmation showed, ``None`` when it could not. SHOWN AND NO LONGER IN FORCE, it
-                confirms the plain profile alone: nobody read the one that stands.
-            row: The film's follow.
-        """
-        profile = quality_profile_from_json(None if row is None else row.quality_profile_json)
-        if shown == ProfileInForce.of(profile):
-            facts = replace(facts, confirmed=profile)
-        current = store.wanted.get(want)
-        criteria = source_criteria_from_json(None if current is None else current.criteria_json)
-        store.wanted.set_criteria(want, source_criteria_to_json(replace(criteria, held_copy=facts)))
-
-    def _confirmed_again(
-        self, actor: Actor, key: AcquisitionKey, facts: HeldCopy, confirmed: ProfileInForce | None, owner: AccountId
-    ) -> FollowView | None:
-        """Confirm a standing replacement again, under the film's profile in force now.
-
-        Args:
-            actor: Who confirms.
-            key: The film's key.
-            facts: The copy in place.
-            confirmed: The profile this confirmation showed, ``None`` when it could not.
-            owner: The account a requester-less follow is the ask of.
-
-        Returns:
-            The follow as the actor reads it; ``None`` when nothing is confirmed: no replacement stands, the
-            profile is the one confirmed, a release is taken already, or the confirmation showed another profile
-            than the one in force.
-        """
-        with self._guarded(key) as store:
-            repository = FollowRepository(store)
-            found = repository.get(key, "movie")
-            row = None if found is None else repository.row(found.id)
-            want = None if row is None else to_confirm_again(store, row)
-            if found is None or row is None or want is None or want.id is None:
-                return None
-            if confirmed != ProfileInForce.of(quality_profile_from_json(row.quality_profile_json)):
-                return None
-            self._carry_copy(store, want.id, facts, confirmed, row)
-            again = store.follow.search_refused_again(int(found.id), picks=self._own_picks(store, actor, found, owner))
-            if not row.active:
-                again = []
-        log.info("app.follows.replacement_confirmed_again", followed_id=found.id, wanted_id=want.id)
-        self._bus.emit(AcquisitionChanged(media_ref=row.media_ref))
-        return self._after_write(actor, key, found.id, False, again)
 
     @staticmethod
     def _replacement_want(
@@ -1814,25 +1740,8 @@ class FollowService:
             )
             if self._takes_work(store, row)
             else 0,
-            replaced_copy=self._replaced_copy(store, row),
-            replacement_confirmable=to_confirm_again(store, row) is not None,
             grab_failed=self._grab_failed(store, row),
         )
-
-    def _replaced_copy(self, store: AcquireStore, row: FollowedSeries) -> HeldCopy | None:
-        """The copy in place a film's replacement is compared with, as its request carries it.
-
-        Args:
-            store: The open acquire store.
-            row: The follow's row.
-
-        Returns:
-            Its facts; ``None`` when no replacement of a film waits, or the library could not describe the copy.
-        """
-        if row.kind != "movie" or not row.replace_owned:
-            return None
-        waiting = (item for item in self._rows(store, row, "movie") if item.status in OPEN_WANTED_STATUSES)
-        return next((held for item in waiting if (held := held_copy_of(item.criteria_json)) is not None), None)
 
     def _awaited(self, row: FollowedSeries, card: FollowCard | None) -> Awaited | None:
         """Whether a film follow's film is not out yet, from the release kept on its row (row 813).

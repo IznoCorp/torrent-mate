@@ -31,7 +31,6 @@ from personalscraper.app.acquisition.follows import (
     binary_gigabytes,
 )
 from personalscraper.app.acquisition.model import UNSET, QualityFloor
-from personalscraper.app.acquisition.owned_copy import ProfileInForce
 from personalscraper.app.acquisition.states import EpisodeState, FollowStatus
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
@@ -192,62 +191,6 @@ class ProfileOverrideModel(_SetAlone):
             tracks=frozenset(self.tracks or ()),
             prefers=prefers,
         )
-
-
-class ProfileInForceModel(ContractModel):
-    """The contract's ``ProfileInForce``: the profile a film is searched under, which a confirmation shows and fixes.
-
-    Attributes:
-        floor: The resolution floor in force, ``null`` for none.
-        subtitles_accepted: Whether a release subtitled in French is taken as well.
-        override: What the film changes in the profile for itself; empty when nothing.
-    """
-
-    floor: ProfileOrDefault
-    subtitles_accepted: bool
-    override: ProfileOverrideModel
-
-    @classmethod
-    def from_profile(cls, profile: ProfileInForce) -> ProfileInForceModel:
-        """Map a profile in force.
-
-        Args:
-            profile: The service's profile.
-
-        Returns:
-            The body.
-        """
-        return cls(
-            floor=profile_of(profile.floor),
-            subtitles_accepted=profile.subtitles_accepted,
-            override=ProfileOverrideModel(**profile.override.to_dict()),
-        )
-
-    def shown(self) -> ProfileInForce:
-        """The profile as the service compares it.
-
-        Returns:
-            The profile.
-        """
-        return ProfileInForce(
-            floor=floor_of(self.floor), subtitles_accepted=self.subtitles_accepted, override=self.override.to_engine()
-        )
-
-
-class ReplacedCopyModel(ContractModel):
-    """The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.
-
-    Attributes:
-        resolution: Its frame size; left out when its streams were never read.
-        source: The source its file's name tells; left out when it tells none.
-        confirmed: The film's profile when its replacement was confirmed, which bounds what it takes.
-        confirmable: The profile in force is another one, and the replacement may be confirmed again under it.
-    """
-
-    resolution: str | None = None
-    source: str | None = None
-    confirmed: ProfileInForceModel
-    confirmable: bool
 
 
 class RefusalCountModel(ContractModel):
@@ -433,7 +376,6 @@ class FollowModel(ContractModel):
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
-        replaced_copy: The copy in place a film's replacement is compared with; left out for any other follow.
         grab_failed: Why one of its requests still waits after a grab; left out when none does.
     """
 
@@ -469,7 +411,6 @@ class FollowModel(ContractModel):
     subtitles_accepted: bool | None = None
     profile_override: ProfileOverrideModel | None = None
     refused_by_profile: int | None = None
-    replaced_copy: ReplacedCopyModel | None = None
     grab_failed: GrabFailure | None = None
 
     @classmethod
@@ -527,15 +468,6 @@ class FollowModel(ContractModel):
             exception["profile_override"] = ProfileOverrideModel(**view.profile_override.to_dict())
         if view.refused_by_profile > 0:
             exception["refused_by_profile"] = view.refused_by_profile
-        if view.replaced_copy is not None:
-            confirmed = ProfileInForce.of(view.replaced_copy.confirmed)
-            copy: dict[str, Any] = {
-                "resolution": view.replaced_copy.resolution,
-                "source": view.replaced_copy.source,
-                "confirmed": ProfileInForceModel.from_profile(confirmed),
-                "confirmable": view.replacement_confirmable,
-            }
-            exception["replaced_copy"] = ReplacedCopyModel(**{k: v for k, v in copy.items() if v is not None})
         return cls(
             **held,
             **awaited,
@@ -629,8 +561,6 @@ class AskReplacementBody(ContractModel):
         year: The year, for a new follow.
         provider: The provider the id belongs to.
         provider_id: The id at that provider.
-        confirmed: The film's profile as the confirmation showed it; left out when it could not be read. The
-            replacement takes nothing that profile would not.
     """
 
     title: str
@@ -638,7 +568,6 @@ class AskReplacementBody(ContractModel):
     year: int | None = None
     provider: str
     provider_id: int
-    confirmed: ProfileInForceModel | None = None
 
 
 class UpdateFollowBody(ContractModel):

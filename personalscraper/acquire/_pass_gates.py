@@ -265,9 +265,7 @@ class PassGatesMixin:
         Returns:
             The effective :class:`QualityProfile` for the grab attempt.
         """
-        # THE CRITERIA AS THEY ARE NOW: a replacement confirmed again while a pass holds its row changed them.
-        now = None if item.id is None else self._store.wanted.get(item.id)
-        return resolve_effective_profile(self._store, item if now is None else now)
+        return resolve_effective_profile(self._store, item)
 
     def _due_if_profile_moved(self, item: WantedItem, profile: QualityProfile) -> bool:
         """Make a row due again when its profile changed while a pass worked on it, and refused it under the old one.

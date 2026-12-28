@@ -578,7 +578,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a film the library holds
-         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers). What the replacement may take is fixed when it is confirmed, by who may delete from the library: the film's whole profile, as the confirmation showed it (`confirmed`). A profile changed since narrows it, never widens it: a version is taken only when both accept it and the general ranking scores it above the copy held, and none is while the resolution or the source of that copy is unknown. An ask on a standing replacement whose copy reads `confirmable` is accepted, confirms it under the profile in force, and changes nothing else.
+         * @description The film's follow asks it again, the copy held excluded: ONE transaction creates, joins or revives the follow, raises its replacement flag, keeps its open want (closed and replaced by a new one when its own release is the copy in place; else reopens the abandoned one, else writes a new one), records the held copy's hashes as already tried, so the search never picks the copy in place, and writes on the want the held copy's facts as the library knows them (resolution, source, size): the search and the grab take no release the operator's ranking does not score strictly above that copy, over those facts, and a search that finds none says so by the cause `not_better` of `Follow.searchRefusals`. A held copy whose resolution was never read (`OwnedCopy.quality` null) sets no such floor: the confirmation says it. The copy held stays in the library until the new version is filed over it, by the filing's own rule for films (its permit, its seeding obligations, its journal). One replacement of a film at a time: asked while one stands, it is refused. A held copy on a disk not mounted is accepted (the library index answers).
          */
         post: operations["askReplacement"];
         delete?: never;
@@ -2580,8 +2580,6 @@ export interface components {
             profileOverride?: components["schemas"]["ProfileOverride"];
             /** @description how many of its requests its profile stands in the way of (refused by one of its demands, or held because it refused the release a person picked): a change of the profile searches them again, and downloads a release that then suits. The screen says so before the save. Left out when none, or while it is paused */
             refusedByProfile?: number;
-            /** @description the copy in place a film's replacement is compared with, while the replacement waits: a preference may let a lower one take its place, and the screen says which version is held. Left out otherwise */
-            replacedCopy?: components["schemas"]["ReplacedCopy"];
             /**
              * Format: date
              * @description a film's release date, while it is still ahead and nothing was found nor taken for the film, the follow paused or not: the card says « sortie prévue le … » and no scheduled search runs before it (a search the person asks runs all the same). Read from the provider at the follow and again by the detection, a day apart, while the film is not out. Left out for a show, a film that is out, or one whose date the provider does not name (row 813)
@@ -2607,10 +2605,6 @@ export interface components {
             folders: string[];
             /** @description the frame size of the copy's largest video file (`2160p`, `1080p`, `720p`, `480p`); null when its streams were never read: the replacement is then compared with nothing, and the confirmation says so */
             quality: string | null;
-            /** @description the film's profile in force, whoever chose it, which its replacement is fixed under once confirmed; the plain one when no follow stands; null when it could not be read: the confirmation says so and promises nothing of what will be taken */
-            profile: components["schemas"]["ProfileInForce"] | null;
-            /** @description a replacement is asked and the film's profile is no longer the one it was confirmed under: a second `askReplacement` is taken, which confirms it under the profile in force. Until then nothing the confirmed profile would refuse is taken, and nothing at all while the copy's resolution or source is unknown */
-            confirmable: boolean;
         };
         SearchResult: {
             title: string;
@@ -4077,11 +4071,11 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `source`, `codec` and `track`, not of a source, a video codec or a French audio track this one acquisition keeps to (its own `profileOverride`), or of a source or a codec its name does not tell; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `source`, `codec` and `track`, not of a source, a video codec or a French audio track this one acquisition keeps to (its own `profileOverride`), or of a source or a codec its name does not tell; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `better_off_profile`, a replacement's search only: scored above the copy in place, and set aside by this acquisition's own profile alone (its floor or what it keeps to), so not counted under that demand; `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "source" | "codec" | "track" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "held_copy" | "year";
-        /** @description WHAT ONE ACQUISITION CHANGES IN THE QUALITY PROFILE, for itself alone, never the profile itself (the operator, 2026-08-30). It holds only what was changed: a field left out follows the profile, its later edits included. It never widens what the hard rules accept: the accepted audio, the size ceiling, the freeleech-only trackers and the ratio floors have no field here. */
+        RefusalCause: "language" | "title" | "resolution" | "source" | "codec" | "track" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "better_off_profile" | "held_copy" | "year";
+        /** @description WHAT ONE ACQUISITION CHANGES IN THE QUALITY PROFILE, for itself alone, never the profile itself (the operator, 2026-08-30). It holds only what was changed: a field left out follows the profile, its later edits included. It never widens what the hard rules accept: the accepted audio, the size ceiling, the freeleech-only trackers and the ratio floors have no field here. ON A REPLACEMENT it only restricts: what it keeps to and the floor apply, what it puts first and the VOSTFR exception do not, and the operator's general ranking alone says what is better than the copy in place */
         ProfileOverride: {
             /** @description the sources kept; a release of another one, or whose name does not tell it, is refused (`source`) */
             sources?: ("BluRay" | "WEB-DL" | "WEBRip" | "HDTV" | "DVDRip")[];
@@ -4090,29 +4084,6 @@ export interface components {
             /** @description the French audio tracks kept: `MULTI`, several tracks with French among them; `VFF`, the dubbing of France; `VFQ`, the dubbing of Quebec; `VF`, a French track the release does not say more of. Every mark of the name is read: `MULTi.VFF` is several tracks AND the dubbing of France; a MULTi that names no track proves none of the three others. A French release of another one is refused (`track`); a release taken under the VOSTFR exception is not measured by it */
             tracks?: ("MULTI" | "VFF" | "VFQ" | "VF")[];
             prefers?: components["schemas"]["ProfilePreferences"];
-        };
-        /** @description the quality profile a film is searched under, which a replacement's confirmation shows and sends back. THE CONFIRMATION FIXES THE WHOLE OF IT for the replacement: a profile changed since narrows what it takes, never widens it */
-        ProfileInForce: {
-            /**
-             * @description the resolution floor in force, the highest of its requesters'; null when none
-             * @enum {string|null}
-             */
-            floor: "720p" | "1080p" | "2160p" | null;
-            /** @description whether a release in the original version subtitled in French is taken as well */
-            subtitlesAccepted: boolean;
-            /** @description what the film changes in the profile for itself; empty when nothing */
-            override: components["schemas"]["ProfileOverride"];
-        };
-        /** @description what is known of the film copy a replacement would replace */
-        ReplacedCopy: {
-            /** @description its frame size (`2160p`); left out when its streams were never read */
-            resolution?: string;
-            /** @description the source its file's name tells (`BluRay`); left out when it tells none */
-            source?: string;
-            /** @description the film's profile when its replacement was confirmed; the plain one when the confirmation could not show it. Under any other, a version is taken only when both accept it and the general ranking scores it above the copy held; none is while the copy's resolution or source is unknown */
-            confirmed: components["schemas"]["ProfileInForce"];
-            /** @description the profile in force is no longer the confirmed one, and no release is taken yet: `askReplacement` confirms it again */
-            confirmable: boolean;
         };
         /** @description the values one acquisition puts first, by criterion of the ranking: the value scores twice the best points the operator's ranking gives that criterion, under the criterion's own weight. A preference, never a filter: everything else of the ranking still counts. A criterion left out is scored as the ranking scores it. */
         ProfilePreferences: {
@@ -5915,8 +5886,6 @@ export interface operations {
                     year?: number;
                     provider: string;
                     providerId: number;
-                    /** @description the film's profile (`OwnedCopy.profile`), as the confirmation showed it; left out when it could not be read. Another one than the profile in force confirms the plain profile alone */
-                    confirmed?: components["schemas"]["ProfileInForce"];
                 };
             };
         };
@@ -5941,7 +5910,7 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended, and nothing is left to confirm again; or `follow.ambiguous` */
+            /** @description refused: `replacement.not_held` when the library holds no live film under these ids; `replacement.already_asked` when a replacement of the film is asked and not ended; or `follow.ambiguous` */
             409: {
                 headers: {
                     [name: string]: unknown;

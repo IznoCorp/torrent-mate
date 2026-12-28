@@ -221,6 +221,14 @@ describe("a follow's card whose last search kept nothing", () => {
     expect(await markupOf(notBetter)).not.toContain("data-profile=");
   });
 
+  it("says a better version its own profile set aside, never « none better », and offers the profile", async () => {
+    const setAside = refusedFor(4, [{ cause: "not_better", count: 2 }, { cause: "better_off_profile", count: 1 }, { cause: "source", count: 1 }]);
+    const text = await textOf(setAside);
+    expect(text).toContain(i18next.t("screens.acquisition.refused.better_off_profile.setAside", { count: 1 }));
+    expect(text).not.toContain("aucune meilleure"); // french-ok: refused.not_better.none
+    expect(await markupOf(setAside)).toContain('data-profile="Quiet Harbour"');
+  });
+
   it("says the only release found is the copy already in place, never an outage nor the profile", async () => {
     const text = await textOf(refusedFor(1, [{ cause: "held_copy", count: 1 }]));
     // french-ok: the sentence, refused.held_copy.only_one

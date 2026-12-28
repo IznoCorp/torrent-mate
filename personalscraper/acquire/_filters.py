@@ -412,7 +412,7 @@ def screen(
     refusals: dict[RefusalCause, int] = {}
     not_freeleech_on: set[str] = set()
     for r in results:
-        kept, cause = _screened_by_both(r, profile, media_ref, original_language, accepted_audio, cost_limits)
+        kept, cause = _screen_one(r, profile, media_ref, original_language, accepted_audio, cost_limits)
         if kept:
             survivors.append(r)
         elif cause is not None:
@@ -444,34 +444,7 @@ def refusal_of(
     Returns:
         The cause; ``None`` when the release is kept.
     """
-    return _screened_by_both(result, profile, media_ref, original_language, accepted_audio, cost_limits)[1]
-
-
-def _screened_by_both(
-    r: TrackerResult,
-    profile: QualityProfile,
-    media_ref: MediaRef | None,
-    original_language: str | None,
-    accepted_audio: frozenset[str],
-    cost_limits: CostLimits,
-) -> tuple[bool, RefusalCause | None]:
-    """Run the hard filters over one release under the effective profile, then under a replacement's confirmed one.
-
-    Args:
-        r: The release.
-        profile: Effective quality profile.
-        media_ref: The wanted item's provider IDs, or ``None``.
-        original_language: The medium's original language, ``None`` when unknown.
-        accepted_audio: The overlay's accepted audio, for a profile that lists none.
-        cost_limits: The size ceiling and the freeleech-only trackers.
-
-    Returns:
-        ``(kept, cause)``, as :func:`_screen_one`.
-    """
-    verdict = _screen_one(r, profile, media_ref, original_language, accepted_audio, cost_limits)
-    if not verdict[0] or profile.confirmed is None:
-        return verdict
-    return _screen_one(r, profile.confirmed, media_ref, original_language, accepted_audio, cost_limits)
+    return _screen_one(result, profile, media_ref, original_language, accepted_audio, cost_limits)[1]
 
 
 def _screen_one(

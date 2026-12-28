@@ -378,18 +378,8 @@
       },
       "AskReplacementBody": {
         "additionalProperties": false,
-        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.\n    confirmed: The film's profile as the confirmation showed it; left out when it could not be read. The\n        replacement takes nothing that profile would not.",
+        "description": "The contract's ``askReplacement`` body: the held film to replace, identified by one provider pair (row 1012).\n\n``createFollow``'s identity, the pair required: a replacement names the film the library holds.\n\nAttributes:\n    title: The title, for a new follow.\n    kind: ``movie``; any other kind is refused ``replacement.film_only``.\n    year: The year, for a new follow.\n    provider: The provider the id belongs to.\n    provider_id: The id at that provider.",
         "properties": {
-          "confirmed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProfileInForceModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -2865,7 +2855,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    replaced_copy: The copy in place a film's replacement is compared with; left out for any other follow.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -3104,16 +3094,6 @@
               }
             ],
             "title": "Releaseundated"
-          },
-          "replacedCopy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReplacedCopyModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "replacing": {
             "anyOf": [
@@ -5878,12 +5858,8 @@
       },
       "OwnedCopyModel": {
         "additionalProperties": false,
-        "description": "The contract's ``OwnedCopy``: the copy the library holds of a film, as the replacement dialog reads it.\n\nAttributes:\n    seed_duty: What filing a replacement does to the held copy's torrent's seeding, from the filing's own\n        functions: ``none`` (nothing owed), ``seedsElsewhere`` (owed, the torrent seeds its own files),\n        ``waits`` (owed, the torrent seeds from the folder's own files: the filing waits until the seeding\n        is met), ``unknown`` (owed, where the torrent seeds from cannot be read: the filing waits as well);\n        ``None`` when the obligations cannot be read (the new version then waits in the staging).\n    seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.\n    disk_readable: Every folder of the copy answers on its disk.\n    replacing: A replacement of the film is already asked and not ended.\n    folders: The copy's media folders as the library names them: what the replacement replaces.\n    quality: The frame size of its largest video file, ``None`` when its streams were never read.\n    profile: The film's profile in force, whoever chose it, which a confirmation fixes for the replacement;\n        ``None`` when it cannot be read.\n    confirmable: The replacement asked may be confirmed again: the film's profile is no longer the one it was\n        confirmed under.",
+        "description": "The contract's ``OwnedCopy``: the copy the library holds of a film, as the replacement dialog reads it.\n\nAttributes:\n    seed_duty: What filing a replacement does to the held copy's torrent's seeding, from the filing's own\n        functions: ``none`` (nothing owed), ``seedsElsewhere`` (owed, the torrent seeds its own files),\n        ``waits`` (owed, the torrent seeds from the folder's own files: the filing waits until the seeding\n        is met), ``unknown`` (owed, where the torrent seeds from cannot be read: the filing waits as well);\n        ``None`` when the obligations cannot be read (the new version then waits in the staging).\n    seed_owed_until: When the seeding owed is met, epoch seconds, when an instant is known.\n    disk_readable: Every folder of the copy answers on its disk.\n    replacing: A replacement of the film is already asked and not ended.\n    folders: The copy's media folders as the library names them: what the replacement replaces.\n    quality: The frame size of its largest video file, ``None`` when its streams were never read.",
         "properties": {
-          "confirmable": {
-            "title": "Confirmable",
-            "type": "boolean"
-          },
           "diskReadable": {
             "title": "Diskreadable",
             "type": "boolean"
@@ -5894,16 +5870,6 @@
             },
             "title": "Folders",
             "type": "array"
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProfileInForceModel"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "quality": {
             "anyOf": [
@@ -5952,9 +5918,7 @@
           "diskReadable",
           "replacing",
           "folders",
-          "quality",
-          "profile",
-          "confirmable"
+          "quality"
         ],
         "title": "OwnedCopyModel",
         "type": "object"
@@ -6558,39 +6522,6 @@
           "code"
         ],
         "title": "Problem",
-        "type": "object"
-      },
-      "ProfileInForceModel": {
-        "additionalProperties": false,
-        "description": "The contract's ``ProfileInForce``: the profile a film is searched under, which a confirmation shows and fixes.\n\nAttributes:\n    floor: The resolution floor in force, ``null`` for none.\n    subtitles_accepted: Whether a release subtitled in French is taken as well.\n    override: What the film changes in the profile for itself; empty when nothing.",
-        "properties": {
-          "floor": {
-            "enum": [
-              "720p",
-              "1080p",
-              "2160p",
-              null
-            ],
-            "title": "Floor",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "override": {
-            "$ref": "#/components/schemas/ProfileOverrideModel"
-          },
-          "subtitlesAccepted": {
-            "title": "Subtitlesaccepted",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "floor",
-          "subtitlesAccepted",
-          "override"
-        ],
-        "title": "ProfileInForceModel",
         "type": "object"
       },
       "ProfileOverrideModel": {
@@ -8146,6 +8077,7 @@
           "over_size",
           "not_freeleech",
           "not_better",
+          "better_off_profile",
           "held_copy",
           "year"
         ],
@@ -8553,47 +8485,6 @@
           "candidatesCount"
         ],
         "title": "ReopenedModel",
-        "type": "object"
-      },
-      "ReplacedCopyModel": {
-        "additionalProperties": false,
-        "description": "The contract's ``ReplacedCopy``: what is known of the film copy a replacement would replace.\n\nAttributes:\n    resolution: Its frame size; left out when its streams were never read.\n    source: The source its file's name tells; left out when it tells none.\n    confirmed: The film's profile when its replacement was confirmed, which bounds what it takes.\n    confirmable: The profile in force is another one, and the replacement may be confirmed again under it.",
-        "properties": {
-          "confirmable": {
-            "title": "Confirmable",
-            "type": "boolean"
-          },
-          "confirmed": {
-            "$ref": "#/components/schemas/ProfileInForceModel"
-          },
-          "resolution": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resolution"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          }
-        },
-        "required": [
-          "confirmed",
-          "confirmable"
-        ],
-        "title": "ReplacedCopyModel",
         "type": "object"
       },
       "ReplacementWithheldModel": {
