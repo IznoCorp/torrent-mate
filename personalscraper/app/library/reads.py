@@ -50,6 +50,7 @@ from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
     IndexItem,
     LibraryIndex,
+    ListingIndex,
     ListingOrder,
     UnidentifiedItem,
     matches,
@@ -64,6 +65,7 @@ __all__ = [
     "LibraryPage",
     "LibraryReads",
     "LibrarySort",
+    "ListingIndex",
     "Membership",
     "MediumFiles",
     "SeasonFacts",
@@ -387,6 +389,42 @@ class LibraryReads:
             loaded=len(rows),
             items=tuple(_entry(row, posters, synopses) for row in shown),
         )
+
+    @requires("readLibraryIndex")
+    def read_index(
+        self,
+        actor: Actor,
+        *,
+        category: Sequence[str] | None,
+        sort: LibrarySort,
+        reversed_: bool,
+        query: str | None,
+    ) -> ListingIndex | None:
+        """Read where each letter or month starts in the listing :meth:`read_items` pages.
+
+        Args:
+            actor: Who reads; authorised by ``@requires`` (``library.read``).
+            category: The engine leaf categories to keep; ``None`` or empty keeps every one.
+            sort: The order.
+            reversed_: Whether to read it the other way round.
+            query: The search text; ``None`` or blank matches every entry.
+
+        Returns:
+            The marks, or ``None`` for the « missing » order: a count of episodes is no landmark
+            a reader looks a title up by.
+
+        Raises:
+            AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
+        """
+        if sort is LibrarySort.MISSING:
+            return None
+        with open_reader(self._index) as reader:
+            return reader.index(
+                categories=frozenset(category or ()),
+                query=query,
+                order=ListingOrder(sort.value),
+                reversed_=reversed_,
+            )
 
     @requires("readLibraryCategories")
     def read_categories(self, actor: Actor) -> list[CategoryCount]:

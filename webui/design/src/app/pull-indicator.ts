@@ -92,7 +92,9 @@ export function installPullIndicator(
       !!(
         target.closest?.(".commitrow") ||
         target.closest?.(".deck") ||
-        target.closest?.(".pillscroll")
+        target.closest?.(".pillscroll") ||
+        // The rail beside a long list: a thumb going down it is choosing a letter.
+        target.closest?.('[data-part="scroll-index"]')
       ),
     onPull: (pulled, armed) => {
       if (refreshing || !indicator) return;

@@ -41,6 +41,66 @@ export type LibraryPage = {
 /** One library folder holding no provider id: its title, its kind and the path the index holds for it. */
 export type UnidentifiedFolder = Schemas["UnidentifiedFolder"];
 
+/** What the listing is asked: every answer about it — its pages, its landmarks — is an answer to the four. */
+export type LibraryQuestion = {
+  readonly query: string;
+  /** The category, as the pills name it. */
+  readonly category: string;
+  readonly sort: string;
+  readonly reversed: boolean;
+};
+
+/**
+ * The key a listing is held under.
+ *
+ * @param question The question.
+ * @returns The key.
+ */
+export function listingQueryKey({ query, category, sort, reversed }: LibraryQuestion) {
+  return ["/api/v1/library/items", query, category, sort, reversed];
+}
+
+/**
+ * A question as the server is asked it.
+ *
+ * @param question The question.
+ * @returns The parameters, the page aside.
+ */
+export function listingParameters({ query, category, sort, reversed }: LibraryQuestion): URLSearchParams {
+  const parameters = new URLSearchParams();
+  if (query) parameters.set("query", query);
+  // THE LENS' LEAVES, never the lens: the engine knows its leaf categories
+  // and nothing of how the interface groups them (K2-G5).
+  for (const leaf of leavesOf(category) ?? []) parameters.append("category", leaf);
+  // THE DEFAULT ORDER IS SAID BY SAYING NOTHING: the contract's `sort` names
+  // the two other orders, and an absent one is the most recent first.
+  if (sort && sort !== RECENT) parameters.set("sort", sort);
+  if (reversed) parameters.set("reversed", "1");
+  return parameters;
+}
+
+/**
+ * Reads one page of the listing.
+ *
+ * @param question The question.
+ * @param page The page, zero based.
+ * @returns The page.
+ */
+export async function readListingPage(question: LibraryQuestion, page: number): Promise<LibraryPage> {
+  const parameters = listingParameters(question);
+  parameters.set("page", String(page));
+  const answer = await read<{
+    total: number; matching: number; loaded: number; items: LibraryRow[]; unidentified?: UnidentifiedFolder[];
+  }>("/api/v1/library/items", parameters);
+  return {
+    total: answer.total,
+    matching: answer.matching,
+    loaded: answer.loaded,
+    items: answer.items,
+    unidentified: answer.unidentified ?? [],
+  };
+}
+
 /**
  * The listing, one page at a time, in the order the interface asks for.
  *
@@ -60,30 +120,11 @@ export function useLibraryListing(
   sort: string,
   reversed: boolean,
 ) {
+  const question = { query, category, sort, reversed };
   return useInfiniteQuery({
-    queryKey: ["/api/v1/library/items", query, category, sort, reversed],
+    queryKey: listingQueryKey(question),
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) => {
-      const parameters = new URLSearchParams({ page: String(pageParam) });
-      if (query) parameters.set("query", query);
-      // THE LENS' LEAVES, never the lens: the engine knows its leaf categories
-      // and nothing of how the interface groups them (K2-G5).
-      for (const leaf of leavesOf(category) ?? []) parameters.append("category", leaf);
-      // THE DEFAULT ORDER IS SAID BY SAYING NOTHING: the contract's `sort` names
-      // the two other orders, and an absent one is the most recent first.
-      if (sort && sort !== RECENT) parameters.set("sort", sort);
-      if (reversed) parameters.set("reversed", "1");
-      const answer = await read<{
-        total: number; matching: number; loaded: number; items: LibraryRow[]; unidentified?: UnidentifiedFolder[];
-      }>("/api/v1/library/items", parameters);
-      return {
-        total: answer.total,
-        matching: answer.matching,
-        loaded: answer.loaded,
-        items: answer.items,
-        unidentified: answer.unidentified ?? [],
-      } satisfies LibraryPage;
-    },
+    queryFn: ({ pageParam }) => readListingPage(question, pageParam),
     // THE NEXT PAGE EXISTS WHEN THE ROWS SO FAR ARE FEWER THAN WHAT THE
     // QUESTION MATCHES, and never « when the last page was full » — a last page
     // that happened to be exactly full would promise one more that answers
@@ -268,6 +309,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       // that it is not known and to look again, and everything there is to look at is read again.
       toast?.show({ message: deletionFailureWords(refusal, "verbs.library.deleteRefused") });
       void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
       if (!isDeletionRefused(refusal)) {
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/media"] });
         void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/membership"] });
@@ -301,6 +343,7 @@ export function installLibraryDelete(queryClient: QueryClient): void {
       });
     }
     void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/items"] });
+    void queryClient.invalidateQueries({ queryKey: ["/api/v1/library/index"] });
     // AND THE SHEETS OF WHAT LEFT. The list is honest in the same task and
     // the SHEET was not: reopened after a confirmed delete it still read
     // « Possédés 24 » from its own cached answer and offered « Supprimer »

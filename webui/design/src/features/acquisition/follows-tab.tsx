@@ -5,9 +5,10 @@ import { type Follow } from "./types";
 import { useFollows, useGrabCadence, useGrabNextSearch } from "./queries";
 import { useUiState } from "../../lib/store-access";
 import { FollowsFilters, followFilterInForce, followFilterWord, followSortInForce } from "./follows-filters";
-import { FOLLOW_FILTERS, followsInView, orderFollows } from "./follow-order";
+import { FOLLOW_FILTERS, followMarks, followsInView, orderFollows } from "./follow-order";
 import { body, emptyNote, foldedCards, posterGrid, section as sectionClass, swipeAction } from "../../ui/variants";
 import { Markup, emptyNoteMarkup, sectionInnerMarkup } from "../../ui/markup";
+import { IndexedRows } from "../../ui/indexed-rows";
 import { Disclosure } from "../../ui/disclosure";
 import { posterArtwork, useEngineDrawing } from "../../lib/engine-drawing";
 import { mediumCardMarkup, type MediumCardFoot } from "./card-markup";
@@ -79,6 +80,8 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
   // the list, the pill's count and its panel's (`follow-order.ts`).
   const visible = orderFollows(followsInView(follows, String(state.filter ?? "")), followFilterInForce(state),
     followSortInForce(state));
+  // WHERE EACH LETTER OR MONTH STARTS in it, for the list and the gallery; grouped by status, no order runs through it.
+  const marks = followMarks(visible, followSortInForce(state));
 
   // THE HEADER PROMISES WHAT THE CARDS DO NOT DENY: the hours are the job's, served even where the schedules are
   // off, so the sentence follows the scheduler's next fire — none, and the search is stopped (row 615, finding 3).
@@ -289,10 +292,12 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     );
   } else if (state.followMode === "grid") {
     content = (
-      <Markup
-        className={posterGrid()} data-part="grid"
-        html={visible.map(tileOf).join("")}
-      />
+      <IndexedRows index={marks} total={visible.length}>
+        <Markup
+          className={posterGrid()} data-part="grid"
+          html={visible.map(tileOf).join("")}
+        />
+      </IndexedRows>
     );
   } else if (state.followMode === "group") {
     content = (
@@ -319,10 +324,12 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
     );
   } else {
     content = (
-      <Markup
-        className={sectionClass()} data-part="section"
-        html={visible.map((follow) => rowOf(follow, true)).join("")}
-      />
+      <IndexedRows index={marks} total={visible.length}>
+        <Markup
+          className={sectionClass()} data-part="section"
+          html={visible.map((follow) => rowOf(follow, true)).join("")}
+        />
+      </IndexedRows>
     );
   }
 

@@ -28,6 +28,9 @@ import { tabMemory } from "../../lib/tab-memory";
  */
 export const SORT_KEYS = ["recent", "az", "missing"] as const;
 
+/** The orders a landmark serves: letters for a title, months for the date added. How much is missing has none. */
+export const INDEXED_SORTS: ReadonlySet<string> = new Set([SORT_KEYS[0], SORT_KEYS[1]]);
+
 /** The two directions every sort key offers. */
 export const SORT_DIRECTIONS = ["normal", "inverse"] as const;
 

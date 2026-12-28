@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import unicodedata
 from collections.abc import Sequence
 from pathlib import Path
@@ -25,6 +26,7 @@ from personalscraper.indexer.library_view import (
     ListingOrder,
     fold,
     french_key,
+    index_letter,
     matches,
     parse_ids,
 )
@@ -477,6 +479,73 @@ def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
         False: ["Le Kid", "The Red Balloon", "Zodiac"],
         True: ["Zodiac", "The Red Balloon", "Le Kid"],
     }
+
+
+@pytest.mark.parametrize(
+    ("title", "letter"),
+    [
+        ("Le Kid", "K"),
+        ("La La Land", "L"),
+        ("Les \u00c9lus", "E"),
+        ("L'\u00c2ge d'or", "A"),
+        ("L\u2019Atlantide", "A"),
+        ("Un Long Dimanche", "L"),
+        ("Des Racines", "R"),
+        ("Lego", "L"),
+        ("Une", "U"),
+        ("Un + une", "U"),
+        ("The Red Balloon", "T"),
+        ("Œdipe", "O"),
+        ("Les 4 Fantastiques", "#"),
+        ("(500) jours ensemble", "#"),
+        ("Сталкер", "#"),
+    ],
+)
+def test_a_title_is_filed_under_the_letter_after_its_french_article(title: str, letter: str) -> None:
+    """One French article and the accents say nothing of where a title is; an English « The » is kept."""
+    assert index_letter(title) == letter
+
+
+def test_the_az_order_files_a_title_under_the_word_its_article_opens(tmp_path: Path) -> None:
+    """« Le Kid » stands between « Jaws » and « Lego », never among the L."""
+    index = FixtureIndex(tmp_path / "library.db")
+    golden_age = "L'\u00c2ge d'or"
+    for number, title in enumerate(("Lego", "Le Kid", "Jaws", golden_age, "Zodiac"), start=1):
+        index.movie_file(index.item(title, tmdb=str(number)), f"films/{number}")
+    with LibraryIndex(index.path).reader() as reader:
+        got = reader.page(categories=frozenset(), query=None, order=ListingOrder.AZ, reversed_=False, page=0)
+    index.conn.close()
+
+    assert [item.title for item in got.items] == [golden_age, "Jaws", "Le Kid", "Lego", "Zodiac"]
+
+
+@pytest.mark.parametrize("reversed_", [False, True])
+@pytest.mark.parametrize("query", [None, "e", "zzz"])
+@pytest.mark.parametrize("categories", [frozenset(), frozenset({"anime", "movies_animation"})])
+@pytest.mark.parametrize("order", list(ListingOrder))
+def test_a_mark_stands_at_the_rank_its_letter_or_month_starts_at_in_the_pages(
+    seeded: FixtureIndex, order: ListingOrder, categories: frozenset[str], query: str | None, reversed_: bool
+) -> None:
+    """The index and the pages are one listing: each mark's value and rank are those of the rows paged."""
+    with LibraryIndex(seeded.path).reader() as reader:
+        rows = [
+            item
+            for page in range(3)
+            for item in reader.page(
+                categories=categories, query=query, order=order, reversed_=reversed_, page=page
+            ).items
+        ]
+        index = reader.index(categories=categories, query=query, order=order, reversed_=reversed_)
+
+    said = [
+        time.strftime("%Y-%m", time.localtime(row.date_created))
+        if order is ListingOrder.RECENT
+        else index_letter(row.title_sort)
+        for row in rows
+    ]
+    starts = [(value, at) for at, value in enumerate(said) if at == 0 or said[at - 1] != value]
+    assert index.matching == len(rows)
+    assert [(mark.value, mark.position) for mark in index.marks] == starts
 
 
 def test_the_held_pairs_ignore_sidecars_and_empty_videos(tmp_path: Path) -> None:
