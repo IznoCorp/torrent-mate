@@ -965,7 +965,6 @@ class TestScrapeTvshow:
         with (
             patch("personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])),
             patch.object(scraper._registry.get("tvdb"), "get_series", return_value=tvdb_series_data),
-            patch.object(scraper._registry.get("tvdb"), "get_remote_ids", return_value={}),  # No tmdb_id
             patch.object(scraper._artwork, "download_tvshow_artwork", return_value=[]),
         ):
             result = scraper.scrape_tvshow(show_dir)
@@ -1011,7 +1010,6 @@ class TestScrapeTvshow:
         with (
             patch("personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])),
             patch.object(scraper._registry.get("tvdb"), "get_series", return_value=tvdb_series_data),
-            patch.object(scraper._registry.get("tvdb"), "get_remote_ids", return_value={"tmdb_id": "777"}),
             patch.object(
                 scraper._registry.get("tmdb"),
                 "get_tv",

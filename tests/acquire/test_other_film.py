@@ -27,7 +27,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.app.acquisition.releases import ReleaseReads
-from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -121,7 +121,7 @@ class _World:
                 store, {}, other_film=ProviderOtherFilm(registry, clock=lambda: float(self.now))
             ),
         )
-        config = SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+        config = SimpleNamespace(acquire=AcquireConfig())
         self.orchestrator = orchestrator
         self.service = AcquisitionService(
             store=store, orchestrator=orchestrator, event_bus=EventBus(), config=config

@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.cadence import is_due_by_cadence, is_past_cutoff
+from personalscraper.acquire.cost_limits import cost_limits_of
 from personalscraper.acquire.desired import (
     QualityProfile,
     effective_quality,
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.service import _GateVerdict
+    from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.service")
@@ -58,6 +60,7 @@ class PassGatesMixin:
 
     _store: AcquireStore
     _event_bus: EventBus
+    _config: Config
 
     def _apply_cutoff_gate(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
         """Recover a stale claim, then fall a season past the cutoff back (BOTH passes).
@@ -185,7 +188,9 @@ class PassGatesMixin:
         )
         return "abandoned"
 
-    def _apply_cadence_gates(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
+    def _apply_cadence_gates(
+        self, item: WantedItem, now: int, *, cadence: Cadence, at_once: bool = False
+    ) -> _GateVerdict:
         """Run the pre-claim gates of the SEARCH pass (DESIGN §7).
 
         The cutoff gate (shared, see :meth:`_apply_cutoff_gate`) followed by the
@@ -198,11 +203,14 @@ class PassGatesMixin:
           → ``"abandoned"``, NO claim. Any other item proceeds.
         - CADENCE: not yet due for its tier interval → stays 'pending' and is
           re-listed next pass → ``"skipped"``, NO claim, NO attempts increment.
+          It spaces what the schedule asks: a person's ask is searched at once, and so is a row a cost
+          limit refused once that limit is raised.
 
         Args:
             item: The queued item (``item.id`` non-None).
             now: Unix epoch seconds — the cadence reference clock.
             cadence: Effective cadence policy for this item.
+            at_once: The pass was asked for this item's follow: its cadence holds nothing back.
 
         Returns:
             ``"proceed"`` when the item may be claimed, else the outcome tag the
@@ -222,6 +230,10 @@ class PassGatesMixin:
         # --- CADENCE CHECK (DESIGN §7) ---
         # Not yet due for its tier interval → stays 'pending' and is re-listed
         # next run. No claim, no attempts increment.
+        refused = item.last_search_refusals
+        raised = refused is not None and cost_limits_of(self._config.acquire).raised_since(refused)
+        if at_once or raised:
+            return "proceed"
         if not is_due_by_cadence(
             cadence,
             now=now,

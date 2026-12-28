@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, create_autospec
 
 import pytest
 
@@ -11,13 +11,17 @@ from personalscraper.api.metadata._contracts import (
     TvDetailsProvider,
 )
 from personalscraper.api.metadata.registry import ProviderRegistry
+from personalscraper.api.metadata.tmdb import TMDBClient
+from personalscraper.api.metadata.tvdb import TVDBClient
+
+_CLIENTS = {"tmdb": TMDBClient, "tvdb": TVDBClient}
 
 
 @pytest.fixture
 def mock_registry() -> ProviderRegistry:
     """Default MagicMock(spec=ProviderRegistry).
 
-    ``.get(name)`` returns a freshly created MagicMock for tmdb/tvdb access.
+    ``.get(name)`` returns a mock of the real client for tmdb/tvdb, its methods' signatures enforced.
     Each named MagicMock carries a ``provider_name`` attribute equal to its
     name so production code that filters chain providers by
     ``match.source == provider.provider_name`` can resolve the same instance.
@@ -25,7 +29,7 @@ def mock_registry() -> ProviderRegistry:
     ``.chain(capability)`` mirrors the production chain wiring used by
     ``movie_service`` / ``tv_service`` (sub-phase 7.1):
 
-    - ``MovieDetailsProvider`` → ``[get("tmdb")]``
+    - ``MovieDetailsProvider`` → ``[get("tmdb"), get("tvdb")]``
     - ``TvDetailsProvider`` → ``[get("tvdb"), get("tmdb")]``
     - any other capability → ``[MagicMock()]`` so the legacy
       "non-empty default" eligibility gate still passes.
@@ -40,7 +44,9 @@ def mock_registry() -> ProviderRegistry:
 
     def _get(name: str) -> MagicMock:
         if name not in _named_mocks:
-            m = MagicMock()
+            # The real client's own signatures: a call the provider's client would refuse fails here too.
+            real = _CLIENTS.get(name)
+            m = MagicMock() if real is None else create_autospec(real, instance=True)
             m.name = name
             # provider_name is the production attribute the chain iterator
             # inspects when matching ``MatchResult.source``. Keep it in sync
@@ -51,7 +57,7 @@ def mock_registry() -> ProviderRegistry:
 
     def _chain(capability: type) -> list[MagicMock]:
         if capability is MovieDetailsProvider:
-            return [_get("tmdb")]
+            return [_get("tmdb"), _get("tvdb")]
         if capability is TvDetailsProvider:
             return [_get("tvdb"), _get("tmdb")]
         # Default: any other capability gets a generic non-empty list so

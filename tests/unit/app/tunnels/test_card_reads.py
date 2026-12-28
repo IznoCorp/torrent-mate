@@ -458,6 +458,42 @@ def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     assert (moving.state, moving.reason) == (StageState.NOW, None)
 
 
+@pytest.mark.parametrize(
+    ("paused", "state", "expected"),
+    [
+        (True, TunnelState.QUEUED, (StageState.WAITING, StageWait.PIPELINE_PAUSED)),
+        (True, TunnelState.RUNNING, (StageState.PENDING, None)),
+        (False, TunnelState.QUEUED, (StageState.PENDING, None)),
+    ],
+)
+def test_a_journey_the_pause_stopped_says_so(
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    downloads: FakeDownloads,
+    folders: FakeFolders,
+    paused: bool,
+    state: TunnelState,
+    expected: tuple[StageState, StageWait | None],
+) -> None:
+    """The rung a journey stands on between two rungs says the pause; a worker ending its step is not paused yet."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_tunnel("t-paused", rung=Rung.SORT, state=state, rungs=_passed(Rung.INGEST, Rung.SORT)))
+    reads = CardReads(
+        repository,
+        acquisitions,
+        downloads,
+        folders,
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        paused=lambda: paused,
+    )
+
+    card = next(card for card in reads.queue(_actor(ALICE)).arrivals if card.journey_id == TunnelId("t-paused"))
+
+    standing = next(stage for stage in card.ladder if stage.state is not StageState.DONE)
+    assert (standing.state, standing.reason) == expected
+
+
 def test_a_lifted_block_is_in_its_rungs_blocks(
     reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
 ) -> None:
@@ -1893,6 +1929,89 @@ def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_s
     card = _only(queue.blocked)
     assert queue.in_flight == ()
     assert (card.found_nothing, card.all_filtered, card.next_search_at) == (True, True, 999)
+
+
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize(
+    ("row", "own_card"),
+    [
+        ({}, False),
+        ({"status": "pending", "grabbed_hash": None, "grabbed_at": None}, True),
+        ({"grabbed_hash": "b" * 40}, True),
+    ],
+    ids=["same torrent", "searched again", "another release"],
+)
+def test_a_row_searched_again_after_its_folder_was_left_as_it_is_has_its_own_card(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+    listed: bool,
+    row: dict[str, object],
+    own_card: bool,
+) -> None:
+    """The set-aside card says its own torrent's row only: a request on its way again is never on no screen.
+
+    Args:
+        reads: The reads.
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+        folders: The staging's folders.
+        listed: Whether the staging still lists the folder.
+        row: What the wanted row holds beside its defaults.
+        own_card: Whether the row is on its way again.
+    """
+    if listed:
+        folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", TunnelKind.SEASON))
+    acquisitions.add(_acquisition(1, ALICE, **row))
+    tunnel = _tunnel("t-aside", rung=Rung.SCRAPE, state=TunnelState.RUNNING)
+    tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "no_match"}, 200)
+    tunnel.done(300)
+    assert tunnel.set_aside
+    repository.save(tunnel)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert [card.journey_id for card in queue.arrivals] == (["t-aside"] if listed else [])
+    rows = [card.wanted_id for card in (*queue.in_flight, *queue.blocked, *queue.takeable)]
+    # The folder gone, its row has its card whatever it holds: nothing else says it.
+    assert rows == ([1] if own_card or not listed else [])
+
+
+@pytest.mark.parametrize("outcome", ["all_filtered", "no_candidates", None])
+@pytest.mark.parametrize(("queued", "state"), [(True, StageState.WAITING), (False, StageState.NOW)])
+def test_a_row_searched_again_is_in_flight_and_says_no_old_verdict(
+    reads: CardReads, acquisitions: FakeAcquisitions, outcome: str | None, queued: bool, state: StageState
+) -> None:
+    """While 21 episodes were searched, « En cours » was empty and « À traiter » kept their old refusals.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        outcome: What the row's older search concluded.
+        queued: The search asked waits in the queue, or runs.
+        state: What « cherché » reads.
+    """
+    row = _acquisition(
+        1,
+        ALICE,
+        status="pending",
+        grabbed_hash=None,
+        grabbed_at=None,
+        last_search_outcome=outcome,
+        last_search_found=0,
+        next_search_at=999,
+        search_queued=queued,
+        search_under_way=True,
+    )
+    acquisitions.add(row)
+
+    queue = reads.queue(_actor(ALICE))
+
+    card = _only(queue.in_flight)
+    assert queue.blocked == ()
+    assert (card.found_nothing, card.all_filtered, card.next_search_at) == (False, False, None)
+    assert next(stage for stage in card.ladder if stage.rung is LadderRung.SEARCHED).state is state
 
 
 def test_a_pending_row_whose_ask_waits_in_the_queue_says_so_on_its_card(

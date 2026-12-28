@@ -24,7 +24,7 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
     source_criteria_to_json,
 )
-from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.domain import WantedItem, held_pick_of
 from personalscraper.acquire.held_copy import HeldCopy, above_held
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
@@ -230,6 +230,20 @@ class TestAboveHeld:
 
         assert self._kept(held, _release("1080p", "BluRay"), _release("2160p")) == (["2160p-WEB-DL-8-20"], 1)
 
+    @pytest.mark.parametrize("quality", ["1080p", None])
+    def test_the_release_the_copy_was_filed_from_is_refused_on_any_tracker(self, quality: str | None) -> None:
+        """The play of 2026-12-27: v3x's copy of the c411 release just filed replaced it with the same files."""
+        name = "Quiet Harbour 2021 MULTi 1080p WEB-DL x264-NOGRP"
+        held = HeldCopy(resolution=quality, source=None, size_bytes=8 * _GB, release=name)
+
+        assert self._kept(held, _release("1080p"), _release("2160p")) == (["2160p-WEB-DL-8-20"], 1)
+
+    def test_another_cut_under_the_same_words_is_another_release(self) -> None:
+        """A size apart is another encode: only its quality is compared."""
+        held = HeldCopy(size_bytes=3 * _GB, release="Quiet Harbour 2021 MULTi 1080p WEB-DL x264-NOGRP")
+
+        assert self._kept(held, _release("1080p")) == (["1080p-WEB-DL-8-20"], 0)
+
 
 class TestTheSearch:
     """The engine's verdict on a replacement's want."""
@@ -288,7 +302,16 @@ class TestTheGrab:
             _want(HELD_1080_WEB), QualityProfile(), release=worse.title, release_id=handle
         )
 
-        assert (outcome.disposition, outcome.reason) == ("retryable", "chosen_release_gone")
+        assert (outcome.disposition, outcome.reason) == ("retryable", "chosen_release_not_better")
+        assert held_pick_of(outcome.reason) == "not_better"
+
+    def test_a_pick_of_the_same_release_says_it_when_nothing_else_is_offered(self) -> None:
+        """The search then keeps nothing at all: the pick is still said no better, never gone nor silent."""
+        same = _release("1080p")
+
+        outcome = _orchestrator([same]).grab(_want(HeldCopy(release=same.title)), QualityProfile(), release=same.title)
+
+        assert (outcome.disposition, outcome.reason) == ("retryable", "chosen_release_not_better")
 
 
 @pytest.mark.parametrize("count", [1, 3])

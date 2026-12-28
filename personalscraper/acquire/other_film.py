@@ -12,7 +12,7 @@ a year, so most searches cost nothing.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.acquire._catalogue_titles import CatalogueTitles, ProviderLookup, monotonic
 from personalscraper.acquire._filters import title_words
@@ -20,6 +20,7 @@ from personalscraper.acquire._filters import title_words
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.core.identity import MediaRef
 
 #: The display title and the original one.
@@ -47,8 +48,7 @@ class ProviderOtherFilm:
             Returns:
                 Its search results.
             """
-            results: Iterable[object] = providers.get(provider).search_movie(title, max_pages=1)  # type: ignore[attr-defined]
-            return results
+            return cast("TMDBClient", providers.get(provider)).search_movie(title, max_pages=1)
 
         self._catalogue = CatalogueTitles(search, clock=clock)
 

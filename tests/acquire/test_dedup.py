@@ -46,7 +46,7 @@ from personalscraper.acquire.desired import QualityProfile
 from personalscraper.acquire.orchestrator import rank_candidates
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._ranking import RankingConfig, RankingCriterion
+from personalscraper.api.tracker._ranking import RankingBonuses, RankingConfig, RankingCriterion, ThresholdEntry
 from personalscraper.api.tracker._registry import TrackerRegistry
 from personalscraper.core.units import ByteSize
 
@@ -265,9 +265,9 @@ def test_dedup_qtz_aac_pair_merges_exact_size() -> None:
     assert len(survivors) == 1, "AAC -QTZ cross-tracker pair must merge into 1 survivor, got " + str(
         [(r.provider, r.title[:48]) for r in survivors]
     )
-    # Best provenance: c411 has more seeders (110 > 101).
-    assert survivors[0].provider == "c411"
-    assert survivors[0].seeders == 110
+    # No ranking and no rule here: the tracker first in the priority order, whatever the seeders (101 < 110).
+    assert survivors[0].provider == "draupnirr"
+    assert survivors[0].seeders == 101
 
 
 def test_dedup_qtz_dts_pair_merges_via_size_tolerance() -> None:
@@ -277,7 +277,7 @@ def test_dedup_qtz_dts_pair_merges_via_size_tolerance() -> None:
         "DTS -QTZ cross-tracker pair must merge into 1 survivor (size within tolerance), got "
         + str([(r.provider, r.size.bytes) for r in survivors])
     )
-    # Best provenance: draupnirr has more seeders (175 > 141).
+    # The tracker first in the priority order.
     assert survivors[0].provider == "draupnirr"
     assert survivors[0].seeders == 175
 
@@ -296,8 +296,7 @@ def test_dedup_all_four_qtz_items_collapse_to_exactly_two_groups() -> None:
     # One ~4.68 GB AAC representative and one ~7.35 GB DTS representative.
     assert sizes == [4677887384, 7352098468]
     providers = {r.size.bytes: r.provider for r in survivors}
-    assert providers[4677887384] == "c411"  # AAC: c411 wins on seeders
-    assert providers[7352098468] == "draupnirr"  # DTS: draupnirr wins on seeders
+    assert set(providers.values()) == {"draupnirr"}  # first in the priority order, for both
 
 
 def test_dedup_vf_vs_vostfr_same_size_stays_distinct() -> None:
@@ -372,7 +371,7 @@ def test_dedup_best_provenance_freeleech_beats_seeders() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Provenance and the tracker's ratio standing (K5 P24, O-11 B)
+# The copy taken: his ranking, then the fixed order (ruling A of 2026-12-23)
 # ---------------------------------------------------------------------------
 
 
@@ -380,7 +379,6 @@ def _copy(
     provider: str,
     *,
     seeders: int,
-    standing: str | None = None,
     is_freeleech: bool = False,
     is_silverleech: bool = False,
     info_hash: str | None = None,
@@ -395,61 +393,7 @@ def _copy(
         resolution="2160p",
         is_freeleech=is_freeleech,
         is_silverleech=is_silverleech,
-        tracker_ratio_state=standing,
     )
-
-
-def test_dedup_standing_under_floor_loses_to_the_other_copy_despite_more_seeders() -> None:
-    """A copy on an ``under_floor`` tracker is dropped for the other copy, seeders notwithstanding."""
-    under = _copy("c411", seeders=900, standing="under_floor")
-    other = _copy("draupnirr", seeders=1, standing="comfortable")
-
-    survivors = dedup([under, other])
-
-    assert [r.provider for r in survivors] == ["draupnirr"]
-
-
-def test_dedup_standing_unknown_beats_under_floor() -> None:
-    """A tracker with no standing is not under its floor."""
-    under = _copy("c411", seeders=900, standing="under_floor")
-    unknown = _copy("draupnirr", seeders=1)
-
-    survivors = dedup([under, unknown])
-
-    assert [r.provider for r in survivors] == ["draupnirr"]
-
-
-def test_dedup_standing_freeleech_on_under_floor_still_wins() -> None:
-    """Freeleech ranks above the standing: a free download costs the ratio nothing."""
-    free_under = _copy("c411", seeders=1, standing="under_floor", is_freeleech=True)
-    other = _copy("draupnirr", seeders=900, standing="comfortable")
-
-    survivors = dedup([other, free_under])
-
-    assert [r.provider for r in survivors] == ["c411"]
-
-
-def test_dedup_standing_silverleech_on_under_floor_still_wins() -> None:
-    """Silverleech ranks above the standing too."""
-    silver_under = _copy("c411", seeders=1, standing="under_floor", is_silverleech=True)
-    other = _copy("draupnirr", seeders=900, standing="comfortable")
-
-    survivors = dedup([other, silver_under])
-
-    assert [r.provider for r in survivors] == ["c411"]
-
-
-def test_dedup_standing_above_the_floor_leaves_the_seeders_to_decide() -> None:
-    """``under_target``, ``comfortable`` and no standing are equals: only the floor counts."""
-    copies = [
-        _copy("c411", seeders=5, standing="comfortable"),
-        _copy("draupnirr", seeders=50, standing="under_target"),
-        _copy("v3x", seeders=20),
-    ]
-
-    survivors = dedup(copies)
-
-    assert [r.provider for r in survivors] == ["draupnirr"]
 
 
 _STANDINGS = {"c411": "under_floor", "draupnirr": "comfortable"}
@@ -474,8 +418,8 @@ def test_rank_candidates_attaches_the_standing_before_dedup() -> None:
     assert [r.provider for r, _ in ranked] == ["draupnirr"]
 
 
-def test_rank_candidates_without_the_criterion_dedups_on_seeders() -> None:
-    """No criterion names the standing: the resolver is never read and the dedup is unchanged."""
+def test_rank_candidates_without_the_criterion_never_reads_the_standing() -> None:
+    """No criterion names the standing: the resolver is never read and the priority order decides."""
     asked: list[str] = []
 
     def standing_of(tracker: str) -> str | None:
@@ -551,3 +495,69 @@ def test_rank_candidates_never_keeps_a_copy_rank_drops(unusable: TrackerResult, 
     )
 
     assert [r.provider for r, _ in ranked] == ["c411"]
+
+
+#: The operator's own order, in the shape of his overlay: a tracker preference far above any swarm.
+_HIS_RANKING = RankingConfig(
+    criteria=[
+        RankingCriterion(field="provider", weight=25, values={"draupnirr": 40, "v3x": 36, "c411": 0}),
+        RankingCriterion(
+            field="seeders", weight=2, thresholds=[ThresholdEntry(at=1, score=3), ThresholdEntry(at=100, score=22)]
+        ),
+    ],
+    bonuses=RankingBonuses(freeleech=300, silverleech=150),
+)
+_SEED_TIMES = {"c411": 72 * 3600, "draupnirr": 48 * 3600, "v3x": 48 * 3600}
+
+
+def _taken(copies: list[TrackerResult], ranking: RankingConfig) -> str:
+    """The tracker of the one copy kept of a release, through the chain the search and the grab share."""
+    representatives, ranked = rank_candidates(copies, QualityProfile(), None, ranking, seed_time_of=_SEED_TIMES.get)
+    assert [one.provider for one, _score in ranked] == [one.provider for one in representatives]
+    (kept,) = representatives
+    return kept.provider
+
+
+def test_the_copy_taken_is_the_one_his_ranking_prefers_whatever_the_seeders() -> None:
+    """The play of 2026-12-27: free on both, far more seeders on c411, and v3x is the tracker he prefers."""
+    copies = [_copy("c411", seeders=900, is_freeleech=True), _copy("v3x", seeders=3, is_freeleech=True)]
+
+    assert _taken(copies, _HIS_RANKING) == "v3x"
+
+
+def test_the_ranking_decides_over_freeleech_too() -> None:
+    """His weights put v3x (900) over c411's freeleech (300): the tie order never overrules them."""
+    copies = [_copy("c411", seeders=900, is_freeleech=True), _copy("v3x", seeders=3)]
+
+    assert _taken(copies, _HIS_RANKING) == "v3x"
+    # And the other way round where the ranking says so.
+    c411_first = RankingConfig(criteria=[RankingCriterion(field="provider", values={"c411": 10})])
+    assert _taken([_copy("v3x", seeders=900), _copy("c411", seeders=3)], c411_first) == "c411"
+
+
+def test_a_dead_copy_is_never_preferred_to_a_live_one() -> None:
+    """Even where the ranking accepts a release nobody seeds, the live copy is taken."""
+    lenient = _HIS_RANKING.model_copy(update={"min_seeders": 0})
+
+    assert _taken([_copy("v3x", seeders=0, is_freeleech=True), _copy("c411", seeders=1)], lenient) == "c411"
+
+
+@pytest.mark.parametrize(
+    ("copies", "taken"),
+    [
+        pytest.param([_copy("draupnirr", seeders=9), _copy("c411", seeders=1, is_freeleech=True)], "c411", id="free"),
+        pytest.param([_copy("c411", seeders=90), _copy("v3x", seeders=1)], "v3x", id="shorter-obligation"),
+        pytest.param([_copy("unruled", seeders=90), _copy("c411", seeders=1)], "c411", id="unwritten-rule-is-long"),
+        pytest.param([_copy("draupnirr", seeders=1), _copy("v3x", seeders=90)], "draupnirr", id="priority"),
+    ],
+)
+def test_what_the_ranking_leaves_equal_follows_the_fixed_order(copies: list[TrackerResult], taken: str) -> None:
+    """Freeleech, the shorter seeding time of the written rules, the priority order, and only then the seeders."""
+    assert _taken(copies, RankingConfig()) == taken
+
+
+def test_a_tracker_answering_twice_is_told_apart_by_the_seeders_last() -> None:
+    """Two rows of one tracker share everything but their swarm."""
+    survivors = dedup([_copy("c411", seeders=2), _copy("c411", seeders=7)])
+
+    assert [one.seeders for one in survivors] == [7]

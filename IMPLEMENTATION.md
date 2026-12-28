@@ -131,8 +131,7 @@ Everything else he asked and is not delivered is built afterwards, on v1 in prod
 He ticked the four groups; none is dropped, and they are built in this order (detail in § 5):
 
 - **A** — never « busy »: an act runs or is visibly queued; the dispatch is readable during the copy.
-- **B** — the full quality profile per acquisition, follow rules by criterion, « the copy taken »
-  chosen by his ranking.
+- **B** — the full quality profile per acquisition, follow rules by criterion.
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
 - **D** — finishing: the Système index page, the scroll index, the off-catalogue « à vérifier »
@@ -302,8 +301,10 @@ are still open.
   under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
   (2026-06-01). Missing: all of it; issue torrent-mate#193 is open.
 - **« The copy taken »** — his ruling A of 2026-12-23: between two copies of one release his ranking
-  chooses, and the preview shows exactly the copy that would be taken. Missing: all of it; a fixed
-  order chooses today (`acquire/_dedup.py`), before the ranking.
+  chooses, and the preview shows exactly the copy that would be taken. Built (`CopyChoice`,
+  `acquire/_dedup.py`): the ranking's own score, then freeleech, the shorter seeding time, the
+  tracker's priority and the seeders; a copy nobody seeds comes last. Missing: nothing in the code;
+  each environment's tracker weights are his (preprod still puts c411 first).
 
 ### After the switchover — C: cross-seed, publication, download-to-seed
 

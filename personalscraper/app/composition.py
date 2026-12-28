@@ -993,6 +993,7 @@ def _build_tunnel_services(
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -1001,6 +1002,7 @@ def _build_tunnel_services(
         ProvenanceGrabDates,
         SharedTorrentClient,
         queued_follow_passes,
+        searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
@@ -1058,6 +1060,7 @@ def _build_tunnel_services(
                 search_fire=search_fire,
                 open_ownership=lambda: IndexerOwnershipChecker(index_db),
                 queued_follows=lambda: queued_follow_passes(app_store.runs),
+                searches=lambda: searches_under_way(app_store.runs),
                 titles=titles,
             ),
             client if client is not None else _NoDownloads(),
@@ -1069,6 +1072,7 @@ def _build_tunnel_services(
                 names=lambda: [name for name, tracker in config.tracker.providers.items() if tracker.enabled],
             ),
             medium_waits=lambda tunnel_id: tunnel_waits_on_held(tunnel_id, locks_dir),
+            paused=lambda: pipeline_paused(config.paths.data_dir),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
             # The arrival watch's own record: a complete download it lists is never taken again, and its card
@@ -1390,7 +1394,7 @@ def _build_acquisition_services(
             follow = None if row.id is None else FollowRepository(store).get_by_id(FollowId(row.id))
         return follow is not None and follow.readable_by(reader, owner())
 
-    held_films = IndexedFilms(LibraryIndex(index_db))
+    held_films = IndexedFilms(LibraryIndex(index_db), open_store=open_store)
     # ONE TITLE PER MEDIUM (row 811): the library's titles, read by every composing read of the acquisition.
     titles = _one_title(index_db)
 

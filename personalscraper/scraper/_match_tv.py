@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.api.metadata._base import SearchResult
 from personalscraper.logger import get_logger
@@ -112,7 +112,7 @@ def _exact_title_hits(results: list[SearchResult], title: str) -> list[SearchRes
     return [r for r in results if wanted in {media_processor(t) for t in (r.title, r.original_title, *r.aliases) if t}]
 
 
-def _search_tvdb(tvdb_client: object, title: str, year: int | None) -> list[SearchResult]:
+def _search_tvdb(tvdb_client: TVDBClient, title: str, year: int | None) -> list[SearchResult]:
     """Search TVDB for ``title``, merging the no-year candidates within the year window.
 
     TVDB's year filter (like TMDB's) can exclude the correct show when its first-air year differs
@@ -128,10 +128,10 @@ def _search_tvdb(tvdb_client: object, title: str, year: int | None) -> list[Sear
     Returns:
         The merged search results (empty when TVDB has none).
     """
-    results: list[SearchResult] = tvdb_client.search_series(title, year)  # type: ignore[attr-defined]
+    results: list[SearchResult] = tvdb_client.search_series(title, year)
     if year is not None:
         windowed = _filter_by_year_window(
-            tvdb_client.search_series(title, None),  # type: ignore[attr-defined]
+            tvdb_client.search_series(title, None),
             year,
         )
         results = _merge_results(results, windowed)
@@ -139,7 +139,7 @@ def _search_tvdb(tvdb_client: object, title: str, year: int | None) -> list[Sear
 
 
 def _candidate_has_any_season(
-    tvdb_client: object,
+    tvdb_client: TVDBClient,
     tvdb_id: int,
     wanted_seasons: set[int],
 ) -> bool:
@@ -163,7 +163,7 @@ def _candidate_has_any_season(
     if not wanted_seasons or tvdb_id <= 0:
         return True
     try:
-        series = tvdb_client.get_series(tvdb_id)  # type: ignore[attr-defined]
+        series = tvdb_client.get_series(tvdb_id)
     except Exception:  # noqa: BLE001 — transient fetch failure; don't veto on infra
         log.warning("show_tvdb_candidate_seasons_fetch_failed", tvdb_id=tvdb_id)
         return True
@@ -175,7 +175,7 @@ def _candidate_has_any_season(
 
 
 def match_tvshow_tvdb_detailed(
-    tvdb_client: object,
+    tvdb_client: TVDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
@@ -313,7 +313,7 @@ def match_tvshow_tvdb_detailed(
 
 
 def match_tvshow_tvdb(
-    tvdb_client: object,
+    tvdb_client: TVDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
@@ -386,7 +386,7 @@ def _tv_tmdb_candidates(
 
 
 def match_tvshow_single(
-    provider: object,
+    provider: TVDBClient | TMDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
@@ -425,12 +425,12 @@ def match_tvshow_single(
     """
     name = getattr(provider, "provider_name", "")
     if name == "tvdb":
-        return match_tvshow_tvdb(provider, title, year, local_seasons=local_seasons)
+        return match_tvshow_tvdb(cast("TVDBClient", provider), title, year, local_seasons=local_seasons)
     if name == "tmdb":
         # TMDB search path lifted from the legacy ``match_tvshow`` TMDB
         # fallback branch — keeps the subject-only query variant for
         # French documentary localisations.
-        tmdb_results = _tv_tmdb_candidates(provider.search_tv, title, year)  # type: ignore[attr-defined]
+        tmdb_results = _tv_tmdb_candidates(cast("TMDBClient", provider).search_tv, title, year)
         if not tmdb_results:
             log.info("show_no_tmdb_results", title=title, year=year)
             return None
@@ -451,8 +451,8 @@ def match_tvshow_single(
 
 
 def match_tvshow_detailed(
-    tvdb_client: object,
-    tmdb_client: object,
+    tvdb_client: TVDBClient,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,
@@ -506,7 +506,7 @@ def match_tvshow_detailed(
 
 
 def _match_tvshow_tmdb_detailed(
-    tmdb_client: object,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
 ) -> tuple[MatchResult | None, list[DecisionCandidate]]:
@@ -526,7 +526,7 @@ def _match_tvshow_tmdb_detailed(
         Tuple of (best :class:`MatchResult` with source="tmdb" or None,
         top-5 :class:`DecisionCandidate` list).
     """
-    tmdb_results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)  # type: ignore[attr-defined]
+    tmdb_results = _tv_tmdb_candidates(tmdb_client.search_tv, title, year)
     tmdb_match = _best_scored_match(tmdb_results, year, "tmdb")
     tmdb_candidates: list[DecisionCandidate] = []
 
@@ -546,8 +546,8 @@ def _match_tvshow_tmdb_detailed(
 
 
 def match_tvshow(
-    tvdb_client: object,
-    tmdb_client: object,
+    tvdb_client: TVDBClient,
+    tmdb_client: TMDBClient,
     title: str,
     year: int | None,
     local_seasons: set[int] | None = None,

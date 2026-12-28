@@ -1391,7 +1391,9 @@
       "boundEdit": "Adjust",
       "boundByHand": "set by hand, in {{file}}",
       "boundUnset": "not set",
-      "pauseAll": "Pause everything",
+      "pauseAll": "Pause shelving",
+      "pauseScope": "The pause stops sorting, identification, shelving and maintenance writes. Searches and downloads go on.",
+      "pausedScope": "Sorting, identification, shelving and maintenance writes are paused. Searches and downloads go on.",
       "leverAsked": {
         "pause": "Pause asked…",
         "resume": "Resume asked…",
@@ -2117,6 +2119,7 @@
       "pickHeld": {
         "over_size": "The release you picked is above the maximum size of the settings: it was not taken. Pick another, or raise the limit.",
         "not_freeleech": "The release you picked is not freeleech on a tracker set to freeleech only: it was not taken. Pick another.",
+        "not_better": "The release you picked is no better than the version in place, or is the same release: it was not taken. Pick another.",
         "gone": "The release you picked is no longer offered by the trackers: it was not taken. Pick another.",
         "failed": "The release you picked could not be taken. Pick another, or search again."
       },
@@ -3258,6 +3261,7 @@
       "reasons": {
         "queued": "Queued — this pass waits for the maintenance in progress to finish.",
         "medium_held": "Queued — waits for another download of the same medium to be shelved, then resumes on its own.",
+        "pipeline_paused": "Paused: shelving is stopped. This journey goes on by itself once it resumes.",
         "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
         "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
@@ -3303,6 +3307,7 @@
         "step_error": "step failed",
         "queued": "waiting its turn",
         "medium_held": "media folder held by another season",
+        "pipeline_paused": "shelving paused",
         "kept_for_seeding": "torrent kept for seeding only",
         "already_taken": "torrent already taken once",
         "superseded": "release replaced by another",
@@ -4072,6 +4077,7 @@
         "held": "Offline: the deletion of “{{title}}” will go out when the network is back, the folder is still on disk.",
         "failed": "The network did not answer: the folder is still on disk."
       },
+      "leaving": "Setting “{{title}}” aside: taken, it is in progress.",
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
       "resolved": "Identified as “{{choice}}” — the pipeline resumes through to the library.",
       "closureSeen": "“{{title}}” marked as seen: its card leaves “To handle”.",

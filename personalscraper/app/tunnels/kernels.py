@@ -672,6 +672,9 @@ class EngineKernels:
         folder = self._staged(tunnel, medium)
         records = self._decisions()
         chosen = records.operator_choice(folder) if records is not None else None
+        # Left as it is, a folder is climbed by no pass: a person took it up again, or a new release was sorted
+        # into it. The scrape then asks its question afresh, or its journey would wait on a decision no one sees.
+        left = records is not None and (row := records.of_folder(folder)) is not None and row.status == "dismissed"
         if tunnel.filed and chosen is None:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
@@ -690,6 +693,7 @@ class EngineKernels:
                 if chosen is not None:
                     result = scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
                 else:
+                    context.reopens = left
                     result = scrape_item(folder, context)
         finally:
             self.event_bus.unsubscribe(token)

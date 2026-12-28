@@ -46,7 +46,7 @@ import json
 import pathlib
 import re
 
-from common import ACTED, PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, card_body_of
+from common import ACTED, PANEL_IN, SETTLED, Journal, browser_channel, chrome_launch_args, open_page, card_body_of, ready
 from playwright.async_api import async_playwright
 
 SOURCE = pathlib.Path(__file__).resolve().parents[1] / "design/src"
@@ -114,6 +114,10 @@ async def go(page, journal, state):
     """Asks for a named state and holds that it exists."""
     answer = await page.evaluate(
         "(id)=>{try{window.__go(id);return null}catch(error){return String(error)}}", state)
+    # THE NEXT TAP MAY LAND WHERE THE LAST ONE DID, and the page refuses one on a control drawn there less than
+    # 450 ms ago (`lib/tap-guard.ts`): the wait counts from the state's arrival, not from the ask, which a slow
+    # runner answers late.
+    await ready(page)
     await page.wait_for_timeout(SETTLED)
     journal.check(f"the named state {state} exists", answer is None, answer or "")
 
@@ -122,6 +126,8 @@ async def tab(page, name):
     """A finger on one of Acquisition's tabs."""
     await page.locator(f"[data-acqtab={name}]").first.tap()
     await page.wait_for_timeout(SETTLED)
+    # A slow runner still draws the tab that is left after the fixed wait: the page says when it is over.
+    await ready(page)
 
 
 async def tap_card(page, key):

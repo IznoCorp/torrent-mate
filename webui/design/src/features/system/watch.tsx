@@ -14,11 +14,10 @@ import { useTranslation } from "react-i18next";
 import { actionButton } from "../../ui/variants/controls";
 import { crossReference, crossReferenceLink, guidance, liveDot, liveStrip } from "../../ui/variants";
 import { watchEffect, watchSubject } from "./variants";
-import { WATCH_NOW, useLaunchedWatch, useWatchRun } from "./watch-run";
+import { useCheckBusy, useLaunchedWatch, useWatchRun } from "./watch-run";
 import { useRights } from "../../lib/account";
 import { checkScope } from "../../lib/check-scope";
 import { grabFailedSentence, refusalVerdict } from "../../lib/follow-outcome";
-import { useFlights } from "../../lib/acts-in-flight";
 import { detectionWords, unreadWords, type DetectionCounts } from "./detection-words";
 import { runErrorInWords } from "../../lib/reasons";
 import { useSchedulers } from "./queries";
@@ -277,8 +276,8 @@ export function CheckLine({ leadsToRun = false }: { leadsToRun?: boolean }): Rea
  */
 export function WatchBlock(): ReactElement {
   const { t } = useTranslation();
-  // THE ASK IS OUT: the button says so and takes no second press.
-  const asking = useFlights().has(WATCH_NOW);
+  // THE ASK IS OUT, OR ITS CHECK GOES: the button says so and takes no second press.
+  const busy = useCheckBusy();
   const scope = checkScope(useRights());
   return (
     <div data-part="levers/watch">
@@ -292,8 +291,8 @@ export function WatchBlock(): ReactElement {
       )}
       {scope === "refused" ? null : (
         <button className={actionButton({ kind: "cardFoot" })} data-part="levers/watch-now" data-watch-now=""
-          disabled={asking} aria-busy={asking || undefined}>
-          {t(asking ? "screens.system.watchAsked" : "screens.system.watchNow")}
+          disabled={busy !== undefined} aria-busy={busy !== undefined || undefined}>
+          {t(busy ?? "screens.system.watchNow")}
         </button>
       )}
     </div>

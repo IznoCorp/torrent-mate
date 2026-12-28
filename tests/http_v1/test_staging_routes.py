@@ -45,7 +45,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.read_model import media_id_for
+from personalscraper.app.tunnels.read_model import ended_holds, media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError
 from personalscraper.conf.staging import folder_name
@@ -53,6 +53,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.ingest.tracker import IngestTracker, tracker_file
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.conftest import LoggedEvents
 
 _CONTROL = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS})
@@ -507,6 +508,36 @@ class TestContinue:
         assert [(one["media_id"], one["outcome"]) for one in noted] == (
             [(media_id, "resolved")] if choice_logged else []
         )
+
+    def test_a_folder_left_as_it_is_stays_so(self, v1_client: Callable[..., TestClient], test_config: Config) -> None:
+        """« Laisser tel quel » dismisses the decision that waits, and no pass asks the question again.
+
+        It resumed the tunnel: the scrape ran again and filed the same decision two seconds later
+        (the play of 2026-12-27). The folder keeps its card, set aside, and the arrival watch opens no
+        tunnel on it.
+        """
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        store = _services(client).app_store
+        tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, staging_path=str(folder))
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "ambiguous"}, 1200)
+        store.tunnels.save(tunnel)
+        writer = DecisionWriter(test_config.app_db_path)
+        asked = {"media_kind": "movie", "extracted_title": "Dune", "extracted_year": 2021, "trigger": "ambiguous"}
+        writer.upsert(staging_path=folder, candidates_json="[]", run_uid=None, **asked)
+
+        response = client.post(f"/staging/media/{media_id}/continue", json={"outcome": "left"})
+        writer.upsert(staging_path=folder, candidates_json="[]", run_uid="next-pass", **asked)
+
+        assert (response.status_code, response.json()) == (200, {"ok": True})
+        assert [*store.runs.queued(), *store.runs.running()] == []
+        decisions = client.get("/decisions/").json()
+        assert (decisions["pending"], [one["state"] for one in decisions["settled"]]) == ([], ["dismissed"])
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+        assert card["mediaId"] == media_id
+        assert "aside" in {rung["state"] for rung in card["ladder"]}
+        assert ended_holds(store.tunnels.listed(), test_config.paths.staging_dir).keys() == {media_id}
 
     def test_continue_of_a_folder_no_tunnel_carries_is_refused(
         self, v1_client: Callable[..., TestClient], test_config: Config

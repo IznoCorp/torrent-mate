@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
@@ -28,6 +28,8 @@ from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_
 
 if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.scraper.search_ranking import RankedResult
@@ -74,7 +76,7 @@ class ProviderSearchError(Exception):
     """
 
 
-def build_provider_clients(config: Config, settings: Settings) -> tuple[object, object]:
+def build_provider_clients(config: Config, settings: Settings) -> tuple[TMDBClient, TVDBClient]:
     """Create request-scoped TMDB and TVDB clients for a candidate search of v0's routes.
 
     v1 asks the process's registry instead (:func:`v1_candidate_search`).
@@ -89,8 +91,7 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
         settings: The Pydantic env-var settings (API keys).
 
     Returns:
-        A ``(tmdb_client, tvdb_client)`` tuple of raw provider client objects; the
-        caller casts them to the specific types it needs.
+        A ``(tmdb_client, tvdb_client)`` tuple of provider clients.
 
     Raises:
         ProviderSearchError: When the provider registry cannot be built (missing
@@ -104,8 +105,8 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
         # provider_registry.get raises UnknownProviderError when a provider is not
         # registered (disabled in the registry overlay) — keep it inside the try so
         # it maps to ProviderSearchError, not an untyped 500.
-        tmdb_client = app_context.provider_registry.get("tmdb")
-        tvdb_client = app_context.provider_registry.get("tvdb")
+        tmdb_client = cast("TMDBClient", app_context.provider_registry.get("tmdb"))
+        tvdb_client = cast("TVDBClient", app_context.provider_registry.get("tvdb"))
     except Exception as exc:
         logger.error("decisions_search_registry_failed", error=str(exc))
         raise ProviderSearchError("Provider registry unavailable") from exc
@@ -119,7 +120,7 @@ def build_provider_clients(config: Config, settings: Settings) -> tuple[object, 
     return tmdb_client, tvdb_client
 
 
-def _process_clients(providers: ProviderLookup) -> tuple[object, object]:
+def _process_clients(providers: ProviderLookup) -> tuple[TMDBClient, TVDBClient]:
     """Return the process's TMDB and TVDB clients, whose circuits count the search's failures.
 
     Args:
@@ -136,7 +137,7 @@ def _process_clients(providers: ProviderLookup) -> tuple[object, object]:
     if tmdb_client is None or tvdb_client is None:
         logger.error("decisions_search_registry_failed", error="a provider client is unavailable")
         raise ProviderSearchError("Provider registry unavailable")
-    return tmdb_client, tvdb_client
+    return cast("TMDBClient", tmdb_client), cast("TVDBClient", tvdb_client)
 
 
 def search_candidates(
@@ -185,10 +186,7 @@ def search_candidates(
 
     if media_kind == "movie":
         try:
-            # build_provider_clients is typed as returning bare objects (it avoids a
-            # circular import on the concrete client classes); the capability is
-            # guaranteed by the registry, not by the annotation.
-            rows = list(tmdb_client.search_movie(title, year))  # type: ignore[attr-defined]
+            rows = list(tmdb_client.search_movie(title, year))
         except Exception as exc:
             logger.error("decisions_search_movie_failed", error=str(exc))
             raise ProviderSearchError(f"TMDB search failed: {exc}") from exc

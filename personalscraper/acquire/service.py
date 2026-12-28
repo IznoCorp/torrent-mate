@@ -602,7 +602,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         the operator could never see what was available but not yet taken.
 
         The cadence gates (tier interval + 30-day cutoff, DESIGN §7) belong to
-        THIS pass — cadence is what spaces the re-verification of an episode the
+        THIS pass, run over the whole queue — cadence is what spaces the re-verification of an episode the
         trackers do not have yet. The grab pass takes a known-available item at
         its next tick regardless of cadence.
 
@@ -628,7 +628,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 pending + stale items.
             followed_id: When set, restrict the pass to wanted items belonging
                 to that followed series. Applied BEFORE ``limit`` so the cap
-                counts only the targeted series' items.
+                counts only the targeted series' items. Such a pass is a person's ask (« Chercher », a follow
+                begun or resumed), never the schedule's: it searches each of its rows at once, whatever their
+                cadence. The trackers' own rate limits and rests hold as for any search.
             before_release: Search a film whose release date is a little ahead (row 813), up to
                 :data:`~personalscraper.acquire.film_release.SEARCH_LEAD_DAYS`. Off for every pass
                 the schedule or a follow's amorce runs: no tracker holds a film that is not out, and
@@ -682,7 +684,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             # item's store/decode failure must never abort the pass — the
             # search_run_complete summary MUST still fire.
             try:
-                outcome_tag = self._search_item(item, now, cadence=cadence, season_probed=season_probed)
+                outcome_tag = self._search_item(
+                    item, now, cadence=cadence, season_probed=season_probed, at_once=followed_id is not None
+                )
             except sqlite3.OperationalError as exc:
                 # DB lock (RETRYABLE, §6.2): leave the row for the stale-searching
                 # sweep to recover (do NOT abort the pass). Count as skipped.

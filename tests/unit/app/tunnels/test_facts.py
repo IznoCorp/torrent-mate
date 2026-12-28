@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ from personalscraper.app.tunnels.facts import (
     ProvenanceGrabDates,
     SharedTorrentClient,
     queued_follow_passes,
+    searches_under_way,
 )
 from personalscraper.app.tunnels.model import TunnelKind
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
@@ -353,6 +355,36 @@ class TestSearchQueued:
 
         assert queued_follow_passes(SimpleNamespace(queued=queued)) == frozenset({7, 8})  # type: ignore[arg-type]
         assert asked_lanes == [Lane.ACQUISITION]
+
+    def test_a_search_under_way_is_said_of_the_rows_its_pass_has_not_reached(self, test_config: Config) -> None:
+        """« En cours » said « Rien en cours » while 21 episodes were searched (the play of 2026-12-27)."""
+        with _store(test_config) as store:
+            asked = TestNextSearch._waiting(store, last_search_at=1_000)
+            item = store.wanted.get(asked)
+            assert item is not None
+
+        def under_way(since: float) -> bool:
+            facts = _facts(test_config, searches=lambda: {item.followed_id: since})
+            return facts.acquisition(asked).search_under_way  # type: ignore[union-attr]
+
+        assert [under_way(since) for since in (math.inf, 2_000, 1_000)] == [True, True, False]
+        assert _facts(test_config, searches=dict).acquisition(asked).search_under_way is False  # type: ignore[union-attr]
+
+    def test_the_searches_under_way_are_those_asked_of_a_follow_and_not_ended(self) -> None:
+        """A prime or a search of one follow: since its start once it runs, all its rows while it waits."""
+
+        def ask(kind: JobKind, followed_id: int | None, admitted_at: float | None = None) -> RunRequest:
+            job = AcquisitionJob(kind, followed_id=followed_id)
+            request = RunRequest.ask(RunKind.ACQUISITION, RunTrigger.WEB, job, _OWNER, 100.0)
+            request.admitted_at = admitted_at
+            return request
+
+        runs = SimpleNamespace(
+            running=lambda lane: [ask(JobKind.SEARCH, 7, 120.4)],
+            queued=lambda lane: (ask(JobKind.PRIME, 8), ask(JobKind.GRAB, 9), ask(JobKind.SEARCH, None)),
+        )
+
+        assert searches_under_way(runs) == {7: 120.0, 8: math.inf}  # type: ignore[arg-type]
 
     def test_an_unreadable_queue_says_nothing_and_keeps_the_rows(self, test_config: Config) -> None:
         """A queue that cannot be read is no reason to lose the cards: no row is said queued."""

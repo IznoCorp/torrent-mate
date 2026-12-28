@@ -102,7 +102,7 @@ def _registry(results: list[TrackerResult]) -> MagicMock:
 
 def _config() -> SimpleNamespace:
     """The config slice the services read."""
-    return SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    return SimpleNamespace(acquire=AcquireConfig(cadence=CadenceConfig()))
 
 
 def _follow_undated_sequel(store: ConcreteAcquireStore) -> int:

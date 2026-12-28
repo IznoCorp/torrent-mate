@@ -152,12 +152,17 @@ CHOSEN_RELEASE_OVER_SIZE = "chosen_release_over_size"
 #: The same for a release its tracker, listed freeleech-only (``acquire.freeleech_only_trackers``), does not
 #: state freeleech.
 CHOSEN_RELEASE_NOT_FREELEECH = "chosen_release_not_freeleech"
+#: The same for a release still offered to a replacement that is no better than the copy in place: scored no
+#: higher, or the very release that copy was filed from, on another tracker.
+CHOSEN_RELEASE_NOT_BETTER = "chosen_release_not_better"
 #: The two reasons of a pick a cost limit refused: the cause is the configuration's, and it is said on screen.
 COST_HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_OVER_SIZE, CHOSEN_RELEASE_NOT_FREELEECH})
 #: The reasons that HOLD a row (DESIGN O-14: « c'est moi qui dois refaire ce choix, donc on attend »). The
 #: engine's own pick never stands in for a held row; only a person's new pick that is grabbed clears the hold
 #: (``mark_grabbed``). A claim and a later failure keep it (``claim_for_grab``, ``record_grab_failure``).
-HOLD_REASONS: frozenset[str] = frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED}) | COST_HOLD_REASONS
+HOLD_REASONS: frozenset[str] = (
+    frozenset({CHOSEN_RELEASE_GONE, CHOSEN_RELEASE_FAILED, CHOSEN_RELEASE_NOT_BETTER}) | COST_HOLD_REASONS
+)
 
 #: What each hold says of the pick, as the reads serve it (the contract's ``HeldPick``).
 _HELD_PICK: dict[str, str] = {
@@ -165,6 +170,7 @@ _HELD_PICK: dict[str, str] = {
     CHOSEN_RELEASE_FAILED: "failed",
     CHOSEN_RELEASE_OVER_SIZE: "over_size",
     CHOSEN_RELEASE_NOT_FREELEECH: "not_freeleech",
+    CHOSEN_RELEASE_NOT_BETTER: "not_better",
 }
 
 
@@ -192,8 +198,8 @@ def held_pick_of(grab_reason: str | None) -> str | None:
 
     Returns:
         ``gone`` (no longer offered), ``failed`` (its grab ended another way), ``over_size`` (the size
-        ceiling refuses it) or ``not_freeleech`` (its tracker is listed freeleech-only); ``None`` when the
-        reason is no hold.
+        ceiling refuses it), ``not_freeleech`` (its tracker is listed freeleech-only) or ``not_better`` (no
+        better than the copy it would replace); ``None`` when the reason is no hold.
     """
     return None if grab_reason is None else _HELD_PICK.get(grab_reason)
 
@@ -1177,6 +1183,7 @@ __all__ = [
     "CHOSEN_RELEASE_FAILED",
     "CHOSEN_RELEASE_GONE",
     "COST_HOLD_REASONS",
+    "CHOSEN_RELEASE_NOT_BETTER",
     "CHOSEN_RELEASE_NOT_FREELEECH",
     "CHOSEN_RELEASE_OVER_SIZE",
     "HOLD_REASONS",

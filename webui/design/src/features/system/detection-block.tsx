@@ -10,14 +10,13 @@
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { useRights } from "../../lib/account";
-import { useFlights } from "../../lib/acts-in-flight";
 import { checkScope } from "../../lib/check-scope";
 import { momentOf } from "../../lib/clock";
 import { icons } from "../../lib/shell-doors";
 import { registerBlock, rendererFor, type PanelBlock } from "../../ui/panel/contract";
 import { useSchedulers } from "./queries";
 import { watchEffect } from "./variants";
-import { WATCH_NOW } from "./watch-run";
+import { useCheckBusy } from "./watch-run";
 import { CheckLine, DETECTION_JOB } from "./watch";
 
 declare module "../../ui/panel/contract" {
@@ -42,7 +41,7 @@ const drawn = (block: PanelBlock): ReactElement | null => rendererFor(block.type
 function DetectionBlock(): ReactElement {
   const { t } = useTranslation();
   const { data: schedulers } = useSchedulers();
-  const asking = useFlights().has(WATCH_NOW);
+  const busy = useCheckBusy();
   const scope = checkScope(useRights());
   const job = schedulers?.find((one) => one.id === DETECTION_JOB);
   return (
@@ -62,10 +61,10 @@ function DetectionBlock(): ReactElement {
       {scope === "refused" ? null : drawn({
         type: "actions",
         actions: [{
-          text: t(asking ? "screens.system.watchAsked" : "panels.standby.runNow"),
+          text: t(busy ?? "panels.standby.runNow"),
           icone: icons.refresh,
           ton: "primary",
-          desactive: asking,
+          desactive: busy !== undefined,
           // THE SAME VERB THE LEVERS SECTION EMITS, registered once in `watch-run.ts`.
           target: { "watch-now": "" },
         }],

@@ -45,7 +45,8 @@ if TYPE_CHECKING:
 log = get_logger("http_v1.models.cards")
 
 #: The contract's ``BlockReason``: the engine's eleven, ``queued`` (a rung waiting behind a bound),
-#: ``medium_held`` (a rung waiting for the media folder a sibling tunnel files, ``StageWait``), and the
+#: ``medium_held`` (a rung waiting for the media folder a sibling tunnel files, ``StageWait``),
+#: ``pipeline_paused`` (a journey the pipeline's pause holds in the queue), and the
 #: triage's ``kept_for_seeding`` and ``not_own`` (« arrivé » of a complete download the arrival watch will
 #: never take, ``StageWait``).
 _BlockReason = Literal[
@@ -62,6 +63,7 @@ _BlockReason = Literal[
     "step_error",
     "queued",
     "medium_held",
+    "pipeline_paused",
     "kept_for_seeding",
     "not_own",
     "already_taken",

@@ -65,7 +65,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Final, Literal, TypedDict
 
-from personalscraper.acquire._dedup import SearchOutcome, dedup
+from personalscraper.acquire._dedup import CopyChoice, SearchOutcome, dedup
 from personalscraper.acquire._filters import (
     DEFAULT_ACCEPTED_AUDIO,
     Screened,
@@ -85,6 +85,7 @@ from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import held_copy_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_GONE,
+    CHOSEN_RELEASE_NOT_BETTER,
     CHOSEN_RELEASE_NOT_FREELEECH,
     CHOSEN_RELEASE_OVER_SIZE,
     release_handle,
@@ -246,7 +247,7 @@ class _SearchChainResult:
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
             Set on the ``"available"`` and ``"all_filtered"`` paths, where a person's picked release is
             looked for.
-        raw_count: How many releases the trackers returned for the query that stood, before any
+        raw_count: How many releases of the item the trackers returned for the query that stood, before any
             filter; ``None`` on a path where the search did not conclude.
         refusals: How many results each profile demand refused; set on ``"all_filtered"`` alone.
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
@@ -297,6 +298,15 @@ class _QueryAttempt:
     raw_hits: int = 0
     identity_dropped: int = 0
     partly_unread: bool = False
+
+    @property
+    def own_hits(self) -> int:
+        """How many releases are of this request's own medium, those of another film counted under ``title``.
+
+        A show's query brings back its other episodes, which answer other requests: no filter is asked about
+        them, so counted here they hid the one cause that refused every release of THIS episode.
+        """
+        return len(self.results) + self.identity_dropped
 
 
 #: High-level bucket a search verdict falls into. Kept as a named alias so the
@@ -396,11 +406,15 @@ def rank_candidates(
     original_language: str | None = None,
     accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
     cost_limits: CostLimits = NO_COST_LIMITS,
+    seed_time_of: Callable[[str], int | None] | None = None,
 ) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
     """Run the hard-filter → dedup → rank tail of the grab chain (DESIGN §15).
 
-    The dedup keeps, of each release, a copy ``rank()`` would keep
-    (``min_seeders``, ``exclude_hashes``) over any it would drop.
+    Of the copies of one release, the dedup keeps the one ``rank()`` puts first (the
+    operator's ruling A of 2026-12-23): the ranking runs over every survivor, then once more
+    over the copies kept. A copy it would drop (``min_seeders``, ``exclude_hashes``) never
+    stands for one it would keep; what it leaves equal falls to
+    :meth:`~personalscraper.acquire._dedup.CopyChoice.key`.
 
     Shared by :meth:`GrabOrchestrator.grab` (the real acquisition path) and the
     ``grab --dry-run`` preview so both consume the SAME ranked result — F4: a
@@ -436,8 +450,8 @@ def rank_candidates(
             (:class:`personalscraper.acquire.standing.RatioStanding`), or ``None``
             for no standing. When set, every hard-filter survivor carries its
             tracker's standing in ``tracker_ratio_state`` before ``dedup()``, so
-            the dedup keeps a copy off an ``under_floor`` tracker and a
-            criterion naming that field scores it. Ignored (not even called) when no
+            a criterion naming that field scores it, between two copies of one
+            release too. Ignored (not even called) when no
             criterion of ``ranking`` names the field. ``None`` (default) leaves the
             field ``None``, and the dedup and ``rank()`` ignore the standing.
         original_language: The medium's original language, ``None`` when unknown: the
@@ -445,6 +459,9 @@ def rank_candidates(
         accepted_audio: The overlay's accepted audio, in force when the profile lists none.
         cost_limits: The size ceiling and the freeleech-only trackers (``acquire/cost_limits.py``),
             hard filters like the others; none by default.
+        seed_time_of: Tracker name → the seeding time its written rule asks, in seconds
+            (:func:`personalscraper.acquire.standing.seed_time_resolver`): between two copies
+            the ranking leaves equal, the shorter is taken. ``None`` (default) knows no rule.
 
     Returns:
         ``(representatives, ranked)`` — the deduped post-hard-filter survivors
@@ -474,23 +491,30 @@ def rank_candidates(
             if one.info_hash or unhashable_token(one.provider, one.tracker_id) not in exclude_hashes
         ]
 
-    # The two drops of rank(): dedup must not keep a copy rank() then drops.
-    def eligible(result: TrackerResult) -> bool:
-        excluded = result.info_hash is not None and result.info_hash.lower() in exclude_hashes
-        return result.seeders >= ranking.min_seeders and not excluded
+    # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
+    # offered, so a French one is tried first whatever the two score.
+    french_first = "VOSTFR" in profile.required_audio
 
-    representatives = dedup(survivors, eligible=eligible)
-    ranked = rank(
-        representatives,
-        ranking,
-        exclude_hashes=exclude_hashes,
-        media_kind=media_kind,
-        language_of=lambda result: _unmarked_language(result, original_language),
+    def is_french(result: TrackerResult) -> bool:
+        return audio_tier_of(result, original_language) is AudioTier.FRENCH
+
+    def ranked_of(releases: list[TrackerResult]) -> list[tuple[TrackerResult, int]]:
+        ranked = rank(
+            releases,
+            ranking,
+            exclude_hashes=exclude_hashes,
+            media_kind=media_kind,
+            language_of=lambda result: _unmarked_language(result, original_language),
+        )
+        # A stable sort keeps the ranking within each group.
+        return sorted(ranked, key=lambda one: not is_french(one[0])) if french_first else ranked
+
+    # Read by identity: rank() hands its inputs back, and one it dropped has no score.
+    scores = {id(result): (int(french_first and is_french(result)), score) for result, score in ranked_of(survivors)}
+    representatives = dedup(
+        survivors, CopyChoice(score_of=lambda result: scores.get(id(result)), seed_time_of=seed_time_of)
     )
-    if "VOSTFR" in profile.required_audio:
-        # AN EXCEPTION IS A SECOND CHOICE: this acquisition takes a subtitled release because no French one is
-        # offered, so a French one is tried first whatever the two score (a stable sort keeps the ranking).
-        ranked = sorted(ranked, key=lambda one: audio_tier_of(one[0], original_language) is not AudioTier.FRENCH)
+    ranked = ranked_of(representatives)
     return representatives, ranked
 
 
@@ -843,6 +867,7 @@ class GrabOrchestrator:
         accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
         cost_limits: CostLimits = NO_COST_LIMITS,
         other_series_resolver: Callable[[WantedItem, str], bool | None] | None = None,
+        seed_time_resolver: Callable[[str], int | None] | None = None,
         other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
@@ -919,10 +944,13 @@ class GrabOrchestrator:
                 release's title, whether that title is the exact title of ANOTHER series the
                 provider knows (row 798): ``True`` refuses the release, ``False`` and ``None``
                 (the catalogue could not be read) keep it. ``None`` asks nothing.
+            seed_time_resolver: Tracker name → the seeding time its written rule asks, for the
+                copy taken of a release several trackers hold (:func:`rank_candidates`).
             other_film_resolver: Tells, for a claimed FILM ``WantedItem``, whether another film bears its title.
                 Asked when no release left states a year: ``True`` leaves them to a person's pick, ``None`` (the
                 catalogue could not be read) concludes nothing. No resolver asks nothing.
         """
+        self._seed_time_resolver = seed_time_resolver
         self._other_film_resolver = other_film_resolver
         self._other_series_resolver = other_series_resolver
         self._cost_limits = cost_limits
@@ -1347,6 +1375,7 @@ class GrabOrchestrator:
                 original_language=original_language,
                 accepted_audio=self._accepted_audio,
                 cost_limits=self._cost_limits,
+                seed_time_of=self._seed_time_resolver,
             )
 
         chosen = first
@@ -1439,7 +1468,7 @@ class GrabOrchestrator:
                 ranked=[],
                 top=None,
                 offered=tuple(results),
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1466,7 +1495,7 @@ class GrabOrchestrator:
                 exit_path="no_seeders",
                 ranked=[],
                 top=None,
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1496,7 +1525,7 @@ class GrabOrchestrator:
                 ranked=[],
                 top=None,
                 offered=tuple(results),
-                raw_count=chosen.raw_hits,
+                raw_count=chosen.own_hits,
                 refusals=refusals,
                 accepted_audio=accepted_audio,
                 **self._cost_context(screened),
@@ -1540,7 +1569,7 @@ class GrabOrchestrator:
             top=None if doubtful else ranked[0],
             sure=sure,
             offered=tuple(results),
-            raw_count=chosen.raw_hits,
+            raw_count=chosen.own_hits,
             refusals=refusals,
             accepted_audio=accepted_audio,
             **self._cost_context(screened),
@@ -1852,6 +1881,8 @@ class GrabOrchestrator:
                 refused_by = self._cost_refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
+                if picked and not self._above_held(item, [(one, 0) for one in picked])[0]:
+                    return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")
@@ -1870,25 +1901,28 @@ class GrabOrchestrator:
             if release_id is not None:
                 assert item.id is not None  # a handle names the claimed row
                 named = [one for one in result.offered if _handle_on(item.id, one) == release_id]
-                _, ranked = rank_candidates(
-                    named,
-                    profile,
-                    media_ref,
-                    self._ranking,
-                    exclude_hashes=exclude_hashes,
-                    media_kind=item.kind,
-                    tracker_ratio_state_of=self._tracker_ratio_state_resolver,
-                    original_language=self._original_language_of(item),
-                    accepted_audio=self._accepted_audio,
-                    cost_limits=self._cost_limits,
-                )
-                # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
-                ranked, _not_better = self._above_held(item, ranked)
             else:
-                # Only the release a person named, by its exact name: the dedup already keeps one ranked
-                # representative per release across trackers, and any other name is a substitute.
+                # Only the release a person named, by its exact name: any other name is a substitute.
                 named = [one for one in result.offered if one.title == release]
-                ranked = [pair for pair in ranked if pair[0].title == release]
+            # Ranked by itself: the copy several trackers hold under one name is the one the ranking prefers, and
+            # a named release is not lost for being, in the whole search, a copy of another name.
+            _, ranked = rank_candidates(
+                named,
+                profile,
+                media_ref,
+                self._ranking,
+                exclude_hashes=exclude_hashes,
+                media_kind=item.kind,
+                tracker_ratio_state_of=self._tracker_ratio_state_resolver,
+                original_language=self._original_language_of(item),
+                accepted_audio=self._accepted_audio,
+                cost_limits=self._cost_limits,
+                seed_time_of=self._seed_time_resolver,
+            )
+            # A person's pick meets the replacement's floor as the engine's own choice does (row 1012).
+            ranked, not_better = self._above_held(item, ranked)
+            if not_better and not ranked:
+                return self._retryable(media_ref, CHOSEN_RELEASE_NOT_BETTER)
             if not ranked:
                 # Still offered and refused by a cost limit is not « no longer offered »: the reason names the limit.
                 return self._retryable(

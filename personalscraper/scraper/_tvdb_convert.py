@@ -14,7 +14,7 @@ raw-dict branch.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import MediaDetails
@@ -22,13 +22,17 @@ from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.logger import get_logger
 from personalscraper.scraper.models import ScraperExternalIds
 
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
+
 log = get_logger("scraper")
 
 
 def fetch_show_data(
     source: str,
     api_id: int,
-    provider: Any,
+    provider: object,
     *,
     preferred_language: str,
     fallback_language: str,
@@ -55,7 +59,8 @@ def fetch_show_data(
         (``None`` for a TVDB-only show); for a TMDB match it equals ``api_id``.
     """
     if source == "tvdb":
-        tvdb_data = provider.get_series(api_id)
+        tvdb_client = cast("TVDBClient", provider)
+        tvdb_data = tvdb_client.get_series(api_id)
         remote_ids: dict[str, str] = tvdb_data.external_ids if hasattr(tvdb_data, "external_ids") else {}
         raw_tmdb = remote_ids.get("tmdb")
         tmdb_id = int(raw_tmdb) if raw_tmdb else None
@@ -65,7 +70,7 @@ def fetch_show_data(
         show_data = _tvdb_series_to_show_data(
             tvdb_data,
             api_id,
-            provider,
+            tvdb_client,
             preferred_language=preferred_language,
             fallback_language=fallback_language,
             external_ids=ScraperExternalIds(tmdb_id=tmdb_id, imdb_id=imdb_id),
@@ -75,14 +80,14 @@ def fetch_show_data(
     # source == "tmdb": fetch directly from TMDB.
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
 
-    show_data = _coerce_to_show_data(provider.get_tv(api_id))
+    show_data = _coerce_to_show_data(cast("TMDBClient", provider).get_tv(api_id))
     return show_data, api_id
 
 
 def _tvdb_series_to_show_data(
     tvdb_data: MediaDetails | dict[str, Any],
     tvdb_id: int,
-    tvdb_client: Any = None,
+    tvdb_client: TVDBClient | None = None,
     preferred_language: str = "fr-FR",
     fallback_language: str = "en-US",
     *,

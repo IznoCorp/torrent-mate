@@ -1,6 +1,6 @@
 """R240 — Système's levers stay live: the pipeline's state moves with the server's events.
 
-The levers draw the pipeline's own state — « Mettre tout en pause » while a run
+The levers draw the pipeline's own state — « Mettre le rangement en pause » while a run
 goes, « Reprendre » while it is held, the reason when nothing runs — from the
 status read. What keeps that read current is a live rule: the run's lifecycle
 events refresh it. That rule was written in Arrivées' table, so Système's levers
@@ -15,7 +15,7 @@ one event relayed:
   2. the layer is set running and the levers still say nothing runs — no event
      yet, so nothing re-read the status; this is what makes the next hold about
      the event and not about a refetch that would have happened anyway;
-  3. « PipelineStarted » arrives, and the levers offer « Mettre tout en pause »;
+  3. « PipelineStarted » arrives, and the levers offer « Mettre le rangement en pause »;
   4. the layer is paused, « PipelinePaused » arrives, and the levers offer
      « Reprendre »;
   5. the run is ended, « PipelineEnded » arrives, and the levers say nothing runs.
@@ -90,7 +90,7 @@ async def main():
         await page.evaluate(EMIT, "PipelineStarted")
         await settle(page)
         started = await page.evaluate(LEVERS)
-        journal.check("« PipelineStarted » arrives, and the levers offer « Mettre tout en pause »",
+        journal.check("« PipelineStarted » arrives, and the levers offer « Mettre le rangement en pause »",
                       started == ["levers/pause"], str(started))
 
         await page.evaluate(LAYER, PAUSE)

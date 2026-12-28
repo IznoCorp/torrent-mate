@@ -6,11 +6,14 @@ accepted, ``diskReadable`` false). Its folders are spelled under their disk's ro
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.app.acquisition.held_films import IndexedFilms
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
@@ -142,3 +145,58 @@ def test_a_file_whose_name_tells_no_source_names_none(index: FixtureIndex) -> No
     held = _films(index).held(FILM)
 
     assert held is not None and held.source is None
+
+
+def _store_filing(tmp_path: Path, folder: Path, *names: str | None) -> Callable[[], ConcreteAcquireStore]:
+    """An ``acquire.db`` whose provenance filed these releases in a folder, oldest first.
+
+    Args:
+        tmp_path: The test's temporary directory.
+        folder: The library folder.
+        *names: Each release's grab-time name, ``None`` for a torrent no grab named.
+
+    Returns:
+        What opens the store.
+    """
+
+    def opened() -> ConcreteAcquireStore:
+        """Open the store.
+
+        Returns:
+            The store.
+        """
+        return ConcreteAcquireStore(tmp_path / "acquire.db")
+
+    with closing(opened()) as store:
+        for index, name in enumerate(names):
+            info_hash = f"{index:040x}"
+            store.provenance.upsert_grab(
+                info_hash=info_hash, followed_id=None, media_ref=FILM, kind="movie", grabbed_at=index, release_name=name
+            )
+            store.provenance.set_dispatch(info_hash, dispatch_path=str(folder), dispatched_at=index)
+    return opened
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (("Film.1999.MULTi.1080p.WEB-DL.x264-AAA",), ("1080p", "WEB-DL")),
+        (("Film.1999.MULTi.720p.WEB-DL.x264-AAA", "Film.1999.MULTi.2160p.BluRay.x265-BBB"), ("2160p", "BluRay")),
+        (("Film.1999.MULTi.1080p.WEB-DL.x264-AAA", None), (None, None)),
+    ],
+)
+def test_a_film_just_filed_says_the_quality_of_the_release_taken(
+    index: FixtureIndex, tmp_path: Path, names: tuple[str | None, ...], expected: tuple[str | None, str | None]
+) -> None:
+    """Its streams are read later: until then the release last filed in its folder says its quality."""
+    root = tmp_path / "disk1"
+    folder = root / "films" / "Film (1999)"
+    index.mount(1, root)
+    index.movie_file(index.item("Film", tmdb="603"), "films/Film (1999)")
+    index.conn.execute("UPDATE media_file SET filename = 'Film (1999).mkv'")
+    index.conn.commit()
+
+    held = IndexedFilms(LibraryIndex(index.path), open_store=_store_filing(tmp_path, folder, *names)).held(FILM)
+
+    assert held is not None
+    assert (held.quality, held.source, held.facts().release) == (*expected, names[-1])

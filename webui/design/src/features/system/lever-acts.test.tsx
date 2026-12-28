@@ -1,7 +1,7 @@
 // A lever of Système says at the tap that it was taken, and a second tap asks nothing twice.
 //
 // WHAT MAKES THIS NON-VACUOUS. The registered verbs are run as a press runs them, over a write the test holds
-// open: the section is RENDERED while the write is out. « Mettre tout en pause » kept its idle face until the
+// open: the section is RENDERED while the write is out. « Mettre le rangement en pause » kept its idle face until the
 // reads came back, and each further press sent the pause again.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -65,7 +65,11 @@ beforeEach(async () => {
   forgetFlights();
 });
 
-describe("« Mettre tout en pause »", () => {
+describe("« Mettre le rangement en pause »", () => {
+  it("says what it pauses and what goes on", () => {
+    expect(drawn()).toContain(i18next.t("screens.system.pauseScope").replaceAll("'", "&#x27;"));
+  });
+
   it("turns busy with words at the tap, sends once, and comes back when the answer lands", async () => {
     const idle = drawn();
     expect(idle).toContain(i18next.t("screens.system.pauseAll"));

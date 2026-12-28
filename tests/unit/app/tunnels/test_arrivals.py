@@ -710,6 +710,27 @@ def test_a_filed_tunnel_waiting_on_plex_holds_its_folder_s_name_no_longer(
     assert len(later) == 1 and later[0] != first
 
 
+def test_a_folder_a_person_left_as_it_is_gets_no_new_tunnel(store: AppStore, world: _World) -> None:
+    """« Laisser tel quel » held about two seconds: the journey ran again and asked the same question."""
+    path = "/staging/001-MOVIES/Unknown Film (2020)"
+    store.tunnels.save(
+        Tunnel(
+            id=TunnelId("left"),
+            created_at=1,
+            updated_at=1,
+            staging_path=path,
+            rung=Rung.SCRAPE,
+            state=TunnelState.DONE,
+            block_reason=BlockReason.IDENTITY_PENDING,
+        )
+    )
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
+
+    opened = [asked for tick in range(5) for asked in world.watch.tick(None, 2000 + tick * _SETTLE_S)]
+
+    assert opened == []
+
+
 @pytest.mark.parametrize(
     "ended",
     [

@@ -15,7 +15,7 @@ the release goes through, as it did before the catalogue was read.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from personalscraper.acquire._catalogue_titles import (
     CACHE_ENTRIES,
@@ -30,6 +30,8 @@ from personalscraper.acquire._filters import title_words
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.core.identity import MediaRef
 
 
@@ -55,12 +57,9 @@ class ProviderOtherSeries:
                 Its search results.
             """
             client = providers.get(provider)
-            results: Iterable[object] = (
-                client.search_series(title)  # type: ignore[attr-defined]
-                if provider == "tvdb"
-                else client.search_tv(title, max_pages=1)  # type: ignore[attr-defined]
-            )
-            return results
+            if provider == "tvdb":
+                return cast("TVDBClient", client).search_series(title)
+            return cast("TMDBClient", client).search_tv(title, max_pages=1)
 
         self._catalogue = CatalogueTitles(search, clock=clock)
 
