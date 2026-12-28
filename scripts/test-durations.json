@@ -129,7 +129,6 @@
     "tests/acquire/test_tracker_substores.py": 1.72,
     "tests/acquire/test_trackers_degraded.py": 0.71,
     "tests/acquire/test_unmarked_language_score.py": 0.03,
-    "tests/acquire/test_watch_pending_run.py": 0.28,
     "tests/api/test_production_scope_readers.py": 0.12,
     "tests/api/test_torrent_category_guard.py": 0.15,
     "tests/api/test_torrent_scope.py": 0.11,

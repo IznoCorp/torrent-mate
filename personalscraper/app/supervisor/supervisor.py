@@ -260,16 +260,6 @@ class WatcherHalf(Protocol):
         """
         ...
 
-    def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
-        """Write down what the watcher waits for, for the web to read.
-
-        Args:
-            fires_at: When a debounced run fires, if one is armed.
-            active_downloads: How many downloads still run.
-            now: The cycle's epoch.
-        """
-        ...
-
     def record_success(self, now: float) -> None:
         """Store the epoch of a successful run (the safety net paces on it).
 
@@ -729,7 +719,7 @@ class Supervisor:
         Args:
             watcher: The watcher half.
             batch: Whether the cycle triggers the batch; ``False`` (tunnels on) asks no completion or
-                safety-net run and publishes no debounced run, since the arrivals start each release.
+                safety-net run, since the arrivals start each release.
                 A manual poke is still asked: the admission answers it with one arrival sweep (O-7 A),
                 and it consumes the sentinel that would otherwise shadow the cross-seed for ever.
 
@@ -750,11 +740,6 @@ class Supervisor:
         before = dataclasses.replace(self.watcher_state)
         out = self._engine.evaluate(inp, self.watcher_state)
         self.watcher_state = out.new_state
-        fires_at = self.watcher_state.debounce_until if batch else None
-        try:
-            watcher.publish_pending(fires_at=fires_at, active_downloads=inp.downloading_count, now=inp.now)
-        except Exception:  # advisory: visibility never breaks the watch
-            log.warning("supervisor.pending_run_publish_failed", exc_info=True)
         if out.decision is WatcherDecision.FIRE_RUN and not batch and out.run_reason != RunTrigger.MANUAL.value:
             # The arrivals replaced the batch trigger: the window is not kept, as for an ask not taken.
             self.watcher_state = before

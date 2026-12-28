@@ -882,10 +882,10 @@ class TestWatcherHalf:
         supervisor.tick_watcher()
         assert not sentinel.exists()
 
-    def test_cross_seed_and_pending_run_go_through_the_port(
+    def test_cross_seed_goes_through_the_port(
         self, store: AppStore, watching: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """FIRE_CROSS_SEED hands the hashes to the port; every polled cycle publishes the pending run."""
+        """FIRE_CROSS_SEED hands the hashes to the port."""
         watcher = FakeWatcherHalf()
         watcher.inputs = [_input()]
         decision = WatcherOutput(
@@ -898,7 +898,6 @@ class TestWatcherHalf:
         supervisor.tick_watcher()
 
         assert watcher.cross_seeded == [["h1", "h2"]]
-        assert watcher.pending == [(None, 0, 1000.0)]
         assert store.runs.queued() == ()
 
     def test_a_successful_run_is_recorded_for_the_safety_net(
