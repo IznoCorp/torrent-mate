@@ -112,6 +112,8 @@ class RefusalCode(StrEnum):
     REPLACEMENT_ALREADY_ASKED = "replacement.already_asked"
     REPLACEMENT_OWNERSHIP_UNKNOWN = "replacement.ownership_unknown"
     SUGGESTION_NOT_FOUND = "suggestion.not_found"
+    RULE_NOT_FOUND = "rule.not_found"
+    RULE_ALREADY_EXISTS = "rule.already_exists"
     STAGING_NOT_IN_TUNNEL = "staging.not_in_tunnel"
     STAGING_NOT_RECLASSIFIED = "staging.not_reclassified"
     STAGING_PLACE_TAKEN = "staging.place_taken"

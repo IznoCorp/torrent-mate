@@ -1,0 +1,343 @@
+"""``follow_rule`` sub-store (migration 057): the rules, their matches and what they asked for.
+
+Lives in its own module to keep ``store.py`` from growing — same pattern as ``_suggestion_store.py``. Reads are
+lock-free (WAL); writes use ``BEGIN IMMEDIATE`` via the shared ``_write_tx`` context manager. A rule deleted keeps its
+row, ``deleted_at`` set, for the requests that name it: every read of the rules leaves it out.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable, Collection, Iterable, Sequence
+from contextlib import AbstractContextManager
+
+from personalscraper.acquire.domain import FollowKind
+from personalscraper.acquire.follow_rules import FollowRule, RuleFailure, RuleKinds, RuleMatch, RuleRequest
+
+_RULE = (
+    "account_id, criterion, value, label, kinds, created_at, since_year, paused, auto_per_week, auto_since,"
+    " tried_at, matched_at, failure, catalogue_total, deleted_at, id"
+)
+_MATCH = "kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id, episodes, popularity, held_at"
+
+
+def _to_rule(row: Sequence[object]) -> FollowRule:
+    """Map a row onto its rule.
+
+    Args:
+        row: The columns of :data:`_RULE`, in order.
+
+    Returns:
+        The rule.
+    """
+    values = list(row)
+    values[7] = bool(values[7])
+    return FollowRule(*values)  # type: ignore[arg-type]  # the columns' CHECKs are the types' own values
+
+
+class _RuleSubStore:
+    """Writer + reader for the follow rules' three tables."""
+
+    def __init__(
+        self,
+        conn: sqlite3.Connection,
+        write_tx: Callable[[sqlite3.Connection], AbstractContextManager[None]],
+    ) -> None:
+        """Initialise with the shared connection and write-tx context manager.
+
+        Args:
+            conn: Shared :class:`sqlite3.Connection` to ``acquire.db``.
+            write_tx: The ``_write_tx`` context manager of :mod:`personalscraper.acquire.store`, passed as a
+                callable to avoid a circular import.
+        """
+        self._conn = conn
+        self._write_tx = write_tx
+
+    def add(self, rule: FollowRule) -> int:
+        """Store a new rule.
+
+        Args:
+            rule: The rule, with no id.
+
+        Returns:
+            Its rowid.
+
+        Raises:
+            sqlite3.IntegrityError: The account already has a standing rule on this criterion and value.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "INSERT INTO follow_rule (account_id, criterion, value, label, kinds, created_at, since_year, paused,"
+                " auto_per_week, auto_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    rule.account_id,
+                    rule.criterion,
+                    rule.value,
+                    rule.label,
+                    rule.kinds,
+                    rule.created_at,
+                    rule.since_year,
+                    int(rule.paused),
+                    rule.auto_per_week,
+                    rule.auto_since,
+                ),
+            )
+        assert cursor.lastrowid is not None
+        return cursor.lastrowid
+
+    def get(self, rule_id: int) -> FollowRule | None:
+        """Read one standing rule.
+
+        Args:
+            rule_id: Its rowid.
+
+        Returns:
+            The rule; ``None`` when there is none, or when it was deleted.
+        """
+        row = self._conn.execute(
+            f"SELECT {_RULE} FROM follow_rule WHERE id = ? AND deleted_at IS NULL",  # noqa: S608 — constant columns
+            (rule_id,),
+        ).fetchone()
+        return None if row is None else _to_rule(tuple(row))
+
+    def list_for(self, account_id: str) -> list[FollowRule]:
+        """Read an account's standing rules, the newest first.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            Its rules.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_RULE} FROM follow_rule WHERE account_id = ? AND deleted_at IS NULL"  # noqa: S608 — idem
+            " ORDER BY created_at DESC, id DESC",
+            (account_id,),
+        ).fetchall()
+        return [_to_rule(tuple(row)) for row in rows]
+
+    def due(self, tried_before: int, limit: int) -> list[FollowRule]:
+        """Read the rules to match again: standing, not paused, not tried lately, the longest untried first.
+
+        Args:
+            tried_before: Only rules last tried before this unix time, or never.
+            limit: The most rules returned.
+
+        Returns:
+            The rules.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_RULE} FROM follow_rule WHERE deleted_at IS NULL AND paused = 0"  # noqa: S608 — idem
+            " AND (tried_at IS NULL OR tried_at < ?) ORDER BY COALESCE(tried_at, 0), id LIMIT ?",
+            (tried_before, limit),
+        ).fetchall()
+        return [_to_rule(tuple(row)) for row in rows]
+
+    def any_due(self, tried_before: int) -> bool:
+        """Whether a rule waits to be matched again.
+
+        Args:
+            tried_before: As :meth:`due`'s.
+
+        Returns:
+            ``True`` when :meth:`due` would name one.
+        """
+        return bool(self.due(tried_before, 1))
+
+    def update(
+        self,
+        rule_id: int,
+        *,
+        kinds: RuleKinds,
+        since_year: int | None,
+        paused: bool,
+        auto_per_week: int | None,
+        auto_since: int | None,
+    ) -> bool:
+        """Write what a person may change of a standing rule.
+
+        Args:
+            rule_id: The rule.
+            kinds: Films, shows or both.
+            since_year: The first year it covers, or ``None``.
+            paused: Whether it is paused.
+            auto_per_week: The most it asks for by itself in a week, or ``None``.
+            auto_since: When it was allowed to, or ``None``.
+
+        Returns:
+            Whether the rule stands and was written.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE follow_rule SET kinds = ?, since_year = ?, paused = ?, auto_per_week = ?, auto_since = ?"
+                " WHERE id = ? AND deleted_at IS NULL",
+                (kinds, since_year, int(paused), auto_per_week, auto_since, rule_id),
+            )
+        return cursor.rowcount > 0
+
+    def delete(self, rule_id: int, at: int) -> bool:
+        """Delete a rule and its matches; what it asked for stays, and still names it.
+
+        Args:
+            rule_id: The rule.
+            at: The deletion's unix time.
+
+        Returns:
+            Whether it stood.
+        """
+        with self._write_tx(self._conn):
+            cursor = self._conn.execute(
+                "UPDATE follow_rule SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", (at, rule_id)
+            )
+            self._conn.execute("DELETE FROM follow_rule_match WHERE rule_id = ?", (rule_id,))
+        return cursor.rowcount > 0
+
+    def record_matches(
+        self, rule_id: int, matches: Iterable[RuleMatch], *, at: int, total: int | None, whole: bool
+    ) -> None:
+        """Add what the provider gave to a rule's matches, one already there taking the newer facts.
+
+        A title the provider no longer lists keeps its row: what was proposed does not vanish from under a reader.
+
+        Args:
+            rule_id: The rule.
+            matches: What was found.
+            at: When, unix time.
+            total: How many titles the provider counts, ``None`` to leave the stored count.
+            whole: The answer was read whole: the next ask reads only what is recent or ahead.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "INSERT INTO follow_rule_match (rule_id, kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id,"
+                " episodes, popularity, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                " ON CONFLICT (rule_id, kind, tmdb_id) DO UPDATE SET title = excluded.title,"
+                " release_date = excluded.release_date, poster = COALESCE(excluded.poster, poster),"
+                " tvdb_id = COALESCE(excluded.tvdb_id, tvdb_id), imdb_id = COALESCE(excluded.imdb_id, imdb_id),"
+                " episodes = COALESCE(excluded.episodes, episodes), popularity = excluded.popularity",
+                [
+                    (
+                        rule_id,
+                        one.kind,
+                        one.tmdb_id,
+                        one.title,
+                        one.release_date,
+                        one.poster,
+                        one.tvdb_id,
+                        one.imdb_id,
+                        one.episodes,
+                        one.popularity,
+                        at,
+                    )
+                    for one in matches
+                ],
+            )
+            self._conn.execute(
+                "UPDATE follow_rule SET tried_at = ?, failure = NULL, catalogue_total = COALESCE(?, catalogue_total),"
+                " matched_at = CASE WHEN ? THEN ? ELSE matched_at END WHERE id = ?",
+                (at, total, int(whole), at, rule_id),
+            )
+
+    def record_failure(self, rule_id: int, failure: RuleFailure, *, at: int) -> None:
+        """Keep why a rule's ask of the provider gave nothing.
+
+        Args:
+            rule_id: The rule.
+            failure: Why.
+            at: When, unix time.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute("UPDATE follow_rule SET tried_at = ?, failure = ? WHERE id = ?", (at, failure, rule_id))
+
+    def matches(self, rule_id: int) -> list[RuleMatch]:
+        """Read a rule's matches, the most popular first.
+
+        Args:
+            rule_id: The rule.
+
+        Returns:
+            The matches.
+        """
+        rows = self._conn.execute(
+            f"SELECT {_MATCH} FROM follow_rule_match WHERE rule_id = ?"  # noqa: S608 — constant columns
+            " ORDER BY popularity DESC, tmdb_id",
+            (rule_id,),
+        ).fetchall()
+        return [RuleMatch(*tuple(row)) for row in rows]
+
+    def mark_held(self, rule_id: int, keys: Collection[tuple[FollowKind, int]], *, at: int) -> None:
+        """Remember that the library holds some of a rule's matches: they are never proposed again.
+
+        Args:
+            rule_id: The rule.
+            keys: The matches, by kind and TMDB id.
+            at: When it was seen, unix time; a date already kept stays.
+        """
+        if not keys:
+            return
+        with self._write_tx(self._conn):
+            self._conn.executemany(
+                "UPDATE follow_rule_match SET held_at = ? WHERE rule_id = ? AND kind = ? AND tmdb_id = ?"
+                " AND held_at IS NULL",
+                [(at, rule_id, kind, tmdb_id) for kind, tmdb_id in keys],
+            )
+
+    def record_request(self, request: RuleRequest, followed_id: int) -> None:
+        """Keep that a rule asked for a title; one already kept stays as it was.
+
+        Args:
+            request: What was asked.
+            followed_id: The follow made.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "INSERT INTO follow_rule_request (rule_id, kind, tmdb_id, followed_id, automatic, requested_at)"
+                " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (rule_id, kind, tmdb_id) DO NOTHING",
+                (
+                    request.rule_id,
+                    request.kind,
+                    request.tmdb_id,
+                    followed_id,
+                    int(request.automatic),
+                    request.requested_at,
+                ),
+            )
+
+    def requests_of(self, account_id: str) -> list[RuleRequest]:
+        """Read all an account's rules ever asked for, its deleted rules' included.
+
+        Args:
+            account_id: The account.
+
+        Returns:
+            The requests, the oldest first.
+        """
+        rows = self._conn.execute(
+            "SELECT q.rule_id, q.kind, q.tmdb_id, q.automatic, q.requested_at FROM follow_rule_request q"
+            " JOIN follow_rule r ON r.id = q.rule_id WHERE r.account_id = ? ORDER BY q.requested_at, q.tmdb_id",
+            (account_id,),
+        ).fetchall()
+        return [RuleRequest(int(r[0]), r[1], int(r[2]), bool(r[3]), int(r[4])) for r in rows]
+
+    def asker_of(self, followed_id: int) -> tuple[FollowRule, RuleRequest] | None:
+        """Read which rule last asked for a follow, a deleted rule included.
+
+        Args:
+            followed_id: The follow's rowid.
+
+        Returns:
+            The rule and its request; ``None`` when no rule asked for it.
+        """
+        row = self._conn.execute(
+            "SELECT rule_id, kind, tmdb_id, automatic, requested_at FROM follow_rule_request WHERE followed_id = ?"
+            " ORDER BY requested_at DESC, rule_id DESC LIMIT 1",
+            (followed_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        rule = self._conn.execute(
+            f"SELECT {_RULE} FROM follow_rule WHERE id = ?",  # noqa: S608 — constant columns
+            (row[0],),
+        ).fetchone()
+        if rule is None:
+            return None
+        return _to_rule(tuple(rule)), RuleRequest(int(row[0]), row[1], int(row[2]), bool(row[3]), int(row[4]))

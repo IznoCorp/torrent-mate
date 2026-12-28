@@ -160,6 +160,15 @@ _LIVE_PAIRS_SQL: Final[str] = (
 )
 
 
+#: The size in the middle of the live films' (``movie``) or episodes' (``episode``) releases: half are larger.
+_TYPICAL_SIZE_SQL: Final[str] = (
+    "WITH sized AS (SELECT SUM(mf.size_bytes) AS bytes FROM media_release mr"
+    " JOIN media_file mf ON mf.release_id = mr.id"
+    " WHERE mf.deleted_at IS NULL AND {owner} AND " + VIDEO_WITH_CONTENT_SQL.format(alias="mf") + " GROUP BY mr.id)"
+    " SELECT bytes FROM sized ORDER BY bytes LIMIT 1 OFFSET (SELECT COUNT(*) / 2 FROM sized)"
+)
+
+
 class IndexUnavailable(Exception):
     """library.db is absent, unopenable or not a database."""
 
@@ -735,6 +744,31 @@ class LibraryReader:
             f"SELECT {_COLUMNS} FROM media_item m WHERE {_LISTED_SQL} ORDER BY m.date_created DESC, m.id DESC"
         ).fetchall()
         return [_to_item(row) for row in rows]
+
+    def typical_sizes(self) -> tuple[int | None, int | None]:
+        """Read what one film and one episode of the library usually weigh: the median of the live releases.
+
+        A figure a person is told before asking for many titles at once. An episode's file holding several
+        episodes counts once, whole.
+
+        Returns:
+            The bytes of a typical film, then of a typical episode; ``None`` where the library holds none.
+        """
+
+        def middle(owner: str) -> int | None:
+            """Read one median.
+
+            Args:
+                owner: What the releases belong to, as a condition.
+
+            Returns:
+                Its bytes, or ``None``.
+            """
+            row = self._conn.execute(_TYPICAL_SIZE_SQL.replace("{owner}", owner)).fetchone()
+            return None if row is None or not row[0] else int(row[0])
+
+        films = "mr.item_id IN (SELECT id FROM media_item WHERE kind = 'movie')"
+        return middle(films), middle("mr.episode_id IS NOT NULL")
 
     def unidentified_items(self) -> list[UnidentifiedItem]:
         """Read the live rows holding no provider id, the ones no listing serves.

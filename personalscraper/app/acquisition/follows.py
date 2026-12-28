@@ -119,6 +119,7 @@ __all__ = [
     "Reassigned",
     "RefusalCause",
     "RefusedSearch",
+    "RuleAsk",
     "SearchRefusals",
     "account_rights",
     "binary_gigabytes",
@@ -237,6 +238,19 @@ class AskCounts:
 
 
 @dataclass(frozen=True)
+class RuleAsk:
+    """The follow rule that asked for a follow, a rule deleted since included.
+
+    Attributes:
+        label: The rule's name.
+        automatic: The rule asked by itself; ``False`` when a person accepted its proposal.
+    """
+
+    label: str
+    automatic: bool
+
+
+@dataclass(frozen=True)
 class FollowView:
     """A follow as an actor reads it: the contract's ``Follow`` facts, unformatted.
 
@@ -285,6 +299,8 @@ class FollowView:
             subtitled in French be taken when no French one is offered.
         grab_failed: Why one of its rows still waits after a grab that took nothing, or after a download that
             ended before its time; ``None`` when no grab left a reason, or once a search ran since.
+        rule: The follow rule that asked for it; ``None`` when a person did, or when it is another account's rule
+            the reader may not read.
     """
 
     key: str
@@ -318,6 +334,7 @@ class FollowView:
     release_undated: bool = False
     subtitles_accepted: bool = False
     grab_failed: str | None = None
+    rule: RuleAsk | None = None
 
 
 def _film_want(row: FollowedSeries, films: list[WantedItem]) -> WantedItem:
@@ -507,7 +524,14 @@ class FollowService:
 
     @requires("createFollow")
     def create(
-        self, actor: Actor, key: AcquisitionKey, *, title: str, kind: FollowKind, year: int | None
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        *,
+        title: str,
+        kind: FollowKind,
+        year: int | None,
+        prime: bool = True,
     ) -> FollowView:
         """Follow a medium: a new follow, or the actor joining the one that exists (DOIT-4, never a 409).
 
@@ -520,6 +544,8 @@ class FollowService:
             title: Its title, for a new row.
             kind: ``"show"`` or ``"movie"``.
             year: Its year, for a new row; a film's is read from the provider when the client sends none.
+            prime: Whether a follow that starts is searched at once; ``False`` leaves it to the scheduled passes
+                (several titles a follow rule proposed, asked for together).
 
         Returns:
             The follow as the actor reads it.
@@ -555,7 +581,7 @@ class FollowService:
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
-        return self._after_write(actor, key, follow.id, started)
+        return self._after_write(actor, key, follow.id, started and prime)
 
     @requires("askReplacement")
     def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
@@ -1578,6 +1604,7 @@ class FollowService:
             release_date=announced.release_date if announced is not None else None,
             release_undated=announced is not None and announced.release_date is None,
             subtitles_accepted=accepts_subtitles(row.quality_profile_json),
+            rule=self._rule_of(store, follow, actor, owner),
             grab_failed=self._grab_failed(store, row),
         )
 
@@ -1637,6 +1664,30 @@ class FollowService:
                 if failure is not None:
                     return failure
         return None
+
+    @staticmethod
+    def _rule_of(store: AcquireStore, follow: Follow, actor: Actor, owner: AccountId) -> RuleAsk | None:
+        """The follow rule that asked for a follow, as the reader may be told of it.
+
+        Args:
+            store: The open store.
+            follow: The follow.
+            actor: The reader: a rule is its account's own, told to it and to a holder of ``acquisition.see.others``.
+            owner: The account a requester-less follow is the ask of.
+
+        Returns:
+            The rule; ``None`` when none asked, or when its account left the follow and it was asked again since.
+        """
+        asked = store.rules.asker_of(int(follow.id))
+        if asked is None:
+            return None
+        rule, request = asked
+        ask = follow.ask_of(AccountId(rule.account_id), owner=owner)
+        if ask is None or ask.since > request.requested_at:
+            return None
+        if rule.account_id != actor.account_id and not actor.holds(Right.ACQUISITION_SEE_OTHERS):
+            return None
+        return RuleAsk(rule.label, request.automatic)
 
     def _film_year(self, key: AcquisitionKey, title: str) -> int | None:
         """A film's year, read from the provider by the film's own ids, for a follow created without one.
