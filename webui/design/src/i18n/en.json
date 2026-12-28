@@ -2675,7 +2675,8 @@
         "library-file": "file deleted from the library",
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",
-        "work": "working file deleted, outside the library"
+        "work": "working file deleted, outside the library",
+        "quarantined": "folder of the sorting area put in quarantine, nothing is deleted"
       },
       "partial": {
         "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",

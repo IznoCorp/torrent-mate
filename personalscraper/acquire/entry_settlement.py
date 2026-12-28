@@ -223,7 +223,10 @@ def _release_unsafe(
             # After the write: the push says « released » only of an obligation that is.
             event_bus.emit(
                 SeedObligationReleased(
-                    info_hash=info_hash, source_tracker=obligation.source_tracker, released_by=_REMOVED_HERE
+                    info_hash=info_hash,
+                    source_tracker=obligation.source_tracker,
+                    released_by=_REMOVED_HERE,
+                    breached=broken,
                 )
             )
     return released

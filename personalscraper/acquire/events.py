@@ -390,11 +390,14 @@ class SeedObligationReleased(Event):
         source_tracker: Tracker name (e.g. ``"c411"``).
         released_by: Why it ended, ``"removedHere"`` or ``"goneFromClient"``; ``None`` for an emitter
             that does not say.
+        breached: Whether it was still owed: :class:`SeedObligationBreached` was announced with it, and a person is
+            told of that alone.
     """
 
     info_hash: str
     source_tracker: str
     released_by: str | None = None
+    breached: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)

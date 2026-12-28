@@ -971,6 +971,7 @@ def sweep_obligations(
                         info_hash=obligation.info_hash,
                         source_tracker=obligation.source_tracker,
                         released_by="goneFromClient",
+                        breached=broken,
                     )
                 )
 

@@ -81,7 +81,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
-from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
+from personalscraper.indexer.destructive_journal import DISCARD_DETAIL, OP_DELETE, journal_reachable, list_recent, record_destruction
 from personalscraper.ingest.ingest import copy_verified
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
@@ -842,7 +842,7 @@ class StagedMedia:
             except StagingMoveFailed:
                 self._settle(media_id, lambda: self._give_back(claim))
                 raise
-            journaled = self._journal.record(folder, f"Discard staged medium: {folder.name} -> {quarantine}")
+            journaled = self._journal.record(folder, f"{DISCARD_DETAIL}{folder.name} -> {quarantine}")
             self._settle_removed(actor, folder, media_id, claim)
         self._log_destroyed("app.tunnels.staging.discarded", media_id, journaled, actor)
         return Discarded(quarantine_path=quarantine, journaled=journaled)

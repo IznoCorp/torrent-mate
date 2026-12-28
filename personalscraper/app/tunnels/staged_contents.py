@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Final, Protocol
 
 from personalscraper.app.library.copies import read_folder
-from personalscraper.app.tunnels.model import ClosureReason, Tunnel
+from personalscraper.app.tunnels.model import ClosureReason, Resumes, Tunnel, TunnelState
 from personalscraper.core import ApiError
 from personalscraper.ingest.tracker import IngestTracker
 
@@ -29,6 +29,7 @@ __all__ = [
     "left_by_filing",
     "left_superseded",
     "on_its_folder",
+    "same_stop",
     "still_holds",
     "unclaimed",
     "units_of",
@@ -117,6 +118,28 @@ def left_superseded(tunnel: Tunnel) -> bool:
         tunnel.closure_reason is ClosureReason.SUPERSEDED
         and tunnel.folder_left_at is None
         and tunnel.folder_taken_by is None
+    )
+
+
+def same_stop(tunnel: Tunnel, other: Tunnel) -> bool:
+    """Whether two journeys stopped alike on one staged folder: one card says both, and one answer is theirs both.
+
+    Args:
+        tunnel: A journey.
+        other: Another.
+
+    Returns:
+        Whether both are blocked on the same folder, at the same step, for the same reason a person lifts.
+    """
+    return (
+        tunnel.staging_path is not None
+        and tunnel.staging_path == other.staging_path
+        and all(
+            one.state is TunnelState.BLOCKED and one.resumes is Resumes.HAND and one.carries_staged_folder
+            for one in (tunnel, other)
+        )
+        and (tunnel.rung, tunnel.block_reason, tunnel.block_details)
+        == (other.rung, other.block_reason, other.block_details)
     )
 
 

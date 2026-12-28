@@ -145,7 +145,7 @@ The payload fields of every class, generated from the code:
 | `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`, `files_gone: bool` |
 | `LostSeedMoved` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `files: Literal['gone', 'back', 'seeding']` |
 | `SeedObligationSatisfied` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `satisfied_by: str \| None` |
-| `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None` |
+| `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None`, `breached: bool` |
 | `PreprodPurgeCompleted` | `personalscraper.acquire.events` | `purged: int`, `kept: int`, `dry_run: bool` |
 | `RatioMeasured` | `personalscraper.acquire.events` | `tracker: str`, `observed_ratio: float`, `target_ratio: float` |
 | `RatioAlertRaised` | `personalscraper.acquire.events` | `tracker: str`, `ratio: float`, `threshold: float` |
