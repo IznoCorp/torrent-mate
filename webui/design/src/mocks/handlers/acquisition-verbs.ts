@@ -325,13 +325,17 @@ export function acquisitionVerbRoutes(): MockRoute[] {
       (request) => {
         const key = keyOfJourney(request.parameters.journeyId);
         if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
-        if (filmYearOf(String((request.body as { year?: unknown }).year)) === null)
+        const year = filmYearOf(String((request.body as { year?: unknown }).year));
+        if (year === null)
           return refused(400, "No film is of that year.", "request.invalid", { fields: ["year"] });
-        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksYear(one.failedReason));
+        // ASKED, or typed before and corrected while the film is still here.
+        const card = mockState().blocked.find((one) => acquisitionKey(one) === key
+          && (asksYear(one.failedReason) || one.typedYear !== undefined));
         if (card === undefined) return refused(CONFLICT, NO_YEAR_AWAITED, "journey.year_not_awaited");
         // DATED, so its step no longer fails: it goes on from its verification.
         delete card.failedStep;
         delete card.failedReason;
+        card.typedYear = year;
         restart(key, true);
         return { queued: queued(), runUid: null };
       },

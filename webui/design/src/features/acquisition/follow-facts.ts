@@ -125,6 +125,8 @@ export type FollowFacts = {
   tunnelError: boolean;
   /** One of them waits on its film's year: the act opens the journey it is typed in. */
   asksYear: boolean;
+  /** One of them carries a year typed for its film, which can still be corrected in its journey. */
+  typedYear: boolean;
   /**
    * What each failed step says in full (row 949): the reason's whole sentence with its way out, else the step's own
    * sentence. Read over EVERY card answering to the subject, never the first one: two folders of one subject refused for
@@ -603,6 +605,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       ? answeringStops(answer, subject.own).some((one) => one.failedStep !== undefined)
       : false,
     asksYear: answer ? answeringStops(answer, subject.own).some((one) => asksYear(one.failedReason)) : false,
+    typedYear: answer ? answeringStops(answer, subject.own).some((one) => one.typedYear !== undefined) : false,
     failures: failuresOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.

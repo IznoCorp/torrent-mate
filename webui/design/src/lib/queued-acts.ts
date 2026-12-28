@@ -230,6 +230,8 @@ async function cancel(client: QueryClient, uid: string, control: Element): Promi
   } catch (failure) {
     toast?.show({ message: neverHeldWords(failure, "acts.cancelRefused") });
   } finally {
+    // ITS SUBJECT CAN BE CHOSEN AGAIN: the quarantine marks an entry whose deletion waits.
+    if (act.verb === "delete_quarantined") void client.invalidateQueries({ queryKey: ["/api/v1/staging/quarantine"] });
     await client.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
     end();
   }

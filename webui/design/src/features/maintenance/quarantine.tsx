@@ -3,7 +3,8 @@
 // « ABANDONNER » MOVES A MEDIUM THERE and nothing ever took it out: the bytes stayed on the machine with no way to
 // give them back. The heaviest first, each with the place it was in; the ones chosen go after a confirmation that
 // names them. An entry a torrent still has its files in is listed with that reason and cannot be chosen: the server
-// judges it again at the act, whatever this list said.
+// judges it again at the act, whatever this list said. One whose deletion waits its turn says so and cannot be chosen
+// again: asked twice, it would only join the act listed above.
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useRights } from "../../lib/account";
@@ -36,6 +37,14 @@ export function entryLine(entry: QuarantinedEntry, t: (key: string, options?: Re
 }
 
 /**
+ * Whether an entry can be chosen: nothing keeps it, and its deletion is not asked already.
+ *
+ * @param entry The entry.
+ * @returns True where ticking it would do something.
+ */
+const canGo = (entry: QuarantinedEntry): boolean => entry.kept === null && !entry.deletionQueued;
+
+/**
  * The section: its entries, the ones chosen, and the act.
  *
  * @returns The section; it says when the quarantine is empty, and when it could not be read.
@@ -59,7 +68,7 @@ export function QuarantineSection(): ReactElement {
   const { entries } = data;
   const mayDelete = rights.holds("pipeline.control");
   // WHAT IS CHOSEN IS WHAT IS STILL THERE AND WOULD GO: an entry gone, or held since, leaves the choice with it.
-  const going = entries.filter((entry) => chosen.has(entry.id) && entry.kept === null);
+  const going = entries.filter((entry) => chosen.has(entry.id) && canGo(entry));
   const total = entries.reduce((bytes, entry) => bytes + entry.sizeBytes, 0);
   const toggle = (id: string) => {
     const next = new Set(chosen);
@@ -85,19 +94,20 @@ export function QuarantineSection(): ReactElement {
               data-part="quarantine/entry"
               data-fact={entry.id}
               role="checkbox"
-              aria-checked={chosen.has(entry.id) && entry.kept === null}
-              disabled={!mayDelete || entry.kept !== null}
+              aria-checked={chosen.has(entry.id) && canGo(entry)}
+              disabled={!mayDelete || !canGo(entry)}
               onClick={() => toggle(entry.id)}
             >
               <span className={optionMark({ kind: "check" })} />
               <span className={optionLabel({ wraps: true })}>
                 {entry.title}
                 <small>{entryLine(entry, t)}</small>
-                {entry.kept === null ? null : <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>}
+                {entry.deletionQueued ? <small data-part="quarantine/queued">{t("screens.maintenance.quarantine.queued")}</small> : null}
+                {entry.kept === null || entry.deletionQueued ? null : <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>}
               </span>
             </button>
           ))}
-          {mayDelete ? (entries.every((entry) => entry.kept !== null) ? null : (
+          {mayDelete ? (!entries.some(canGo) ? null : (
             <button
               type="button"
               className={actionButton({ kind: "panelAction", size: "screen", tone: "danger" })}

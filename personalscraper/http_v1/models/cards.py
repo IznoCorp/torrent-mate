@@ -409,6 +409,7 @@ class QueueCardModel(ContractModel):
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
         failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
             veto names its cause); left out when the step said nothing, the card then names the step alone.
+        typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
         plex_match: Plex's match, while it waits for the operator.
         dropped_by_hand: The folder was put in the staging by hand.
         requesters: Who asked for it.
@@ -455,6 +456,7 @@ class QueueCardModel(ContractModel):
     ladder: list[JourneyStageModel] | None = None
     failed_step: _FailedStep | None = None
     failed_reason: StepReason | None = None
+    typed_year: int | None = None
     plex_match: PlexMatchModel | None = None
     dropped_by_hand: bool | None = None
     requesters: list[CardAccountModel] | None = None
@@ -516,6 +518,8 @@ class QueueCardModel(ContractModel):
             values["failed_step"] = card.failed_step.value
         if card.failed_reason is not None:
             values["failed_reason"] = StepReason(code=card.failed_reason.code, params=card.failed_reason.params)
+        if card.typed_year is not None:
+            values["typed_year"] = card.typed_year
         if card.plex_match is not None:
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:

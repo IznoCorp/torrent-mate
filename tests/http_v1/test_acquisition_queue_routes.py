@@ -31,7 +31,7 @@ from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_j
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
 from personalscraper.app.tunnels.service import TunnelService
-from personalscraper.app.tunnels.typed_year import typed_year
+from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
@@ -465,6 +465,81 @@ class TestSetJourneyYear:
         _awaiting_year(client)
         assert client.post(self._ADDRESS, json={"year": 2019}).status_code == 202
         assert _problem(client.post(self._ADDRESS, json={"year": 2020})) == (409, "journey.year_not_awaited")
+
+    def _dated_wrong(self, client: TestClient, folder: Path, *names: str) -> list[Tunnel]:
+        """Store releases of one film dated 2091 by hand, then stopped by their dispatch.
+
+        Args:
+            client: The client whose ``app.db`` holds them.
+            folder: Their folder, whose sheet says that year.
+            *names: Their ids.
+
+        Returns:
+            Them, saved.
+        """
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "A Quiet Quarry.nfo").write_text("<movie><title>A Quiet Quarry</title><year>2091</year></movie>")
+        tunnels, asked = [], _awaiting_year(client)
+        for name, info_hash in zip(names, (_HASH, "b" * 40), strict=False):
+            tunnel = replace(
+                asked, id=TunnelId(name), info_hash=info_hash, staging_path=str(folder), rungs=[], blocks=[]
+            )
+            tunnel.block_details = {**tunnel.block_details, **year_details(tunnel, 2091)}
+            tunnel.resume(1300)
+            tunnel.advance(Rung.DISPATCH, 1400)
+            tunnel.block(BlockReason.STEP_ERROR, {"error": "refused"}, 1500)
+            _services(client).app_store.tunnels.save(tunnel)
+            tunnels.append(tunnel)
+        return tunnels
+
+    def test_a_wrong_year_is_corrected_on_every_release_of_the_folder(
+        self, v1_client: Callable[..., TestClient], tmp_path: Path
+    ) -> None:
+        """202: each goes back to its verification with the right year, once."""
+        client = v1_client(rights=_PILOT)
+        self._dated_wrong(client, tmp_path / "A Quiet Quarry (2091)", "tunnel-1", "tunnel-2")
+
+        assert client.post(self._ADDRESS, json={"year": 2019}).status_code == 202
+
+        store = _services(client).app_store
+        for name in ("tunnel-1", "tunnel-2"):
+            stored = store.tunnels.get(TunnelId(name))
+            assert stored is not None
+            assert (stored.state, stored.rung, typed_year(stored)) == (TunnelState.QUEUED, Rung.VERIFY, 2019)
+            assert len(store.runs.open_for_tunnel(TunnelId(name))) == 1
+
+    @pytest.mark.parametrize("cause", ["a-worker-on-another-release", "a-source-s-year"])
+    def test_a_year_that_cannot_be_corrected_now_is_refused_and_nothing_moves(
+        self, v1_client: Callable[..., TestClient], tmp_path: Path, cause: str
+    ) -> None:
+        """409: half a folder corrected, or a provider's year overwritten, would be worse than none."""
+        client = v1_client(rights=_PILOT)
+        folder = tmp_path / "A Quiet Quarry (2091)"
+        _first, second = self._dated_wrong(client, folder, "tunnel-1", "tunnel-2")
+        if cause == "a-source-s-year":
+            (folder / "A Quiet Quarry.nfo").write_text("<movie><title>A Quiet Quarry</title><year>2001</year></movie>")
+        else:
+            second.resume(1600)
+            _moved(client, second, lambda one: one.advance(Rung.DISPATCH, 1700))
+
+        assert _problem(client.post(self._ADDRESS, json={"year": 2019})) == (409, "journey.year_not_awaited")
+
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None and (stored.rung, typed_year(stored)) == (Rung.DISPATCH, 2091)
+
+    def test_the_card_serves_the_year_that_can_be_corrected(
+        self, v1_client: Callable[..., TestClient], tmp_path: Path
+    ) -> None:
+        """``typedYear``, and nothing for a film no year was typed for."""
+        client = v1_client(rights=_PILOT)
+        self._dated_wrong(client, tmp_path / "A Quiet Quarry (2091)", "tunnel-1")
+
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+        assert card["typedYear"] == 2091
+
+        _awaiting_year(client)
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+        assert "typedYear" not in card
 
     def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """A closed tunnel moves no more: 409 ``journey.ended``."""

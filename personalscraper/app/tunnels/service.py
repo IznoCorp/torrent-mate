@@ -91,11 +91,19 @@ from personalscraper.app.tunnels.plex import (
     held_keys,
 )
 from personalscraper.app.tunnels.staged_contents import same_stop
-from personalscraper.app.tunnels.typed_year import FIRST_FILM_YEAR, awaits_year, year_details
+from personalscraper.app.tunnels.typed_year import (
+    FIRST_FILM_YEAR,
+    awaits_year,
+    correct_year,
+    correctable_year,
+    former_years,
+    year_details,
+)
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
+from personalscraper.verify.film_year import film_year
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
@@ -412,6 +420,8 @@ class TunnelService:
     def set_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
         """Keep the year a person typed for a film no source dates, and send the film on from its verification.
 
+        Typed again while the film is in the staging and no worker is on it, it corrects the one typed before.
+
         Args:
             actor: Who asks; as for :meth:`requeue`.
             tunnel_id: The tunnel.
@@ -423,7 +433,8 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
-            YearNotAwaited: It waits on no year: the one typed would be dropped in silence.
+            YearNotAwaited: It waits on no year, and none typed can be corrected: this one would be dropped in
+                silence.
             AppBadRequest: ``request.invalid`` naming ``year``, before the first film or after next year.
             AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
         """
@@ -432,12 +443,54 @@ class TunnelService:
             raise AppBadRequest(
                 "No film is of that year.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["year"]}
             )
-        stopped_alike = self._stopped_alike(actor, self._read(tunnel_id))
+        tunnel = self._read(tunnel_id)
+        if correctable_year(tunnel) is not None:
+            return self._correct_year(actor, tunnel, year)
+        stopped_alike = self._stopped_alike(actor, tunnel)
         answer = self._keep_year(actor, tunnel_id, year)
         for other in stopped_alike:  # another release of the film, on the same folder: one card asked for them all
             with suppress(JourneyEnded, YearNotAwaited):  # it moved meanwhile: it waits on this year no more
                 self._keep_year(actor, other, year)
         return answer
+
+    def _correct_year(self, actor: Actor, tunnel: Tunnel, year: int) -> RunAsked:
+        """Correct the year typed for a film, on every release of its folder at once, and verify it again.
+
+        Args:
+            actor: Who asks, authorised.
+            tunnel: The tunnel its card stands for.
+            year: The right year, checked.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            YearNotAwaited: A worker is on one of them, or a source has dated the film since: nothing changed.
+        """
+        folder = tunnel.staging_path
+        if folder is None:
+            raise YearNotAwaited(f"year of tunnel {tunnel.id} not corrected: it is in no folder")
+        said = film_year(Path(folder))
+        with self._store.immediate():
+            carried = [one for one in self._store.tunnels.on_staging_path(folder) if one.carries_staged_folder]
+            dated = [one for one in carried if correctable_year(one) is not None]
+            running = any(
+                one.state is TunnelState.RUNNING
+                or any(ask.state is RequestState.RUNNING for ask in self._store.runs.open_for_tunnel(one.id))
+                for one in carried
+            )
+            typed = {str(one) for each in dated for one in (correctable_year(each), *former_years(each))}
+            if running or tunnel.id not in {one.id for one in dated} or (said and said not in typed):
+                raise YearNotAwaited(f"year of tunnel {tunnel.id} not corrected: a worker or a source has it")
+            lifted = [one for one in dated if one.state is TunnelState.BLOCKED]
+            answers: dict[TunnelId, RunAsked] = {}
+            for one in dated:
+                correct_year(one, year, int(self._clock()))
+                self._store.tunnels.save(one)
+                answers[one.id] = self._ask(actor, one.id, TunnelAction.RESUME, RunTrigger.WEB)
+        for one in lifted:
+            self._bus.emit(TunnelResumed(**identity_of(one), reason=one.blocks[-1].reason))
+        return answers[tunnel.id]
 
     def _keep_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
         """Keep the year typed in a tunnel's block, and lift it.

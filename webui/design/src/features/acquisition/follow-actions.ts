@@ -15,6 +15,7 @@ import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
+import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
 
@@ -280,9 +281,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // action, which happens for a medium with no sheet that nothing is
     // chasing. Without this condition the panel drew the same words twice and
     // gave the reader two buttons he could not tell apart (B-313).
-    (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
+    // THE JOURNEY IS WHERE A YEAR TYPED WRONG IS CORRECTED: the door says so to whoever may, sheet or not.
+    (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed || facts.typedYear)
       && lead?.target?.journey === undefined && facts.journey !== null
-      ? { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
+      ? { text: facts.typedYear && actOffered("journey-year", follow, heldRights())
+        ? i18next.t("panels.journey.yearCorrect") : say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.

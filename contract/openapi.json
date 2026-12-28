@@ -4071,7 +4071,7 @@
           }
         ],
         "x-unseeded": "an acknowledgement: the film goes on from its verification",
-        "description": "the year a person types on the card of a film neither its provider nor its folder dates (§ 6: a block says what unblocks it). Asked only of a journey whose `failedReason.params.missing` is `year`: any other is refused 409 `journey.year_not_awaited`, and nothing is dropped in silence. A year before 1888 or after next year is 400 `request.invalid` naming `year`. The film goes on from its verification",
+        "description": "the year a person types on the card of a film neither its provider nor its folder dates (§ 6: a block says what unblocks it). Asked of a journey whose `failedReason.params.missing` is `year`, or of one whose card serves `typedYear`: the year sent then corrects the one typed before, in the sheet and in the folder's name. Any other is refused 409 `journey.year_not_awaited`, and nothing is dropped in silence. A year before 1888 or after next year is 400 `request.invalid` naming `year`. The film goes on from its verification",
         "requestBody": {
           "required": true,
           "content": {
@@ -11589,6 +11589,10 @@
             ],
             "description": "the pipeline step a stopped card cannot get past — a TUNNEL ERROR, which only a relaunch or an abandon unblocks, never an identity pick. Carried only by a card no pending decision names"
           },
+          "typedYear": {
+            "type": "integer",
+            "description": "the year a person typed for this film, which no source dates, while it can still be corrected with `setJourneyYear`: the film is in the staging and no worker is on it. Left out otherwise"
+          },
           "failedReason": {
             "$ref": "#/components/schemas/StepReason",
             "description": "why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check"
@@ -14299,6 +14303,7 @@
           "scrape_failed",
           "provider_key_refused",
           "library_folder_taken",
+          "folder_lost",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",
@@ -14313,7 +14318,7 @@
           "release_gone",
           "release_not_taken"
         ],
-        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it)."
+        "description": "WHY A RUN FAILED when the engine itself says so, as a closed code the interface words in the account's language (`screens.run.errors.<code>`) with its facts (`RunDetail.errorParams`): `queue_timeout`, `pipeline.lock` stayed held past the wait (`seconds`); `requeue_timeout`, the lock stayed busy through the retries (`seconds`); `step_timeout`, a step overran its ceiling and was killed (`step`, `seconds`); `nfo_no_id`, the Plex check of a filed folder found no provider id in its NFO (`folder`); the tunnel's other refusals: `no_filed_folder`, `no_torrent_client` and `no_medium` (no fact), `torrent_not_completed` (`hash`), `ingest_refused` (`kind`, `reason`), `sort_refused` (`status`, `detail`), `clean_failed` and `enforce_failed` (`problems`), `scrape_failed` (`error`), `library_folder_taken` (`folder`: a medium of the library scraped in place would take the name of another library folder; the two are never merged and nothing moved), `folder_lost` (`folder`: a step was cut short and the staged folder is no longer at its name, nothing proving where it is), `verify_blocked` and `verify_blocked_at_dispatch` (`status`, `checks`), `dispatch_refused` (`action`, `reason`, and `refusal`: `outside_sandbox` when a sandbox's guard refused the destination). A job the worker runs in its own process: `job_failed`, its body answered a failing exit code (`code`); `config_invalid`, the providers' configuration refused to load; `engine_error`, any other exception (`kind`, its class); `health_anomalies`, the health check found something (`count`, and whichever it found of `services`, those that do not answer, `disks`, those not mounted, `log_errors`, the error lines of the log, `log_unreadable`). For these four the technical text (the exception's, the anomaly lines) stays in `error`, which the interface shows as a detail under the code's words. A maintenance command's output is not a code: it stays in `error`, verbatim. An acquisition pass that ends its job with no exception names why, with no fact: `search_inconclusive`, the search could verify no item (the trackers did not answer; an outage is no absence); `follow_not_active`, the follow the job names does not exist or is not active; `release_gone`, the release a person picked is no longer offered; `release_not_taken`, it was not taken for another reason; a prime with no torrent client is `no_torrent_client`. A FAILURE STORED WITH ITS ENGLISH LINE ALONE (recorded before the codes, or by a command that stores none) is served under the code its line names (`the job exited 1` is `job_failed`, or `health_anomalies` with `count` and `unrecorded` for the health check, whose row kept how many findings and not which; `RegistryConfigError — …` is `config_invalid`; a tunnel's line is its refusal's code with the facts read from it)."
       },
       "StepCounts": {
         "type": "object",
@@ -19282,6 +19287,7 @@
           "step.crashed",
           "step.skipped",
           "step.stopped",
+          "step.folder_lost",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -19758,6 +19764,10 @@
               null
             ],
             "description": "why its deletion would be refused, null when it would go. `torrent_held`: the download client holds a torrent whose files are in it; `linked_elsewhere`: one of its files is also a file kept elsewhere; `client_unreadable`: the client does not answer, so whether a torrent needs it is not known; `unreadable`: it cannot be read whole; `changed`: it is no longer what was shown; `failed`: its removal failed on the way, part of it may be gone"
+          },
+          "deletionQueued": {
+            "type": "boolean",
+            "description": "whether its deletion is asked already and waits its turn, or runs: asked again, it would only join that act"
           }
         },
         "required": [
@@ -19768,7 +19778,8 @@
           "sizeBytes",
           "files",
           "state",
-          "kept"
+          "kept",
+          "deletionQueued"
         ]
       },
       "QuarantinedDeletion": {

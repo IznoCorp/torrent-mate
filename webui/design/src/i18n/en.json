@@ -1787,6 +1787,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
@@ -2481,6 +2482,7 @@
         "origin": "came from {{origin}}",
         "originUnknown": "unknown origin",
         "since": "set aside: {{when}}",
+        "queued": "Its deletion is queued: it will go at its turn.",
         "choose": "Choose what goes",
         "act_one": "Delete {{count}} folder · {{size}}",
         "act_other": "Delete {{count}} folders · {{size}}",
@@ -4284,6 +4286,7 @@
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",
       "yearSend": "Save the year",
+      "yearCorrect": "Correct the year",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -5730,6 +5733,7 @@
       "crashed": "The step crashed ({{errorClass}})",
       "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
       "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
+      "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
       "skipped": "Step skipped: nothing to work on",
       "ingest": {
         "copied": "{{name}}: copied",
@@ -5900,6 +5904,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "folder not found since a step was cut short"
+        },
         "verify": {
           "blocked": {
             "undated": "the film's year is unknown",

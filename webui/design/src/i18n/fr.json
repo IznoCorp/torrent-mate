@@ -1787,6 +1787,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -2481,6 +2482,7 @@
         "origin": "venait de {{origin}}",
         "originUnknown": "origine inconnue",
         "since": "mis de côté : {{when}}",
+        "queued": "Sa suppression est en file : elle partira à son tour.",
         "choose": "Choisissez ce qui part",
         "act_one": "Supprimer {{count}} dossier · {{size}}",
         "act_other": "Supprimer {{count}} dossiers · {{size}}",
@@ -4284,6 +4286,7 @@
       "metaAlone": "Parcours de l'acquisition",
       "yearLabel": "Année de sortie du film",
       "yearSend": "Valider l'année",
+      "yearCorrect": "Corriger l'année",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -5730,6 +5733,7 @@
       "crashed": "L'étape a planté ({{errorClass}})",
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
+      "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -5900,6 +5904,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "dossier introuvable depuis une étape coupée"
+        },
         "verify": {
           "blocked": {
             "undated": "l'année du film est inconnue",

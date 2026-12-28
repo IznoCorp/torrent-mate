@@ -1,0 +1,109 @@
+"""What proves a staged folder is the one a journey was working on, whatever its name is now.
+
+A step renames its medium's folder and the records follow at once (:mod:`personalscraper.app.tunnels.renames`), yet the
+process can be killed between the two. The journey then stands on a name that is gone, and nothing but the disk says
+where the medium is.
+
+THE PROOF IS THE DISK'S OWN: a rename keeps a folder's inode and its files'. Both are asked, because a freed inode is
+given again on some file systems: another folder never holds the same file. No name, title or size alone is a proof.
+"""
+
+from __future__ import annotations
+
+import stat
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
+from personalscraper.app.tunnels.model import Tunnel
+from personalscraper.logger import get_logger
+
+__all__ = ["bears", "find_marked", "interrupted_marks", "mark_of"]
+
+log = get_logger(__name__)
+
+
+def _files(folder: Path) -> Iterator[tuple[int, str]]:
+    """Every regular file under a folder, by its weight and its identity on the disk; no link is followed.
+
+    Args:
+        folder: The folder.
+
+    Yields:
+        Its size, and its inode, size and date in one word.
+
+    Raises:
+        OSError: Part of the folder cannot be read.
+    """
+    for entry in folder.rglob("*"):
+        found = entry.lstat()
+        if stat.S_ISREG(found.st_mode):
+            yield found.st_size, f"{found.st_ino}:{found.st_size}:{found.st_mtime_ns}"
+
+
+def mark_of(folder: Path) -> str | None:
+    """Read what identifies a folder on the disk: its inode, and its heaviest file's.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        The mark; ``None`` for a folder that holds no file or cannot be read: nothing would prove it.
+    """
+    try:
+        heaviest = max(_files(folder), default=None)
+        return None if heaviest is None else f"{folder.lstat().st_ino}/{heaviest[1]}"
+    except OSError as exc:
+        log.warning("tunnel.folder_unmarked", folder=str(folder), error=str(exc))
+        return None
+
+
+def bears(folder: Path, mark: str) -> bool:
+    """Say whether a folder is the one a mark was read from.
+
+    Args:
+        folder: The folder.
+        mark: The mark.
+
+    Returns:
+        ``True`` when it has the same inode and holds the same file; ``False`` too when it cannot be read.
+    """
+    inode, _, file = mark.partition("/")
+    try:
+        found = folder.lstat()
+        return (
+            stat.S_ISDIR(found.st_mode)
+            and str(found.st_ino) == inode
+            and any(identity == file for _, identity in _files(folder))
+        )
+    except OSError:
+        return False
+
+
+def find_marked(former: Path, marks: Iterable[str]) -> Path | None:
+    """Find the folder that bears one of the marks beside the name it had: a rename keeps it where it was.
+
+    Args:
+        former: The folder's former path.
+        marks: The marks.
+
+    Returns:
+        The folder; ``None`` when none there is proved to be it.
+    """
+    wanted = tuple(marks)
+    try:
+        beside = sorted(former.parent.iterdir()) if wanted else []
+    except OSError:
+        return None
+    return next((folder for folder in beside if any(bears(folder, mark) for mark in wanted)), None)
+
+
+def interrupted_marks(tunnels: Iterable[Tunnel]) -> list[str]:
+    """The marks of the journeys still carrying a staged folder whose last step never said it ended.
+
+    Args:
+        tunnels: The journeys.
+
+    Returns:
+        The marks, none for journeys whose steps all ended.
+    """
+    return [one.folder_mark for one in tunnels if one.folder_mark is not None and one.carries_staged_folder]

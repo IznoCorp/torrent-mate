@@ -410,7 +410,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // THE TUNNEL'S VERBS ARE ADDRESSED BY ITS KEY (K4b-G1): a card no tunnel carries yet offers none.
   const tunnelled = own?.journeyId != null;
   // THE YEAR IS ASKED OF WHOEVER MAY SEND IT: a field with no act under it would take what nobody can send.
-  const yearAsked = tunnelled && asksYear(own?.failedReason)
+  // A YEAR TYPED WRONG IS CORRECTED WHERE IT WAS TYPED, as long as the server says it still can be.
+  const typedYear = own?.typedYear;
+  const yearAsked = tunnelled && (asksYear(own?.failedReason) || typedYear !== undefined)
     && offeredActs([{ target: { "journey-year": title } }], own ?? {}, heldRights()).length > 0;
   // THE MOVE OF A REQUESTER IS ADDRESSED BY THE MEDIUM'S KEY, read off the card's own identity: offered only where it serves one.
   const reassignKey = own === undefined ? null : followKeyOf(own);
@@ -537,7 +539,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       own?.failedStep == null && !isStop(own?.failedReason) ? null
         : { type: "note", text: failureInWords(own?.failedStep ?? "", own?.failedReason) },
       // A FILM NO SOURCE DATES IS DATED HERE, above the act that sends the year, for whoever may send it.
-      yearAsked ? { type: "filmYear", journeyId: carriedId(own?.journeyId) } : null,
+      yearAsked ? { type: "filmYear", journeyId: carriedId(own?.journeyId), ...(typedYear === undefined ? {} : { typed: typedYear }) } : null,
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition
@@ -571,7 +573,13 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             icone: icons.check,
             ton: "primary" as const,
             target: { "journey-year": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
-          }] : [{
+          }] : [
+          // UNDER ITS FIELD: what was typed there is never left behind by a tap on « Remettre en file ».
+          ...(typedYear === undefined ? [] : [{
+            text: translate("panels.journey.yearCorrect"),
+            icone: icons.check,
+            target: { "journey-year": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
+          }]), {
             text: translate("panels.journey.requeue"),
             icone: icons.refresh,
             ton: "primary" as const,
