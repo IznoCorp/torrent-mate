@@ -10,6 +10,7 @@ at the composition root. This ensures acquire/ never imports indexer/.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -60,6 +61,34 @@ def reason_of(exc: BaseException) -> str:
     if not isinstance(exc, OwnershipUnknown):
         return "unreadable"
     return f"{exc.reason}: {exc.detail}" if exc.detail else exc.reason
+
+
+@dataclass(frozen=True)
+class LiveTitles:
+    """Every title the library holds, read at once.
+
+    Attributes:
+        ids: ``(kind, provider, id)`` for each id of each title with a live file: ``"movie"`` or ``"show"``;
+            ``"tvdb"``, ``"tmdb"`` or ``"imdb"``; the id as text.
+        unknown: Why a title absent from ``ids`` may be held all the same (one of :class:`OwnershipUnknown`'s
+            reasons), ``None`` when the library was read whole.
+    """
+
+    ids: frozenset[tuple[str, str, str]] = frozenset()
+    unknown: str | None = None
+
+    def holds(self, kind: str, ref: MediaRef) -> bool:
+        """Whether a title is held, under any id it is known by.
+
+        Args:
+            kind: ``"movie"`` or ``"show"``.
+            ref: Its ids.
+
+        Returns:
+            ``True`` when a title of that kind is held under one of them.
+        """
+        known = (("tvdb", ref.tvdb_id), ("tmdb", ref.tmdb_id), ("imdb", ref.imdb_id))
+        return any((kind, provider, str(one)) in self.ids for provider, one in known if one is not None)
 
 
 @runtime_checkable

@@ -1,7 +1,9 @@
 // « Nouvelle règle » — a rule's creation page: what it matches on, what it covers, and what it would propose.
 //
 // THE PREVIEW IS THE POINT: how many titles, about what they weigh, and which. Creating asks for none of them, and the
-// page says so beside its button.
+// page says so beside its button, with what the rule will ask for by itself when it is allowed to.
+//
+// WHAT IS CREATED IS WHAT IS SHOWN: typing another name or other words takes the preview away, and its button with it.
 //
 // THE PROVIDER IS ASKED ON A VALIDATION, never at each letter: the name's search, then the titles.
 import { useState, type ReactElement } from "react";
@@ -22,7 +24,7 @@ import {
 import { MatchCard } from "./match-card";
 import { rulePreviewQuery, ruleSubjectsQuery, type Criterion, type Kinds, type PreviewAsked } from "./queries";
 import { WeeklyBound } from "./rule-screen";
-import { CRITERIA, FIRST_WEEKLY_BOUND, estimateLine, filmsOnly, kindsLabel, yearTyped } from "./rule-words";
+import { CRITERIA, FIRST_WEEKLY_BOUND, estimateLine, filmsOnly, kindsLabel, partRead, yearTyped } from "./rule-words";
 import { askRow, ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
 
 /** The screen's address: what its draft is kept under. */
@@ -65,6 +67,17 @@ export function askedOf(criterion: Criterion, typed: string): string | null {
   if (criterion === "imdb") return IMDB_ID.exec(text)?.[0] ?? null;
   const letters = text.replace(/[^\p{L}\p{N}]/gu, "").length;
   return letters >= (criterion === "title" ? LEAST.title : LEAST.name) ? text : null;
+}
+
+/**
+ * What typing changes of the form: what was asked for and chosen no longer stands once the text says something else.
+ *
+ * @param draft The form.
+ * @param typed What the field now holds.
+ * @returns What changes.
+ */
+export function retyped(draft: Pick<Draft, "criterion" | "asked">, typed: string): Partial<Draft> {
+  return askedOf(draft.criterion, typed) === draft.asked ? { typed } : { typed, asked: "", subject: null };
 }
 
 /**
@@ -148,6 +161,10 @@ function RuleForm(): ReactElement {
   const required = t("screens.accounts.required");
   const matches = read?.matches ?? [];
   const proposed = matches.filter((one) => one.state === "proposed").length;
+  const cut = read === undefined ? null : partRead(draft.criterion, read.read, read.total);
+  const outcome = read !== undefined && read.existingRuleId !== null ? t("screens.rules.create.exists")
+    : draft.weekly === null ? t("screens.rules.create.asksNothing")
+      : t("screens.rules.create.asksLater", { count: draft.weekly });
   return (
     <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
       act={t("screens.rules.create.go")} sendingAct={t("screens.rules.create.going")}>
@@ -163,7 +180,7 @@ function RuleForm(): ReactElement {
         <div className={askRow()}>
           <input className={formControl()} id="creation-typed" name="typed" data-part="rule-create/typed" autoComplete="off"
             autoCorrect="off" value={draft.typed} enterKeyHint="search"
-            onChange={(event) => keep({ typed: event.currentTarget.value })}
+            onChange={(event) => keep(retyped(draft, event.currentTarget.value))}
             onKeyDown={(event) => {
               // THE FIELD'S OWN ACT, never the form's: a creation is its button's alone.
               if (event.key !== "Enter") return;
@@ -236,9 +253,9 @@ function RuleForm(): ReactElement {
             <b>{proposed === 0 ? t("screens.rules.create.noneNow") : t("screens.rules.proposals", { count: proposed })}</b>
             {proposed === 0 ? null : <span>{estimateLine(read.estimate)}</span>}
             {matches.length > proposed ? <span>{t("screens.rules.create.answered", { count: matches.length - proposed })}</span> : null}
-            {read.total > matches.length && matches.length > 0
-              ? <span>{t("screens.rules.partOf", { count: matches.length, total: read.total })}</span> : null}
-            <span>{t(read.existingRuleId === null ? "screens.rules.create.asksNothing" : "screens.rules.create.exists")}</span>
+            {cut === null ? null : <span>{cut}</span>}
+            {read.possessionUnknown ? <span>{t("screens.rules.possessionUnknown")}</span> : null}
+            <span data-part="rule-create/outcome">{outcome}</span>
           </div>
           <div className={foldedCards()}>
             {(whole ? matches : matches.slice(0, PREVIEWED)).map((one) => <MatchCard key={one.id} match={one} />)}

@@ -29,6 +29,7 @@ class PosedCatalogue:
     Attributes:
         titles: What every criterion finds.
         facts: Each show's record; a show absent from it fails.
+        ids: Each film's other ids.
         calls: What was asked, in order.
     """
 
@@ -41,6 +42,7 @@ class PosedCatalogue:
         """
         self.titles = titles
         self.facts = facts or {}
+        self.ids: dict[int, dict[str, str]] = {}
         self.calls: list[tuple[object, ...]] = []
 
     def _of(self, media_type: MediaType) -> CatalogueTitles:
@@ -94,6 +96,11 @@ class PosedCatalogue:
             raise ApiError(provider="tmdb", http_status=500, message="down")
         return self.facts[tv_id]
 
+    def film_ids(self, movie_id: int) -> dict[str, str]:
+        """Answer a film's other ids."""
+        self.calls.append(("film", movie_id))
+        return self.ids.get(movie_id, {})
+
     def find_studios(self, name: str) -> list[NamedSubject]:
         """Answer one studio."""
         return [NamedSubject(1, name)]
@@ -131,9 +138,25 @@ class TestMatching:
     def test_a_studio_read_before_is_asked_what_is_recent_or_ahead(self) -> None:
         """Its whole catalogue is not read again every day."""
         catalogue = PosedCatalogue(film(1), film(2, released="2026-12-20"))
-        found = find_matches(catalogue, "studio", "9", "movie", today=TODAY, lately=True)
+        found = find_matches(catalogue, "studio", "9", "movie", today=TODAY, read_on=TODAY)
         assert [one.tmdb_id for one in found.matches] == [2]
         assert len(catalogue.calls) == 1
+
+    def test_a_studio_read_long_ago_is_read_from_then(self) -> None:
+        """A pause leaves no hole: sixty days before the last whole read, whatever today is; never before its year."""
+        catalogue = PosedCatalogue(film(1))
+        find_matches(catalogue, "studio", "9", "movie", today=TODAY, read_on=date(2026, 6, 1))
+        find_matches(catalogue, "studio", "9", "movie", today=TODAY, read_on=date(2026, 6, 1), since_year=2027)
+        assert [call[3] for call in catalogue.calls] == ["2026-04-02", "2027-01-01"]
+
+    def test_a_studio_is_asked_from_the_rule_s_first_year(self) -> None:
+        """A year still ahead asks for nothing already out."""
+        catalogue = PosedCatalogue(film(1), film(2, released="2027-05-01"))
+        find_matches(catalogue, "studio", "9", "movie", today=TODAY, since_year=2024)
+        assert [call[3:5] for call in catalogue.calls] == [("2026-12-29", None), ("2024-01-01", "2026-12-28")]
+        catalogue.calls.clear()
+        find_matches(catalogue, "studio", "9", "movie", today=TODAY, since_year=2028)
+        assert [call[3:5] for call in catalogue.calls] == [("2028-01-01", None)]
 
     def test_a_title_s_words_are_whole_words_however_written(self) -> None:
         """No accent, no case; « alien » is not « aliens »; the original title counts too."""
@@ -162,6 +185,17 @@ class TestMatching:
         (again,) = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY, known={match.key: match}).matches
         assert again.tvdb_id == 81189
         assert ("show", 1) not in catalogue.calls
+
+    def test_a_show_known_in_part_is_read_again(self) -> None:
+        """Its TVDB id came later; the provider silent, what was known stays."""
+        catalogue = PosedCatalogue(show(1), facts={1: ShowFacts({"imdb": "tt1"}, 62)})
+        (match,) = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY).matches
+        catalogue.facts.clear()
+        still = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY, known={match.key: match})
+        assert (still.matches, still.unread) == ((match,), 0)
+        catalogue.facts[1] = ShowFacts({"tvdb": "81189"}, 62)
+        (again,) = find_matches(catalogue, "imdb", "tt1", "show", today=TODAY, known={match.key: match}).matches
+        assert again.tvdb_id == 81189
 
     def test_a_show_whose_record_is_not_read_is_left_out(self) -> None:
         """Proposed with no TVDB id, a show the library holds would read « not held »."""
@@ -218,10 +252,12 @@ class TestStore:
     def test_what_is_found_again_keeps_when_it_was_held(self, store: ConcreteAcquireStore) -> None:
         """New facts replace the old, an absent one keeps the old, and « held » stays."""
         rule_id = store.rules.add(rule())
-        store.rules.record_matches(rule_id, [RuleMatch("movie", 1, "Old", poster="p")], at=10, total=5, whole=True)
+        store.rules.record_matches(
+            rule_id, [RuleMatch("movie", 1, "Old", poster="p")], at=10, counts={"movie": (5, 5)}, whole=True
+        )
         store.rules.mark_held(rule_id, [("movie", 1)], at=11)
         store.rules.record_matches(
-            rule_id, [RuleMatch("movie", 1, "New", release_date="2027-01-01")], at=20, total=None, whole=False
+            rule_id, [RuleMatch("movie", 1, "New", release_date="2027-01-01")], at=20, counts={}, whole=False
         )
         (match,) = store.rules.matches(rule_id)
         assert (match.title, match.poster, match.release_date, match.held_at) == ("New", "p", "2027-01-01", 11)
@@ -245,10 +281,32 @@ class TestStore:
         assert store.rules.any_due(900)
         assert paused not in [one.id for one in store.rules.due(900, 9)]
 
+    def test_a_rule_is_taken_by_one_run_alone(self, store: ConcreteAcquireStore) -> None:
+        """Taken again, paused or deleted, it is no longer due."""
+        rule_id = store.rules.add(rule())
+        assert store.rules.claim(rule_id, 900, at=1_000)
+        assert not store.rules.claim(rule_id, 900, at=1_001)
+        paused = store.rules.add(rule(value="1", paused=True))
+        assert not store.rules.claim(paused, 900, at=1_000)
+
+    def test_the_places_taken_are_the_account_s_films_and_seasons_started(self, store: ConcreteAcquireStore) -> None:
+        """A person's own answer takes none; a deleted rule's asks still count; another account's never do."""
+        rules = [store.rules.add(rule(value="1")), store.rules.add(rule(value="2", account_id="bob"))]
+        for number, automatic, at in ((1, True, 100), (2, True, 40), (3, False, 100)):
+            followed = store.follow.add(
+                FollowedSeries(media_ref=MediaRef(tmdb_id=number), title="F", added_at=1, kind="movie")
+            )
+            for one in rules:
+                store.rules.record_request(RuleRequest(one, "movie", number, automatic, at), followed)
+        store.rules.delete(rules[0], 110)
+        assert store.rules.used_since("alice", 50) == 1
+        assert store.rules.used_since("alice", 30) == 2
+        assert store.rules.used_since("alice", 100) == 0
+
     def test_a_deleted_rule_still_names_what_it_asked_for(self, store: ConcreteAcquireStore) -> None:
         """The follow says which rule asked, after the rule is gone."""
         rule_id = store.rules.add(rule())
-        store.rules.record_matches(rule_id, [RuleMatch("movie", 1, "A")], at=10, total=1, whole=True)
+        store.rules.record_matches(rule_id, [RuleMatch("movie", 1, "A")], at=10, counts={}, whole=True)
         follow_id = store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="A", added_at=1, kind="movie"))
         store.rules.record_request(RuleRequest(rule_id, "movie", 1, True, 12), follow_id)
         store.rules.delete(rule_id, 20)

@@ -36,7 +36,7 @@ from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from personalscraper.acquire.cost_limits import binary_gigabytes
 from personalscraper.acquire.desired import (
@@ -114,6 +114,7 @@ log = get_logger("app.follows")
 __all__ = [
     "AccountRef",
     "AskCounts",
+    "FollowGuard",
     "FollowService",
     "FollowView",
     "Reassigned",
@@ -235,6 +236,18 @@ class AskCounts:
     all_filtered: int
     inconclusive: int
     not_searched: int
+
+
+class FollowGuard(Protocol):
+    """What joins the transaction a follow is made in: an exception raised by either leaves nothing written."""
+
+    def before(self, store: AcquireStore) -> None:
+        """Check, under the writer lock, that the follow may still be made."""
+        ...
+
+    def after(self, store: AcquireStore, follow_id: FollowId) -> None:
+        """Write what goes with the follow."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -532,6 +545,7 @@ class FollowService:
         kind: FollowKind,
         year: int | None,
         prime: bool = True,
+        guard: FollowGuard | None = None,
     ) -> FollowView:
         """Follow a medium: a new follow, or the actor joining the one that exists (DOIT-4, never a 409).
 
@@ -546,6 +560,7 @@ class FollowService:
             year: Its year, for a new row; a film's is read from the provider when the client sends none.
             prime: Whether a follow that starts is searched at once; ``False`` leaves it to the scheduled passes
                 (several titles a follow rule proposed, asked for together).
+            guard: What a follow rule checks and writes in the follow's own transaction, ``None`` for a person's ask.
 
         Returns:
             The follow as the actor reads it.
@@ -561,6 +576,8 @@ class FollowService:
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
         release = self._film_release(key) if kind == "movie" else None
         with self._guarded(key) as store:
+            if guard is not None:
+                guard.before(store)
             repository = FollowRepository(store)
             found = repository.get(key, kind)
             held = found is not None and self._asks(found, actor.account_id, owner)
@@ -577,6 +594,8 @@ class FollowService:
                     int(follow.id), release_date=release.release_date, unreleased=release.unreleased, read_at=now
                 )
             started = self._save(repository, follow)
+            if guard is not None:
+                guard.after(store, follow.id)
             row = repository.row(follow.id)
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:

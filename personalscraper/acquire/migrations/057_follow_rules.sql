@@ -3,8 +3,10 @@
 -- A rule is an account's own (« every film of this studio », « of this director », of a collection, whose title
 -- holds these words, or numbered by this IMDb id). Its matches are proposals: nothing is asked of them until the
 -- account accepts one, or until the rule asks by itself for a future release, at most `auto_per_week` a week.
--- `auto_per_week` NULL (the default) never asks by itself; `auto_since` is when it was switched on: a title released
--- on that day or before is never asked automatically.
+-- `auto_per_week` NULL (the default) never asks by itself; `auto_since` is when it was switched on, resumed or last
+-- widened: a title released on that day or before is never asked automatically.
+--
+-- `movie_total` and `show_total` are the provider's counts, `movie_read` and `show_read` how many of them were read.
 --
 -- `follow_rule_match` holds what the provider gave: the facts of a title, never a state derived elsewhere. The state
 -- a screen shows is read from the library, the follows and the account's rejections; `held_at` alone is kept, so a
@@ -31,8 +33,11 @@ CREATE TABLE follow_rule (
     created_at      INTEGER NOT NULL,
     tried_at        INTEGER,
     matched_at      INTEGER,
-    failure         TEXT    CHECK (failure IN ('refused', 'unreachable')),
-    catalogue_total INTEGER NOT NULL DEFAULT 0,
+    failure         TEXT    CHECK (failure IN ('refused', 'unreachable', 'gone')),
+    movie_total     INTEGER NOT NULL DEFAULT 0,
+    movie_read      INTEGER NOT NULL DEFAULT 0,
+    show_total      INTEGER NOT NULL DEFAULT 0,
+    show_read       INTEGER NOT NULL DEFAULT 0,
     deleted_at      INTEGER,
     CHECK ((auto_per_week IS NULL) = (auto_since IS NULL))
 );
@@ -46,6 +51,7 @@ CREATE TABLE follow_rule_match (
     tvdb_id      INTEGER,
     imdb_id      TEXT,
     title        TEXT    NOT NULL,
+    original_title TEXT  NOT NULL DEFAULT '',
     release_date TEXT,
     poster       TEXT,
     episodes     INTEGER,

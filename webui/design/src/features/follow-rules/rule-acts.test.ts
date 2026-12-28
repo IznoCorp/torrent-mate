@@ -44,11 +44,11 @@ const { default: i18next } = await import("../../i18n");
 await import("./rule-acts");
 const { changeRule } = await import("./rule-acts");
 const { ruleMatchesQuery } = await import("./queries");
-const { requestingOf } = await import("./requesting");
+const { isSaving, requestingOf } = await import("./requesting");
 
 const RULE = {
   id: 7, criterion: "studio", value: "1", label: "A24", kinds: "both", sinceYear: null, paused: false, autoPerWeek: null,
-  automaticThisWeek: 0, createdAt: 1, matchedAt: 1, failure: null, total: 12,
+  automaticThisWeek: 0, createdAt: 1, matchedAt: 1, failure: null, total: 12, read: 12, possessionUnknown: false,
   counts: { proposed: 12, requested: 0, held: 0, refused: 0 },
 } as const;
 const id = (n: number) => `movie:tmdb:${n}`;
@@ -56,7 +56,7 @@ const id = (n: number) => `movie:tmdb:${n}`;
 /** Twelve proposals, the last of a size nothing tells. */
 const matches = () => Array.from({ length: 12 }, (_, n) => ({
   id: id(n), title: `Film ${n}`, kind: "movie", year: 2020, releaseDate: null, poster: null, ids: { tmdb: n }, episodes: null,
-  state: "proposed", automatic: false, estimatedBytes: n === 11 ? null : 1_000,
+  state: "proposed", automatic: false, waiting: false, estimatedBytes: n === 11 ? null : 1_000,
 }));
 const held = () => net.client!.getQueryData(ruleMatchesQuery(7).queryKey)!;
 const stateOf = (n: number) => held().matches.find((one) => one.id === id(n))!.state;
@@ -145,6 +145,18 @@ describe("one proposal", () => {
 });
 
 describe("the rule itself", () => {
+  it("is held until the server answered, and a second change is not sent meanwhile", async () => {
+    let answered = (_rule: unknown): void => {};
+    net.answer = () => new Promise((resolve) => { answered = resolve; });
+    const changing = changeRule(RULE as never, { sinceYear: 2010 });
+    expect(isSaving(7)).toBe(true);
+    await changeRule(RULE as never, { paused: true });
+    expect(net.sent.map((one) => one.body)).toEqual([{ sinceYear: 2010 }]);
+    answered({ ...RULE, sinceYear: 2010 });
+    await changing;
+    expect(isSaving(7)).toBe(false);
+  });
+
   it("draws a change at the gesture, and puts it back when the server refuses it", async () => {
     net.answer = () => { throw new Error("down"); };
     const changing = changeRule(RULE as never, { autoPerWeek: 2 });

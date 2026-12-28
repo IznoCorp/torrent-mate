@@ -27,6 +27,15 @@ describe("the follow rules", () => {
     expect(mockState().follows).toHaveLength(follows);
   });
 
+  it("says which titles wait once the week is taken", () => {
+    const { rule } = mockState().followRules[0];
+    expect(read(1).matches.some((one) => one.waiting)).toBe(false);
+    Object.assign(rule, { autoPerWeek: 2, automaticThisWeek: 2 });
+    const waiting = read(1).matches.filter((one) => one.waiting);
+    expect(waiting.length).toBeGreaterThan(0);
+    expect(waiting.every((one) => one.state === "proposed")).toBe(true);
+  });
+
   it("refuses a second rule on the same thing, and names the first", () => {
     const again = ask("POST", "/acquisition/rules", { criterion: "title", value: "Green Lantern" });
     expect(again).toMatchObject({

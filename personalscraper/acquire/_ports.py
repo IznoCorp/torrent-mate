@@ -1126,8 +1126,8 @@ class SuggestionSubStore(Protocol):
         """Return how the last refresh that asked each source ended; a source never asked is absent."""
         ...
 
-    def holds(self, provider: str, provider_id: str, kind: str) -> bool:
-        """Whether a row of the deck bears this title's identity."""
+    def card(self, provider: str, provider_id: str, kind: str) -> SuggestionRow | None:
+        """The deck's row bearing this title's identity, ``None`` when it has none."""
         ...
 
     def undetailed(self) -> list[SuggestionRow]:

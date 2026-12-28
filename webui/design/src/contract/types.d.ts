@@ -879,7 +879,7 @@ export interface paths {
         head?: never;
         /**
          * Pause, resume or change a follow rule
-         * @description A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, or resuming it, starts from now: a title released until today is never asked for automatically.
+         * @description A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, resuming it, or having it cover a kind or years more, starts from now: a title released until today is never asked for automatically.
          */
         patch: operations["updateFollowRule"];
         trace?: never;
@@ -4932,21 +4932,25 @@ export interface components {
             sinceYear: number | null;
             /** @description it is no longer matched and asks for nothing; its proposals stay */
             paused: boolean;
-            /** @description the most it asks for BY ITSELF in any seven days, for titles released after the day it was allowed only; null, the default: it never does */
+            /** @description the most the account's rules together ask for BY THEMSELVES in any seven days for this rule to ask on: a film counts one, a show one for each season that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never does */
             autoPerWeek: number | null;
-            /** @description how many it asked for by itself in the last seven days */
+            /** @description how many places the account's rules, this one and the others, took by themselves in the last seven days */
             automaticThisWeek: number;
             /** @description when it was made, epoch seconds */
             createdAt: number;
             /** @description when its titles were last read whole from the provider, epoch seconds; null until then */
             matchedAt: number | null;
             /**
-             * @description why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; null when it answered
+             * @description why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; `gone`, it knows no such studio, director or collection any more; null when it answered
              * @enum {string|null}
              */
-            failure: "refused" | "unreachable" | null;
-            /** @description how many titles the provider counts for it; more than its counts together when only the most popular were read */
+            failure: "refused" | "unreachable" | "gone" | null;
+            /** @description how many titles the provider counts for it, read or not */
             total: number;
+            /** @description how many of them were read: fewer than `total` when only the first were */
+            read: number;
+            /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
+            possessionUnknown: boolean;
             counts: components["schemas"]["RuleCounts"];
         };
         /** @description one title a rule matched, where it stands for the signed-in account */
@@ -4973,6 +4977,8 @@ export interface components {
             state: "proposed" | "requested" | "held" | "refused";
             /** @description a rule asked for it by itself */
             automatic: boolean;
+            /** @description released, and the rule may ask for it by itself: it waits, the week's number being reached */
+            waiting: boolean;
             /** @description about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed */
             estimatedBytes: number | null;
         };
@@ -4993,8 +4999,12 @@ export interface components {
         RulePreview: {
             /** @description its titles, the proposals first */
             matches: components["schemas"]["RuleMatch"][];
-            /** @description how many the provider counts; more than `matches` when only the most popular were read */
+            /** @description how many the provider counts, read or not */
             total: number;
+            /** @description how many of them were read: fewer than `total` when only the first were */
+            read: number;
+            /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
+            possessionUnknown: boolean;
             estimate: components["schemas"]["SizeEstimate"];
             /** @description the account's rule on the same thing, null when it has none: a second one is refused */
             existingRuleId: number | null;

@@ -79,6 +79,19 @@ export function estimateLine(estimate: Schemas["SizeEstimate"]): string {
 }
 
 /**
+ * How much of what the provider counts was read, when it is not all.
+ *
+ * @param criterion What the rule matches on.
+ * @param read How many titles were read.
+ * @param total How many the provider counts.
+ * @returns The sentence, null when everything was read.
+ */
+export function partRead(criterion: string, read: number, total: number): string | null {
+  if (read >= total) return null;
+  return i18next.t(criterion === "title" ? "screens.rules.partOfWords" : "screens.rules.partOf", { count: read, total });
+}
+
+/**
  * What a title is, on one line: its kind, its date, its episodes.
  *
  * @param match The title.

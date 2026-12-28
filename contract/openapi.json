@@ -3868,7 +3868,7 @@
         "operationId": "updateFollowRule",
         "x-rights": "acquisition.follow",
         "summary": "Pause, resume or change a follow rule",
-        "description": "A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, or resuming it, starts from now: a title released until today is never asked for automatically.",
+        "description": "A field left out is left as it is. What the rule matches on never changes. Allowing it to ask by itself, resuming it, or having it cover a kind or years more, starts from now: a title released until today is never asked for automatically.",
         "tags": [
           "acquisition"
         ],
@@ -18729,11 +18729,11 @@
               "integer",
               "null"
             ],
-            "description": "the most it asks for BY ITSELF in any seven days, for titles released after the day it was allowed only; null, the default: it never does"
+            "description": "the most the account's rules together ask for BY THEMSELVES in any seven days for this rule to ask on: a film counts one, a show one for each season that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never does"
           },
           "automaticThisWeek": {
             "type": "integer",
-            "description": "how many it asked for by itself in the last seven days"
+            "description": "how many places the account's rules, this one and the others, took by themselves in the last seven days"
           },
           "createdAt": {
             "type": "number",
@@ -18754,13 +18754,22 @@
             "enum": [
               "refused",
               "unreachable",
+              "gone",
               null
             ],
-            "description": "why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; null when it answered"
+            "description": "why the last daily ask of the provider gave nothing: `refused`, it refuses our key; `unreachable`, it did not answer; `gone`, it knows no such studio, director or collection any more; null when it answered"
           },
           "total": {
             "type": "integer",
-            "description": "how many titles the provider counts for it; more than its counts together when only the most popular were read"
+            "description": "how many titles the provider counts for it, read or not"
+          },
+          "read": {
+            "type": "integer",
+            "description": "how many of them were read: fewer than `total` when only the first were"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
           },
           "counts": {
             "$ref": "#/components/schemas/RuleCounts"
@@ -18778,6 +18787,8 @@
           "label",
           "matchedAt",
           "paused",
+          "possessionUnknown",
+          "read",
           "sinceYear",
           "total",
           "value"
@@ -18854,6 +18865,10 @@
             "type": "boolean",
             "description": "a rule asked for it by itself"
           },
+          "waiting": {
+            "type": "boolean",
+            "description": "released, and the rule may ask for it by itself: it waits, the week's number being reached"
+          },
           "estimatedBytes": {
             "type": [
               "integer",
@@ -18873,6 +18888,7 @@
           "releaseDate",
           "state",
           "title",
+          "waiting",
           "year"
         ]
       },
@@ -18930,7 +18946,15 @@
           },
           "total": {
             "type": "integer",
-            "description": "how many the provider counts; more than `matches` when only the most popular were read"
+            "description": "how many the provider counts, read or not"
+          },
+          "read": {
+            "type": "integer",
+            "description": "how many of them were read: fewer than `total` when only the first were"
+          },
+          "possessionUnknown": {
+            "type": "boolean",
+            "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
           },
           "estimate": {
             "$ref": "#/components/schemas/SizeEstimate"
@@ -18947,6 +18971,8 @@
           "estimate",
           "existingRuleId",
           "matches",
+          "possessionUnknown",
+          "read",
           "total"
         ]
       },

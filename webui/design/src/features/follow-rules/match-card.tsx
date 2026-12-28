@@ -31,6 +31,10 @@ export function MatchCard({ match, ruleId, asking = false }: {
   const { icons } = useEngineDrawing();
   const sheet = providerAddress(match.ids, match.kind) === null ? {}
     : { "data-mediasheet": match.title, ...identityAttributes(match.ids, match.kind) };
+  const facts = [
+    match.estimatedBytes === null ? null : t("screens.rules.sizeAbout", { size: sizeOf(match.estimatedBytes) }),
+    match.waiting ? t("screens.rules.waiting") : null,
+  ].filter((one) => one !== null);
   const target = `${ruleId}|${match.id}`;
   return (
     <Card data-rule-match={match.id} data-state={match.state}>
@@ -42,9 +46,7 @@ export function MatchCard({ match, ruleId, asking = false }: {
           <CardBody as="span">
             <CardTitle>{match.title}</CardTitle>
             <CardSubtitle>{matchLine(match)}</CardSubtitle>
-            {match.estimatedBytes === null ? null : (
-              <CardCaption>{t("screens.rules.sizeAbout", { size: sizeOf(match.estimatedBytes) })}</CardCaption>
-            )}
+            {facts.length === 0 ? null : <CardCaption>{facts.join(" · ")}</CardCaption>}
             {match.automatic ? <CardCaption>{t("screens.rules.askedByItself")}</CardCaption> : null}
           </CardBody>
         </CardTop>

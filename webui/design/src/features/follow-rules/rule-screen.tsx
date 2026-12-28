@@ -22,9 +22,9 @@ import {
 } from "../../ui/variants";
 import { MatchCard } from "./match-card";
 import { ruleMatchesQuery, type Kinds, type RuleMatch, type RuleMatches } from "./queries";
-import { requestingOf, useRequesting } from "./requesting";
+import { isSaving, requestingOf, useRequesting } from "./requesting";
 import { changeRule } from "./rule-acts";
-import { estimateLine, filmsOnly, FIRST_WEEKLY_BOUND, kindsLabel, ruleLine, WEEKLY_BOUNDS, yearTyped } from "./rule-words";
+import { estimateLine, filmsOnly, FIRST_WEEKLY_BOUND, kindsLabel, partRead, ruleLine, WEEKLY_BOUNDS, yearTyped } from "./rule-words";
 import { ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
 
 const KINDS: readonly Kinds[] = ["both", "movie", "show"];
@@ -73,6 +73,7 @@ function Rule({ read }: { read: RuleMatches }): ReactElement {
   const asking = requestingOf(rule.id);
   const of = (state: RuleMatch["state"]) => matches.filter((one) => one.state === state);
   const proposed = of("proposed");
+  const cut = partRead(rule.criterion, rule.read, rule.total);
   return (
     <>
       <div className={ruleGroup()}>
@@ -81,13 +82,15 @@ function Rule({ read }: { read: RuleMatches }): ReactElement {
         <p className={guidance()} data-part="rule/read">
           {rule.matchedAt === null ? t("screens.rules.neverRead") : t("screens.rules.readAt", { when: stampOf(rule.matchedAt) })}
           {/* NEVER A SILENT CUT (§ 8): the catalogue counts more than what was read. */}
-          {rule.total > matches.length && matches.length > 0
-            ? ` ${t("screens.rules.partOf", { count: matches.length, total: rule.total })}` : null}
+          {cut === null ? null : ` ${cut}`}
         </p>
       </div>
       {rule.failure === null ? null : (
         <SurfaceError tone="warning" part="rule/failure">{t(`screens.rules.failure.${rule.failure}`)}</SurfaceError>
       )}
+      {rule.possessionUnknown ? (
+        <SurfaceError tone="warning" part="rule/possession">{t("screens.rules.possessionUnknown")}</SurfaceError>
+      ) : null}
       {proposed.length === 0 ? (
         <div className={emptyNote()} data-part="empty-state">
           <b>{t("screens.rules.nothingProposed")}</b>
@@ -153,13 +156,12 @@ function Answered({ label, name, matches, ruleId }: {
 function Settings({ rule }: { rule: FollowRule }): ReactElement {
   const { t } = useTranslation();
   const [year, setYear] = useState(rule.sinceYear === null ? "" : String(rule.sinceYear));
-  const [saving, setSaving] = useState(false);
+  useRequesting();
+  // FROM OUTSIDE THESE CONTROLS: a year drawn at its gesture makes them anew, and they stay held until the answer.
+  const saving = isSaving(rule.id);
   const typed = yearTyped(year);
   /** Writes one change, its controls held until the server answered. */
-  const change = (patch: Parameters<typeof changeRule>[1]) => {
-    setSaving(true);
-    void changeRule(rule, patch).finally(() => setSaving(false));
-  };
+  const change = (patch: Parameters<typeof changeRule>[1]) => void changeRule(rule, patch);
   const automatic = rule.autoPerWeek !== null;
   return (
     <section className={ruleGroup()} data-part="rule/settings" aria-busy={saving}>
@@ -215,7 +217,7 @@ function Settings({ rule }: { rule: FollowRule }): ReactElement {
 }
 
 /**
- * How many titles a rule may ask for by itself in a week.
+ * How many places a week a rule may take by itself, and what takes one.
  *
  * @param props.value The bound.
  * @param props.disabled Whether it is being written.
@@ -236,6 +238,7 @@ export function WeeklyBound({ value, disabled, onChange }: {
         onChange={(event) => onChange(Number(event.currentTarget.value))}>
         {bounds.map((bound) => <option key={bound} value={bound}>{t("screens.rules.perWeek", { count: bound })}</option>)}
       </select>
+      <p className={guidance()} data-part="rule/unit">{t("screens.rules.unit")}</p>
     </div>
   );
 }

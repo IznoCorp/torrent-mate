@@ -5,6 +5,7 @@
 // records the other surfaces read — the follows, the library, the account's rejections — as the server derives it.
 import SUGGESTIONS from "../seeds/suggestions.json";
 import type { components } from "../../contract/types";
+import { today } from "../../lib/clock";
 import { signedInId } from "../identity";
 import { refused, type MockRequest, type MockRoute, type Refusal } from "../router";
 import { mockState } from "../state";
@@ -37,6 +38,9 @@ const EPISODES = 24;
 const AHEAD_EVERY = 6;
 const SLICES = 3;
 const BEYOND = 40;
+// Of a rule whose week is taken, one title in this many came out two days ago and waits its turn.
+const WAITING_EVERY = 4;
+const TWO_DAYS_AGO = 172_800_000;
 
 /** What the search of a name answers: invented studios, people and collections. */
 const SUBJECTS: Record<string, Omit<Schemas["RuleSubject"], "image">[]> = {
@@ -88,9 +92,10 @@ function matches(title: (typeof SUGGESTIONS)[number], index: number, stated: Sta
  *
  * @param stated The rule.
  * @param requested What it asked for already.
+ * @param full Whether it may ask by itself and its week is taken.
  * @returns The titles, the proposals first.
  */
-function titlesOf(stated: Stated, requested: readonly string[]): Match[] {
+function titlesOf(stated: Stated, requested: readonly string[], full = false): Match[] {
   const state = mockState();
   const rejected = state.rejectedSuggestions[signedInId()] ?? [];
   const order = ["proposed", "requested", "held", "refused"];
@@ -99,11 +104,12 @@ function titlesOf(stated: Stated, requested: readonly string[]): Match[] {
     const known = (ids: object | null | undefined) => (ids as { tmdb?: number } | null)?.tmdb === (title.ids as { tmdb?: number }).tmdb;
     const stands: Match["state"] = requested.includes(title.id) || state.follows.some((one) => known(one.ids)) ? "requested"
       : state.library.some((one) => known(one.ids)) ? "held" : rejected.includes(title.id) ? "refused" : "proposed";
+    const waiting = full && stands === "proposed" && Math.floor(index / SLICES) % WAITING_EVERY === 1;
     const episodes = title.kind === "show" ? EPISODES : null;
     return {
       id: title.id, title: title.title, kind: title.kind as Match["kind"], year: title.year,
-      releaseDate: index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
-      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false,
+      releaseDate: waiting ? new Date(Date.parse(today()) - TWO_DAYS_AGO).toISOString().slice(0, 10) : index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
+      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false, waiting,
       estimatedBytes: stands !== "proposed" ? null : episodes === null ? FILM_BYTES : episodes * EPISODE_BYTES,
     };
   }).filter((one) => one !== null).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state));
@@ -123,13 +129,17 @@ const totalOf = (criterion: string, read: number): number => (criterion === "stu
  * @returns The rule with its titles counted.
  */
 function served(held: Held): Rule {
-  const titles = titlesOf(held.rule, held.requested);
+  const titles = heldTitles(held);
   const count = (state: Match["state"]) => titles.filter((one) => one.state === state).length;
   return {
-    ...held.rule, total: totalOf(held.rule.criterion, titles.length),
+    ...held.rule, total: totalOf(held.rule.criterion, titles.length), read: titles.length, possessionUnknown: false,
     counts: { proposed: count("proposed"), requested: count("requested"), held: count("held"), refused: count("refused") },
   };
 }
+
+/** A stored rule's titles. */
+const heldTitles = ({ rule, requested }: Held): Match[] =>
+  titlesOf(rule, requested, !rule.paused && rule.autoPerWeek !== null && rule.automaticThisWeek >= rule.autoPerWeek);
 
 /** The signed-in account's rules, the newest first. */
 const own = (): Held[] =>
@@ -210,7 +220,8 @@ export function followRuleRoutes(): MockRoute[] {
       if (isRefused(stated)) return stated;
       const titles = titlesOf(stated, []);
       return {
-        matches: titles, total: totalOf(stated.criterion, titles.length), estimate: estimateOf(titles),
+        matches: titles, total: totalOf(stated.criterion, titles.length), read: titles.length, possessionUnknown: false,
+        estimate: estimateOf(titles),
         existingRuleId: standing(stated)?.rule.id ?? null,
       };
     }),
@@ -237,7 +248,7 @@ export function followRuleRoutes(): MockRoute[] {
     route("readFollowRuleMatches", GET, "/acquisition/rules/{ruleId}/matches", (request) => {
       const held = named(request);
       if (isRefused(held)) return held;
-      const titles = titlesOf(held.rule, held.requested);
+      const titles = heldTitles(held);
       return { rule: served(held), matches: titles, estimate: estimateOf(titles) };
     }),
     route("requestRuleMatches", POST, "/acquisition/rules/{ruleId}/requests", (request) => {

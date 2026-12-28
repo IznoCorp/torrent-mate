@@ -3254,7 +3254,7 @@
       },
       "FollowRuleModel": {
         "additionalProperties": false,
-        "description": "The contract's ``FollowRule``: a rule as its account reads it.\n\nAttributes:\n    id: The rule's handle.\n    criterion: What it matches on.\n    value: What it matches: a provider id, the words of a title, or an IMDb id.\n    label: Its name.\n    kinds: Films, shows or both.\n    since_year: The first year it covers, ``None`` for all.\n    paused: Whether it is paused.\n    auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.\n    automatic_this_week: How many it asked for by itself in the last seven days.\n    created_at: When it was made, epoch seconds.\n    matched_at: When its titles were last read whole, ``None`` until then.\n    failure: Why the last ask of the provider gave nothing, ``None`` when it answered.\n    total: How many titles the provider counts for it, read or not.\n    counts: Its titles by state.",
+        "description": "The contract's ``FollowRule``: a rule as its account reads it.\n\nAttributes:\n    id: The rule's handle.\n    criterion: What it matches on.\n    value: What it matches: a provider id, the words of a title, or an IMDb id.\n    label: Its name.\n    kinds: Films, shows or both.\n    since_year: The first year it covers, ``None`` for all.\n    paused: Whether it is paused.\n    auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.\n    automatic_this_week: The places the account's rules took by themselves in the last seven days.\n    created_at: When it was made, epoch seconds.\n    matched_at: When its titles were last read whole, ``None`` until then.\n    failure: Why the last ask of the provider gave nothing, ``None`` when it answered.\n    total: How many titles the provider counts for it, read or not.\n    read: How many of them were read.\n    possession_unknown: The library cannot say what it holds.\n    counts: Its titles by state.",
         "properties": {
           "autoPerWeek": {
             "anyOf": [
@@ -3293,6 +3293,7 @@
             "enum": [
               "refused",
               "unreachable",
+              "gone",
               null
             ],
             "title": "Failure",
@@ -3333,6 +3334,14 @@
             "title": "Paused",
             "type": "boolean"
           },
+          "possessionUnknown": {
+            "title": "Possessionunknown",
+            "type": "boolean"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          },
           "sinceYear": {
             "anyOf": [
               {
@@ -3367,6 +3376,8 @@
           "matchedAt",
           "failure",
           "total",
+          "read",
+          "possessionUnknown",
           "counts"
         ],
         "title": "FollowRuleModel",
@@ -8829,7 +8840,7 @@
       },
       "RuleMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
+        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    waiting: The rule may ask for it by itself once the week's number allows.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
         "properties": {
           "automatic": {
             "title": "Automatic",
@@ -8926,6 +8937,10 @@
             "title": "Title",
             "type": "string"
           },
+          "waiting": {
+            "title": "Waiting",
+            "type": "boolean"
+          },
           "year": {
             "anyOf": [
               {
@@ -8949,6 +8964,7 @@
           "episodes",
           "state",
           "automatic",
+          "waiting",
           "estimatedBytes"
         ],
         "title": "RuleMatchModel",
@@ -8982,7 +8998,7 @@
       },
       "RulePreviewModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RulePreview``: what a rule would propose, nothing stored.\n\nAttributes:\n    matches: Its titles, the proposals first.\n    total: How many the provider counts, read or not.\n    estimate: What the proposals would weigh together.\n    existing_rule_id: The account's rule on the same thing, ``None`` when it has none.",
+        "description": "The contract's ``RulePreview``: what a rule would propose, nothing stored.\n\nAttributes:\n    matches: Its titles, the proposals first.\n    total: How many the provider counts, read or not.\n    read: How many of them were read.\n    possession_unknown: The library cannot say what it holds.\n    estimate: What the proposals would weigh together.\n    existing_rule_id: The account's rule on the same thing, ``None`` when it has none.",
         "properties": {
           "estimate": {
             "$ref": "#/components/schemas/SizeEstimateModel"
@@ -9005,6 +9021,14 @@
             "title": "Matches",
             "type": "array"
           },
+          "possessionUnknown": {
+            "title": "Possessionunknown",
+            "type": "boolean"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -9013,6 +9037,8 @@
         "required": [
           "matches",
           "total",
+          "read",
+          "possessionUnknown",
           "estimate",
           "existingRuleId"
         ],

@@ -29,8 +29,8 @@ RuleKinds = Literal["movie", "show", "both"]
 
 #: ``FollowRule.failure``, with the ``null`` the contract lists among its members.
 _Failure = Annotated[
-    Literal["refused", "unreachable"] | None,
-    WithJsonSchema({"type": ["string", "null"], "enum": ["refused", "unreachable", None]}),
+    Literal["refused", "unreachable", "gone"] | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": ["refused", "unreachable", "gone", None]}),
 ]
 
 
@@ -62,11 +62,13 @@ class FollowRuleModel(ContractModel):
         since_year: The first year it covers, ``None`` for all.
         paused: Whether it is paused.
         auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.
-        automatic_this_week: How many it asked for by itself in the last seven days.
+        automatic_this_week: The places the account's rules took by themselves in the last seven days.
         created_at: When it was made, epoch seconds.
         matched_at: When its titles were last read whole, ``None`` until then.
         failure: Why the last ask of the provider gave nothing, ``None`` when it answered.
         total: How many titles the provider counts for it, read or not.
+        read: How many of them were read.
+        possession_unknown: The library cannot say what it holds.
         counts: Its titles by state.
     """
 
@@ -83,6 +85,8 @@ class FollowRuleModel(ContractModel):
     matched_at: float | None
     failure: _Failure
     total: int
+    read: int
+    possession_unknown: bool
     counts: RuleCountsModel
 
     @classmethod
@@ -111,6 +115,8 @@ class FollowRuleModel(ContractModel):
             matched_at=rule.matched_at,
             failure=rule.failure,
             total=rule.catalogue_total,
+            read=rule.catalogue_read,
+            possession_unknown=view.possession_unknown,
             counts=RuleCountsModel(
                 proposed=view.counts["proposed"],
                 requested=view.counts["requested"],
@@ -134,6 +140,7 @@ class RuleMatchModel(ContractModel):
         episodes: A show's number of episodes, ``None`` for a film or when unknown.
         state: Where it stands for the account.
         automatic: The rule asked for it by itself.
+        waiting: The rule may ask for it by itself once the week's number allows.
         estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.
     """
 
@@ -147,6 +154,7 @@ class RuleMatchModel(ContractModel):
     episodes: int | None
     state: Literal["proposed", "requested", "held", "refused"]
     automatic: bool
+    waiting: bool
     estimated_bytes: int | None
 
     @classmethod
@@ -171,6 +179,7 @@ class RuleMatchModel(ContractModel):
             episodes=match.episodes,
             state=view.state,
             automatic=view.automatic,
+            waiting=view.waiting,
             estimated_bytes=view.estimate,
         )
 
@@ -236,12 +245,16 @@ class RulePreviewModel(ContractModel):
     Attributes:
         matches: Its titles, the proposals first.
         total: How many the provider counts, read or not.
+        read: How many of them were read.
+        possession_unknown: The library cannot say what it holds.
         estimate: What the proposals would weigh together.
         existing_rule_id: The account's rule on the same thing, ``None`` when it has none.
     """
 
     matches: list[RuleMatchModel]
     total: int
+    read: int
+    possession_unknown: bool
     estimate: SizeEstimateModel
     existing_rule_id: int | None
 
@@ -258,6 +271,8 @@ class RulePreviewModel(ContractModel):
         return cls(
             matches=[RuleMatchModel.from_view(one) for one in read.matches],
             total=read.total,
+            read=read.read,
+            possession_unknown=read.possession_unknown,
             estimate=SizeEstimateModel.from_estimate(read.estimate),
             existing_rule_id=read.existing,
         )

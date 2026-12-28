@@ -10,7 +10,7 @@ import { bridge, dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
 import { ruleMatchesQuery, type RuleMatch, type RuleMatches } from "./queries";
-import { requestingOf, sayRequesting } from "./requesting";
+import { isSaving, requestingOf, sayRequesting, saySaving } from "./requesting";
 import { REQUESTS_PER_CALL, estimateLine } from "./rule-words";
 
 type Outcome = Schemas["RuleRequestOutcome"];
@@ -54,7 +54,7 @@ function move(ruleId: number, ids: readonly string[], state: State): void {
   const moved = new Set(ids);
   sharedQueryClient?.setQueryData(ruleMatchesQuery(ruleId).queryKey, (held: RuleMatches | undefined) => {
     if (held === undefined) return held;
-    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state } : one));
+    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state, waiting: false } : one));
     const proposed = matches.filter((one) => one.state === "proposed");
     const count = (of: State) => matches.filter((one) => one.state === of).length;
     return {
@@ -199,7 +199,8 @@ async function answer(ruleId: number, matchId: string, refused: boolean): Promis
 }
 
 /**
- * Changes a rule: drawn at the gesture, put back when the server refuses.
+ * Changes a rule: drawn at the gesture, put back when the server refuses. ONE AT A TIME: a second is not sent while the
+ * first is being written.
  *
  * @param rule The rule as it stands.
  * @param patch What changes.
@@ -207,6 +208,8 @@ async function answer(ruleId: number, matchId: string, refused: boolean): Promis
 export async function changeRule(
   rule: FollowRule, patch: Partial<Pick<FollowRule, "kinds" | "sinceYear" | "paused" | "autoPerWeek">>,
 ): Promise<void> {
+  if (isSaving(rule.id)) return;
+  saySaving(rule.id, true);
   const draw = (drawn: FollowRule) => {
     sharedQueryClient?.setQueryData(ruleMatchesQuery(rule.id).queryKey,
       (held: RuleMatches | undefined) => (held === undefined ? held : { ...held, rule: drawn }));
@@ -223,6 +226,8 @@ export async function changeRule(
   } catch (failure) {
     draw(rule);
     toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+  } finally {
+    saySaving(rule.id, false);
   }
 }
 

@@ -298,8 +298,9 @@ are still open.
   under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
   (2026-06-01). Built (torrent-mate#193, `feat/follow-rules`: Acquisition › Suivis › « Règles de
   suivi »): a rule's titles are proposed, accepted one by one or together under their count and size;
-  « demander automatiquement » is a switch of the rule, for coming releases alone, bounded by a number
-  a week. Missing: a TV network as a criterion (a studio is a production company alone).
+  « demander automatiquement » is a switch of the rule, for coming releases alone, each asked for once
+  it is out, bounded by a number a week over all the account's rules (a film counts one, a show one for
+  each season that starts). Missing: a TV network as a criterion (a studio is a production company alone).
 - **« The copy taken »** — his ruling A of 2026-12-23: between two copies of one release his ranking
   chooses, and the preview shows exactly the copy that would be taken. Built (`CopyChoice`,
   `acquire/_dedup.py`): the ranking's own score, then freeleech, the shorter seeding time, the

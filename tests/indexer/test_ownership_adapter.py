@@ -193,3 +193,45 @@ def test_close_releases_connection(tmp_path: Path) -> None:
 
     with pytest.raises(sqlite3.ProgrammingError, match="Cannot operate on a closed database"):
         conn.execute("SELECT 1")
+
+
+class TestLiveTitles:
+    """Every title held, read at once, and what is not known of the library said beside it."""
+
+    def test_it_names_each_title_held_and_says_the_library_was_never_scanned_whole(self, tmp_path: Path) -> None:
+        """What a library not scanned to its end names is held; nothing tells of the rest."""
+        _seed_library_db(tmp_path / "library.db")
+        checker = IndexerOwnershipChecker(tmp_path / "library.db")
+        read = checker.live_titles()
+        checker.close()
+        assert read.holds("movie", MediaRef(tvdb_id=9001))
+        assert not read.holds("show", MediaRef(tvdb_id=9001))
+        assert not read.holds("movie", MediaRef(tvdb_id=9002))
+        assert read.unknown == "never_scanned"
+
+    def test_a_film_whose_file_is_gone_is_not_held(self, tmp_path: Path) -> None:
+        """Nor one whose folder holds a picture alone."""
+        _seed_library_db(tmp_path / "library.db")
+        conn = sqlite3.connect(tmp_path / "library.db")
+        for change in ("deleted_at = 1", "deleted_at = NULL, filename = 'poster.jpg'"):
+            with conn:
+                conn.execute(f"UPDATE media_file SET {change}")
+            checker = IndexerOwnershipChecker(tmp_path / "library.db")
+            assert checker.live_titles().ids == frozenset()
+            checker.close()
+        conn.close()
+
+    def test_a_library_scanned_whole_is_known(self, tmp_path: Path) -> None:
+        """A full scan run to its end on every disk."""
+        _seed_library_db(tmp_path / "library.db")
+        with patch.object(IndexerOwnershipChecker, "_require_known"):
+            assert IndexerOwnershipChecker(tmp_path / "library.db").live_titles().unknown is None
+
+    def test_a_missing_or_broken_index_is_said_and_never_created(self, tmp_path: Path) -> None:
+        """Whatever the checker's mode."""
+        missing = tmp_path / "absent.db"
+        assert IndexerOwnershipChecker(missing).live_titles().unknown == "index_missing"
+        assert not missing.exists()
+        broken = tmp_path / "broken.db"
+        broken.write_bytes(b"not a database, at all, by any means" * 40)
+        assert IndexerOwnershipChecker(broken).live_titles().unknown == "unreadable"

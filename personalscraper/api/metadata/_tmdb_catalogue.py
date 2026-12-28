@@ -187,6 +187,7 @@ class TmdbCatalogueReads:
         """
         rows: list[object] = []
         total = 0
+        whole = False
         for page in range(1, max_pages + 1):
             raw = self._object(path, {**params, "language": self._language, "page": page})
             results = raw.get("results")
@@ -195,8 +196,11 @@ class TmdbCatalogueReads:
             total = counted if isinstance(counted, int) else len(rows)
             pages = raw.get("total_pages")
             if not results or not isinstance(pages, int) or page >= pages:
+                whole = True
                 break
-        return CatalogueTitles(tuple(_titles_of(rows, media_type)), total)
+        titles = tuple(_titles_of(rows, media_type))
+        # READ TO THE END, WHAT WAS READ IS ALL THERE IS: an entry left out (no title, adult) is not one unread.
+        return CatalogueTitles(titles, len(titles) if whole else total)
 
     def studio_titles(
         self,
@@ -307,6 +311,20 @@ class TmdbCatalogueReads:
             *_titles_of(raw.get("tv_results"), MediaType.TV)[:1],
         )
         return CatalogueTitles(titles, len(titles))
+
+    def film_ids(self, movie_id: int) -> dict[str, str]:
+        """Read a film's ids at the other providers, in one call.
+
+        Args:
+            movie_id: The film's TMDB id.
+
+        Returns:
+            ``"imdb"`` / ``"tvdb"`` → the id as text, for those TMDB knows.
+
+        Raises:
+            ApiError: The call failed.
+        """
+        return parse_external_ids(self._object(f"/movie/{movie_id}/external_ids"))
 
     def show_facts(self, tv_id: int) -> ShowFacts:
         """Read a show's other ids and its number of episodes, in one call.

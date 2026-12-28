@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -285,6 +286,38 @@ class TestADeckThatMovesIsAnnounced:
             service.undo_rejection(_actor(), "show:tmdb:1")
 
         assert [one.account_ids for one in changed] == [(_MINE,), (_MINE,)]
+
+
+class TestATitleOfSeveralIds:
+    """A title refused is refused under every id it is known by."""
+
+    def test_a_card_refused_under_a_slug_stays_away_under_its_number(
+        self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """The next deck brings it from another source; its undo brings it back."""
+        slug = replace(
+            _row("the-show", "similar_to_owned", "tmdb:9"),
+            provider="trakt",
+            external_ids={"tmdb": "41", "tvdb": "42"},
+        )
+        acquire.suggestions.replace_deck([slug])
+        service = _service(tmp_path, app_store)
+        service.reject(_actor(), "show:trakt:the-show")
+        acquire.suggestions.replace_deck([_row("41", "similar_to_owned", "tmdb:9")])
+        assert service.read(_actor(), None).items == ()
+        assert len(service.read(_actor(_THEIRS), None).items) == 1
+
+        service.undo_rejection(_actor(), "show:trakt:the-show")
+        assert len(service.read(_actor(), None).items) == 1
+
+    def test_a_card_refused_from_a_follow_rule_is_not_suggested(
+        self, app_store: AppStore, acquire: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Refused by its TMDB id; the card bears a slug and that id beside it."""
+        app_store.suggestion_rejections.add(_MINE, ("tmdb", "41", "show"), now=1.0)
+        slug = replace(_row("the-show", "similar_to_owned", "tmdb:9"), provider="trakt", external_ids={"tmdb": "41"})
+        acquire.suggestions.replace_deck([slug])
+        assert _service(tmp_path, app_store).read(_actor(), None).items == ()
 
 
 class TestTheReasonsTitles:

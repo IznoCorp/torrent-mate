@@ -341,7 +341,7 @@ class TestByItself:
         )
         rule_id = world.made(auto_per_week=2)
         assert world.followed() == []
-        world.next_day()
+        world.clock += 40 * _DAY
         assert world.rules.refresh().requested == 2
         assert world.followed() == [5, 6]
         assert world.primes() == []
@@ -354,7 +354,7 @@ class TestByItself:
 
     def test_the_week_s_bound_holds_across_the_days(self, world: RulesWorld) -> None:
         """Two a week is two in any seven days, whatever is released."""
-        world.catalogue = PosedCatalogue(*(film(n, released=_iso(20 + n)) for n in range(1, 6)))
+        world.catalogue = PosedCatalogue(*(film(n, released=_iso(1)) for n in range(1, 6)))
         world.made(auto_per_week=2)
         for _ in range(6):
             world.next_day()
@@ -376,11 +376,14 @@ class TestByItself:
         assert world.followed() == []
         world.rules.update(actor(ALICE), rule_id, RuleChange({"paused"}, paused=False))
         world.rules.refresh()
+        assert world.followed() == []
+        world.clock += 40 * _DAY
+        world.rules.refresh()
         assert world.followed() == [2]
 
     def test_it_asks_with_its_account_s_rights(self, world: RulesWorld) -> None:
         """An account deleted, or which may no longer ask, asks for nothing."""
-        world.catalogue = PosedCatalogue(film(1, released=_iso(20)))
+        world.catalogue = PosedCatalogue(film(1, released=_iso(1)))
         world.made(auto_per_week=5)
         for one in (None, actor(ALICE, role=WATCHER)):
             world.actors[ALICE] = one
@@ -390,7 +393,7 @@ class TestByItself:
 
     def test_a_refused_release_is_not_asked_for(self, world: RulesWorld) -> None:
         """The rule obeys its person's answer."""
-        world.catalogue = PosedCatalogue(film(1, released=_iso(20)))
+        world.catalogue = PosedCatalogue(film(1, released=_iso(1)))
         rule_id = world.made(auto_per_week=5)
         world.rules.refuse(actor(ALICE), rule_id, "movie:tmdb:1")
         world.next_day()
