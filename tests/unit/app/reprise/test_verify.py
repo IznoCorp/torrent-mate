@@ -194,6 +194,9 @@ def test_a_store_carried_before_the_ratio_measures_migrates_and_every_rule_still
     assert _broken(verdicts) == set()
     after = _tables(store)
     assert before["seed_obligation"] and before["wanted"] and before["followed_series"]
+    # 058 marks the torrents added by hand: a carried journey is a follow's, and is read as one.
+    assert before["staging_provenance"]
+    assert [row.pop("by_hand") for row in after["staging_provenance"]] == [0] * len(before["staging_provenance"])
     # The migration dates the start of its recording; every other row is as it was carried.
     assert [row["key"] for row in after["watch_state"] if row not in before["watch_state"]] == ["grab_cost_since"]
     assert all(after[name] == rows for name, rows in before.items() if name != "watch_state")
