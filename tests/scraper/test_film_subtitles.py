@@ -148,6 +148,7 @@ def _subtitles(folder: Path) -> dict[str, str]:
         ("Copper.Meridian.FRENCH.1080p.WEB.x264-SBH.fr.forced.srt", ".fr.forced.srt"),
         ("Copper.Meridian.FRENCH.1080p.WEB.x264-SBH.french.srt", ".fr.srt"),
         ("Copper.Meridian.FRENCH.fr.srt", ".fr.srt"),
+        ("Copper.Meridian.MULTi.WEB-DL.1080p.fr.srt", ".fr.srt"),
         ("fr.forced.ass", ".fr.forced.ass"),
     ],
 )

@@ -82,7 +82,23 @@ _NOT_THE_FEATURE: Final[frozenset[str]] = frozenset({"sample", "trailer"})
 
 #: Words a release puts between a film's title and its first technical tag, beside the languages of :data:`_NAMED`.
 _RELEASE_WORDS: Final[frozenset[str]] = frozenset(
-    {"multi", "truefrench", "vfi", "vof", "vf2", "vo", "repack", "proper", "web", "blu", "uhd", "hdr"}
+    {
+        "multi",
+        "truefrench",
+        "vfi",
+        "vof",
+        "vf2",
+        "vo",
+        "repack",
+        "proper",
+        "web",
+        "dl",
+        "rip",
+        "blu",
+        "ray",
+        "uhd",
+        "hdr",
+    }
 )
 #: A tag no title holds: the resolution, the codec or the source of a release.
 _TECHNICAL: Final = re.compile(
