@@ -83,6 +83,10 @@ describe("a check that moves on", () => {
   it("reads the passages again, the check's own among them, and nothing else", () => {
     expect(refreshedBy("RunProgressed", { kind: "acquisition" })).toEqual(["/api/v1/pipeline/history"]);
   });
+
+  it("reads the acts again when an act says its end, its run still telling Plex", () => {
+    expect(refreshedBy("RunProgressed", { kind: "act" })).toContain("/api/v1/acts");
+  });
 });
 
 describe("a re-scrape's settlement (row 534, D16)", () => {

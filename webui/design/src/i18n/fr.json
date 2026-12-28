@@ -72,14 +72,14 @@
   "settings": {
     "labels": {
       "torrent_complete_dir": "Dossier où qBittorrent dépose les torrents terminés",
-      "staging_dir": "Dossier de transit avant rangement",
+      "staging_dir": "Zone de tri",
       "data_dir": "Dossier des données du pipeline",
       "disks": "Disques de destination",
       "active": "Actif",
       "priority": "Priorité",
       "movies": "Films",
       "tv_shows": "Séries",
-      "staging_dirs": "Sous-dossiers du transit",
+      "staging_dirs": "Sous-dossiers de la zone de tri",
       "category_rules": "Règles de catégorie",
       "custom_categories": "Catégories personnalisées",
       "default_movies_category": "Catégorie par défaut des films",
@@ -427,7 +427,7 @@
       "config_version": "Version du format de la configuration.",
       "overlays": "Les fichiers que la configuration lit, dans l'ordre. Chacun tient ses propres réglages.",
       "paths.torrent_complete_dir": "Là où qBittorrent dépose les torrents terminés.",
-      "paths.staging_dir": "Le dossier de transit, avant le rangement sur les disques.",
+      "paths.staging_dir": "La zone de tri : là où les téléchargements passent avant le rangement sur les disques.",
       "paths.data_dir": "Là où le pipeline garde son état : index, verrous, analyses.",
       "disks": "Les disques de stockage : leur identifiant, leur chemin et les catégories que chacun accepte.",
       "custom_categories": "Vos catégories en plus des catégories fournies. Chacune doit aussi être décrite parmi les catégories.",
@@ -443,7 +443,7 @@
       "genre_mapping.tmdb_movies": "La catégorie de chaque genre de film de TMDB.",
       "genre_mapping.tmdb_tv": "La catégorie de chaque genre de série de TMDB.",
       "genre_mapping.tvdb": "La catégorie de chaque genre de TVDB.",
-      "staging_dirs": "Les sous-dossiers du transit. Un seul reçoit les nouveaux téléchargements.",
+      "staging_dirs": "Les sous-dossiers de la zone de tri. Un seul reçoit les nouveaux téléchargements.",
       "library.video.preferred_codec": "Le codec vers lequel les recommandations d'encodage tendent.",
       "library.video.fallback_codecs": "Les codecs acceptés, jamais signalés.",
       "library.video.rejected_codecs": "Les codecs toujours signalés.",
@@ -464,7 +464,7 @@
       "tracker.providers.*.economy.min_ratio": "Atteint à cette valeur plus 0,1. Sans effet quand l'obligation est tenue par le temps seul.",
       "tracker.providers.*.economy.account_min_ratio": "Sous ce ratio du compte, ce tracker est lu sous son plancher : il recule dans le classement des releases et le dédoublonnage. Vide : aucun plancher.",
       "tracker.providers.*.economy.seed_time_only": "Une obligation de partage de ce tracker n'est remplie que par la durée de partage, jamais par le ratio. Inactif : la durée ou le ratio.",
-      "thresholds.min_free_space_staging_gb": "En dessous, plus rien n'est ingéré dans le transit.",
+      "thresholds.min_free_space_staging_gb": "En dessous, plus rien n'est copié dans la zone de tri.",
       "thresholds.min_free_space_disk_gb": "En dessous, plus rien n'est rangé sur un disque de stockage.",
       "thresholds.circuit_breaker_threshold": "Après ce nombre d'erreurs d'affilée, un fournisseur n'est plus interrogé.",
       "thresholds.circuit_breaker_cooldown": "Le temps, en secondes, avant de l'interroger à nouveau.",
@@ -1496,7 +1496,7 @@
       "signInOnly": "connexion uniquement",
       "disabled": "désactivé",
       "disk": {
-        "staging": "Staging",
+        "staging": "Zone de tri",
         "downloads": "Téléchargements de qBittorrent"
       },
       "diskSpace": "{{free}} libres sur {{total}} · seuil {{floor}}",
@@ -2469,6 +2469,55 @@
       "deletesOne": " · {{count}} qui supprime",
       "deletesMany": " · {{count}} qui suppriment",
       "arrow": " →",
+      "quarantine": {
+        "heading": "Quarantaine",
+        "errorSubject": "la quarantaine",
+        "empty": "La quarantaine est vide : rien n'a été mis de côté.",
+        "guidance_one": "{{count}} dossier mis de côté occupe {{size}} dans la zone de tri. Choisissez ce qui peut être supprimé.",
+        "guidance_other": "{{count}} dossiers mis de côté occupent {{size}} dans la zone de tri. Choisissez ceux qui peuvent être supprimés.",
+        "holds_one": "{{size}}, {{count}} fichier",
+        "holds_other": "{{size}}, {{count}} fichiers",
+        "origin": "venait de {{origin}}",
+        "originUnknown": "origine inconnue",
+        "since": "mis de côté : {{when}}",
+        "choose": "Choisissez ce qui part",
+        "act_one": "Supprimer {{count}} dossier · {{size}}",
+        "act_other": "Supprimer {{count}} dossiers · {{size}}",
+        "noRight": "Votre compte peut lire la quarantaine, pas la vider.",
+        "deleting_one": "Suppression de « {{title}} » en cours…",
+        "deleting_other": "Suppression de {{count}} dossiers en cours…",
+        "done_one": "« {{title}} » supprimé de la quarantaine : {{size}} libérés.",
+        "done_other": "{{count}} dossiers supprimés de la quarantaine : {{size}} libérés.",
+        "alreadyGone_one": "« {{title}} » n'était plus dans la quarantaine : il n'y avait rien à supprimer.",
+        "alreadyGone_other": "Ces {{count}} dossiers n'étaient plus dans la quarantaine : il n'y avait rien à supprimer.",
+        "refused": "La suppression a été refusée : rien n'a été supprimé.",
+        "stoppedHeading": "La suppression s'est arrêtée en route",
+        "notTried_one": "« {{title}} » n'a pas été touché.",
+        "notTried_other": "{{count}} dossiers n'ont pas été touchés : {{titles}}.",
+        "keptHeading_one": "« {{title}} » reste dans la quarantaine",
+        "keptHeading_other": "{{count}} dossiers restent dans la quarantaine",
+        "keptSeparator": " : ",
+        "close": "Fermer",
+        "kept": {
+          "torrent_held": "Un torrent du client a ses fichiers dans ce dossier : retirez d'abord ce torrent.",
+          "linked_elsewhere": "Un de ses fichiers est aussi rangé ailleurs, peut-être par un torrent en partage : il n'est pas touché.",
+          "client_unreadable": "Le client torrent ne répond pas : on ne sait pas si un torrent en a besoin. Réessayez quand il répondra.",
+          "unreadable": "Son contenu n'a pas pu être lu en entier : il n'est pas touché.",
+          "changed": "Son contenu a changé depuis l'affichage : relisez-le, puis décidez.",
+          "failed": "Sa suppression a échoué en cours de route : une partie de ses fichiers a pu partir."
+        },
+        "confirm": {
+          "heading_one": "Supprimer « {{title}} » de la quarantaine ?",
+          "heading_other": "Supprimer {{count}} dossiers de la quarantaine ?",
+          "warningLead": "Rien ne les ramènera.",
+          "warning": " Ces fichiers sont souvent la seule copie sur cette machine. {{size}} seront libérés.",
+          "others_one": "et {{count}} autre",
+          "others_other": "et {{count}} autres",
+          "fold": "Replier la liste",
+          "act": "Supprimer définitivement",
+          "cancel": "Annuler"
+        }
+      },
       "journal": "Journal des modifications",
       "loadErrorLead": "Impossible de charger la suite.",
       "loadErrorRest": " Les {{count}} lignes déjà affichées restent valides.",
@@ -3353,12 +3402,14 @@
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé. Recherché : « {{title}} ».",
+      "stoppedStep": "Arrêté volontairement à l'étape « {{step}} ».",
+      "stoppedStepBy": "Arrêté volontairement par {{by}}, à l'étape « {{step}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
       "failedStepShort": "L'étape « {{step}} » a échoué : {{reason}}",
       "closure": {
         "torrent_removed": "Le torrent a été retiré de qBittorrent : ce parcours est clos.",
         "files_absent": "Ses fichiers ont disparu du disque de qBittorrent : ce parcours est clos.",
-        "folder_gone": "Son dossier n'est plus dans le dossier de transit : ce parcours est clos.",
+        "folder_gone": "Son dossier n'est plus dans la zone de tri : ce parcours est clos.",
         "library_folder_gone": "Son dossier n'est plus dans la médiathèque : il n'y a plus rien à identifier, ce parcours est clos.",
         "superseded": "Remplacé par un choix plus récent : {{winner}} est en place.",
         "reopens": "S'il revient, un nouveau parcours s'ouvrira.",
@@ -3440,7 +3491,7 @@
         "pipeline_paused": "En pause : le rangement est arrêté. Ce parcours continue seul dès qu'il reprend.",
         "plex_match": "Le match Plex attend votre confirmation.",
         "ratio_below_threshold": "Différé : le ratio de ce torrent sur {{tracker}} est sous {{minimum}}.",
-        "insufficient_space": "Différé : pas assez d'espace sur le disque de staging pour le recevoir.",
+        "insufficient_space": "Différé : pas assez d'espace sur le disque de la zone de tri pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
         "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
@@ -3469,9 +3520,10 @@
       },
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
+      "stoppedLine": "arrêté volontairement",
       "causeShort": {
         "ratio_below_threshold": "ratio trop bas",
-        "insufficient_space": "disque de staging plein",
+        "insufficient_space": "disque de la zone de tri plein",
         "content_missing": "disque de qBittorrent illisible",
         "library_full": "médiathèque pleine",
         "tracker_unreachable": "tracker injoignable",
@@ -4163,6 +4215,8 @@
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
       "requeue": "Remettre en file",
+      "abandon": "Abandonner",
+      "queuedAct": "{{state}} — {{line}}.",
       "rescrape": "Re-scraper ce passage",
       "absorbedBy": "Cet épisode est couvert par la récupération de la saison {{season}}.",
       "absorbedEnded": "La saison {{season}} est arrivée en médiathèque.",
@@ -4195,8 +4249,8 @@
       "filmLeavesNote": "Une fois acquis, ce film quittera automatiquement votre liste."
     },
     "add": {
-      "meta": "{{year}} · {{kind}} · TMDB",
-      "metaNoYear": "{{kind}} · TMDB",
+      "meta": "{{year}} · {{kind}} · {{provider}}",
+      "metaNoYear": "{{kind}} · {{provider}}",
       "ownedShow": "Cette série est déjà dans votre médiathèque. La suivre cherche les épisodes qui manquent et ceux à venir.",
       "ownedShowFollowed": "Cette série est déjà dans votre médiathèque.",
       "requested": "Ce film est déjà demandé. Acquisition : {{standing}}.",
@@ -4328,6 +4382,29 @@
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
         "followedText": "Sans action de votre part, ces épisodes seront re-téléchargés à la prochaine recherche.",
+        "onItsWay": {
+          "lead_one": "Une nouvelle version de « {{title}} » est en route.",
+          "lead_other": "De nouvelles versions de {{count}} de ces médias sont en route.",
+          "text": " Une fois rangée, elle le remettra dans la médiathèque, même supprimé maintenant.",
+          "copying": " Sa copie vers le disque a commencé et ira à son terme : le média reviendra dans la médiathèque. Pour qu'il disparaisse, supprimez-le une fois cette copie rangée.",
+          "choice_one": "Mettre aussi la nouvelle version en quarantaine",
+          "files": "Ce qui serait mis de côté :",
+          "choice_other": "Mettre aussi les {{count}} nouvelles versions en quarantaine",
+          "aside": " La nouvelle version est en quarantaine, dans Maintenance.",
+          "asideNamed": "La nouvelle version de « {{title}} » est en quarantaine, dans Maintenance.",
+          "asideNamedQueued": "La nouvelle version de « {{title}} » sera mise en quarantaine, dans Maintenance, à son tour : la demande est en file.",
+          "asideUnknown": "On ne sait pas si la nouvelle version de « {{title}} » est en quarantaine : regardez dans Maintenance. Rien n'a été supprimé de la médiathèque.",
+          "aloneHeading": "La nouvelle version est mise de côté",
+          "notDeleted": "La suppression dans la médiathèque n'est pas confirmée : relisez la médiathèque.",
+          "deletionWaits_one": "La suppression dans la médiathèque n'a pas encore eu lieu : elle est en file.",
+          "deletionWaits_other": "{{count}} suppressions dans la médiathèque n'ont pas encore eu lieu : elles sont en file.",
+          "unreadLead": "On ne sait pas si une nouvelle version est en route.",
+          "unread": " Les acquisitions en cours n'ont pas pu être lues : si une nouvelle version arrive, elle remettra le média dans la médiathèque.",
+          "nothingDeletedNamed": "Celle de « {{title}} » n'a pas pu l'être : rien n'a été supprimé de la médiathèque. {{why}}",
+          "asideQueued": " La nouvelle version sera mise en quarantaine à son tour : la demande est en file.",
+          "refused": "La mise en quarantaine a été refusée.",
+          "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
+        },
         "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ces épisodes seront re-téléchargés quand elle reprendra.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
@@ -4377,6 +4454,21 @@
     "acquisition": {
       "taken": "« {{title}} » : récupération lancée — à suivre dans l'onglet « En cours ».",
       "searchQueued": "« {{title}} » : recherche en file — le résultat arrivera sur la fiche et dans le choix des sorties.",
+      "searchDone_one": "« {{title}} » : {{count}} recherche faite, {{found}} avec une sortie à récupérer.",
+      "searchDone_other": "« {{title}} » : {{count}} recherches faites, {{found}} avec une sortie à récupérer.",
+      "searchNoSeeders_one": "« {{title}} » : {{count}} recherche n'a trouvé que des sorties que plus personne ne partage.",
+      "searchNoSeeders_other": "« {{title}} » : {{count}} recherches n'ont trouvé que des sorties que plus personne ne partage.",
+      "searchKeyRefused_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers ont refusé leur clé.",
+      "searchKeyRefused_other": "« {{title}} » : {{count}} recherches n'ont pas abouti, les trackers ont refusé leur clé.",
+      "searchNotAsked_one": "« {{title}} » : {{count}} recherche n'a pas été faite, aucun tracker ne pouvait être interrogé.",
+      "searchNotAsked_other": "« {{title}} » : {{count}} recherches n'ont pas été faites, aucun tracker ne pouvait être interrogé.",
+      "searchSilent_one": "« {{title}} » : {{count}} recherche n'a pas abouti, les trackers n'ont pas répondu.",
+      "searchSilent_other": "« {{title}} » : {{count}} recherches n'ont pas abouti, les trackers n'ont pas répondu.",
+      "searchPartly_one": "« {{title}} » : {{count}} recherche n'a rien trouvé, mais une partie des trackers n'a pas pu être lue.",
+      "searchPartly_other": "« {{title}} » : {{count}} recherches n'ont rien trouvé, mais une partie des trackers n'a pas pu être lue.",
+      "searchFailed_one": "« {{title}} » : {{count}} recherche n'a pas abouti.",
+      "searchFailed_other": "« {{title}} » : {{count}} recherches n'ont pas abouti.",
+      "searchNone": "« {{title}} » : aucun tracker n'a été interrogé.",
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
@@ -4398,7 +4490,9 @@
       "abandon": {
         "heading": "Abandonner « {{title}} » ?",
         "bodyBefore": "Le dossier ",
-        "bodyAfter": " sera mis en quarantaine dans le staging et le déplacement journalisé. Rien n'est supprimé.",
+        "bodyAfter": " sera mis en quarantaine dans la zone de tri et le déplacement journalisé. Rien n'est supprimé.",
+        "bodyWaiting": " Il attend son disque : il en sera retiré avant que sa copie commence.",
+        "bodyCopying": " Sa copie sur le disque a commencé et ira à son terme : s'il est rangé avant, il reste dans la médiathèque et il n'y a plus rien à mettre en quarantaine.",
         "bodyFollow": " Le suivi continue : une autre release sera cherchée.",
         "confirm": "Mettre en quarantaine",
         "cancel": "Annuler",
@@ -4814,7 +4908,8 @@
       "discard_staged": "mise en quarantaine",
       "delete_staged": "suppression",
       "enqueue_staged": "envoi à l'identification",
-      "abandon_journey": "abandon"
+      "abandon_journey": "abandon",
+      "delete_quarantined": "suppression de la quarantaine"
     },
     "wait": {
       "behind_run": "attend la fin de l'exécution en cours",
@@ -4835,6 +4930,8 @@
       "delete_staged": "« {{title}} » supprimé du disque.",
       "enqueue_staged": "« {{title}} » envoyé à l'identification : il attend dans « À traiter ».",
       "abandon_journey": "« {{title}} » abandonné : le média reste rangé.",
+      "delete_quarantined": "« {{title}} » supprimé de la quarantaine.",
+      "plexFollows": " Plex se met à jour à part : il peut l'afficher encore un moment.",
       "nothingLeft": "« {{title}} » : il n'y avait plus rien à faire.",
       "nothingLeftStaged": "« {{title}} » n'est plus dans la zone de tri : rangé ou retiré entre-temps, il n'y avait plus rien à faire.",
       "kept": "« {{title}} » est gardé. {{reason}}",
@@ -5136,7 +5233,8 @@
       "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
       "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
-      "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser."
+      "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
+      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
     },
     "device": {
       "unknown": "Cet appareil n'est plus inscrit à votre compte.",
@@ -5160,11 +5258,11 @@
       "not_at_plex": "Ce parcours n'attend plus de réponse sur le match Plex.",
       "not_closed": "Ce parcours n'est pas clos : il n'y a rien à marquer comme vu.",
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
-      "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier du staging.",
+      "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
-      "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans le staging."
+      "medium_filed": "Ce titre est déjà rangé dans la médiathèque : il n'est plus dans la zone de tri."
     },
     "decision": {
       "not_found": "Cette décision n'existe plus.",
@@ -5172,7 +5270,7 @@
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
-      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans le staging ni porté par un tunnel."
+      "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
     },
     "tracker": {
       "broken_obligation_not_found": "Rien n'a été changé : ce tracker ne porte aucune obligation rompue sur ce torrent.",
@@ -5543,6 +5641,8 @@
       "more_one": "et {{count}} autre raison",
       "more_other": "et {{count}} autres raisons",
       "crashed": "L'étape a planté ({{errorClass}})",
+      "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
+      "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -5552,7 +5652,7 @@
         "content_missing": "{{name}} : fichiers introuvables",
         "all_content_missing_one": "{{count}} téléchargement sans fichiers : le volume est peut-être démonté",
         "all_content_missing_other": "{{count}} téléchargements sans fichiers : le volume est peut-être démonté",
-        "insufficient_space": "{{name}} : pas assez de place en transit",
+        "insufficient_space": "{{name}} : pas assez de place dans la zone de tri",
         "client_removal_failed": "{{name}} : le client n'a pas pu le retirer ({{errorClass}})",
         "transfer_failed": "{{name}} : transfert échoué",
         "transfer_refused": "{{name}} : transfert refusé sur {{path}}, rien n'a été modifié et la source est conservée",
@@ -5580,7 +5680,7 @@
         "merge_landing_kept": "{{name}} : pas trié, le dossier déjà présent à destination contient un reste d'une fusion interrompue, peut-être la seule copie : à vérifier à la main",
         "folder_unlisted": "{{name}} : pas trié, le dossier déjà présent à destination n'a pas pu être lu en entier : ce qu'il contient est inconnu",
         "failed": "{{name}} : tri échoué ({{errorClass}})",
-        "parked_left": "{{name}} : une copie que le tri avait mise de côté est restée dans la zone de transit ({{path}}). C'est peut-être la seule complète : à comparer avec le dossier en place. « Abandonner » la met en quarantaine"
+        "parked_left": "{{name}} : une copie que le tri avait mise de côté est restée dans la zone de tri ({{path}}). C'est peut-être la seule complète : à comparer avec le dossier en place. « Abandonner » la met en quarantaine"
       },
       "clean": {
         "extracted": "{{name}} : archive extraite",
@@ -5711,6 +5811,11 @@
     },
     "short": {
       "step": {
+        "verify": {
+          "blocked": {
+            "unknown": "points non remplis, {{checksSaid}}"
+          }
+        },
         "sort": {
           "parked_left": {
             "unknown": "une copie mise de côté par le tri est restée"
@@ -5757,7 +5862,7 @@
     "root_video_files": "vidéos hors des saisons",
     "no_archive_files": "aucune archive restante",
     "nfo_present": "fiche présente",
-    "nfo_valid": "fiche valide",
+    "nfo_valid": "fiche complète (titre, et année pour un film)",
     "nfo_ids": "identifiants de la fiche",
     "no_duplicate_videos": "aucune vidéo en double",
     "ntfs_safe_names": "noms permis sur le disque",

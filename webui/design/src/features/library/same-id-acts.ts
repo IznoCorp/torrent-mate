@@ -171,7 +171,9 @@ async function keepOne(client: QueryClient, medium: SameIdMedium, kept: SameIdFo
     if (answer === HELD || answer === undefined) return;
     if (answer.outcome === "queued") sayQueued("keep_folder", medium.title, answer.act);
     else if (answer.outcome === "deleted" && answer.foldersOfAnotherMedium.length > 0) sayAnotherStays(medium.title, answer.foldersOfAnotherMedium);
-    else if (answer.outcome === "deleted") toast?.show({ message: say("deleted", { title: medium.title }) });
+    else if (answer.outcome === "deleted") toast?.show({
+      message: `${say("deleted", { title: medium.title })}${answer.plexFollows ? i18next.t("acts.end.plexFollows") : ""}`,
+    });
     else
       dialog?.open({
         heading: say("keptHeading", { title: medium.title }),

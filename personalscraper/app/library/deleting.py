@@ -59,6 +59,7 @@ from personalscraper.app.library.deletion import (
     TOMBSTONE_REASON,
     DeletionPreview,
     DeletionReport,
+    FollowUps,
     KeptReason,
     MediaDeletion,
     PlexOutcome,
@@ -598,6 +599,7 @@ class LibraryDeletion:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
         on_deleted: Callable[[Sequence[str]], None] | None = None,
+        follow_ups: FollowUps | None = None,
     ) -> None:
         """Hold the index, the clients and the authority; nothing is opened yet.
 
@@ -619,6 +621,7 @@ class LibraryDeletion:
             monotonic: Monotonic seconds, bounding those waits.
             on_deleted: Told every folder deleted, in the index's spelling, before Plex is: what waits for a word on
                 one closes there (``DecisionService.library_folders_deleted``); ``None`` tells no one.
+            follow_ups: Runs what is told to Plex apart from the deletion's answer; ``None`` waits for Plex.
         """
         self._index = index
         self._index_db = index_db
@@ -632,6 +635,12 @@ class LibraryDeletion:
         self._sleep = sleep
         self._monotonic = monotonic
         self.on_deleted = on_deleted
+        self._follow_ups = follow_ups
+
+    def wait_for_plex(self) -> None:
+        """Wait until Plex was told of every deletion answered before it was."""
+        if self._follow_ups is not None:
+            self._follow_ups.wait()
 
     @property
     def permit(self) -> DeletePermit | None:
@@ -657,7 +666,7 @@ class LibraryDeletion:
         All or nothing at the refusal: every reference is validated, the library folder lock of
         every folder to delete is taken (:meth:`_hold`), no writer is found, and every folder's
         permit decision is read, before any folder is touched; the locks are held for the whole
-        request, Plex's follow-up included. Then, per medium, each
+        request, Plex's follow-up included when it is not run apart. Then, per medium, each
         of its media folders (one per distinct directory on its disks) is deleted through
         the folder-deletion primitive (the deletion authority consulted, the deletion
         journaled with ``web:<account id>``, the indexer told), the parent folders each left
@@ -1176,7 +1185,7 @@ class LibraryDeletion:
                 if plan is not None
             }
             self._drain_outbox()
-            told = self._told_plex(list(done.values()))
+            told = self._told_plex(list(done.values()), apart=False)
             plex = dict(zip(done, (one.plex for one in told.media), strict=True))
             return tuple(
                 report if plan is None else self._applied(report, plan, done[plan.item_id].folders, plex[plan.item_id])
@@ -1634,8 +1643,11 @@ class LibraryDeletion:
         if gone and self.on_deleted is not None:
             self.on_deleted(gone)
 
-    def _told_plex(self, done: Sequence[_Deleted]) -> DeletionReport:
+    def _told_plex(self, done: Sequence[_Deleted], *, apart: bool = True) -> DeletionReport:
         """Tell Plex of every deleted folder at once, and fold its steps into each medium's report.
+
+        THE FOLDERS ARE GONE: the answer does not wait for Plex, whose scan lasts past half a minute while a large
+        file is copied. With ``follow_ups`` it is told apart, and the report says it follows.
 
         A sandbox (every environment but prod) tells its own sections, on the Plex server it
         shares with prod, but never cleans the bundles: that clean purges the whole server.
@@ -1645,11 +1657,29 @@ class LibraryDeletion:
 
         Args:
             done: Each medium's deletion, its deleted folders and the parents it removed.
+            apart: Whether Plex may be told after the answer; a command prints what became of it, and waits.
 
         Returns:
             The request's report.
         """
         self._tell_deleted(done)
+        if apart and self._follow_ups is not None and self._plex is not None and any(one.folders for one in done):
+            self._follow_ups.start(lambda: self._with_plex(done))
+            media = tuple(
+                replace(one.deletion, plex=PlexOutcome.FOLLOWING) if one.folders else one.deletion for one in done
+            )
+            return DeletionReport(deleted=sum(1 for one in media if one.deleted), media=media)
+        return self._with_plex(done)
+
+    def _with_plex(self, done: Sequence[_Deleted]) -> DeletionReport:
+        """Tell Plex, wait for it, and fold its steps into each medium's report.
+
+        Args:
+            done: Each medium's deletion.
+
+        Returns:
+            The report.
+        """
         deleted = [folder for one in done for folder in one.folders]
         removed = {parent for one in done for parent in one.removed}
         steps = (

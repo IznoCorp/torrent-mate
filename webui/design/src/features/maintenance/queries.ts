@@ -1,12 +1,13 @@
 // What Maintenance asks the server for.
 //
-// TWO READS. The actions it offers, and the journal of what has been deleted,
+// THREE READS. What the quarantine holds (`quarantine.tsx`), the actions it offers, and the journal of what has been deleted,
 // overwritten, rewritten or moved. The rubrics (`page.tsx`) and `RISQUES` are not read here: the register
 // classifies them `interface` — a rubric's name and the sentence warning what a
 // rubric DELETES are the interface's own words, and routing them through a mock
 // would have the interface asking a server for its own copy.
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
+import type { Schemas } from "../../lib/contract-schemas";
 import type { DeletionJournal, MaintenanceAction } from "./types";
 
 /**
@@ -27,6 +28,17 @@ export const maintenanceActionsQuery = {
 /** The actions maintenance offers. */
 export function useMaintenanceActions() {
   return useQuery(maintenanceActionsQuery);
+}
+
+/** What the staging's quarantine holds, as a query DEFINITION: the act reads it again. */
+export const quarantineQuery = {
+  queryKey: ["/api/v1/staging/quarantine"],
+  queryFn: async () => read<{ entries: Schemas["QuarantinedEntry"][] }>("/api/v1/staging/quarantine"),
+};
+
+/** What the staging's quarantine holds. */
+export function useQuarantine() {
+  return useQuery(quarantineQuery);
 }
 
 /** The rows one page of the journal asks for: the server's own default. */

@@ -78,12 +78,12 @@ class TestRankingConfig:
 class TestMetadataConfig:
     """MetadataConfig model tests."""
 
-    def test_providers_parsed(self) -> None:
-        """Providers dict is parsed correctly."""
-        data = {"providers": {"tmdb": {"enabled": True}, "tvdb": {"enabled": False}}}
-        cfg = MetadataConfig.model_validate(data)
-        assert cfg.providers["tmdb"].enabled is True
-        assert cfg.providers["tvdb"].enabled is False
+    def test_an_overlay_holding_the_retired_switches_still_loads(self) -> None:
+        """The provider switches nothing read are dropped, never refused: installed overlays hold them."""
+        held = {"providers": {"trakt": {"enabled": False}}, "priorities": {"episode_scraping": {"tvdb": 1}}}
+        cfg = MetadataConfig.model_validate(held)
+        assert cfg.model_dump().keys() == {"priorities", "episode_scraping_policy", "season_pack_policy"}
+        assert cfg.priorities.episode_scraping == {"tvdb": 1}
 
 
 class TestTorrentConfig:

@@ -727,6 +727,7 @@ def build_app_services(
             same_id=same_id,
             tunnels=tunnels.tunnels,
             staged=tunnels.staged,
+            quarantine=tunnels.quarantine,
             sessions=sessions,
             data_dir=config.paths.data_dir,
             bus=event_bus,
@@ -1028,6 +1029,7 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1120,6 +1122,14 @@ def _build_tunnel_services(
             grabs=ProvenanceGrabDates(lambda: build_acquire_store(config.acquire)),
             bus=event_bus,
             askers=lambda folder, journeys: open_cards().folder_askers(folder, journeys),
+        ),
+        quarantine=Quarantine(
+            config=config,
+            store=app_store,
+            journal=LibraryJournal(config.app_db_path),
+            # A client configured and switched off still holds its torrents: it lists none, and nothing is deleted.
+            torrents=SharedTorrentClient(config.torrent).every if config.torrent.active else None,
+            bus=event_bus,
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
@@ -1721,6 +1731,9 @@ def _build_library_services(
     from personalscraper.app.library.deleting import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryDeletion,
     )
+    from personalscraper.app.library.deletion import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        FollowUps,
+    )
     from personalscraper.app.library.reads import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryReads,
     )
@@ -1787,6 +1800,7 @@ def _build_library_services(
             delete_permit=delete_permit,
             config=config,
             store=app_store,
+            follow_ups=FollowUps(),
         ),
     )
 

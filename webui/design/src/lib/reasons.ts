@@ -103,7 +103,9 @@ export function reasonInWords(reason: StepReason): string {
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
-  return i18next.t(`reasons.${reason.code}`, { ...values, defaultValue: reason.code });
+  // STOPPED BY A HAND, named where the server knows whose.
+  const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By` : reason.code;
+  return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
 }
 
 /**
@@ -122,6 +124,32 @@ export function reasonInWords(reason: StepReason): string {
 export function knownReasonInWords(reason: StepReason): string | null {
   if (reason.code === DESTINATION_REFUSED) return i18next.t("screens.run.dispatchOutsideSandbox");
   return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
+}
+
+/** The code of a journey stopped on purpose: its step did not fail. */
+const STOPPED = "step.stopped";
+
+/**
+ * Whether a step's reason is that a person stopped the journey, never a failure.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True for a stop asked by hand.
+ */
+export function isStop(reason: StepReason | null | undefined): boolean {
+  return reason?.code === STOPPED;
+}
+
+/**
+ * What a card stopped on purpose says: at which step, and by whom when the server knows it.
+ *
+ * @param reason The stop.
+ * @param step The pipeline step it was on; absent at the Plex check, which is no step of the pipeline.
+ * @returns The sentence.
+ */
+export function stopInWords(reason: StepReason, step: string | undefined): string {
+  if (step === undefined) return reasonInWords(reason);
+  const named = { step: i18next.t(`screens.run.step.${step}`), by: String(reason.params.by ?? "") };
+  return i18next.t(named.by === "" ? "surfaces.card.stoppedStep" : "surfaces.card.stoppedStepBy", named);
 }
 
 /**
@@ -146,7 +174,7 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
  * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
  * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
  * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
- * know. A short form carries no name, no way out and no full stop.
+ * know. A short form carries no name, no way out and no full stop; the checks a verification refused for are its cause.
  *
  * @param reason The code and its facts.
  * @returns The few words; `null` for a code the catalogue holds no short form for.
@@ -155,7 +183,8 @@ export function shortReasonInWords(reason: StepReason): string | null {
   const group = `reasons.short.${reason.code}`;
   const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`) : null;
+  const checksSaid = worded("checks", reason.params.checks ?? []);
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;
 }
 
 /**

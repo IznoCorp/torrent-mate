@@ -55,6 +55,10 @@ log = get_logger("dispatcher.filing_progress")
 
 #: Between two reports of one copy that only moved on: the interface reads again on each.
 MIN_INTERVAL_S: Final = 10.0
+#: The same while a copy has just begun: a film copied in under ten seconds was at 0 % until it was whole.
+FIRST_INTERVAL_S: Final = 2.0
+#: How long a copy counts as just begun.
+JUST_BEGUN_S: Final = 20.0
 #: A copy whose byte count has not moved for that long is stalled. The disks write through macFUSE, whose
 #: flushes hold a write for seconds, never for a minute.
 STALL_AFTER_S: Final = 60.0
@@ -287,6 +291,8 @@ class _Filing:
         self._bus = bus
         self._last: FilingProgress | None = None
         self._said_at = 0.0
+        # Since when it is in its state, on the monotonic clock.
+        self._began_at = time.monotonic()
 
     def destined(self, disk: str, folder: str, *, waits: bool, total: int) -> None:
         """Say where the item goes, before a byte is written, then that its wait for the disk is over.
@@ -333,8 +339,12 @@ class _Filing:
         last = self._last
         if last is None:
             return
-        if state is last.state and (done == last.bytes_done or time.monotonic() - self._said_at < MIN_INTERVAL_S):
+        now = time.monotonic()
+        interval = MIN_INTERVAL_S if now - self._began_at >= JUST_BEGUN_S else min(FIRST_INTERVAL_S, MIN_INTERVAL_S)
+        if state is last.state and (done == last.bytes_done or now - self._said_at < interval):
             return
+        if state is not last.state:
+            self._began_at = now
         self._say(replace(last, state=state, since=since, bytes_done=done, bytes_total=total, eta_s=eta_s))
 
     def copied(self) -> None:

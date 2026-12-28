@@ -72,14 +72,14 @@
   "settings": {
     "labels": {
       "torrent_complete_dir": "Folder where qBittorrent drops finished torrents",
-      "staging_dir": "Staging folder before shelving",
+      "staging_dir": "Sorting area",
       "data_dir": "Pipeline data folder",
       "disks": "Destination disks",
       "active": "Active",
       "priority": "Priority",
       "movies": "Movies",
       "tv_shows": "TV shows",
-      "staging_dirs": "Staging subfolders",
+      "staging_dirs": "Sub-folders of the sorting area",
       "category_rules": "Category rules",
       "custom_categories": "Custom categories",
       "default_movies_category": "Default movie category",
@@ -427,7 +427,7 @@
       "config_version": "Version of the configuration's format.",
       "overlays": "The files the configuration reads, in order. Each holds settings of its own.",
       "paths.torrent_complete_dir": "Where qBittorrent puts finished torrents.",
-      "paths.staging_dir": "The staging folder, before filing onto the disks.",
+      "paths.staging_dir": "The sorting area: where downloads go before they are filed onto the disks.",
       "paths.data_dir": "Where the pipeline keeps its state: index, locks, analyses.",
       "disks": "The storage disks: their identifier, their path and the categories each accepts.",
       "custom_categories": "Your categories beyond the built-in ones. Each must also be described among the categories.",
@@ -443,7 +443,7 @@
       "genre_mapping.tmdb_movies": "The category of each TMDB film genre.",
       "genre_mapping.tmdb_tv": "The category of each TMDB series genre.",
       "genre_mapping.tvdb": "The category of each TVDB genre.",
-      "staging_dirs": "The staging subfolders. One alone receives new downloads.",
+      "staging_dirs": "The sub-folders of the sorting area. One alone receives new downloads.",
       "library.video.preferred_codec": "The codec the encoding recommendations aim for.",
       "library.video.fallback_codecs": "The accepted codecs, never flagged.",
       "library.video.rejected_codecs": "The codecs always flagged.",
@@ -464,7 +464,7 @@
       "tracker.providers.*.economy.min_ratio": "Reached at this value plus 0.1. No effect when the obligation is met by seed time alone.",
       "tracker.providers.*.economy.account_min_ratio": "Under this account ratio the tracker reads as under its floor: it drops in the release ranking and the deduplication. Empty: no floor.",
       "tracker.providers.*.economy.seed_time_only": "An obligation of this tracker is met by seed time alone, never by ratio. Off: seed time or ratio.",
-      "thresholds.min_free_space_staging_gb": "Below it, nothing more is ingested into staging.",
+      "thresholds.min_free_space_staging_gb": "Below it, nothing more is copied to the sorting area.",
       "thresholds.min_free_space_disk_gb": "Below it, nothing more is filed onto a storage disk.",
       "thresholds.circuit_breaker_threshold": "After this many errors in a row, a provider is no longer asked.",
       "thresholds.circuit_breaker_cooldown": "The time, in seconds, before asking it again.",
@@ -1496,7 +1496,7 @@
       "signInOnly": "sign-in only",
       "disabled": "disabled",
       "disk": {
-        "staging": "Staging area",
+        "staging": "Sorting area",
         "downloads": "qBittorrent downloads"
       },
       "diskSpace": "{{free}} free of {{total}} · floor {{floor}}",
@@ -1792,7 +1792,7 @@
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
         "verify_blocked_at_dispatch": "Verification blocked just before filing. Points not met: {{checks}}.",
         "dispatch_refused": "Filing on the disks refused.",
-        "no_medium": "This run has no medium in the staging yet: it cannot go further.",
+        "no_medium": "This run has no medium in the sorting area yet: it cannot go further.",
         "job_failed": "The job stopped on an error (exit code {{code}}).",
         "config_invalid": "The metadata providers' configuration is invalid: the job could not start. Fix it, then run it again.",
         "engine_error": "The engine met an unexpected error.",
@@ -2469,6 +2469,55 @@
       "deletesOne": " · {{count}} that deletes",
       "deletesMany": " · {{count}} that delete",
       "arrow": " →",
+      "quarantine": {
+        "heading": "Quarantine",
+        "errorSubject": "the quarantine",
+        "empty": "The quarantine is empty: nothing was set aside.",
+        "guidance_one": "{{count}} folder set aside takes {{size}} of the sorting area. Choose what may be deleted.",
+        "guidance_other": "{{count}} folders set aside take {{size}} of the sorting area. Choose the ones that may be deleted.",
+        "holds_one": "{{size}}, {{count}} file",
+        "holds_other": "{{size}}, {{count}} files",
+        "origin": "came from {{origin}}",
+        "originUnknown": "unknown origin",
+        "since": "set aside: {{when}}",
+        "choose": "Choose what goes",
+        "act_one": "Delete {{count}} folder · {{size}}",
+        "act_other": "Delete {{count}} folders · {{size}}",
+        "noRight": "Your account may read the quarantine, not empty it.",
+        "deleting_one": "Deleting “{{title}}”…",
+        "deleting_other": "Deleting {{count}} folders…",
+        "done_one": "“{{title}}” deleted from the quarantine: {{size}} freed.",
+        "done_other": "{{count}} folders deleted from the quarantine: {{size}} freed.",
+        "alreadyGone_one": "“{{title}}” was no longer in the quarantine: there was nothing to delete.",
+        "alreadyGone_other": "These {{count}} folders were no longer in the quarantine: there was nothing to delete.",
+        "refused": "The deletion was refused: nothing was deleted.",
+        "stoppedHeading": "The deletion stopped on the way",
+        "notTried_one": "“{{title}}” was not touched.",
+        "notTried_other": "{{count}} folders were not touched: {{titles}}.",
+        "keptHeading_one": "“{{title}}” stays in the quarantine",
+        "keptHeading_other": "{{count}} folders stay in the quarantine",
+        "keptSeparator": ": ",
+        "close": "Close",
+        "kept": {
+          "torrent_held": "A torrent of the client has its files in this folder: remove that torrent first.",
+          "linked_elsewhere": "One of its files is also kept elsewhere, perhaps by a torrent that seeds: it is left alone.",
+          "client_unreadable": "The torrent client does not answer: whether a torrent needs it is not known. Try again once it answers.",
+          "unreadable": "Its content could not be read whole: it is left alone.",
+          "changed": "Its content has changed since it was shown: read it again, then decide.",
+          "failed": "Its deletion failed on the way: some of its files may be gone."
+        },
+        "confirm": {
+          "heading_one": "Delete “{{title}}” from the quarantine?",
+          "heading_other": "Delete {{count}} folders from the quarantine?",
+          "warningLead": "Nothing will bring them back.",
+          "warning": " These files are often the only copy on this machine. {{size}} will be freed.",
+          "others_one": "and {{count}} other",
+          "others_other": "and {{count}} others",
+          "fold": "Fold the list",
+          "act": "Delete for good",
+          "cancel": "Cancel"
+        }
+      },
       "journal": "Library change log",
       "loadErrorLead": "Unable to load more.",
       "loadErrorRest": " The {{count}} rows already shown remain valid.",
@@ -3353,12 +3402,14 @@
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
       "plexTitleSuspect": "Plex holds the right identifier, under another title: “{{title}}”. Confirm if it is this medium.",
       "plexNotFound": "Plex does not show what was filed. Searched: “{{title}}”.",
+      "stoppedStep": "Stopped on purpose at the “{{step}}” step.",
+      "stoppedStepBy": "Stopped on purpose by {{by}}, at the “{{step}}” step.",
       "failedStep": "The “{{step}}” step failed.",
       "failedStepShort": "The “{{step}}” step failed: {{reason}}",
       "closure": {
         "torrent_removed": "The torrent was removed from qBittorrent: this journey is closed.",
         "files_absent": "Its files have disappeared from qBittorrent's disk: this journey is closed.",
-        "folder_gone": "Its folder is no longer in the transit folder: this journey is closed.",
+        "folder_gone": "Its folder is no longer in the sorting area: this journey is closed.",
         "library_folder_gone": "Its folder is no longer in the library: there is nothing left to identify, this journey is closed.",
         "superseded": "Replaced by a more recent choice: {{winner}} is in place.",
         "reopens": "If it comes back, a new journey will open.",
@@ -3440,7 +3491,7 @@
         "pipeline_paused": "Paused: shelving is stopped. This journey goes on by itself once it resumes.",
         "plex_match": "The Plex match is waiting for your confirmation.",
         "ratio_below_threshold": "Deferred: this torrent's ratio on {{tracker}} is below {{minimum}}.",
-        "insufficient_space": "Deferred: not enough space on the staging disk to receive it.",
+        "insufficient_space": "Deferred: not enough space on the disk of the sorting area to receive it.",
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
         "library_full": "No library disk has room to receive it ({{size}}).",
         "tracker_unreachable": "{{tracker}} is not answering: the torrent cannot be retrieved.",
@@ -3469,9 +3520,10 @@
       },
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",
+      "stoppedLine": "stopped on purpose",
       "causeShort": {
         "ratio_below_threshold": "ratio too low",
-        "insufficient_space": "staging disk full",
+        "insufficient_space": "disk of the sorting area full",
         "content_missing": "qBittorrent disk unreadable",
         "library_full": "library full",
         "tracker_unreachable": "tracker unreachable",
@@ -4163,6 +4215,8 @@
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
       "requeue": "Requeue",
+      "abandon": "Abandon",
+      "queuedAct": "{{state}} — {{line}}.",
       "rescrape": "Rescrape this pass",
       "absorbedBy": "This episode is covered by the retrieval of season {{season}}.",
       "absorbedEnded": "Season {{season}} has arrived in the library.",
@@ -4195,8 +4249,8 @@
       "filmLeavesNote": "Once acquired, this movie will leave your list automatically."
     },
     "add": {
-      "meta": "{{year}} · {{kind}} · TMDB",
-      "metaNoYear": "{{kind}} · TMDB",
+      "meta": "{{year}} · {{kind}} · {{provider}}",
+      "metaNoYear": "{{kind}} · {{provider}}",
       "ownedShow": "This series is already in your library. Following it searches for the missing episodes and the ones to come.",
       "ownedShowFollowed": "This series is already in your library.",
       "requested": "This film is already requested. Acquisition: {{standing}}.",
@@ -4328,6 +4382,29 @@
         "followedOne": "“{{title}}” is followed.",
         "followedMany": "{{count}} of these titles are followed.",
         "followedText": "Unless you act, these episodes will be downloaded again on the next search.",
+        "onItsWay": {
+          "lead_one": "A new version of “{{title}}” is on its way.",
+          "lead_other": "New versions of {{count}} of these media are on their way.",
+          "text": " Once filed, it puts the medium back in the library, even deleted now.",
+          "copying": " Its copy to the disk has begun and goes to its end: the medium will be back in the library. To make it go, delete it once that copy is filed.",
+          "choice_one": "Set the new version aside in the quarantine too",
+          "files": "What would be set aside:",
+          "choice_other": "Set the {{count}} new versions aside in the quarantine too",
+          "aside": " The new version is in the quarantine, in Maintenance.",
+          "asideNamed": "The new version of “{{title}}” is in the quarantine, in Maintenance.",
+          "asideNamedQueued": "The new version of “{{title}}” will go to the quarantine, in Maintenance, at its turn: the request is queued.",
+          "asideUnknown": "Whether the new version of “{{title}}” is in the quarantine is not known: look in Maintenance. Nothing was deleted from the library.",
+          "aloneHeading": "The new version is set aside",
+          "notDeleted": "The deletion from the library is not confirmed: check the library.",
+          "deletionWaits_one": "The deletion from the library has not happened yet: it is queued.",
+          "deletionWaits_other": "{{count}} deletions from the library have not happened yet: they are queued.",
+          "unreadLead": "Whether a new version is on its way is not known.",
+          "unread": " The acquisitions under way could not be read: if a new version arrives, it will put the title back in the library.",
+          "nothingDeletedNamed": "The one of “{{title}}” could not be: nothing was deleted from the library. {{why}}",
+          "asideQueued": " The new version will be set aside in its turn: the request is queued.",
+          "refused": "Setting it aside was refused.",
+          "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
+        },
         "followedTextStopped": "Automatic search is stopped: unless you act, these episodes will be downloaded again once it resumes.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
@@ -4377,6 +4454,21 @@
     "acquisition": {
       "taken": "“{{title}}”: the grab has started — follow it in the “In progress” tab.",
       "searchQueued": "“{{title}}”: search queued — the result will arrive on its sheet and in the release picker.",
+      "searchDone_one": "“{{title}}”: {{count}} search made, {{found}} with a release to take.",
+      "searchDone_other": "“{{title}}”: {{count}} searches made, {{found}} with a release to take.",
+      "searchNoSeeders_one": "“{{title}}”: {{count}} search found only releases nobody shares any more.",
+      "searchNoSeeders_other": "“{{title}}”: {{count}} searches found only releases nobody shares any more.",
+      "searchKeyRefused_one": "“{{title}}”: {{count}} search did not conclude, the trackers refused their key.",
+      "searchKeyRefused_other": "“{{title}}”: {{count}} searches did not conclude, the trackers refused their key.",
+      "searchNotAsked_one": "“{{title}}”: {{count}} search was not made, no tracker could be asked.",
+      "searchNotAsked_other": "“{{title}}”: {{count}} searches were not made, no tracker could be asked.",
+      "searchSilent_one": "“{{title}}”: {{count}} search did not conclude, the trackers did not answer.",
+      "searchSilent_other": "“{{title}}”: {{count}} searches did not conclude, the trackers did not answer.",
+      "searchPartly_one": "“{{title}}”: {{count}} search found nothing, but some of the trackers could not be read.",
+      "searchPartly_other": "“{{title}}”: {{count}} searches found nothing, but some of the trackers could not be read.",
+      "searchFailed_one": "“{{title}}”: {{count}} search did not conclude.",
+      "searchFailed_other": "“{{title}}”: {{count}} searches did not conclude.",
+      "searchNone": "“{{title}}”: no tracker was asked.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
@@ -4398,7 +4490,9 @@
       "abandon": {
         "heading": "Abandon “{{title}}”?",
         "bodyBefore": "The folder ",
-        "bodyAfter": " will be quarantined in staging and the move logged. Nothing is deleted.",
+        "bodyAfter": " will be quarantined in the sorting area and the move logged. Nothing is deleted.",
+        "bodyWaiting": " It waits for its disk: it will be taken out before its copy begins.",
+        "bodyCopying": " Its copy onto the disk has begun and will go to its end: if it is filed first, it stays in the library and there is nothing left to quarantine.",
         "bodyFollow": " The follow continues: another release will be searched for.",
         "confirm": "Quarantine",
         "cancel": "Cancel",
@@ -4406,7 +4500,7 @@
         "unreadable": " Its content could not be read whole.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
-        "noFolder": "“{{title}}” has no folder in the staging area: there is nothing to quarantine.",
+        "noFolder": "“{{title}}” has no folder in the sorting area: there is nothing to quarantine.",
         "unconfirmed": "The network did not answer: the quarantine of “{{title}}” is not confirmed.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
@@ -4814,7 +4908,8 @@
       "discard_staged": "quarantine",
       "delete_staged": "deletion",
       "enqueue_staged": "sending to identification",
-      "abandon_journey": "abandonment"
+      "abandon_journey": "abandonment",
+      "delete_quarantined": "deletion from the quarantine"
     },
     "wait": {
       "behind_run": "waits for the current run to end",
@@ -4835,8 +4930,10 @@
       "delete_staged": "“{{title}}” deleted from the disk.",
       "enqueue_staged": "“{{title}}” sent to identification: it waits in “To handle”.",
       "abandon_journey": "“{{title}}” abandoned: the medium stays filed.",
+      "delete_quarantined": "“{{title}}” deleted from the quarantine.",
+      "plexFollows": " Plex updates apart: it may still show it for a while.",
       "nothingLeft": "“{{title}}”: there was nothing left to do.",
-      "nothingLeftStaged": "“{{title}}” is no longer in the staging area: filed or removed meanwhile, there was nothing left to do.",
+      "nothingLeftStaged": "“{{title}}” is no longer in the sorting area: filed or removed meanwhile, there was nothing left to do.",
       "kept": "“{{title}}” is kept. {{reason}}",
       "refused": "“{{title}}”: request refused, nothing was done. {{reason}}",
       "refusedSaid": "“{{title}}”: request refused. {{reason}}",
@@ -5136,7 +5233,8 @@
       "not_reclassified": "This folder was never reclassified by hand: there is nowhere to put it back.",
       "place_taken": "A folder of the same name already holds that place: nothing was moved.",
       "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
-      "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it."
+      "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
+      "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in."
     },
     "device": {
       "unknown": "This device is no longer registered to your account.",
@@ -5164,7 +5262,7 @@
       "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
-      "medium_filed": "This title is already filed in the library: it is no longer in the staging."
+      "medium_filed": "This title is already filed in the library: it is no longer in the sorting area."
     },
     "decision": {
       "not_found": "This decision no longer exists.",
@@ -5172,7 +5270,7 @@
       "not_settled": "This decision cannot be taken back: no choice of yours settled it.",
       "started": "Too late to take it back: the scrape has started. Use Correct instead.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
-      "medium_gone": "Nothing was done: this decision's medium is no longer in the staging nor carried by a tunnel."
+      "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor carried by a tunnel."
     },
     "tracker": {
       "broken_obligation_not_found": "Nothing was changed: this tracker has no broken obligation on this torrent.",
@@ -5543,6 +5641,8 @@
       "more_one": "and {{count}} more reason",
       "more_other": "and {{count}} more reasons",
       "crashed": "The step crashed ({{errorClass}})",
+      "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
+      "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
       "skipped": "Step skipped: nothing to work on",
       "ingest": {
         "copied": "{{name}}: copied",
@@ -5552,7 +5652,7 @@
         "content_missing": "{{name}}: files not found",
         "all_content_missing_one": "{{count}} download with no files: the volume may be unmounted",
         "all_content_missing_other": "{{count}} downloads with no files: the volume may be unmounted",
-        "insufficient_space": "{{name}}: not enough room in staging",
+        "insufficient_space": "{{name}}: not enough room in the sorting area",
         "client_removal_failed": "{{name}}: the client could not remove it ({{errorClass}})",
         "transfer_failed": "{{name}}: transfer failed",
         "transfer_refused": "{{name}}: transfer refused at {{path}}, nothing was changed and the source is kept",
@@ -5580,7 +5680,7 @@
         "merge_landing_kept": "{{name}}: not sorted, the folder already at the destination holds a leftover of an interrupted merge, possibly the only copy: to check by hand",
         "folder_unlisted": "{{name}}: not sorted, the folder already at the destination could not be read whole: what it holds is unknown",
         "failed": "{{name}}: sorting failed ({{errorClass}})",
-        "parked_left": "{{name}}: a copy the sort had set aside is still in the staging ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
+        "parked_left": "{{name}}: a copy the sort had set aside is still in the sorting area ({{path}}). It may be the only whole one: compare it with the folder in place. “Abandon” moves it to the quarantine"
       },
       "clean": {
         "extracted": "{{name}}: archive extracted",
@@ -5711,6 +5811,11 @@
     },
     "short": {
       "step": {
+        "verify": {
+          "blocked": {
+            "unknown": "points not met, {{checksSaid}}"
+          }
+        },
         "sort": {
           "parked_left": {
             "unknown": "a copy the sort set aside is still there"
@@ -5757,7 +5862,7 @@
     "root_video_files": "videos outside the seasons",
     "no_archive_files": "no archive left",
     "nfo_present": "sheet present",
-    "nfo_valid": "sheet valid",
+    "nfo_valid": "sheet complete (title, and year for a film)",
     "nfo_ids": "sheet ids",
     "no_duplicate_videos": "no duplicate video",
     "ntfs_safe_names": "names allowed on the disk",

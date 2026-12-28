@@ -7,7 +7,8 @@ job's recorder receives it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from personalscraper.app.supervisor.acquisition_execution import AcquisitionEngine, run_acquisition_job
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
@@ -23,6 +24,7 @@ class _Searched:
     abandoned: int = 0
     skipped: int = 0
     absorbed: int = 0
+    unverified_causes: Mapping[str, int] = field(default_factory=dict)
 
 
 class _Search:

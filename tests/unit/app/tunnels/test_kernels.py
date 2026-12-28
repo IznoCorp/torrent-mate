@@ -1684,6 +1684,29 @@ def test_each_refusal_the_engine_composed_carries_its_code_and_facts(
     assert (refused.value.code, refused.value.params) == (code, params)
 
 
+@pytest.mark.parametrize("scenario", [_refusing_verify, _refusing_verify_at_dispatch])
+def test_a_verification_that_refuses_names_the_checks_it_failed_as_the_journey_reads_them(
+    config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: Callable[[Config, pytest.MonkeyPatch], Callable[[], object]],
+) -> None:
+    """The card said « Vérification a échoué » and no reason: the refusal carried none it could word.
+
+    Args:
+        config: The test's config.
+        monkeypatch: The test's monkeypatch.
+        scenario: The refusal.
+    """
+    refuse = scenario(config, monkeypatch)
+
+    with pytest.raises(RungRefused) as refused:
+        refuse()
+
+    assert refused.value.step_reason == StepReason(
+        StepReasonCode.VERIFY_BLOCKED, {"name": "Inception (2010)", "checks": ["no_empty_dirs"]}
+    )
+
+
 def test_a_destination_the_sandbox_guard_refused_is_marked_beside_its_reason(
     config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

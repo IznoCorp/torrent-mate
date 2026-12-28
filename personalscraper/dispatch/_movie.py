@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.media_types import TRAILER_EXTENSIONS, is_trailer_filename
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._identity import replace_identity_conflict
 from personalscraper.dispatch._item import (
@@ -191,7 +192,8 @@ def replace(
 
     Phase 1 (Transfer): rsync source → the new copy, verified against the source
     Phase 2 (Atomic swap): rename dest → the parked original, rename the new copy → dest
-    Phase 3 (Cleanup, non-critical): remove the parked original and source
+    Phase 3 (Cleanup, non-critical): keep the original's trailer when the new copy has none, then remove
+    the parked original and source
 
     The new copy and the parked original are :func:`replace_tmp_dirs`: hidden,
     beside the category folders, so no Plex section scans them.
@@ -236,6 +238,48 @@ def replace(
                 log.warning("replace_tmp_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
             return False
         return _swap_in(source, dest, tmp_new, tmp_old)
+
+
+def _carry_trailer(parked: Path, dest: Path) -> None:
+    """Move the replaced copy's trailer into the new one, when the new one came without any.
+
+    A trailer's download can fail while the film's went well: the replacement then took away a trailer the
+    library had. One the new copy holds is never written over, and a move that fails changes nothing of the
+    replacement: the old trailer goes with the old copy, as it always did.
+
+    Args:
+        parked: The replaced copy, parked.
+        dest: The new copy, in place.
+    """
+    try:
+        if not parked.is_dir() or _flat_trailers(dest):
+            return
+        for trailer in _flat_trailers(parked):
+            target = dest / trailer.name
+            if not target.exists():
+                os.rename(trailer, target)
+                log.info("replace_trailer_carried", trailer=str(target))
+    except OSError as e:
+        log.warning("replace_trailer_not_carried", dest=str(dest), error=str(e), exc_info=True)
+
+
+def _flat_trailers(folder: Path) -> list[Path]:
+    """List a film folder's trailers: the videos named ``…-trailer`` beside the film.
+
+    Args:
+        folder: The film's folder.
+
+    Returns:
+        Them, empty files left out.
+    """
+    return sorted(
+        entry
+        for entry in folder.iterdir()
+        if entry.suffix.lstrip(".").lower() in TRAILER_EXTENSIONS
+        and is_trailer_filename(entry.name)
+        and entry.is_file()
+        and entry.stat().st_size > 0
+    )
 
 
 def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
@@ -287,6 +331,7 @@ def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
         return False
 
     announce_filed()
+    _carry_trailer(tmp_old, dest)
     # Phase 3: Cleanup (non-critical — replace already succeeded)
     try:
         if tmp_old.exists():

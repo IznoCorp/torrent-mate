@@ -36,6 +36,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Final
 
+from personalscraper.core.dispatch_marks import COPY_RECORD_PREFIX
 from personalscraper.dispatch.filing_signal import stop_if_asked
 from personalscraper.lock import _process_started
 from personalscraper.logger import get_logger
@@ -51,9 +52,6 @@ __all__ = [
     "holding_copy",
     "run_rsync",
 ]
-
-#: Prefix of the record of a copy, beside the category folders as the stages are.
-COPY_RECORD_PREFIX: Final = ".tmp_copy_"
 
 #: How long a leftover rsync that cannot be stopped is waited for, in seconds: a little more than the hour one rsync
 #: is given.

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "Example Film (2019) [1786190400]",
+    "title": "Example Film (2019)",
+    "origin": "001-MOVIES/Example Film (2019)",
+    "setAsideAt": 1786190400,
+    "sizeBytes": 8804682956,
+    "files": 5,
+    "state": "seed-1",
+    "kept": null
+  },
+  {
+    "id": "Example Show (2021) [1785758400]",
+    "title": "Example Show (2021)",
+    "origin": "002-TVSHOWS/Example Show (2021)",
+    "setAsideAt": 1785758400,
+    "sizeBytes": 3435973837,
+    "files": 12,
+    "state": "seed-2",
+    "kept": null
+  },
+  {
+    "id": "Sample.Release.1080p",
+    "title": "Sample.Release.1080p",
+    "origin": null,
+    "setAsideAt": null,
+    "sizeBytes": 1503238553,
+    "files": 1,
+    "state": "seed-3",
+    "kept": "torrent_held"
+  }
+]

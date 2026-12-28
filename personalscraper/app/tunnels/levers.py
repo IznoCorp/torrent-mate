@@ -214,7 +214,7 @@ class PipelineLevers:
                 # No worker recorded, or one gone silent whose pid may be another process's now.
                 continue
             # Written before the signal: the worker reads it in its handler, and at each rung boundary.
-            mark = mark_killed(self._data_dir, request.uid) if request.kind is RunKind.TUNNEL else None
+            mark = mark_killed(self._data_dir, request.uid, by=actor.name) if request.kind is RunKind.TUNNEL else None
             try:
                 send_signal(pid, signal.SIGTERM)
             except ProcessLookupError:

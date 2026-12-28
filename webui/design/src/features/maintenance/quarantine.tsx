@@ -1,0 +1,119 @@
+// THE STAGING'S QUARANTINE: what was set aside, what it weighs, and its deletion for good.
+//
+// « ABANDONNER » MOVES A MEDIUM THERE and nothing ever took it out: the bytes stayed on the machine with no way to
+// give them back. The heaviest first, each with the place it was in; the ones chosen go after a confirmation that
+// names them. An entry a torrent still has its files in is listed with that reason and cannot be chosen: the server
+// judges it again at the act, whatever this list said.
+import { useState, type ReactElement } from "react";
+import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
+import { sizeOf } from "../../lib/byte-size";
+import { dayStampOf } from "../../lib/clock";
+import { quarantineKeptWords } from "../../lib/queued-acts";
+import { QueuedActs } from "../../ui/queued-acts";
+import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
+import { actionButton, option, optionLabel, optionList, optionMark, section, sectionHeading } from "../../ui/variants";
+import { guidance } from "../../ui/variants/layout";
+import { askToEmpty, type QuarantinedEntry } from "./quarantine-act";
+import { useQuarantine } from "./queries";
+
+/** The acts asked from this list. */
+const VERBS = ["delete_quarantined"] as const;
+
+/**
+ * What one entry holds, where it was and since when it is there, on one line.
+ *
+ * @param entry The entry.
+ * @returns The line; the facts the journal does not hold are left out.
+ */
+export function entryLine(entry: QuarantinedEntry, t: (key: string, options?: Record<string, string | number>) => string): string {
+  const said = (key: string, options?: Record<string, string | number>) => t(`screens.maintenance.quarantine.${key}`, options);
+  return [
+    said("holds", { count: entry.files, size: sizeOf(entry.sizeBytes) }),
+    entry.origin === null ? said("originUnknown") : said("origin", { origin: entry.origin }),
+    ...(entry.setAsideAt === null ? [] : [said("since", { when: dayStampOf(entry.setAsideAt) })]),
+  ].join(" · ");
+}
+
+/**
+ * The section: its entries, the ones chosen, and the act.
+ *
+ * @returns The section; it says when the quarantine is empty, and when it could not be read.
+ */
+export function QuarantineSection(): ReactElement {
+  const { t } = useTranslation();
+  const rights = useRights();
+  const { data, isError, error } = useQuarantine();
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const heading = <h2 className={sectionHeading()} data-part="heading">{t("screens.maintenance.quarantine.heading")}</h2>;
+  if (data === undefined) {
+    return (
+      <>
+        {heading}
+        {isError
+          ? <SurfaceError subject={t("screens.maintenance.quarantine.errorSubject")} failure={error ?? undefined} />
+          : <div className={section()} data-part="section"><Skeletons count={1} shape="card" /></div>}
+      </>
+    );
+  }
+  const { entries } = data;
+  const mayDelete = rights.holds("pipeline.control");
+  // WHAT IS CHOSEN IS WHAT IS STILL THERE AND WOULD GO: an entry gone, or held since, leaves the choice with it.
+  const going = entries.filter((entry) => chosen.has(entry.id) && entry.kept === null);
+  const total = entries.reduce((bytes, entry) => bytes + entry.sizeBytes, 0);
+  const toggle = (id: string) => {
+    const next = new Set(chosen);
+    if (!next.delete(id)) next.add(id);
+    setChosen(next);
+  };
+  return (
+    <>
+      {heading}
+      <div className={guidance()} data-part="guidance">
+        {entries.length === 0
+          ? t("screens.maintenance.quarantine.empty")
+          : t("screens.maintenance.quarantine.guidance", { count: entries.length, size: sizeOf(total) })}
+      </div>
+      <QueuedActs verbs={VERBS} />
+      {entries.length === 0 ? null : (
+        <div className={`${optionList()} quarantine`} data-part="quarantine">
+          {entries.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={`${option()} check`}
+              data-part="quarantine/entry"
+              data-fact={entry.id}
+              role="checkbox"
+              aria-checked={chosen.has(entry.id) && entry.kept === null}
+              disabled={!mayDelete || entry.kept !== null}
+              onClick={() => toggle(entry.id)}
+            >
+              <span className={optionMark({ kind: "check" })} />
+              <span className={optionLabel({ wraps: true })}>
+                {entry.title}
+                <small>{entryLine(entry, t)}</small>
+                {entry.kept === null ? null : <small data-part="quarantine/kept">{quarantineKeptWords(entry.kept)}</small>}
+              </span>
+            </button>
+          ))}
+          {mayDelete ? (entries.every((entry) => entry.kept !== null) ? null : (
+            <button
+              type="button"
+              className={actionButton({ kind: "panelAction", size: "screen", tone: "danger" })}
+              data-part="quarantine/delete"
+              disabled={going.length === 0}
+              onClick={(event) => askToEmpty(going, event.currentTarget)}
+            >
+              {going.length === 0
+                ? t("screens.maintenance.quarantine.choose")
+                : t("screens.maintenance.quarantine.act", {
+                  count: going.length, size: sizeOf(going.reduce((bytes, entry) => bytes + entry.sizeBytes, 0)),
+                })}
+            </button>
+          )) : <p className={guidance()}>{t("screens.maintenance.quarantine.noRight")}</p>}
+        </div>
+      )}
+    </>
+  );
+}

@@ -54,6 +54,14 @@ export const systemLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["RunProgressed"],
+    keys: [ACTS_KEY],
+    when: (data) => data.kind === "act",
+    sample: { kind: "act" },
+    because:
+      "an act says its end as soon as it is done, while its run still tells Plex, whose scan may outlast a large copy",
+  },
+  {
+    types: ["RunProgressed"],
     keys: [HISTORY_KEY],
     because:
       "« Vérifier maintenant » searches and takes what it detects in one run: between its admission and its end, "
@@ -104,7 +112,7 @@ export const systemLiveRules: readonly LiveRule[] = [
     because:
       "a copy onto a disk moved on, stalled or ended: the running line of the "
       + "history and the run's page say its bytes and its time left. The engine "
-      + "sends it at most every ten seconds for a copy that only moves on",
+      + "sends it at most every ten seconds for a copy that only moves on (every two while it has just begun)",
   },
   {
     types: ["TunnelResumed"],

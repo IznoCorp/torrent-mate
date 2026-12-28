@@ -104,6 +104,7 @@ from personalscraper.lock import (
     tunnel_locks_dir_for,
 )
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason
 
 __all__ = [
     "PlacedKernel",
@@ -972,7 +973,12 @@ def run_tunnel(
 
 
 def block_failed_execution(
-    tunnel_id: TunnelId, ctx: TunnelRunContext, *, action: TunnelAction, error: BaseException
+    tunnel_id: TunnelId,
+    ctx: TunnelRunContext,
+    *,
+    action: TunnelAction,
+    error: BaseException,
+    reason: StepReason | None = None,
 ) -> bool:
     """Block a tunnel whose execution failed outside its kernels: ``step_error`` on the rung it was due to run.
 
@@ -987,6 +993,7 @@ def block_failed_execution(
         ctx: The store, the data directory and the clock (its kernels are not run).
         action: What the failed request asked.
         error: What the execution raised.
+        reason: What the interface says of it, when the caller knows: a stop asked by hand is no failure.
 
     Returns:
         ``True`` when the tunnel was blocked; ``False`` when its lock is held (another execution of it
@@ -1011,7 +1018,10 @@ def block_failed_execution(
             # Not inside that rung's stay (the failure came before it): enter it, to block it there.
             tunnel.leave_unfinished(now)
             tunnel.advance(rung, now)
-        tunnel.block(BlockReason.STEP_ERROR, {"error": (str(error) or type(error).__name__)[:_ERROR_CHARS]}, now)
+        details: BlockDetails = {"error": (str(error) or type(error).__name__)[:_ERROR_CHARS]}
+        if reason is not None:
+            details[DETAIL_STEP_REASON] = step_reason_json(reason)
+        tunnel.block(BlockReason.STEP_ERROR, details, now)
         ctx.tunnels.save(tunnel)
         if entered:
             # Announced as the climb announces it: the block is read on the rung last announced.

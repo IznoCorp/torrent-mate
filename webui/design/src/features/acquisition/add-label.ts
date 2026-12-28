@@ -7,6 +7,8 @@
 // medium the folder is, and creates no follow. The words are `screens.add.verb`.
 import i18next from "i18next";
 import { isAddKept } from "../../lib/adds-out";
+import { providerAddress } from "../../lib/held-identity";
+import { providerName } from "../../lib/recommendation-sources";
 import { identifying, isAdded, isAsking } from "./add-visit";
 import type { SearchResult } from "./types";
 
@@ -47,7 +49,7 @@ export function followedWords(result: SearchResult): string {
 
 /**
  * The line a search result carries under its title: its year when the provider
- * gives one, its kind, and the source.
+ * gives one, its kind, and the provider it comes from.
  *
  * A KIND IS A VALUE (K3-G8) and the interface says it in its own words; a year
  * is a number or nothing, and nothing leaves the line without it rather than
@@ -58,7 +60,9 @@ export function followedWords(result: SearchResult): string {
  */
 export function resultLine(result: SearchResult): string {
   const kind = i18next.t(result.kind === "movie" ? "common.film" : "common.series");
+  // ITS OWN PROVIDER, never one word for all: a show only TVDB knows read « TMDB ».
+  const provider = providerName(providerAddress(result.ids)?.provider ?? "");
   return result.year === null
-    ? i18next.t("panels.add.metaNoYear", { kind })
-    : i18next.t("panels.add.meta", { year: result.year, kind });
+    ? i18next.t("panels.add.metaNoYear", { kind, provider })
+    : i18next.t("panels.add.meta", { year: result.year, kind, provider });
 }

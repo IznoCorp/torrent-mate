@@ -37,6 +37,17 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
         s.close()
 
 
+def _finds_nothing() -> MagicMock:
+    """Give an orchestrator whose searches find nothing: the split's episodes are searched in the same pass.
+
+    Returns:
+        The orchestrator.
+    """
+    orchestrator = MagicMock()
+    orchestrator.search.return_value = SearchVerdict(disposition="not_found", outcome="no_candidates", found=0)
+    return orchestrator
+
+
 # Clock pinned so the cutoff math is deterministic. The items below are
 # enqueued exactly at the 30d cutoff edge (ENQUEUED_CUTOFF), making them
 # eligible for the cutoff gate.
@@ -104,7 +115,7 @@ def test_season_cutoff_falls_back_to_episodes(store: ConcreteAcquireStore) -> No
 
     svc = AcquisitionService(
         store=store,  # type: ignore[arg-type]
-        orchestrator=MagicMock(),
+        orchestrator=_finds_nothing(),
         event_bus=event_bus,  # type: ignore[arg-type]
         config=config,
     )
@@ -158,7 +169,7 @@ def test_season_fallback_reenqueues_exact_missing_count(store: ConcreteAcquireSt
 
     svc = AcquisitionService(
         store=store,  # type: ignore[arg-type]
-        orchestrator=MagicMock(),
+        orchestrator=_finds_nothing(),
         event_bus=event_bus,  # type: ignore[arg-type]
         config=config,
     )

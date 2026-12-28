@@ -70,12 +70,13 @@ def kill_mark(data_dir: Path, uid: str) -> Path:
     return data_dir / KILL_MARKS_DIR / uid
 
 
-def mark_killed(data_dir: Path, uid: str) -> Path:
-    """Write *uid*'s kill mark.
+def mark_killed(data_dir: Path, uid: str, *, by: str | None = None) -> Path:
+    """Write *uid*'s kill mark, which names who asked it.
 
     Args:
         data_dir: The pipeline data directory.
         uid: The request killed.
+        by: The name of the account that asked; the first to ask keeps the mark.
 
     Returns:
         The mark written.
@@ -83,7 +84,25 @@ def mark_killed(data_dir: Path, uid: str) -> Path:
     mark = kill_mark(data_dir, uid)
     mark.parent.mkdir(parents=True, exist_ok=True)
     mark.touch()
+    if by and not mark.stat().st_size:
+        mark.write_text(by, encoding="utf-8")
     return mark
+
+
+def killed_by(data_dir: Path, uid: str) -> str | None:
+    """Who asked *uid*'s kill.
+
+    Args:
+        data_dir: The pipeline data directory.
+        uid: The request killed.
+
+    Returns:
+        The account's name; ``None`` when no mark stands, or it names nobody.
+    """
+    try:
+        return kill_mark(data_dir, uid).read_text(encoding="utf-8") or None
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 #: The worker's module, run with ``python -m``.

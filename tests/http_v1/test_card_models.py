@@ -10,6 +10,7 @@ from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
     FilingUnit,
+    LiftedBlock,
     Resumes,
     Rung,
     TunnelId,
@@ -28,7 +29,7 @@ from personalscraper.app.tunnels.read_model import (
     StagingBuckets,
 )
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
-from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.http_v1.models.cards import LiftedBlockModel, QueueCardModel
 from personalscraper.http_v1.models.staging import StagingBucketsModel
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.conftest import LoggedEvents
@@ -211,6 +212,16 @@ def test_a_card_serves_the_step_reason_that_stopped_it() -> None:
         "params": {"name": "Dune (2021)", "cause": "old_style_nfo"},
     }
     assert body["failedStep"] == "dispatch"
+
+
+@pytest.mark.parametrize(("error", "served"), [("killed", {"stopped": True}), ("the disk is gone", {})])
+def test_a_block_lifted_after_a_stop_says_it_was_one(error: str, served: dict[str, bool]) -> None:
+    """A journey resumed after « Arrêter » said its step had failed there."""
+    block = LiftedBlock(Rung.SCRAPE, BlockReason.STEP_ERROR, {"error": error}, 5.0, 9.0)
+
+    body = LiftedBlockModel.from_block(block).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body == {"reason": "step_error", "since": 5.0, "resumedAt": 9.0, **served}
 
 
 def test_a_card_whose_step_said_nothing_serves_no_failed_reason() -> None:

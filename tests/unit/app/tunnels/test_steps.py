@@ -416,6 +416,16 @@ class TestAStepError:
         assert DETAIL_STEP_REASON not in tunnel.block_details
         assert _failed_reason(tunnel) is None
 
+    def test_a_stop_kept_before_stops_had_a_reason_is_read_as_one(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """A block an older worker wrote « killed » is a stop asked by hand, by nobody named: nothing failed."""
+        tunnel = _queued(store)
+        tunnel.advance(Rung.SCRAPE, 1100)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "killed"}, 1200)
+
+        assert _failed_reason(tunnel) == StepReason(StepReasonCode.STOPPED)
+
     @pytest.mark.parametrize(
         "kept",
         [

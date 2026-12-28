@@ -1226,3 +1226,17 @@ class TestCategoryElement:
             xml = generator.generate_movie_nfo(SAMPLE_MOVIE_DATA, category_id="movies")
             nfo_path.write_text(xml, encoding="utf-8")
         assert _read_nfo_category(nfo_path) == "movies"
+
+
+@pytest.mark.parametrize(
+    ("release_date", "known_year", "expected"), [("", 2031, "2031"), ("2030-05-01", 2031, "2030"), ("", None, None)]
+)
+def test_a_film_with_no_release_date_takes_the_year_its_folder_carries(
+    release_date: str, known_year: int | None, expected: str | None
+) -> None:
+    """A film TMDB dates nowhere had an empty year and could never be filed, its folder naming one all along."""
+    data = {**SAMPLE_MOVIE_DATA, "release_date": release_date}
+
+    root = ET.fromstring(NFOGenerator().generate_movie_nfo(data, known_year=known_year))
+
+    assert (root.findtext("year") or None) == expected

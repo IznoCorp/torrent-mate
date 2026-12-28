@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import unicodedata
 from collections.abc import Callable, Iterator
@@ -28,7 +29,7 @@ from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFoun
 from personalscraper.app.library import deleting
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion
-from personalscraper.app.library.deletion import DeletionPreview, KeptReason, PlexOutcome, TrashKept
+from personalscraper.app.library.deletion import DeletionPreview, FollowUps, KeptReason, PlexOutcome, TrashKept
 from personalscraper.app.library.identity import ref_key
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import MaintenanceJob, RunKind, RunOptions, RunRequest, RunTrigger
@@ -214,6 +215,49 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     assert one.plex is PlexOutcome.REFRESHED
     assert one.plex_steps is not None and one.plex_steps.section == "1"
     assert shelf.permit.asked == [folder]
+
+
+def test_the_deletion_is_answered_while_plex_still_scans(shelf: Shelf) -> None:
+    """Plex's scan outlives a large copy: the answer says the folders gone, and Plex told apart, all the same."""
+    _, folder = shelf.movie("Movie (2020)", "11")
+    scans = threading.Event()
+    asked = shelf.plex.section_for
+
+    def section_for(path: Path) -> object:
+        """Hold Plex's first answer until the test lets it go."""
+        assert scans.wait(10)
+        return asked(path)
+
+    shelf.plex.section_for = section_for  # type: ignore[method-assign, assignment]
+    shelf.deletion._follow_ups = FollowUps()
+
+    report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+
+    assert not folder.exists()
+    assert (report.deleted, report.media[0].plex) == (1, PlexOutcome.FOLLOWING)
+    assert LibraryDeletionBody.from_deletion(report.media[0]).plex_follows is True
+    assert shelf.plex.calls == []
+    # Its folder is held no more: the next act on it does not wait for Plex either.
+    with library_folder_lock(folder, shelf.data_dir, timeout=0):
+        pass
+    scans.set()
+    shelf.deletion.wait_for_plex()
+    assert ("empty_trash", "1") in shelf.plex.calls
+
+
+def test_a_plex_that_breaks_apart_is_logged_and_stops_nothing(shelf: Shelf) -> None:
+    """Nobody is left to hear it: the deletion was answered, and the wait for Plex ends."""
+    shelf.movie("Movie (2020)", "11")
+
+    def section_for(path: Path) -> object:
+        """Break."""
+        raise RuntimeError("Plex broke")
+
+    shelf.plex.section_for = section_for  # type: ignore[method-assign, assignment]
+    shelf.deletion._follow_ups = FollowUps()
+
+    assert shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)]).deleted == 1
+    shelf.deletion.wait_for_plex()
 
 
 def test_the_folders_that_went_are_told_and_a_kept_one_is_not(shelf: Shelf) -> None:
