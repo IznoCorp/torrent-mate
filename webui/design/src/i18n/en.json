@@ -4500,7 +4500,7 @@
         "unreadable": " Its content could not be read whole.",
         "refused": "The quarantine was refused: the folder has not moved.",
         "held": "Offline: the quarantine of “{{title}}” will go out when the network is back, the folder has not moved.",
-        "noFolder": "“{{title}}” has no folder in the staging area: there is nothing to quarantine.",
+        "noFolder": "“{{title}}” has no folder in the sorting area: there is nothing to quarantine.",
         "unconfirmed": "The network did not answer: the quarantine of “{{title}}” is not confirmed.",
         "failed": "The network did not answer: “{{title}}” was not quarantined."
       },
