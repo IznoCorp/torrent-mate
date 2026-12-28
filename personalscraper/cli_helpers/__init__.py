@@ -16,7 +16,6 @@ from personalscraper.conf.staging import ensure_staging_tree as _ensure_staging_
 from personalscraper.config import get_settings
 from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import current_correlation_id
-from personalscraper.core.folder_renames import following_renames
 from personalscraper.i18n import t
 from personalscraper.ingest.ingest import run_ingest
 from personalscraper.logger import get_logger
@@ -27,7 +26,6 @@ log = get_logger("cli_helpers")
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
-    from personalscraper.core.provenance_port import StagingProvenanceWriter
 
 
 @contextmanager
@@ -67,7 +65,6 @@ def per_step_boundary(
     # intercepts it (and so the CLI seam keeps no eager edge into the application layer).
     from personalscraper.app.composition import attach_tracker_health, build_app_context  # noqa: PLC0415
     from personalscraper.app.notifications.wiring import attach_push_relay  # noqa: PLC0415 — likewise
-    from personalscraper.app.tunnels.renames import following_by_hand  # noqa: PLC0415 — likewise
 
     app_context = build_app_context(config, settings, build_torrent_client=build_torrent_client)
     # Every short-lived process passes here (the supervised acquisition worker, ``grab``, ``search``, ``seed``,
@@ -89,19 +86,8 @@ def per_step_boundary(
     # is gated on ``web.enabled`` and fail-soft — Redis down never blocks a
     # step command.
     redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli") if stream_events else None
-
-    # A step run by hand renames staged folders too: the journeys on them and their torrents' provenance follow.
-    def provenance() -> StagingProvenanceWriter | None:
-        """Read the torrents' provenance of this process, its store opened then.
-
-        Returns:
-            It; ``None`` without an acquisition store.
-        """
-        return getattr(getattr(app_context.acquire, "store", None), "provenance", None)
-
     try:
-        with following_renames(following_by_hand(config.app_db_path, provenance)):
-            yield app_context
+        yield app_context
     finally:
         push_relay.close()
         if redis_publisher is not None:

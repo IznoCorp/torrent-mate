@@ -234,10 +234,31 @@ def test_the_library_s_own_permit_and_the_filing_read_it_too(store: ConcreteAcqu
     assert _authority(store).filing_break(show) is FilingBreak.UNREADABLE
 
 
-def test_a_folder_whose_sheet_is_no_xml_is_judged_by_its_name(store: ConcreteAcquireStore, tmp_path: Path) -> None:
-    """A broken sheet says nothing: it neither frees the folder nor stops the reading."""
-    _lost(store, tmp_path / "staging" / "Drift", kind="movie", ref=MediaRef(tmdb_id=5))
-    film = _film(tmp_path / "films", "Drift (2020)")
-    (film / "movie.nfo").write_text("<movie><title>")
+@pytest.mark.parametrize("content", [b"<tvshow><title>", b"", b"\x00\x01"], ids=["truncated", "empty", "binary"])
+@pytest.mark.parametrize("title", ["Drift (2020)", "Silo (2023)"])
+def test_a_folder_whose_sheet_cannot_be_read_is_refused_whatever_its_name(
+    store: ConcreteAcquireStore, tmp_path: Path, content: bytes, title: str
+) -> None:
+    """An unreadable sheet is not one without ids: the folder may be the torrent's under another title."""
+    _lost(store, tmp_path / "staging" / "Drift")
+    show, film = _show(tmp_path / "tv", title), _film(tmp_path / "films", title)
+    (show / "tvshow.nfo").write_bytes(content)
+    (film / "movie.nfo").write_bytes(content)
 
+    assert _authority(store).may_delete(show) is not ALLOW
+    assert _authority(store).may_delete(show / "Saison 01") is not ALLOW
     assert _authority(store).may_delete(film) is not ALLOW
+
+
+def test_an_unreadable_show_is_no_film_s_and_a_readable_sheet_beside_an_unreadable_one_speaks(
+    store: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """A tvshow.nfo is a show's whatever it holds; a film with one good sheet is known."""
+    _lost(store, tmp_path / "staging" / "Drift", kind="movie", ref=MediaRef(tmdb_id=5))
+    show = _show(tmp_path / "tv", "Drift (2020)")
+    (show / "tvshow.nfo").write_bytes(b"")
+    known = _film(tmp_path / "films", "Silo (2023)", tmdb=7)
+    (known / "a.nfo").write_bytes(b"<movie>")
+
+    assert _authority(store).may_delete(show) is ALLOW
+    assert _authority(store).may_delete(known) is ALLOW

@@ -1,9 +1,8 @@
 """Phase 1 — the advisory provenance registry: migration 010 + ProvenanceStore.
 
-The store is ADVISORY: only ``upsert_grab`` creates a row (follow-driven grabs);
-every other write is UPDATE-only (a no-op when untracked → a manual/direct grab
-never gets a row, ACC-06); every write is best-effort (an error never escapes to
-the pipeline step); every read is fail-soft (``None`` on error).
+The store is ADVISORY: ``upsert_grab`` opens a follow's journey; the ingest records a torrent added by hand,
+which no reader of a journey sees; every other write is UPDATE-only; every write is best-effort (an error never
+escapes to the pipeline step); every read is fail-soft (``None`` on error).
 """
 
 from __future__ import annotations
@@ -14,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire._provenance_store import _ProvenanceSubStore
-from personalscraper.acquire.domain import FollowedSeries
+from personalscraper.acquire.domain import FollowedSeries, SeedObligation
 from personalscraper.acquire.store import ConcreteAcquireStore, _write_tx, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
@@ -187,14 +186,14 @@ class TestProvenanceCrud:
 
 
 class TestAdvisoryInvariants:
-    """ACC-06 (untracked = no row) + best-effort writes."""
+    """ACC-06 (untracked = no journey) + best-effort writes."""
 
     def test_setters_are_noop_when_untracked_acc06(self, store: ConcreteAcquireStore) -> None:
-        """A manual/direct grab (no upsert_grab) is never given a row by any setter."""
+        """A manual/direct grab (no upsert_grab) is never given a journey by any setter."""
         store.provenance.set_ingest("direct", ingest_path="/stage/Direct", ingested_at=1)
         store.provenance.move_path("/stage/Direct", "/x")
         store.provenance.set_scrape_run("/stage/Direct", run_uid=None, scraped_at=1)
-        assert store.provenance.by_hash("direct") is None, "an untracked hash must NEVER get a row"
+        assert store.provenance.by_hash("direct") is None, "an untracked hash must NEVER get a journey"
 
     def test_write_error_is_swallowed(self) -> None:
         """A write whose execute raises is logged + swallowed (never fails a step).
@@ -335,7 +334,7 @@ class TestMigration012RunLinkage:
         conn = store._ensure_open()  # test reaches the migrated schema
         cols = {r[1] for r in conn.execute("PRAGMA table_info('staging_provenance')")}
         assert {"grab_run_uid", "ingest_run_uid", "scrape_run_uid", "dispatch_run_uid"} <= cols
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 57  # latest: 057 follow_rules
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 58  # latest: 058 loose filings
 
 
 class TestRunLinkage:
@@ -461,3 +460,92 @@ class TestKindsUnder:
 
         sub = _ProvenanceSubStore(_RaisingConn(), _write_tx)  # type: ignore[arg-type]
         assert sub.kinds_under("/s/x") == frozenset()
+
+
+class TestTorrentsAddedByHand:
+    """The ingest records their folder for the filing; no reader of a follow's journey sees one."""
+
+    def test_its_folder_is_followed_to_its_filing_and_no_journey_is_made_up(self, store: ConcreteAcquireStore) -> None:
+        """The path-keyed writes and reads carry it; the hash, the path and the stuck list say nothing of it."""
+        prov = store.provenance
+        prov.set_ingest("AA", ingest_path="/s/097-TEMP/Rel", ingested_at=2)
+        prov.move_path("/s/097-TEMP/Rel", "/s/001-MOVIES/Film")
+
+        assert prov.hashes_under("/s/001-MOVIES/Film") == ["aa"]
+        assert prov.ingest_path_of("AA") == "/s/097-TEMP/Rel"
+        assert prov.by_hash("aa") is None and prov.by_path("/s/001-MOVIES/Film") is None
+        assert prov.list_stuck(older_than=9, exists_fn=lambda _path: True) == []
+
+        prov.record_dispatch_by_path("/s/001-MOVIES/Film", dispatch_path="/D/Film", dispatched_at=3)
+        assert store.seed.unrecorded_dispatches() == [("aa", "/D/Film", 2)]
+
+    def test_a_follow_that_grabs_it_later_opens_its_journey(self, store: ConcreteAcquireStore) -> None:
+        """The grab's row is a journey like any other, whoever had added the torrent before."""
+        store.provenance.set_ingest("aa", ingest_path="/s/Rel", ingested_at=2)
+        store.provenance.upsert_grab(
+            "aa", followed_id=None, media_ref=MediaRef(tmdb_id=2), kind="movie", grabbed_at=4, release_name="Rel"
+        )
+
+        row = store.provenance.by_hash("aa")
+        assert row is not None and row.media_ref == MediaRef(tmdb_id=2)
+
+
+class TestLooseFilings:
+    """The folders that may hold files of a torrent recorded elsewhere."""
+
+    def test_a_part_follows_its_folder_through_a_rename_a_filing_and_a_library_rename(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Asked again, it is recorded once; the permit finds it by every folder on its way and below it."""
+        prov, owed = store.provenance, _owed(store, "aa")
+        prov.set_ingest("aa", ingest_path="/s/Rel", ingested_at=2)
+        for _again in range(2):
+            prov.record_part("/s/Rel", "/s/Film")
+        prov.move_path("/s/Film", "/s/Film (2020)")
+        assert store.seed.loosely_filed_at(tmp_path) == []
+        prov.record_dispatch_by_path("/s/Film (2020)", dispatch_path="/D/Film (2020)", dispatched_at=3)
+        with store.seed.moving_filed(Path("/D/Film (2020)"), Path("/D/Le film (2020)")):
+            pass
+
+        for asked in ("/D/Le film (2020)", "/D", "/D/Le film (2020)/extras"):
+            assert [one.id for one in store.seed.loosely_filed_at(Path(asked))] == [owed]
+        assert store.seed.loosely_filed_at(Path("/D/Film (2020)")) == []
+        assert prov.hashes_under("/s/Rel") == ["aa"]
+
+    def test_a_part_of_a_part_is_one_too_and_a_removed_folder_s_is_forgotten(self, store: ConcreteAcquireStore) -> None:
+        """A second merge takes along what the first had brought; a person who removes a folder removes its part."""
+        prov = store.provenance
+        _owed(store, "aa")
+        prov.set_ingest("aa", ingest_path="/s/Rel", ingested_at=2)
+        prov.record_part("/s/Rel", "/s/One")
+        prov.record_part("/s/One", "/s/Two")
+        prov.close_path("/s/One")
+        prov.record_dispatch_by_path("/s/One", dispatch_path="/D/One", dispatched_at=3)
+        prov.record_dispatch_by_path("/s/Two", dispatch_path="/D/Two", dispatched_at=3)
+
+        assert store.seed.loosely_filed_at(Path("/D/One")) == []
+        assert len(store.seed.loosely_filed_at(Path("/D/Two"))) == 1
+
+    def test_a_part_filed_of_a_torrent_no_obligation_names_is_unrecorded(self, store: ConcreteAcquireStore) -> None:
+        """Its state is unknown: the permit refuses the folder until the back-fill writes the row."""
+        prov = store.provenance
+        prov.set_ingest("aa", ingest_path="/s/Rel", ingested_at=2)
+        prov.record_part("/s/Rel", "/s/Film")
+        prov.record_dispatch_by_path("/s/Film", dispatch_path="/D/Film", dispatched_at=3)
+
+        assert store.seed.unrecorded_under(Path("/D/Film")) == ["aa"]
+
+
+def _owed(store: ConcreteAcquireStore, info_hash: str) -> int:
+    """Record an obligation that names no folder.
+
+    Args:
+        store: The store.
+        info_hash: Its torrent.
+
+    Returns:
+        The row.
+    """
+    return store.seed.add(
+        SeedObligation(info_hash=info_hash, source_tracker="rivertrack", min_seed_time_s=9, min_ratio=1.0, added_at=1)
+    )

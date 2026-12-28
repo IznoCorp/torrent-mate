@@ -18,7 +18,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from personalscraper.core.folder_renames import announce_renamed
+from personalscraper.core.folder_renames import rename_folder
 from personalscraper.core.media_types import FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
@@ -109,8 +109,7 @@ def _revert_unmatched_recleans(
                         original=old_name,
                     )
                     continue
-                current.rename(original)
-                announce_renamed(current, original)
+                rename_folder(current, original)
                 log.warning(
                     "process.clean.skipped_unmatched",
                     folder=new_name,

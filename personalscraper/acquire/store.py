@@ -1506,8 +1506,9 @@ class _SeedSubStore:
         """Point what is filed at *old*, or below it, at *new*, committed only if the block ends.
 
         The caller renames the library folder inside the block. Both records the deletion permit finds a folder
-        by move: the obligations' ``dispatched_path``, released ones too, and the provenance's ``dispatch_path``
-        (a path-less obligation, or a torrent whose state is recorded nowhere, is found by it).
+        by move: the obligations' ``dispatched_path``, released ones too, the provenance's ``dispatch_path``
+        (a path-less obligation, or a torrent whose state is recorded nowhere, is found by it), and the loose
+        filings'.
 
         Args:
             old: The library folder before its rename, in any spelling.
@@ -1523,6 +1524,7 @@ class _SeedSubStore:
             for table, key, column in (
                 ("seed_obligation", "id", "dispatched_path"),
                 ("staging_provenance", "info_hash", "dispatch_path"),
+                ("loose_filing", "rowid", "dispatch_path"),
             ):
                 rows = self._conn.execute(
                     f"SELECT {key}, {column} FROM {table} WHERE {column} IS NOT NULL"  # noqa: S608 — fixed names
@@ -1541,18 +1543,23 @@ class _SeedSubStore:
         grab-time write missing, row 873): what it owes is unknown, and unknown is never free.
 
         Returns:
-            ``(info_hash, dispatch_path, grabbed_at)`` for each, ordered by hash.
+            ``(info_hash, dispatch_path, grabbed_at)`` for each, ordered by hash; a torrent whose files may be in
+            several folders (``loose_filing``) has a row for each, the one its journey names last.
         """
         rows = self._conn.execute(
             """
             SELECT p.info_hash, p.dispatch_path, p.grabbed_at
-            FROM staging_provenance AS p
+            FROM (
+                SELECT info_hash, dispatch_path, coalesce(grabbed_at, ingested_at) AS grabbed_at, 1 AS certain
+                FROM staging_provenance
+                UNION ALL SELECT info_hash, dispatch_path, NULL, 0 FROM loose_filing
+            ) AS p
             WHERE p.dispatch_path IS NOT NULL
               -- NOT IN over an uncorrelated list: SQLite builds it once (no index on the hash), where a
               -- correlated NOT EXISTS scanned every obligation for each provenance row (row 873). Safe because
               -- seed_obligation.info_hash is NOT NULL: one NULL in the list would make NOT IN keep nothing.
               AND lower(p.info_hash) NOT IN (SELECT lower(s.info_hash) FROM seed_obligation AS s)
-            ORDER BY p.info_hash
+            ORDER BY p.info_hash, p.certain
             """
         ).fetchall()
         return [(row[0], row[1], row[2]) for row in rows]
@@ -1644,6 +1651,46 @@ class _SeedSubStore:
             """
         ).fetchall()
         return [_row_to_seed(r) for r in rows if r["info_hash"].lower() in filed_here]
+
+    def loosely_filed_at(self, path: Path) -> list[SeedObligation]:
+        """Return the unreleased rows of the torrents that may have files in *path*, without it being known.
+
+        A filing that did not know whose files it took, or that took a folder a merge had moved a part of a torrent
+        into (``loose_filing``). Matched above and below: what the folder holds of the torrent is not known.
+
+        Args:
+            path: Absolute path about to be deleted.
+
+        Returns:
+            The rows, oldest id first; whether each is met is the permit's question.
+        """
+        filings = self._conn.execute(
+            "SELECT lower(info_hash), dispatch_path FROM loose_filing WHERE dispatch_path IS NOT NULL"
+        ).fetchall()
+        here = {one for one, filed in filings if is_same_or_under(filed, path) or is_same_or_under(str(path), filed)}
+        return [row for row in self.list_unreleased() if row.info_hash.lower() in here] if here else []
+
+    def untraced(self) -> list[SeedObligation]:
+        """Return the unreleased rows no library folder is known for and nothing ties to a medium.
+
+        Neither the ingest nor an acquisition recorded their torrent. A cross-seed's is left out: it seeds the files
+        of the torrent it was made from, and never enters the staging.
+
+        Returns:
+            The rows, oldest id first.
+        """
+        crossed = {
+            row[0]
+            for row in self._conn.execute(
+                "SELECT lower(info_hash) FROM seed_obligation WHERE cross_seed_of IS NOT NULL"
+                " UNION SELECT lower(entry_hash) FROM cross_seed_pair"
+            )
+        }
+        return [
+            row
+            for row, traces in self.unplaced()
+            if not traces.recorded and not traces.identified and traces.info_hash not in crossed
+        ]
 
     def unplaced(self) -> list[tuple[SeedObligation, TorrentTraces]]:
         """Return the unreleased rows no library folder is known for, each with what is recorded of its torrent.

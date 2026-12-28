@@ -8,7 +8,9 @@ may concern, and the permit refuses that one alone.
 
 A torrent known to be elsewhere concerns no library folder: one never ingested, one whose staged folder is still on
 the disk, or one whose staged folder a person removed. One nothing identifies (no provenance, no acquisition) cannot
-be tied to any folder: it is logged, and holds none, or it would hold them all.
+be tied to a medium: it holds the folders filed since with no torrent known (``loose_filing``), and no other.
+
+An unreadable sheet is no sheet without ids: what its folder is cannot be told, and it may be the torrent's.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.path_forms import exists_in_any_form
 from personalscraper.naming_patterns import release_key
-from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates, parse_title_year, read_nfo_roots
+from personalscraper.nfo_utils import glob_nfo_candidates, nfo_metadata_from_root, parse_title_year, read_nfo_roots
 
 __all__ = ["TorrentTraces", "may_be_filed_in"]
 
@@ -105,6 +107,8 @@ def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     folder_kind, ids = _identity(above)
     if folder_kind is not None and traces.kind is not None and (traces.kind == "movie") != (folder_kind == "movie"):
         return False
+    if ids is None:
+        return True  # what the folder is cannot be read: unknown is never free
     same = _same_ids(ids, traces.ref)
     if same is not None:
         return same
@@ -114,39 +118,57 @@ def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     return any(release_key(name) in releases for name in _names_below(path))
 
 
-def _identity(above: tuple[Path, ...]) -> tuple[str | None, dict[str, str]]:
+def _identity(above: tuple[Path, ...]) -> tuple[str | None, dict[str, str] | None]:
     """Read what a library folder's own sheet says it is.
 
     Args:
         above: The path, and the folders above it, the nearest first.
 
     Returns:
-        ``movie`` or ``show`` with its provider ids; ``None`` and nothing without a sheet.
+        ``movie`` or ``show`` with its provider ids; no kind and no id without a sheet. The ids are ``None`` when
+        a sheet is there and cannot be read: they are not known, which is not having none.
     """
     show = next((sheet for folder in above if (sheet := folder / "tvshow.nfo").is_file()), None)
     if show is not None:
         return "show", _ids_of(show)
+    unread = False
     for folder in above[:2]:  # the folder itself, or the one a file is in: further up is the category
         for sheet in glob_nfo_candidates(folder):
-            try:
-                film = any(root.tag == "movie" for root in read_nfo_roots(sheet))
-            except ET.ParseError:
-                continue  # a sheet that is no XML says nothing: the names decide
-            if film:
+            roots = _roots(sheet)
+            if any(root.tag == "movie" for root in roots):
                 return "movie", _ids_of(sheet)
-    return None, {}
+            unread = unread or not roots
+    return None, None if unread else {}
 
 
-def _ids_of(sheet: Path) -> dict[str, str]:
+def _roots(sheet: Path) -> list[ET.Element]:
+    """Read a sheet.
+
+    Args:
+        sheet: The ``.nfo``.
+
+    Returns:
+        Its elements; none when it cannot be read.
+    """
+    try:
+        return read_nfo_roots(sheet)
+    except (ET.ParseError, OSError):
+        return []
+
+
+def _ids_of(sheet: Path) -> dict[str, str] | None:
     """Read the provider ids of a sheet.
 
     Args:
         sheet: The ``.nfo``.
 
     Returns:
-        Its ids, by provider.
+        Its ids, by provider; ``None`` when it cannot be read.
     """
-    read: dict[str, Any] = extract_nfo_metadata(sheet)
+    roots = _roots(sheet)
+    if not roots:
+        return None
+    read: dict[str, Any] = nfo_metadata_from_root(roots[0])
     return {key: str(read[f"{key}_id"]) for key in ("tvdb", "tmdb", "imdb") if read[f"{key}_id"]}
 
 
