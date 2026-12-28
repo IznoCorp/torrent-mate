@@ -96,7 +96,6 @@ htmlcov/
 .coverage
 .coverage.*
 coverage.xml
-.testmondata*
 
 # ===========================================
 # Node

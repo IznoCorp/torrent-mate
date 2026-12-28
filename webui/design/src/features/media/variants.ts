@@ -143,7 +143,7 @@ export const heroNote = cva("hn inline-flex items-center gap-2 mt-3 text-3 font-
  * `touch-pan-x touch-pan-y` — and BOTH axes on purpose. `pan-x` alone forbids
  * vertical panning, so a finger resting on the carousel could no longer scroll
  * the sheet, which is exasperating. Let the browser decide from the gesture's
- * direction. COMPOSITOR-FACING, and held by `check-compositor-css.py`.
+ * direction. COMPOSITOR-FACING: load-bearing, not cosmetic.
  */
 // `!`: the unlayered `* { scrollbar-width: thin }` beats any layered utility (B-336).
 export const castList = cva(

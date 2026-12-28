@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Arm 15 — a NAMED STATE's id is a name, and names are English.
+"""The named-state arm — a NAMED STATE's id is a name, and names are English.
 
 B-036. `window.__states()` returned `system-panne` and `acq-follows-groupe`
 until 2026-08-29, and no arm of `check-no-french.py` read the state table: the
@@ -196,8 +196,7 @@ def check_state_identifiers(violations: list[str]) -> None:
                 f"from {', '.join(repr(one) for one in unknown)}, which "
                 "French knows and English does not. A state id is a NAME someone chose — "
                 '`window.__go("acq-now-idle")` designates a scenario — so it '
-                "is English like any other name. Rename it through "
-                "`scripts/rename-identifiers.py`, and remember that its ends "
+                "is English like any other name. Its ends "
                 "include the oracle's reference and the accessibility ledgers."
             )
 

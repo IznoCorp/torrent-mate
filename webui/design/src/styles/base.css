@@ -1143,8 +1143,8 @@ input[type="search"]::-webkit-search-decoration {
    the reason the icon rule above gives — and a card that answers no press
    keeps its text selectable.
 
-   THAT LAST CLAUSE IS THE POINT, not a detail. `compositor-css.json` records
-   why `user-select` is declared « on the pressable surfaces only, NEVER on the
+   THAT LAST CLAUSE IS THE POINT, not a detail. `user-select` is
+   declared « on the pressable surfaces only, NEVER on the
    scrollport: it must stay possible to select the text of a synopsis or a
    release name ». A resolution card IS a `.card` and carries `data-nonmedia`,
    not `data-panel` — it arms no press, so a rule written on `.card` alone

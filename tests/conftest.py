@@ -630,7 +630,6 @@ def _mock_cli_config_load(request, test_config):
     cli_test_files = {
         "test_cli.py",
         "test_logger_cli.py",
-        "test_matrix_cli_refs.py",
         "test_init_canonical.py",
         "test_scrape_resolve.py",
     }

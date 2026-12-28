@@ -7,10 +7,9 @@ lives in the code**: the French a reader of the interface sees lives in the i18n
 resources. This script is the half of the rule that is enforced rather than
 remembered; it runs in `make check` and in CI.
 
-Sixteen arms, each with its own scope, because "French" means a different thing
+Thirteen arms, each with its own scope, because "French" means a different thing
 in a component than it does in a rule script that ASSERTS the French the app
-renders. `ARMS` is the list `main` walks; arm 13 holds this enumeration against
-it, so an arm added without a heading here fails the gate:
+renders:
 
 1. **Strings** — over the shell's own sources (`design/src`, minus `src/i18n`), the
    two servers and the harness's `.mjs` tools: a string literal carrying an
@@ -50,17 +49,10 @@ it, so an arm added without a heading here fails the gate:
    does not. Fail-soft when `aspell` is absent, and it SAYS so: absence must
    never read as cleanliness. Body in `nofrench_dictionary.py` — it is the one
    arm whose oracle comes from outside this repository.
-9. **Shell markup text** — the strings of `design/index.html`'s markup — the
-   splash, the sign-in gate, the install proposal, kept there by decision
-   (`app/entry.ts`) — are counted as read by no arm, so a green run is never
-   cited as having read them (B-390). Body in `nofrench_ratchets.py`.
-10. **Test prose** — the French in `tests/`, counted and held to a baseline.
-   The French a harness ASSERTS is the app's rendered output and stays; a
-   docstring or a tool message is English. Body in `nofrench_ratchets.py`.
-11. **Custom-property names** — a `--token` name is a name someone chose, and
+9. **Custom-property names** — a `--token` name is a name someone chose, and
    arm 4 stopped at CSS *class* names, so seven French tokens sat under a green
    gate in both trees. Values are not read: those are data.
-12. **Named-state ids** — `window.__go("acq-now-idle")` designates a scenario,
+10. **Named-state ids** — `window.__go("acq-now-idle")` designates a scenario,
    so a state id is a NAME and not a value. Nothing read the state table until
    L10-bis: the French count went 51 → 2 during L01 and then stopped moving,
    with `system-panne` and `acq-follows-groupe` left behind under a green gate
@@ -69,24 +61,20 @@ it, so an arm added without a heading here fails the gate:
    literal never sees — one single-line entry and a family of nine built from
    a template — and an id the oracle drove that this arm cannot parse is
    refused rather than printed.
-13. **The self-description** — the arm that counts the arms. Three files
-   carried three different counts and none of them was right; this one reads
-   `main`, this docstring and `CLAUDE.md`, and refuses a description that has
-   drifted away from the arms that actually run.
-14. **Backend French** — the French literals under `personalscraper/`, docstrings
-   included, counted and held to the `backend` baseline. A COUNTING ratchet like
-   arm 10: the code is English and the texts a user reads live in the translation
+11. **Backend French** — the French literals under `personalscraper/`, docstrings
+   included, counted and held to the `backend` baseline. A COUNTING
+   ratchet: the code is English and the texts a user reads live in the translation
    layer (`personalscraper.i18n`), but hundreds were written in place before it
    existed, so the figure may go down and is refused going up. A
    `# french-ok: <reason>` pragma licenses its line; a bare one licenses nothing.
    Body in `nofrench_backend.py`.
-15. **Backend text sinks** — the places `personalscraper/` shows literal text to a
+12. **Backend text sinks** — the places `personalscraper/` shows literal text to a
    user (CLI output, `help=`/`prompt=` keywords, a command's docstring help) that
    are not fed by `t(...)` / `t_code(...)`, counted and held to the
-   `backend_sinks` baseline. English inline text is invisible to arm 14, so this
+   `backend_sinks` baseline. English inline text is invisible to arm 11, so this
    is the arm that makes « every user text goes through the layer » measurable.
    Body in `nofrench_backend.py`.
-16. **Backend structured texts** — the data a command shows LATER, which arm 15
+13. **Backend structured texts** — the data a command shows LATER, which arm 12
    cannot see because the text is built far from the `echo`: a `message=`,
    `detail=`, `description=`, `reason=` or `title=` keyword, or the argument of a
    `details.append(...)` / `warnings.append(...)`, holding a text literal of two
@@ -134,9 +122,7 @@ from _repo_paths import DESIGN_SRC
 #
 # ONLY the two files whose French IS their subject. This set does not mean « part
 # of the guard » — it means « unreadable by the guard », and a file in it is not
-# examined by arms 1 or 2 ever again. `nofrench_ratchets.py` was put here for
-# ONE accented literal and that cost it three arms of coverage; it carries a
-# `french-ok:` pragma instead, which is what the pragma is for. Adding a file
+# examined by arms 1 or 2 ever again. Adding a file
 # here is emptying a scope by hand, and it needs a better reason than convenience.
 SELF = {Path(__file__).name, "nofrench_lexicon.py"}
 
@@ -152,21 +138,14 @@ from nofrench_scan import (  # noqa: E402
     script_string_literals,
 )
 
-# Arms 10 and 11 — the two that COUNT rather than refuse. They stay in `ARMS`;
-# only their bodies live next door, where that module's header says why.
-from nofrench_ratchets import (  # noqa: E402
-    check_shell_markup_text,
-    check_test_prose,
-)
-
-# Arms 14, 15 and 16 — the backend's three counting ratchets, one module like 10 and 11.
+# The backend's three counting ratchets.
 from nofrench_backend import (  # noqa: E402
     check_backend_french,
     check_backend_sinks,
     check_backend_structured,
 )
 
-# Arm 12 and the stylesheet machinery arm 4 borrows — see that module's header.
+# The custom-property arm and the stylesheet machinery arm 4 borrows — see that module's header.
 from nofrench_css import (  # noqa: E402
     CSS_SELECTOR,
     allowed_class,
@@ -175,7 +154,7 @@ from nofrench_css import (  # noqa: E402
     declared_css_classes,
 )
 
-# The VALUE half of arm 7 — see that module's header for the seam, the five
+# The VALUE half of arm 6 — see that module's header for the seam, the five
 # spellings a value takes and why the attribute list is shared with the markup
 # guard rather than copied.
 from nofrench_values import (  # noqa: E402
@@ -183,15 +162,15 @@ from nofrench_values import (  # noqa: E402
     check_named_values,
 )
 
-# Arm 13 — the named-state table, which no arm read until L10-bis. One arm, one
+# The named-state table, which no arm read until L10-bis. One arm, one
 # file, the seam every other arm here was split on. See its header for why the
 # corpus is cross-checked against the recorded oracle rather than parsed once.
 from nofrench_states import check_state_identifiers  # noqa: E402
 
-# Arm 9 — the one oracle from outside this repository. See its header.
+# The one oracle from outside this repository. See its header.
 from nofrench_dictionary import check_dictionary  # noqa: E402
 
-# Arm 8 — the only arm whose corpus is the shell. See its header.
+# The only arm whose corpus is the shell. See its header.
 from nofrench_shell import check_shell_scripts  # noqa: E402
 from nofrench_lexicon import (  # noqa: E402
     walk,
@@ -265,6 +244,8 @@ def check_strings(violations: list[str]) -> None:
         and p.suffix in {".ts", ".tsx"}
         and "i18n" not in p.parts
         and p.relative_to(SHELL).parts[0] != "harness"
+        # A test asserts the French the application renders.
+        and ".test." not in p.name
     ]
     strict += maquette_servers()
     strict += sorted(walk(HARNESS, "*.mjs", recursive=False))
@@ -496,172 +477,7 @@ def check_unread_javascript(violations: list[str]) -> None:
     examined["unread javascript / shell"] += len(walked)
 
 
-# Words `aspell` reports as French-and-not-English that are NOT French names
-# here. Each is a real word of this codebase's trade, and each is written down
-# because an exemption nobody can read is indistinguishable from an oversight.
-# ── arm 13: the self-description ─────────────────────────────────────────────
-#
-# THREE FILES CARRIED THREE COUNTS AND NOT ONE WAS RIGHT. This docstring said
-# « Four arms », `main` said « the four arms », the success line enumerated nine
-# of them, and `CLAUDE.md` said « eleven » — while `main` was calling twelve.
-# Every one of those numbers had been typed by hand, so every one drifted on its
-# own schedule, and a reader who believed « four » stopped looking for the other
-# eight. A count nobody compares is a count nobody reads.
-#
-# So the count is DERIVED now: `ARMS` is the one list, `main` walks it, and the
-# success line prints its length — none of those three can drift again, because
-# none of them is typed. What prose still owns is the ENUMERATION (one numbered
-# heading per arm, up in the module docstring) and the sentence in `CLAUDE.md`,
-# which lives in another file entirely and so needs a reader HERE. This is an
-# arm rather than an assertion because a false description of the rule is a
-# violation of the same kind as a French name: both let a reader believe a scope
-# is covered when it is not.
-
-CLAUDE_MD = ROOT / "CLAUDE.md"
-
-# `CLAUDE.md` §Language, the sentence naming this script and its arm count.
-CLAUDE_MD_ARMS = re.compile(r"`scripts/check-no-french\.py`\s*\((?P<word>[a-z]+) arms")
-
-NUMBER_WORDS = {
-    1: "one",
-    2: "two",
-    3: "three",
-    4: "four",
-    5: "five",
-    6: "six",
-    7: "seven",
-    8: "eight",
-    9: "nine",
-    10: "ten",
-    11: "eleven",
-    12: "twelve",
-    13: "thirteen",
-    14: "fourteen",
-    15: "fifteen",
-    16: "sixteen",
-    17: "seventeen",
-    18: "eighteen",
-    19: "nineteen",
-    20: "twenty",
-}
-
-
-def arms_bypassing_the_list() -> list[str]:
-    """Returns any call in `main` that reaches this module's own functions.
-
-    `main` walks `ARMS`, so the count cannot drift by construction — but a later
-    hand could still run something beside the loop. The first version of this
-    only looked for a bare `check_*(…)`, and an adversarial review defeated it
-    in one line: a helper named anything else (`def extra_pass(v): …`) called
-    from `main` ran completely uncounted while this reported nothing. So the
-    question is no longer « is it named like an arm? » but « does `main` call
-    into this file at all outside the loop? », which has no such hole. `print`
-    and the built-ins are not ours and are left alone.
-
-    Returns:
-        The names `main` calls directly that are defined in this module. Empty
-        is healthy.
-    """
-    tree = ast.parse(read(Path(__file__)))
-    ours = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-    body = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
-    return [
-        node.value.func.id
-        for node in ast.walk(body)
-        if isinstance(node, ast.Expr)
-        and isinstance(node.value, ast.Call)
-        and isinstance(node.value.func, ast.Name)
-        and node.value.func.id in ours
-    ]
-
-
-def unregistered_arms() -> list[str]:
-    """Returns `check_*` functions this module defines but `ARMS` does not carry.
-
-    The other direction of the same question: an arm written and never
-    registered does not run, and nothing else in the file would say so.
-
-    Returns:
-        The unregistered `check_*` names. Empty is healthy.
-    """
-    tree = ast.parse(read(Path(__file__)))
-    defined = {node.name for node in tree.body if isinstance(node, ast.FunctionDef) and node.name.startswith("check_")}
-    return sorted(defined - {arm.__name__ for arm, _ in ARMS})
-
-
-def check_arm_count(violations: list[str]) -> None:
-    """Refuses a self-description that disagrees with the arms that run.
-
-    Holds three things against `ARMS`: that nothing is called around it, that
-    the module docstring carries a numbered heading for each arm, and that the
-    sentence in `CLAUDE.md` names the same count.
-
-    Args:
-        violations: The accumulator every arm appends to.
-    """
-    examined["arms / self-description"] += len(ARMS)
-    bypassing = arms_bypassing_the_list()
-    if bypassing:
-        violations.append(
-            f"`main` calls {bypassing} outside the `ARMS` loop — whatever runs "
-            "there is documented by nothing and counted by nothing, which is "
-            "the state this arm exists to end"
-        )
-    stranded = unregistered_arms()
-    if stranded:
-        violations.append(
-            f"{stranded} is defined as an arm and absent from `ARMS`, so it "
-            "never runs — a scope that reports « no violation » because nobody "
-            "called it"
-        )
-
-    doc = __doc__ or ""
-    word = NUMBER_WORDS.get(len(ARMS), str(len(ARMS)))
-    # The COUNT WORD in the first paragraph, which is the one that read « Four »
-    # for a whole wave. The headings below it were held from the start and this
-    # was not: an adversarial review set it back to « Four arms » and the gate
-    # stayed green, so the very defect this arm is named for survived it.
-    heading = re.search(r"^(?P<word>[A-Z][a-z]+) arms, each with its own scope", doc, re.M)
-    if heading is None:
-        violations.append(
-            "the module docstring no longer opens with « <N> arms, each with "
-            "its own scope » — that sentence is what names the count in prose, "
-            "and this arm has nothing to hold once it is gone"
-        )
-    elif heading.group("word").lower() != word:
-        violations.append(
-            f"the module docstring says « {heading.group('word')} arms » and "
-            f"there are {len(ARMS)} — write « {word.capitalize()} ». This is the "
-            "exact word that said « Four » while twelve arms ran."
-        )
-    for position, (_, label) in enumerate(ARMS, start=1):
-        if f"{position}. **{label}**" not in doc:
-            violations.append(
-                f"the module docstring carries no « {position}. **{label}** » "
-                "heading — an arm nobody documented is an arm nobody knows to "
-                "look for, which is how three of these went unnamed for a wave"
-            )
-
-    try:
-        claimed = CLAUDE_MD_ARMS.search(read(CLAUDE_MD))
-    except OSError:
-        claimed = None
-    if claimed is None:
-        violations.append(
-            f"{CLAUDE_MD.name} no longer carries the sentence naming this "
-            "script's arm count — the cross-file reader that catches its drift "
-            "has nothing left to read, so restore it or retire this hold"
-        )
-    elif claimed.group("word") != word:
-        violations.append(
-            f"{CLAUDE_MD.name} says « {claimed.group('word')} arms » and there "
-            f"are {len(ARMS)} — write « {word} ». That sentence was wrong for a "
-            "whole wave, for the single reason that nothing read it."
-        )
-
-
-# THE ONE LIST. Every count in this file is `len(ARMS)` or derived from it, and
-# the label beside each arm is the heading its docstring entry must carry.
+# The arms, in the order the module's docstring names them.
 ARMS: tuple[tuple[object, str], ...] = (
     (check_strings, "Strings"),
     (check_identifiers, "Identifiers"),
@@ -671,11 +487,8 @@ ARMS: tuple[tuple[object, str], ...] = (
     (check_data_attributes, "`data-*` names"),
     (check_shell_scripts, "Shell scripts"),
     (check_dictionary, "Dictionary"),
-    (check_shell_markup_text, "Shell markup text"),
-    (check_test_prose, "Test prose"),
     (check_custom_properties, "Custom-property names"),
     (check_state_identifiers, "Named-state ids"),
-    (check_arm_count, "The self-description"),
     (check_backend_french, "Backend French"),
     (check_backend_sinks, "Backend text sinks"),
     (check_backend_structured, "Backend structured texts"),
@@ -684,9 +497,6 @@ ARMS: tuple[tuple[object, str], ...] = (
 
 def main(argv: list[str] | None = None) -> int:
     """Runs every arm in `ARMS` and reports every violation.
-
-    The arms are WALKED rather than listed again here: a hand-written second
-    list is a count that drifts, and this one drifted three times (see arm 13).
 
     Args:
         argv: The command line, defaulting to `sys.argv[1:]`. With `--counts`

@@ -39,8 +39,8 @@
 // both ways.
 //
 // `touch-pan-y` stays on the drawer in `index.html` all the same: the menu may
-// grow long enough to scroll, and the band claims the horizontal only. Being
-// compositor-facing, `check-compositor-css.py` is what holds it.
+// grow long enough to scroll, and the band claims the horizontal only. The
+// compositor reads it: it is load-bearing, not cosmetic.
 //
 // TWO MORE THINGS RIDE THAT SAME CLASS, and both were missing until an
 // adversarial review measured them in a browser.
@@ -126,12 +126,11 @@ export function installDrawerDismissGesture(): () => void {
     // worse than no comment.
     //
     // WHY INLINE RATHER THAN A RULE, and both alternatives were tried and
-    // refused by a guard that was right. A `.drawer.dragging` rule beside its
+    // refused. A `.drawer.dragging` rule beside its
     // twin grew `legacy.css`, whose ceiling refused any growth, and that
     // stylesheet is gone now. An arbitrary variant on the drawer's own
     // class makes Tailwind generate that class name as a utility, and
-    // `check-tailwind-confinement.py` refuses that: `DECLARED_COLLISIONS` is
-    // empty on purpose, because a colliding name does not override one property,
+    // a colliding name does not override one property,
     // it brings its WHOLE rule — the `grid` incident, 250 oracle divergences.
     //
     // So it is written where the transform is already written: on the element,

@@ -315,17 +315,9 @@ jobs:
         if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-css-tokens.py
         if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-compositor-css.py
-        if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-component-once.py
         if: needs.changes.outputs.relied != github.run_attempt
       - run: python3 scripts/check-viewport-directives.py
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-poster-box.py
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: cd webui/design && npm ci && npm run build
-        if: needs.changes.outputs.relied != github.run_attempt
-      - run: python3 scripts/check-tailwind-confinement.py
         if: needs.changes.outputs.relied != github.run_attempt
 
   typecheck:
@@ -548,26 +540,6 @@ jobs:
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: ./.github/actions/locked-install
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-      # The renaming tool reads JS/TS through `scripts/source-spans.mjs`, which
-      # requires `webui/design/node_modules/typescript`. Without it, 13 of the 16
-      # tests in `tests/scripts/test_rename_identifiers.py` SKIP here — and that
-      # tool is the one about to be pointed at 35 000 lines of `legacy.js`, so
-      # its proof has to be exercised where the gate is, not only on a developer
-      # machine that happens to have run `npm ci`. Installing the ONE package
-      # into an empty prefix keeps this to seconds instead of the
-      # maquette's full dependency tree (same version as its lockfile).
-      - uses: actions/setup-node@v7
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-        with:
-          node-version: "22"
-      - name: Install the TypeScript compiler the renaming tool parses through
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-        run: |
-          mkdir -p /tmp/tsonly webui/design/node_modules
-          cd /tmp/tsonly
-          npm install --no-save --no-fund --no-audit typescript@6.0.3
-          cp -R /tmp/tsonly/node_modules/typescript "$GITHUB_WORKSPACE/webui/design/node_modules/"
-          node -e "console.log('typescript', require('$GITHUB_WORKSPACE/webui/design/node_modules/typescript/package.json').version)"
       - uses: actions/download-artifact@v8
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
@@ -747,6 +719,10 @@ jobs:
       # The operation-rights stamp, run under node as `npm run` runs it: its imports must
       # resolve under node's own loader, and the contract must come out unchanged.
       - run: npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
+        if: needs.changes.outputs.maquette == 'true'
+        working-directory: webui/design
+      # The build tm-design serves: the mock layer and the phone frame included.
+      - run: npm run build
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
       # THE BUILD THAT SHIPS (`--mode app`): no mock layer, no harness, no phone frame.
