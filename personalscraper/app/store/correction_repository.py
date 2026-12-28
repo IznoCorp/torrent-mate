@@ -31,8 +31,8 @@ class Correction:
         begun_at: When it began, epoch seconds.
         done_at: When it was whole; ``None`` when it never was.
         undo_begun_at: When its undo began; ``None`` when none did, or when the last one put everything back.
-        twins: The other files that bore the video's former number when it was corrected, each by its place and its
-            size: an undo puts it back beside them.
+        twins: The other files that bore the video's former number when it was corrected, or that an undo put back
+            since, each by its place and its size: an undo puts it back beside them.
     """
 
     id: int
@@ -147,14 +147,27 @@ class CorrectionRepository:
         self._conn.execute("UPDATE episode_correction SET done_at = ? WHERE id = ?", (now, correction_id))
 
     @serialised
-    def undoing(self, correction_id: int, now: float, moves: tuple[FileMove, ...]) -> None:
+    def undoing(self, correction_id: int, now: float, moves: tuple[FileMove, ...], *, back: tuple[str, int]) -> None:
         """Say an undo begins, before its first rename, and of which files.
+
+        The video it puts back is known to the other corrections from here on: it bore its number before them, and
+        whichever way this act ends, it did not come since.
 
         Args:
             correction_id: The correction.
             now: Epoch seconds.
             moves: Every file it puts back, those that came since the correction included.
+            back: The video, by its former place and its size, as ``twins`` holds them.
         """
+        others = self._conn.execute(
+            "SELECT id, twins FROM episode_correction WHERE id != ?", (correction_id,)
+        ).fetchall()
+        for other, twins in others:
+            if list(back) not in (held := json.loads(twins)):
+                self._conn.execute(
+                    "UPDATE episode_correction SET twins = ? WHERE id = ?",
+                    (json.dumps([*held, back], ensure_ascii=False), other),
+                )
         self._conn.execute(
             "UPDATE episode_correction SET undo_begun_at = ?, moves = ? WHERE id = ?",
             (now, _moves(moves), correction_id),

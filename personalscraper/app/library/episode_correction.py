@@ -77,7 +77,8 @@ overwritten. One that an earlier correction wrote, letter for letter, as the jou
 becomes the NFO of a video that has none. It is put back when the act fails.
 
 A NUMBER TWO FILES BORE: the others that bore it when the file was corrected are kept with the correction, and do not
-hold its undo, which puts back what was there. One that came since does, and so does a name that is taken.
+hold its undo, which puts back what was there. One that came since does, and so does a name that is taken. A file the undo
+of another correction put back did not come since.
 
 THE FORMER NFO'S TEXT is kept as long as an undo is possible: through 4 to 8. It goes at 9, at 10 (closing says so
 before) and thirty days after a whole correction. An NFO that came after the correction describes the corrected episode:
@@ -667,7 +668,8 @@ class EpisodeCorrections:
             corrections = self._store.corrections
             came = tuple(one for move in rename.moves if (one := move.reversed()) not in correction.moves)
             # KNOWN BEFORE THE FIRST RENAME: cut from here on, the undo is listed as stopped, and taken up again.
-            corrections.undoing(correction_id, self._clock(), (*correction.moves, *came))
+            back_at = (fold_text(str(correction.moves[0].old)), correction.size_bytes)
+            corrections.undoing(correction_id, self._clock(), (*correction.moves, *came), back=back_at)
 
             def unchanged() -> None:
                 """Say the correction whole again, unless some files are back already since an undo cut before."""

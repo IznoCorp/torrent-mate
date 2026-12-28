@@ -2325,6 +2325,72 @@ def test_beside_a_twin_what_came_since_still_refuses_the_undo(
     assert desk.tree() == after
 
 
+def _both_corrected(desk: Desk, orbit: int) -> tuple[int, int]:
+    """Two files said episode 12, both wrong: the first becomes episode 5, then the other episode 6.
+
+    Args:
+        desk: The desk.
+        orbit: The first.
+
+    Returns:
+        The two corrections.
+    """
+    twin = _twin(desk, "S01E12 - Wrong too.mkv")
+    first, target = _corrected(desk, orbit), EpisodeTarget(1, 6, 6)
+    seen = desk.preview(twin, target).seen
+    return first.id, desk.corrections.correct(desk.shelf.actor, twin, target, seen=seen).id
+
+
+@pytest.mark.parametrize("first_back", [0, 1])
+def test_two_twins_corrected_are_both_undone_in_either_order(desk: Desk, orbit: int, first_back: int) -> None:
+    """A file our own undo put back did not come since: it does not hold the other's undo."""
+    both = _both_corrected(desk, orbit)
+    desk.corrections.undo(desk.shelf.actor, both[first_back])
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert _standing(view) == ("corrected", None, False)
+
+    desk.corrections.undo(desk.shelf.actor, both[1 - first_back])
+
+    assert {f"{_SHOW}/Saison 01/S01E12 - Wrong.mkv", f"{_SHOW}/Saison 01/S01E12 - Wrong too.mkv"} <= desk.tree()
+    assert sorted(desk.waiting()) == [("Orbit", 1, 12, 12)] * 2
+
+
+def test_a_twin_put_back_by_an_undo_cut_since_does_not_hold_the_other(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its video is back and the rest is not: whichever way that act ends, our undo brought it there."""
+    first, second = _both_corrected(desk, orbit)
+    with monkeypatch.context() as cut:
+        _cut(cut, after=1)
+        with pytest.raises(_Cut):
+            desk.corrections.undo(desk.shelf.actor, first)
+
+    desk.corrections.undo(desk.shelf.actor, second)
+
+    assert [one.id for one in desk.corrections.lately(desk.shelf.actor)] == [first]
+
+
+@pytest.mark.parametrize("happens", [_another_came, _another_indexed])
+def test_beside_a_twin_put_back_any_other_file_still_refuses(
+    desk: Desk, orbit: int, happens: Callable[[Desk], None]
+) -> None:
+    """The undo of the first lets by the file it put back, and nothing else."""
+    first, second = _both_corrected(desk, orbit)
+    desk.corrections.undo(desk.shelf.actor, first)
+    happens(desk)
+
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, second))[1] == "episode_held"
+
+
+def test_a_twin_put_back_then_replaced_refuses(desk: Desk, orbit: int) -> None:
+    """Another video under the name our undo gave back is another file."""
+    first, second = _both_corrected(desk, orbit)
+    desk.corrections.undo(desk.shelf.actor, first)
+    (_season(desk) / "S01E12 - Wrong.mkv").write_bytes(b"a better one")
+
+    assert _refusal(lambda: desk.corrections.undo(desk.shelf.actor, second))[1] == "episode_held"
+
+
 def test_a_crash_before_any_rename_beside_the_nfo_of_a_former_correction_leaves_nothing(
     desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
