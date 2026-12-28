@@ -36,11 +36,11 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "so a sheet's owned counts do not move",
   },
   {
-    types: ["LibraryEpisodesCorrected"],
+    types: ["LibraryEpisodesCorrected", "OffCatalogueAnswered"],
     keys: [SHEETS_KEY],
     because:
-      "a file renamed as another episode moves what the sheet says is owned, and one said right changes nothing here: "
-      + "the event does not say which it was",
+      "a file renamed as another episode moves what the sheet says is owned, and one said right leaves the season's "
+      + "« hors catalogue »",
   },
   {
     types: ["RunSettled"],

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -28,6 +28,7 @@ from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import (
     Completeness,
     aired_of_season,
+    catalogue_key,
     completeness,
     missing_pairs,
     off_catalogue,
@@ -45,11 +46,13 @@ from personalscraper.app.library.listing import (
     page_of,
 )
 from personalscraper.app.library.sheets import MediaSheets
+from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import (
     LIBRARY_PAGE_SIZE,
     IndexItem,
     LibraryIndex,
+    LibraryReader,
     ListingIndex,
     ListingOrder,
     UnidentifiedItem,
@@ -179,13 +182,15 @@ class SeasonFacts:
         number: The season number.
         episodes: How many episodes the catalogue lists, or ``None`` when never catalogued.
         air_date: The season's first catalogued air date, or ``None``.
-        off_catalogue: Held episode numbers above the last one the catalogue lists.
+        off_catalogue: Held episode numbers above the last one the catalogue lists, those of :attr:`confirmed` aside.
+        confirmed: Those above it too that somebody said are right: they wait for no answer.
     """
 
     number: int
     episodes: int | None
     air_date: date | None
     off_catalogue: tuple[int, ...]
+    confirmed: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -273,6 +278,7 @@ class LibraryReads:
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
+        accepted: Callable[[], Collection[AcceptedEpisode]] = tuple,
     ) -> None:
         """Hold the index, the catalogue view and the sheets; nothing is opened yet.
 
@@ -285,8 +291,10 @@ class LibraryReads:
                 listing; none by default.
             language_synopses: Reads the synopses held in the metadata language for a listing's rows; none by
                 default.
+            accepted: Reads the episodes the catalogue does not know that somebody said are right; none by default.
         """
         self._language_synopses = language_synopses
+        self._accepted = accepted
         self._language_posters = language_posters
         self._index = index
         self._view = view
@@ -574,6 +582,30 @@ class LibraryReads:
                 found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
         return measure_folders(found.values(), unresolved=unresolved)
 
+    def _confirmed(self, reader: LibraryReader, shows: Sequence[IndexItem]) -> set[tuple[int, int]]:
+        """The held episodes of a show that somebody said are right, though its catalogue does not know them.
+
+        An answer is of a file's own numbers: a number that another file, not answered, bears too still waits.
+
+        Args:
+            reader: The open index.
+            shows: The show's rows.
+
+        Returns:
+            Their ``(season, episode)`` pairs.
+        """
+        accepted = self._accepted()
+        keys = {row.item_id: catalogue_key(row.ids, row.canonical_provider) for row in shows}
+        if not {(one.provider, one.provider_id) for one in accepted} & set(keys.values()):
+            return set()
+        said: dict[bool, set[tuple[int, int]]] = {True: set(), False: set()}
+        for file in reader.episode_files():
+            key = keys.get(file.item_id)
+            if key is not None:
+                answered = AcceptedEpisode(*key, file.season, file.first, file.last) in accepted
+                said[answered] |= {(file.season, number) for number in file.numbers}
+        return said[True] - said[False]
+
     @requires("readMediaSeasons")
     def read_seasons(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> SeasonsFacts:
         """Read a show's seasons against its catalogue and the library.
@@ -603,7 +635,8 @@ class LibraryReads:
             # A ``show`` kind asks the index for the show holders: a film held at the same TMDB number
             # would otherwise be the only holder it answers.
             holders, folders = held_of(reader, ref, "show" if kind == "show" else None)
-        shows = [row for row in holders if row.kind == "show"]
+            shows = [row for row in holders if row.kind == "show"]
+            confirmed = self._confirmed(reader, shows)
         if holders and not shows and kind is None:
             raise refuse_not_found(provider.value)
         if not shows:
@@ -634,16 +667,14 @@ class LibraryReads:
         for number in sorted(set(catalogued) | set(owned)):
             listed = catalogued.get(number, [])
             dates = [ep.air_date for ep in listed if ep.air_date is not None]
+            beyond = off_catalogue(owned.get(number, ()), [ep.episode for ep in listed]) if episodes is not None else ()
             seasons.append(
                 SeasonFacts(
                     number=number,
                     episodes=len(listed) if episodes is not None else None,
                     air_date=min(dates, default=None),
-                    off_catalogue=(
-                        off_catalogue(owned.get(number, ()), [ep.episode for ep in listed])
-                        if episodes is not None
-                        else ()
-                    ),
+                    off_catalogue=tuple(one for one in beyond if (number, one) not in confirmed),
+                    confirmed=tuple(one for one in beyond if (number, one) in confirmed),
                 )
             )
             aired[number] = aired_of_season(listed, today)

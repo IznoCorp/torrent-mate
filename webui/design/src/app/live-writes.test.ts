@@ -23,7 +23,7 @@ describe("what each of these events refreshes", () => {
     ["SuggestionsChanged", ["/api/v1/acquisition/suggestions"]],
     ["DecisionsChanged", ["/api/v1/decisions/"]],
     ["StagingChanged", ["/api/v1/staging/media", JOURNAL]],
-    ["OffCatalogueAnswered", ["/api/v1/library/off-catalogue"]],
+    ["OffCatalogueAnswered", ["/api/v1/library/off-catalogue", "/api/v1/media"]],
     ["LibraryEpisodesCorrected",
       ["/api/v1/library/off-catalogue", "/api/v1/library/incomplete", "/api/v1/media", "/api/v1/acquisition/followed", JOURNAL]],
     ["LibraryItemsDeleted",

@@ -2397,7 +2397,7 @@ export interface paths {
         put?: never;
         /**
          * Rename a file as the episode it is
-         * @description After a preview that shows every new name. The video and its companions are renamed within their show, on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back; 500 `internal` when it could not, and the correction is listed as `stopped`. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `media.not_found` when the file does not wait any more. While a run, a dispatch or a scan holds the folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then.
+         * @description After a preview that shows every new name. The video and its companions are renamed within their show, on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back; 500 `internal` when it could not, and the correction is listed as `stopped`. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `media.not_found` when the file does not wait any more. While a run, a dispatch or a scan holds the folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then. On `name_taken`, `params.name` is the file that bears the name, when it is known.
          */
         post: operations["correctEpisode"];
         delete?: never;
@@ -3222,8 +3222,10 @@ export interface components {
             episodes: number | null;
             /** @description the season's first air date, when the catalogue gives one */
             airDate?: string | null;
-            /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), ascending; empty when the library holds nothing beyond it — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
+            /** @description the held episode numbers of this season ABOVE what the catalogue lists (`episodes`), those of `confirmed` aside, ascending; empty when the library holds nothing beyond it that waits for an answer — what the row's line « hors catalogue (n) » counts, without judgement, the fraction staying on what aired (maquette-blocked § 1.10, B-475 = B). A DEMAND (BK7): the backend reads the held numbers and does not serve those off the catalogue */
             offCatalogue: number[];
+            /** @description the held episode numbers above the catalogue too, which somebody said are right (`acceptOffCatalogue`), ascending: they are answered, and no line counts them */
+            confirmed: number[];
         };
         /** @description a show's aired episodes (specials excluded) and, of those, the held ones, as the server counts them once for the « Incomplets » row and the seasons read alike */
         ShowTally: {
@@ -5040,6 +5042,8 @@ export interface components {
              * @enum {string|null}
              */
             block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            /** @description on `name_taken`, the file that bears one of the old names; null when it is not known */
+            takenBy: string | null;
             /** @description whether `dismissEpisodeCorrection` takes it: its undo will not go by itself (the video replaced or gone, an old name or number taken) */
             closable: boolean;
             /** @description whether it keeps the text of the former NFO, which closing it drops for good */
@@ -5067,6 +5071,10 @@ export interface components {
              * @enum {string|null}
              */
             block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "number_unreadable" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
+            /** @description on `name_taken`, the file that bears one of the names; null when it is not known */
+            takenBy: string | null;
+            /** @description the NFO an earlier correction wrote under the new name, as the journal proves, which this one's replaces; null when there is none */
+            replacesNfo: string | null;
             /** @description the title of each episode it is said to be, null where the catalogue has none */
             episodes: (string | null)[];
             /** @description the folder it goes to, below the disk's root; empty when it cannot be done */

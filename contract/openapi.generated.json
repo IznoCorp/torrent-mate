@@ -2970,7 +2970,7 @@
       },
       "EpisodeCorrectionModel": {
         "additionalProperties": false,
-        "description": "A correction made lately that stands, as its files were read on the disk.\n\nAttributes:\n    id: What its undo names.\n    title: The show.\n    before: The video's name before.\n    after: Its name once corrected.\n    at: When.\n    state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.\n    block: Why it cannot be undone now, ``None`` when it can.\n    closable: Whether it may be closed as it is: its undo will not go by itself.\n    former_nfo: Whether it keeps the text of the former NFO, which closing it drops.\n    ref: The show, by its catalogue; ``None`` when it has none, or is not known.\n    stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.\n    leaves: The NFO that came after the correction: an undo leaves it where it is.",
+        "description": "A correction made lately that stands, as its files were read on the disk.\n\nAttributes:\n    id: What its undo names.\n    title: The show.\n    before: The video's name before.\n    after: Its name once corrected.\n    at: When.\n    state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.\n    block: Why it cannot be undone now, ``None`` when it can.\n    closable: Whether it may be closed as it is: its undo will not go by itself.\n    former_nfo: Whether it keeps the text of the former NFO, which closing it drops.\n    ref: The show, by its catalogue; ``None`` when it has none, or is not known.\n    stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.\n    leaves: The NFO that came after the correction: an undo leaves it where it is.\n    taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.",
         "properties": {
           "after": {
             "title": "After",
@@ -3056,6 +3056,17 @@
             ],
             "title": "Stays"
           },
+          "takenBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takenby"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3073,14 +3084,15 @@
           "formerNfo",
           "ref",
           "stays",
-          "leaves"
+          "leaves",
+          "takenBy"
         ],
         "title": "EpisodeCorrectionModel",
         "type": "object"
       },
       "EpisodeCorrectionPreview": {
         "additionalProperties": false,
-        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
+        "description": "``previewEpisodeCorrection``'s answer.\n\nAttributes:\n    title: The show.\n    episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.\n    folder: The folder it goes to, below the disk's root; empty when it cannot be done.\n    renames: Every file renamed, the video first; empty when it cannot be done.\n    left: The files of its episode that keep their name, since whose they are cannot be told.\n    rewrites_nfo: Whether its NFO is written again.\n    block: Why it cannot be done, ``None`` when it can.\n    taken_by: On ``name_taken``, the file that bears one of the names, when it is known.\n    replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.\n    seen: What ``correctEpisode`` gives back; empty when it cannot be done.",
         "properties": {
           "block": {
             "enum": [
@@ -3139,6 +3151,17 @@
             "title": "Renames",
             "type": "array"
           },
+          "replacesNfo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacesnfo"
+          },
           "rewritesNfo": {
             "title": "Rewritesnfo",
             "type": "boolean"
@@ -3146,6 +3169,17 @@
           "seen": {
             "title": "Seen",
             "type": "string"
+          },
+          "takenBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Takenby"
           },
           "title": {
             "title": "Title",
@@ -3160,6 +3194,8 @@
           "left",
           "rewritesNfo",
           "block",
+          "takenBy",
+          "replacesNfo",
           "seen"
         ],
         "title": "EpisodeCorrectionPreview",
@@ -10906,7 +10942,7 @@
       },
       "SeasonModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Season``: one season, as the catalogue and the library know it.\n\nAttributes:\n    number: The season number.\n    episodes: How many episodes the catalogue lists, or ``None``.\n    air_date: The season's first air date, or ``None``.\n    off_catalogue: The held episode numbers above the catalogue's last, ascending.",
+        "description": "The contract's ``Season``: one season, as the catalogue and the library know it.\n\nAttributes:\n    number: The season number.\n    episodes: How many episodes the catalogue lists, or ``None``.\n    air_date: The season's first air date, or ``None``.\n    off_catalogue: The held episode numbers above the catalogue's last that nobody said are right, ascending.\n    confirmed: Those above it that somebody said are right, ascending.",
         "properties": {
           "airDate": {
             "anyOf": [
@@ -10919,6 +10955,13 @@
               }
             ],
             "title": "Airdate"
+          },
+          "confirmed": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Confirmed",
+            "type": "array"
           },
           "episodes": {
             "anyOf": [
@@ -10946,7 +10989,8 @@
         "required": [
           "number",
           "episodes",
-          "offCatalogue"
+          "offCatalogue",
+          "confirmed"
         ],
         "title": "SeasonModel",
         "type": "object"

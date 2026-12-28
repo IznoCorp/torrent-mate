@@ -1750,6 +1750,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            accepted=lambda: app_store.off_catalogue.accepted(),
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

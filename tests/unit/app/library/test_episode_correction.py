@@ -855,17 +855,17 @@ def test_a_name_born_after_the_last_look_is_not_overwritten(
     target = EpisodeTarget(1, 5, 5)
     seen = desk.preview(orbit, target).seen
     late = desk.shelf.root / _SHOW / "Saison 01" / "S01E05 - S1E5.mkv"
-    looked = episode_moves.taken
+    looked = episode_moves.bearer_of
     if not exclusive:
         monkeypatch.setattr(episode_moves, "_renamex", None)
 
-    def look(place: Path, *, but: Path | None = None) -> bool:
+    def look(place: Path, *, but: Path | None = None) -> str | None:
         """Say the name is free, then lose the race; without the disk's refusal the look comes after the birth."""
         born = looked(place, but=but)
         late.write_bytes(b"born")
         return born if exclusive else looked(place, but=but)
 
-    monkeypatch.setattr(episode_moves, "taken", look)
+    monkeypatch.setattr(episode_moves, "bearer_of", look)
 
     refused = _refusal(lambda: desk.corrections.correct(desk.shelf.actor, orbit, target, seen=seen))
 
@@ -1140,8 +1140,8 @@ def test_names_are_compared_in_one_spelling(tmp_path: Path) -> None:
 
     assert found == [_decomposed(f"S01E05 - {_ACCENTED}.fr.srt")]
     assert episode_moves.strays_of(video, [f"S01E05 - {_ACCENTED}.fr.srt"]) == ({"S01E05.srt": ".srt"}, [])
-    assert not episode_moves.taken(video, but=video)
-    assert episode_moves.taken(video, but=tmp_path / "S01E05.srt")
+    assert not episode_moves.bearer_of(video, but=video)
+    assert episode_moves.bearer_of(video, but=tmp_path / "S01E05.srt")
     places = [PurePosixPath(_decomposed(f"S01E05 - {_ACCENTED}.nfo"))]
     assert episode_moves.nfo_of(PurePosixPath(video.name), places) == places[0]
 
@@ -1967,6 +1967,146 @@ def test_an_nfo_that_came_since_stays_with_the_corrected_episode_and_is_said(des
 
     assert undone.left == ("S01E05 - S1E5.nfo",)
     assert desk.tree() == before | {f"{_SHOW}/Saison 01/S01E05 - S1E5.nfo"}
+
+
+# --- an NFO that stayed under the new name when its video went
+
+
+#: What is on the disk once the second file of episode 12 is back under its name.
+_ALONE = ("S01E01 - S1E1.mkv", "S01E12 - Wrong.mkv", "S01E12 - Wrong.nfo")
+
+
+def _video_gone_and_back(desk: Desk, file_id: int) -> int:
+    """Correct the file, lose its video and close the correction; then the same episode 12 comes again.
+
+    Args:
+        desk: The desk.
+        file_id: The file.
+
+    Returns:
+        The file that came. The corrected NFO is still under its name, alone.
+    """
+    conn = desk.shelf.index.conn
+    done = _corrected(desk, file_id)
+    for name in ("S01E05 - S1E5.mkv", "S01E05 - S1E5.fr.srt", "S01E05 - S1E5-thumb.jpg"):
+        (_season(desk) / name).unlink()
+    desk.corrections.dismiss(desk.shelf.actor, done.id)
+    conn.execute("UPDATE media_file SET deleted_at = 1 WHERE id = ?", (file_id,))
+    [item] = conn.execute("SELECT id FROM media_item WHERE title = 'Orbit'").fetchone()
+    again = desk.file(item, 1, 99, "S01E12 - Wrong.mkv", folder=f"{_SHOW}/Saison 01")
+    conn.execute(
+        "UPDATE media_release SET episode_id = (SELECT id FROM episode WHERE number = 12)"
+        " WHERE id = (SELECT release_id FROM media_file WHERE id = ?)",
+        (again,),
+    )
+    (_season(desk) / "S01E12 - Wrong.nfo").write_text(_NFO, encoding="utf-8")
+    return again
+
+
+def test_an_nfo_a_correction_wrote_and_left_gives_way_to_the_next_one(desk: Desk, orbit: int) -> None:
+    """The journal says it is ours: it is said in the preview, and the video's own NFO takes its name."""
+    again = _video_gone_and_back(desk, orbit)
+    nfo = _season(desk) / "S01E05 - S1E5.nfo"
+    assert "<codec>hevc</codec>" in nfo.read_text(encoding="utf-8")
+    (_season(desk) / "S01E12 - Wrong.nfo").write_text(_NFO.replace("hevc", "av1"), encoding="utf-8")
+    assert desk.preview(again, EpisodeTarget(1, 5, 5)).replaces_nfo == "S01E05 - S1E5.nfo"
+
+    done = _corrected(desk, again)
+
+    assert "<codec>av1</codec>" in nfo.read_text(encoding="utf-8")
+    desk.corrections.undo(desk.shelf.actor, done.id)
+    assert desk.tree() == {f"{_SHOW}/Saison 01/{name}" for name in _ALONE}
+
+
+def test_an_nfo_a_correction_wrote_is_put_back_when_the_next_one_fails(
+    desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """« Nothing changed » holds of it too."""
+    again = _video_gone_and_back(desk, orbit)
+    before = {name: (desk.shelf.root / name).read_bytes() for name in desk.tree()}
+    target = EpisodeTarget(1, 5, 5)
+    seen = desk.preview(again, target).seen
+
+    def refuse(*_args: object) -> int:
+        """An index that is locked."""
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr("personalscraper.app.library.episode_correction.follow_moves", refuse)
+    assert _refusal(lambda: desk.corrections.correct(desk.shelf.actor, again, target, seen=seen))[1] == "failed"
+
+    assert {name: (desk.shelf.root / name).read_bytes() for name in desk.tree()} == before
+
+
+def test_an_nfo_a_correction_wrote_becomes_the_one_of_a_video_that_has_none(desk: Desk, orbit: int) -> None:
+    """It describes the very episode: it stays as it is, and blocks nothing."""
+    again = _video_gone_and_back(desk, orbit)
+    (_season(desk) / "S01E12 - Wrong.nfo").unlink()
+    nfo = _season(desk) / "S01E05 - S1E5.nfo"
+    text = nfo.read_bytes()
+    assert desk.preview(again, EpisodeTarget(1, 5, 5)).replaces_nfo is None
+
+    _corrected(desk, again)
+
+    assert nfo.read_bytes() == text
+
+
+def _rewritten(desk: Desk, file_id: int) -> int:
+    """The NFO a correction left was changed since."""
+    again = _video_gone_and_back(desk, file_id)
+    (_season(desk) / "S01E05 - S1E5.nfo").write_text("<episodedetails><plot>By hand</plot></episodedetails>")
+    return again
+
+
+def _left_by_the_undo(desk: Desk, file_id: int) -> int:
+    """A rescrape wrote it after the correction, and the undo left it."""
+    (_season(desk) / "S01E12 - Wrong.nfo").unlink()
+    done = _corrected(desk, file_id)
+    (_season(desk) / "S01E05 - S1E5.nfo").write_text("<episodedetails/>")
+    desk.corrections.undo(desk.shelf.actor, done.id)
+    return file_id
+
+
+@pytest.mark.parametrize("left", [_rewritten, _left_by_the_undo])
+def test_an_nfo_that_is_not_ours_is_named_and_never_overwritten(
+    desk: Desk, orbit: int, left: Callable[[Desk, int], int]
+) -> None:
+    """The preview names it, and so does the refusal of the act."""
+    file_id = left(desk, orbit)
+    nfo = _season(desk) / "S01E05 - S1E5.nfo"
+    text = nfo.read_bytes()
+
+    preview = desk.preview(file_id, EpisodeTarget(1, 5, 5))
+    assert (preview.block, preview.taken_by) == ("name_taken", "S01E05 - S1E5.nfo")
+    with pytest.raises(AppConflict) as refused:
+        desk.corrections.correct(desk.shelf.actor, file_id, EpisodeTarget(1, 5, 5), seen="")
+
+    assert refused.value.params == {"reason": "name_taken", "name": "S01E05 - S1E5.nfo"}
+    assert nfo.read_bytes() == text
+
+
+def test_a_journal_that_cannot_be_read_proves_nothing(desk: Desk, orbit: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whose the NFO is stays unknown: it is refused like anybody's."""
+    again = _video_gone_and_back(desk, orbit)
+
+    def unread(*_args: object, **_named: object) -> NoReturn:
+        """A journal that does not open."""
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr("personalscraper.indexer.destructive_journal.connect_read_only", unread)
+
+    assert desk.preview(again, EpisodeTarget(1, 5, 5)).block == "name_taken"
+
+
+def test_a_blocked_undo_names_the_file_that_bears_the_old_name(desk: Desk, orbit: int) -> None:
+    """« Free the name »: the person is told which."""
+    done = _corrected(desk, orbit)
+    _old_name(desk)
+
+    [view] = desk.corrections.lately(desk.shelf.actor)
+    assert (view.block, view.taken_by) == ("name_taken", "S01E12 - Wrong.fr.srt")
+    with pytest.raises(AppConflict) as refused:
+        desk.corrections.undo(desk.shelf.actor, done.id)
+    assert refused.value.params["name"] == "S01E12 - Wrong.fr.srt"
 
 
 # --- the protections, each held by a test that fails without it

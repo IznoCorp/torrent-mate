@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFlights } from "../../lib/acts-in-flight";
-import { failureWords } from "../../lib/refusal";
+import { correctionWords, failureWords } from "../../lib/refusal";
 import { actionButton, factDetail, fieldError, fieldHint, formControl, formField, creationForm } from "../../ui/variants";
 import {
   ANSWERING, correct, say, seasonNamed, useCorrectionPreview, type CorrectionPreview, type OffCatalogueFile,
@@ -52,7 +52,7 @@ export function targetOf(season: string, typed: string, file: OffCatalogueFile):
  * @returns The lines.
  */
 export function PreviewLines({ preview }: { preview: CorrectionPreview }): ReactElement {
-  if (preview.block !== null) return <p className={fieldError()} role="alert">{say(`block.${preview.block}`)}</p>;
+  if (preview.block !== null) return <p className={fieldError()} role="alert">{correctionWords(preview.block, preview.takenBy)}</p>;
   const named = preview.episodes.filter((one) => one !== null).join(", ");
   return (
     <div className={factDetail()} data-part="off-catalogue/preview" aria-live="polite">
@@ -68,6 +68,7 @@ export function PreviewLines({ preview }: { preview: CorrectionPreview }): React
       {preview.left.length > 0
         ? <p className="mt-3">{say("left", { count: preview.left.length, names: preview.left.join(", ") })}</p> : null}
       {preview.rewritesNfo ? <p className="mt-3">{say("rewritesNfo")}</p> : null}
+      {preview.replacesNfo === null ? null : <p className="mt-3">{say("replacesNfo", { name: preview.replacesNfo })}</p>}
       <p className="mt-3">{say("watched")}</p>
     </div>
   );

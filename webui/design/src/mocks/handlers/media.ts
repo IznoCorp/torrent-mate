@@ -393,7 +393,7 @@ export function seasonsAnswer(titles: string[]) {
   if (uncatalogued(titles)) return untallied(heldSeasonsOnly(owned));
   const answer = {
     // Each season says the held numbers its catalogue does not list (BK7).
-    seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned) })),
+    seasons: catalogue.map((season) => ({ ...season, offCatalogue: offCatalogue(season, owned), confirmed: [] as number[] })),
     owned,
     aired: airedBySeason(found, counted),
   };
@@ -478,7 +478,7 @@ function heldSeasonsOnly(owned: Record<string, number[]>) {
     .filter((number) => owned[String(number)].length > 0)
     .sort((left, right) => left - right);
   return {
-    seasons: held.map((number) => ({ number, episodes: null, airDate: null, offCatalogue: [] as number[] })),
+    seasons: held.map((number) => ({ number, episodes: null, airDate: null, offCatalogue: [] as number[], confirmed: [] as number[] })),
     owned,
     aired: Object.fromEntries(held.map((number): [string, number | null] => [String(number), null])),
   };

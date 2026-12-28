@@ -2783,8 +2783,11 @@
         "undoGone": "L'annulation n'est plus possible. {{reason}} Fermez la correction.",
         "stays": "Ses fichiers sont ici :",
         "staysUnknown": "On ne sait pas où sont ses fichiers.",
-        "undoLeaves": "L'annulation laissera en place la fiche (NFO) arrivée après la correction, qui décrit l'épisode corrigé : {{names}}.",
-        "undoneLeaves": "Reste en place, car elle décrit l'épisode corrigé : {{names}}."
+        "undoLeaves": "L'annulation laissera en place la fiche (NFO) qui décrit l'épisode corrigé : {{names}}.",
+        "undoneLeaves": "Reste en place, car elle décrit l'épisode corrigé : {{names}}.",
+        "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
+        "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
+        "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
       }
     },
     "settings": {

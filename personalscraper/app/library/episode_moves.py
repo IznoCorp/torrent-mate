@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import ctypes
 import errno
+import hashlib
 import os
 import re
 import sqlite3
@@ -57,12 +58,13 @@ __all__ = [
     "carry_out",
     "companions_of",
     "is_video",
+    "bearer_of",
     "may_be_video",
     "nfo_for",
+    "nfo_mark",
     "nfo_of",
     "same_name",
     "strays_of",
-    "taken",
 ]
 
 log = get_logger("app.library.episode_moves")
@@ -182,6 +184,10 @@ class MoveJournal(Protocol):
         """Append one row, and raise when it was not."""
         ...
 
+    def says(self, *, op: str, under: Path, said: str) -> bool:
+        """Whether a row says something, of a file below a folder; ``False`` when that cannot be read."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Rename:
@@ -195,6 +201,7 @@ class Rename:
         nfo_before: What it says before, put back when the act fails; ``None`` with an *nfo* when there is no NFO
             any more, and the act writes one.
         already: The files an act cut in the middle renamed: what names them follows with the others.
+        stale: The NFO an earlier correction wrote under the name this one's takes, and what it says: it gives way.
     """
 
     root: Path
@@ -203,6 +210,7 @@ class Rename:
     nfo: str | None
     nfo_before: str | None
     already: tuple[FileMove, ...] = ()
+    stale: tuple[PurePosixPath, str] | None = None
 
     @property
     def followed(self) -> tuple[FileMove, ...]:
@@ -484,15 +492,15 @@ def tail_of(name: str, stem: str) -> str:
     raise ValueError(name)
 
 
-def taken(place: Path, *, but: Path | None = None) -> bool:
-    """Whether a name is borne already, in any spelling the disk would hold for the same.
+def bearer_of(place: Path, *, but: Path | None = None) -> str | None:
+    """The file that bears a name already, in any spelling the disk would hold for the same.
 
     Args:
         place: The name.
         but: The file that is about to take it, which may bear another spelling of it already.
 
     Returns:
-        Whether another file bears it.
+        Its name as the disk lists it; ``None`` when the name is free.
 
     Raises:
         OSError: The directory cannot be read: whether the name is free is not known.
@@ -500,9 +508,29 @@ def taken(place: Path, *, but: Path | None = None) -> bool:
     try:
         names = os.listdir(place.parent)
     except FileNotFoundError:
-        return False
+        return None
     wanted = fold_text(place.name)
-    return any(fold_text(name) == wanted and (but is None or not same_name(place.parent / name, but)) for name in names)
+    return next(
+        (
+            name
+            for name in names
+            if fold_text(name) == wanted and (but is None or not same_name(place.parent / name, but))
+        ),
+        None,
+    )
+
+
+def nfo_mark(place: PurePosixPath, text: bytes) -> str:
+    """What the journal says of an NFO a correction writes, which proves later that the file is its own.
+
+    Args:
+        place: The NFO, below its disk's root.
+        text: What it says.
+
+    Returns:
+        Its place and the digest of its content.
+    """
+    return f"[wrote {place} {hashlib.sha256(text).hexdigest()}]"
 
 
 def nfo_for(before: Path, facts: Sequence[Mapping[str, str | int]]) -> str:
@@ -545,12 +573,14 @@ class _Done:
         moved: What was renamed.
         nfo_written: Whether the NFO was, or began to be, rewritten.
         followed: Whether the index followed.
+        cleared: Whether the NFO of an earlier correction gave way.
     """
 
     made: bool
     moved: list[FileMove] = field(default_factory=list)
     nfo_written: bool = False
     followed: bool = False
+    cleared: bool = False
 
 
 def _rename(source: Path, dest: Path) -> None:
@@ -567,7 +597,7 @@ def _rename(source: Path, dest: Path) -> None:
         NameTaken: Somebody bears the name; the file is where it was.
         OSError: The disk refused.
     """
-    if taken(dest, but=source):
+    if bearer_of(dest, but=source) is not None:
         raise NameTaken(str(dest))
     if _renamex is not None:
         if _renamex(os.fsencode(source), os.fsencode(dest), _RENAME_EXCL) == 0:
@@ -613,6 +643,9 @@ def _move(rename: Rename, done: _Done, records: FiledRecords, follow: Callable[[
             following.enter_context(records.moving_filed(rename.root / move.old, rename.root / move.new))
         if done.made:
             (rename.root / rename.video.new.parent).mkdir()
+        if rename.stale is not None:
+            done.cleared = True
+            (rename.root / rename.stale[0]).unlink()
         for move in rename.moves:
             source, dest = rename.root / move.old, rename.root / move.new
             if not stat.S_ISREG(os.lstat(source).st_mode):
@@ -655,6 +688,12 @@ def _put_back(rename: Rename, done: _Done, follow: Callable[[Sequence[FileMove]]
         except (NameTaken, OSError):
             log.error("app.library.correction_not_put_back", file=str(move.new), exc_info=True)
             left.append(move)
+    if done.cleared and rename.stale is not None and bearer_of(rename.root / rename.stale[0]) is None:
+        try:
+            _write_nfo(rename.root / rename.stale[0], rename.stale[1])
+        except OSError:
+            lost.append(str(rename.stale[0]))
+            log.error("app.library.correction_nfo_not_restored", nfo=str(rename.stale[0]), exc_info=True)
     if done.followed:
         try:
             follow([move.reversed() for move in rename.moves if move not in left])
@@ -682,6 +721,7 @@ def carry_out(
     records: FiledRecords,
     follow: Callable[[Sequence[FileMove]], object],
     actor: str,
+    mark: str = "",
 ) -> None:
     """Rename the files, rewrite the NFO, and make the index and the seeding records follow; all of it or nothing.
 
@@ -692,6 +732,7 @@ def carry_out(
         follow: Makes the index follow the renames; it is called a second time with them reversed when what comes
             after it fails.
         actor: Who asked, for the journal.
+        mark: What the intent says besides (:func:`nfo_mark`).
 
     Raises:
         NameTaken: A name was taken meanwhile; everything is where it was.
@@ -701,7 +742,7 @@ def carry_out(
     """
     video = rename.video
     label = f"{video.old} -> {video.new}"
-    journal.record_strict(op=OP_MOVE, path=rename.root / video.old, actor=actor, detail=f"{INTENT_PREFIX}{label}")
+    journal.record_strict(op=OP_MOVE, path=rename.root / video.old, actor=actor, detail=f"{INTENT_PREFIX}{label}{mark}")
     target = rename.root / video.new.parent
     done = _Done(made=bool(rename.moves) and not target.is_dir())
     try:

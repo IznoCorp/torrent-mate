@@ -2783,8 +2783,11 @@
         "undoGone": "Undoing is no longer possible. {{reason}} Close the correction.",
         "stays": "Its files are here:",
         "staysUnknown": "Where its files are is not known.",
-        "undoLeaves": "Undoing will leave in place the sheet (NFO) that came after the correction, which describes the corrected episode: {{names}}.",
-        "undoneLeaves": "Left in place, since it describes the corrected episode: {{names}}."
+        "undoLeaves": "Undoing will leave in place the sheet (NFO) that describes the corrected episode: {{names}}.",
+        "undoneLeaves": "Left in place, since it describes the corrected episode: {{names}}.",
+        "takenBy": "“{{name}}” already bears one of these names: that file is never overwritten.",
+        "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
+        "stoppedNext": "Undo it to put everything back, then correct the file again."
       }
     },
     "settings": {

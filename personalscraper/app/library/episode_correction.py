@@ -71,6 +71,11 @@ WHAT PROTECTS A FILE, in the order it is judged, all of it under the locks of th
 * :func:`~personalscraper.app.library.episode_moves.carry_out` never overwrites, never deletes, and puts everything
   back when a step fails.
 
+AN NFO UNDER THE NEW NAME, left there by an earlier act, refuses the correction and is named in the refusal: it is never
+overwritten. One that an earlier correction wrote, letter for letter, as the journal's intent proves
+(:func:`~personalscraper.app.library.episode_moves.nfo_mark`), is no obstacle: it gives way to the video's own, or
+becomes the NFO of a video that has none. It is put back when the act fails.
+
 THE FORMER NFO'S TEXT is kept as long as an undo is possible: through 4 to 8. It goes at 9, at 10 (closing says so
 before) and thirty days after a whole correction. An NFO that came after the correction describes the corrected episode:
 the undo leaves it where it is, and says so.
@@ -101,15 +106,16 @@ from personalscraper.app.library.episode_moves import (
     HalfMoved,
     NameTaken,
     Rename,
+    bearer_of,
     carry_out,
     companions_of,
     may_be_video,
     nfo_for,
+    nfo_mark,
     nfo_of,
     same_name,
     strays_of,
     tail_of,
-    taken,
 )
 from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import deletable_folder, open_reader
@@ -249,6 +255,8 @@ class CorrectionPreview:
         rewrites_nfo: Whether its NFO is written again for the episode it becomes.
         block: Why it cannot be done; ``None`` when it can.
         seen: What the act gives back; empty when it cannot be done.
+        taken_by: On ``name_taken``, the file that bears one of the names, when it is known.
+        replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.
     """
 
     title: str
@@ -259,6 +267,8 @@ class CorrectionPreview:
     rewrites_nfo: bool = False
     block: CorrectionBlock | None = None
     seen: str = ""
+    taken_by: str | None = None
+    replaces_nfo: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,6 +319,7 @@ class CorrectionView:
         stays: Of one that stopped, where each of its files is now, below the disk's root; ``None`` when that cannot be
             read, empty for the others.
         leaves: The NFO that came after the correction, which an undo would leave where it is.
+        taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.
     """
 
     id: int
@@ -323,6 +334,7 @@ class CorrectionView:
     show: tuple[str, str] | None
     stays: tuple[str, ...] | None = ()
     leaves: tuple[str, ...] = ()
+    taken_by: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -341,14 +353,16 @@ class GoingFile:
 class _Blocked(Exception):
     """The plan cannot be made."""
 
-    def __init__(self, block: CorrectionBlock) -> None:
+    def __init__(self, block: CorrectionBlock, taken_by: str | None = None) -> None:
         """Say why.
 
         Args:
             block: Why.
+            taken_by: On ``name_taken``, the file that bears the name.
         """
         super().__init__(block.value)
         self.block = block
+        self.taken_by = taken_by
 
 
 @dataclass(frozen=True, slots=True)
@@ -440,18 +454,18 @@ class _HeldFiles:
         return self.shows.get(fold_text("/".join(place.parts[:2])), ())
 
 
-def _refused(block: CorrectionBlock) -> AppConflict:
+def _refused(block: CorrectionBlock, taken_by: str | None = None) -> AppConflict:
     """The refusal a block is answered with.
 
     Args:
         block: Why.
+        taken_by: On ``name_taken``, the file that bears the name.
 
     Returns:
         ``library.correction_refused``, its reason among its facts.
     """
-    return AppConflict(
-        "The file cannot be renamed so.", code=RefusalCode.LIBRARY_CORRECTION_REFUSED, params={"reason": block.value}
-    )
+    params = {"reason": block.value} if taken_by is None else {"reason": block.value, "name": taken_by}
+    return AppConflict("The file cannot be renamed so.", code=RefusalCode.LIBRARY_CORRECTION_REFUSED, params=params)
 
 
 def _changed() -> AppConflict:
@@ -535,7 +549,7 @@ class EpisodeCorrections:
                 plan = self._plan(reader, show, file, target)
                 self._free_of_torrents(plan.rename.root, plan.rename.moves, self._ask_client())
             except _Blocked as exc:
-                return CorrectionPreview(title=title, episodes=named, folder="", block=exc.block)
+                return CorrectionPreview(title=title, episodes=named, folder="", block=exc.block, taken_by=exc.taken_by)
         return CorrectionPreview(
             title=title,
             episodes=named,
@@ -544,6 +558,7 @@ class EpisodeCorrections:
             left=plan.left,
             rewrites_nfo=plan.rename.nfo is not None,
             seen=plan.seen,
+            replaces_nfo=None if plan.rename.stale is None else plan.rename.stale[0].name,
         )
 
     @requires("correctEpisode")
@@ -597,7 +612,16 @@ class EpisodeCorrections:
             corrections = self._store.corrections
             corrections.expire(before=now - SHOWN_S)
             correction_id = corrections.begin(kept)
-            self._carry_out(actor, plan.rename, plan.file.disk_id, unchanged=lambda: corrections.forget(correction_id))
+            place, nfo, mark = plan.rename.nfo_place, plan.rename.nfo, ""
+            if place is not None and nfo is not None:
+                mark = " " + nfo_mark(PurePosixPath(place.relative_to(plan.rename.root)), nfo.encode())
+            self._carry_out(
+                actor,
+                plan.rename,
+                plan.file.disk_id,
+                unchanged=lambda: corrections.forget(correction_id),
+                mark=mark,
+            )
             corrections.done(correction_id, self._clock())
             self._deletion._drain_outbox()
         log.info("app.library.episode_corrected", correction=correction_id, files=len(plan.rename.moves))
@@ -778,6 +802,7 @@ class EpisodeCorrections:
         for one in standing:
             under_way = not one.whole and self._under_way(one)
             block: CorrectionBlock | None = None
+            taken_by: str | None = None
             leaves: tuple[str, ...] = ()
             if not under_way:
                 try:
@@ -787,7 +812,7 @@ class EpisodeCorrections:
                         self._free_of_torrents(one.root, back.rename.moves, client)
                     leaves = back.leaves
                 except _Blocked as exc:
-                    block = exc.block
+                    block, taken_by = exc.block, exc.taken_by
             filed = [rows[item] for item in files.shows_in(one.moves[0].new) if item in rows]
             found.append(
                 CorrectionView(
@@ -809,6 +834,7 @@ class EpisodeCorrections:
                     show=catalogue_key(filed[0].ids, filed[0].canonical_provider) if len(filed) == 1 else None,
                     stays=() if one.whole or under_way else _where_or_unknown(one, disks[one.root]),
                     leaves=leaves,
+                    taken_by=taken_by,
                 )
             )
         return tuple(found)
@@ -960,7 +986,7 @@ class EpisodeCorrections:
             try:
                 plan = self._plan(reader, show, file, target)
             except _Blocked as exc:
-                raise _refused(exc.block) from exc
+                raise _refused(exc.block, exc.taken_by) from exc
         if plan.seen != seen:
             raise _changed()
         return plan
@@ -1064,13 +1090,15 @@ class EpisodeCorrections:
         stem = episode_file_stem(NamingPatterns(), target.season, target.first, title, target.last)
         if parse_episode_span(stem + video.suffix) != (target.first, target.last):
             raise _Blocked(CorrectionBlock.NUMBER_UNREADABLE)
-        moves, left = _named(root, video, companions, season, stem)
+        moves, left, ours = _named(root, video, companions, season, stem, self._wrote)
         nfo = nfo_before = None
         nfo_new = nfo_of(moves[0].new, [move.new for move in moves])
         nfo_at = next((move for move in moves if move.new == nfo_new), None)
         if nfo_at is not None:
             nfo_before = (root / nfo_at.old).read_bytes().decode("utf-8")
             nfo = nfo_for(root / nfo_at.old, [_facts(show, target.season, number) for number in target.numbers])
+        # WITH NO NFO OF ITS OWN, the video takes the one that is there: it describes this very episode.
+        stale = None if ours is None or nfo is None else (ours, (root / ours).read_bytes().decode("utf-8"))
         state = [
             file.file_id,
             str(root),
@@ -1078,10 +1106,11 @@ class EpisodeCorrections:
             [show.provider, show.provider_id, target.season, target.first, target.last],
             nfo_before,
             sorted(left),
+            None if stale is None else [str(stale[0]), stale[1]],
         ]
         return _Plan(
             file=file,
-            rename=Rename(root, moves[0], moves, nfo, nfo_before),
+            rename=Rename(root, moves[0], moves, nfo, nfo_before, stale=stale),
             left=tuple(sorted(left)),
             title=show.row.title,
             seen=hashlib.sha256(json.dumps(state, ensure_ascii=True).encode()).hexdigest()[:32],
@@ -1106,7 +1135,7 @@ class EpisodeCorrections:
         try:
             return correction, self._way_back(correction, files, DiskReading(correction.root))
         except _Blocked as exc:
-            raise _refused(exc.block) from exc
+            raise _refused(exc.block, exc.taken_by) from exc
 
     def _block_of(self, correction: Correction, files: _HeldFiles, disk: DiskReading) -> CorrectionBlock | None:
         """Say why a correction cannot be undone, the torrent client aside.
@@ -1156,8 +1185,7 @@ class EpisodeCorrections:
                 raise _Blocked(CorrectionBlock.REPLACED)
             came, leaves = _came_since(root, correction)
             there += came
-            if any(taken(root / move.old, but=root / move.new) for move in there):
-                raise _Blocked(CorrectionBlock.NAME_TAKEN)
+            _names_free(root, (move.reversed() for move in there))
             if video in there:
                 # One whose video is back already goes to its end: its files are half under one number, half the other.
                 self._old_number_free(correction, files)
@@ -1252,7 +1280,7 @@ class EpisodeCorrections:
         try:
             self._free_of_torrents(rename.root, rename.moves, self._ask_client())
         except _Blocked as exc:
-            raise _refused(exc.block) from exc
+            raise _refused(exc.block, exc.taken_by) from exc
 
     def _plan_of(self, root: Path, folder: str) -> _DeletionPlan:
         """Name a show's folder to the deletion's locks and sandbox guard, in the disk's and the index's spelling.
@@ -1294,7 +1322,24 @@ class EpisodeCorrections:
         if any(self._deletion._judged_in_sandbox(plan, Provider.TVDB) != (0, 0) for plan in plans):
             raise _refused(CorrectionBlock.OUTSIDE_SANDBOX)
 
-    def _carry_out(self, actor: Actor, rename: Rename, disk_id: int, *, unchanged: Callable[[], None]) -> None:
+    def _wrote(self, root: Path, place: PurePosixPath) -> bool:
+        """Whether an NFO is what an earlier correction wrote there, letter for letter: the journal says it.
+
+        Args:
+            root: The disk's root.
+            place: The NFO.
+
+        Returns:
+            Whether it is; ``False`` when the journal cannot be read.
+
+        Raises:
+            OSError: The NFO cannot be read.
+        """
+        return self._journal.says(op=OP_MOVE, under=root, said=nfo_mark(place, (root / place).read_bytes()))
+
+    def _carry_out(
+        self, actor: Actor, rename: Rename, disk_id: int, *, unchanged: Callable[[], None], mark: str = ""
+    ) -> None:
         """Rename, then read on the disk what came of it.
 
         Args:
@@ -1302,6 +1347,7 @@ class EpisodeCorrections:
             rename: The renames.
             disk_id: The index's disk.
             unchanged: Called when it failed and the disk says every file has the name it had: the act is over.
+            mark: What the journal's intent says besides.
 
         Raises:
             AppConflict: ``library.correction_refused``: every file has the name it had, read on the disk.
@@ -1315,6 +1361,7 @@ class EpisodeCorrections:
                     records=records,
                     follow=lambda moves: follow_moves(self._index_db, disk_id, rename.root, moves),
                     actor=f"web:{actor.account_id}",
+                    mark=mark,
                 )
         except Exception as exc:
             if isinstance(exc, HalfMoved) or not _untouched(rename):
@@ -1525,8 +1572,13 @@ def _some_back(correction: Correction) -> bool:
 
 
 def _named(
-    root: Path, video: Path, companions: Sequence[str], season: PurePosixPath, stem: str
-) -> tuple[tuple[FileMove, ...], list[str]]:
+    root: Path,
+    video: Path,
+    companions: Sequence[str],
+    season: PurePosixPath,
+    stem: str,
+    wrote: Callable[[Path, PurePosixPath], bool],
+) -> tuple[tuple[FileMove, ...], list[str], PurePosixPath | None]:
     """Give a video and what is its own their new names.
 
     Args:
@@ -1535,9 +1587,11 @@ def _named(
         companions: The files of its own name.
         season: The folder it enters.
         stem: Its new name, without its extension.
+        wrote: Says whether an NFO is what an earlier correction wrote there.
 
     Returns:
-        Every rename, the video first; then the files of its episode that stay under their name.
+        Every rename, the video first; the files of its episode that stay under their name; then the NFO an earlier
+        correction left under the new name, if there is one.
 
     Raises:
         _Blocked: A name is taken, or longer than a disk holds.
@@ -1554,12 +1608,37 @@ def _named(
     moves = tuple(FileMove(directory / one, season / (stem + tail)) for one, tail in tails.items())
     if any(len(os.fsencode(move.new.name + _WRITTEN_AS)) > _NAME_BYTES for move in moves):
         raise _Blocked(CorrectionBlock.NAME_TOO_LONG)
-    if (root / season).is_dir() and companions_of(root / season / f"{stem}{video.suffix}") != []:
+    ours = None
+    if (root / season).is_dir():
+        there = companions_of(root / season / f"{stem}{video.suffix}")
+        if there is None:
+            raise _Blocked(CorrectionBlock.NAME_TAKEN)
+        nfo = nfo_of(season / f"{stem}{video.suffix}", [season / one for one in there])
+        if nfo is not None and wrote(root, nfo):
+            ours = nfo
         # A file left there by another video would pass for this one's own, an undo included.
-        raise _Blocked(CorrectionBlock.NAME_TAKEN)
-    if any(taken(root / move.new, but=root / move.old) for move in moves):
-        raise _Blocked(CorrectionBlock.NAME_TAKEN)
-    return moves, left
+        for one in there:
+            if ours is None or one != ours.name:
+                raise _Blocked(CorrectionBlock.NAME_TAKEN, one)
+    _names_free(root, (move for move in moves if ours is None or not same_name(move.new, ours)))
+    return moves, left, ours
+
+
+def _names_free(root: Path, moves: Iterable[FileMove]) -> None:
+    """Refuse renames to a name somebody bears.
+
+    Args:
+        root: The disk's root.
+        moves: The renames.
+
+    Raises:
+        _Blocked: ``name_taken``, with the file that bears it.
+        OSError: A folder cannot be read.
+    """
+    for move in moves:
+        bearer = bearer_of(root / move.new, but=root / move.old)
+        if bearer is not None:
+            raise _Blocked(CorrectionBlock.NAME_TAKEN, bearer)
 
 
 def _came_since(root: Path, correction: Correction) -> tuple[list[FileMove], tuple[str, ...]]:
@@ -1614,8 +1693,10 @@ def _former_nfo(correction: Correction, there: Sequence[FileMove]) -> tuple[str 
     nfo_at = _nfo_move(correction)
     if nfo_at is None or correction.nfo_before is None:
         return None, None
-    if nfo_at not in there and correction.whole and taken(correction.root / nfo_at.old):
-        raise _Blocked(CorrectionBlock.NAME_TAKEN)
+    if nfo_at not in there and correction.whole:
+        bearer = bearer_of(correction.root / nfo_at.old)
+        if bearer is not None:
+            raise _Blocked(CorrectionBlock.NAME_TAKEN, bearer)
     place = correction.root / (nfo_at.new if nfo_at in there else nfo_at.old)
     now = place.read_bytes().decode("utf-8") if place.is_file() else None
     return (None if now == correction.nfo_before else correction.nfo_before), now

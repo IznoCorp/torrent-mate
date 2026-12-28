@@ -184,6 +184,7 @@ class EpisodeCorrectionModel(ContractModel):
         ref: The show, by its catalogue; ``None`` when it has none, or is not known.
         stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.
         leaves: The NFO that came after the correction: an undo leaves it where it is.
+        taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.
     """
 
     id: int
@@ -198,6 +199,7 @@ class EpisodeCorrectionModel(ContractModel):
     ref: MediaRefModel | None
     stays: list[str] | None
     leaves: list[str]
+    taken_by: str | None
 
     @classmethod
     def of(cls, one: CorrectionView) -> EpisodeCorrectionModel:
@@ -223,6 +225,7 @@ class EpisodeCorrectionModel(ContractModel):
             ref=ref,
             stays=None if one.stays is None else list(one.stays),
             leaves=list(one.leaves),
+            taken_by=one.taken_by,
         )
 
 
@@ -335,6 +338,8 @@ class EpisodeCorrectionPreview(ContractModel):
         left: The files of its episode that keep their name, since whose they are cannot be told.
         rewrites_nfo: Whether its NFO is written again.
         block: Why it cannot be done, ``None`` when it can.
+        taken_by: On ``name_taken``, the file that bears one of the names, when it is known.
+        replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.
         seen: What ``correctEpisode`` gives back; empty when it cannot be done.
     """
 
@@ -345,6 +350,8 @@ class EpisodeCorrectionPreview(ContractModel):
     left: list[str]
     rewrites_nfo: bool
     block: BlockOrNone
+    taken_by: str | None
+    replaces_nfo: str | None
     seen: str
 
     @classmethod
@@ -365,6 +372,8 @@ class EpisodeCorrectionPreview(ContractModel):
             left=list(preview.left),
             rewrites_nfo=preview.rewrites_nfo,
             block=preview.block,
+            taken_by=preview.taken_by,
+            replaces_nfo=preview.replaces_nfo,
             seen=preview.seen,
         )
 

@@ -314,6 +314,34 @@ def carry_destruction_row(
     return CarriedAnswer.CARRIED
 
 
+def detail_says(db_path: Path, *, op: str, under: Path, said: str) -> bool:
+    """Whether a row of the journal says something, of a file below a folder.
+
+    Args:
+        db_path: Absolute path to ``app.db`` (``Config.app_db_path``).
+        op: The rows' operation.
+        under: The folder their path is below.
+        said: What the detail holds, letter for letter.
+
+    Returns:
+        Whether one does; ``False`` too when the journal cannot be read: nothing is proved then.
+    """
+    below = f"{under}/"
+    try:
+        conn = connect_read_only(db_path, isolation_level=None)
+        try:
+            found = conn.execute(
+                "SELECT 1 FROM destructive_op WHERE op = ? AND substr(path, 1, ?) = ? AND instr(detail, ?) > 0 LIMIT 1",
+                (op, len(below), below, said),
+            ).fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        log.warning("destructive_journal.unread", exc_info=True)
+        return False
+    return found is not None
+
+
 def list_recent(db_path: Path, *, limit: int = 100) -> list[dict[str, object]]:
     """Return the most recent destructive-op rows, newest first (fail-soft).
 
@@ -571,6 +599,19 @@ class AppDestructionJournal:
             sqlite3.Error: The row could not be written.
         """
         record_destruction_strict(self._db_path, op=op, path=path, actor=actor, detail=detail, run_uid=run_uid)
+
+    def says(self, *, op: str, under: Path, said: str) -> bool:
+        """Whether a row says something, of a file below a folder (:func:`detail_says`).
+
+        Args:
+            op: The rows' operation.
+            under: The folder.
+            said: What the detail holds.
+
+        Returns:
+            Whether one does; ``False`` when the journal cannot be read.
+        """
+        return detail_says(self._db_path, op=op, under=under, said=said)
 
     def reachable(self) -> bool:
         """Say whether the journal answers (:func:`journal_reachable`).

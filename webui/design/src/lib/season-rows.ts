@@ -179,7 +179,8 @@ export function seasonTally(rows: readonly [number, number | null, number][], se
  * The held episodes a medium's figures do NOT count, and say apart (row 754, § 13).
  *
  * A held episode is outside the count when its season has no aired count (no dated episode, or a season the catalogue
- * does not list) or when the server does not count it among what aired of its season. They are counted here and drawn
+ * does not list) or when the server does not count it among what aired of its season, unless somebody said it is right
+ * (`confirmed`): it is answered. They are counted here and drawn
  * on their own line; they are never added to « Possédés ». A medium with no season dated anywhere has no count to be
  * outside of, so nothing is apart.
  *
@@ -207,7 +208,9 @@ export function apartOf(held: SeasonsAnswer | undefined): {
   for (const season of seasons) {
     const numbers = heldNumbers(held?.owned?.[String(season.number)]);
     const aired = held?.aired[String(season.number)] ?? null;
-    const apart = numbers.length - (aired === null ? 0 : held?.heldAired?.[String(season.number)] ?? 0);
+    // SAID RIGHT IS ANSWERED: such an episode is outside the count too, and nothing asks about it any more.
+    const answered = season.confirmed?.length ?? 0;
+    const apart = numbers.length - answered - (aired === null ? 0 : held?.heldAired?.[String(season.number)] ?? 0);
     total += apart;
     const catalogued = apart - (season.offCatalogue?.length ?? 0);
     if (catalogued > 0) (aired === null ? undated : uncounted)[String(season.number)] = catalogued;
@@ -224,7 +227,7 @@ export function apartOf(held: SeasonsAnswer | undefined): {
 const SPECIALS_SEASON = 0;
 
 /**
- * How many held numbers of each season the catalogue does not list, once.
+ * How many held numbers of each season the catalogue does not list and nobody answered for, once.
  *
  * THE ENGINE'S ANSWER (BK7), never a second count: the seasons read serves each
  * season's held numbers above its catalogue, and both season rows — the media

@@ -318,13 +318,15 @@ class SeasonModel(ContractModel):
         number: The season number.
         episodes: How many episodes the catalogue lists, or ``None``.
         air_date: The season's first air date, or ``None``.
-        off_catalogue: The held episode numbers above the catalogue's last, ascending.
+        off_catalogue: The held episode numbers above the catalogue's last that nobody said are right, ascending.
+        confirmed: Those above it that somebody said are right, ascending.
     """
 
     number: int
     episodes: int | None
     air_date: date | None = None
     off_catalogue: list[int]
+    confirmed: list[int]
 
     @classmethod
     def from_fact(cls, fact: SeasonFacts) -> SeasonModel:
@@ -337,7 +339,11 @@ class SeasonModel(ContractModel):
             The body.
         """
         return cls(
-            number=fact.number, episodes=fact.episodes, air_date=fact.air_date, off_catalogue=list(fact.off_catalogue)
+            number=fact.number,
+            episodes=fact.episodes,
+            air_date=fact.air_date,
+            off_catalogue=list(fact.off_catalogue),
+            confirmed=list(fact.confirmed),
         )
 
 

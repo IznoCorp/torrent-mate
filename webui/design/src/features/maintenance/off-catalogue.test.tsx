@@ -62,7 +62,7 @@ function show(...files: OffCatalogueFile[]): OffCatalogueShow {
 /** A correction that is whole and can be undone. */
 const CORRECTION: EpisodeCorrection = {
   id: 4, title: "Demo", before: "S01E12 - Demo.mkv", after: "S01E05 - Five.mkv", at: 1, state: "corrected", block: null, closable: false,
-  formerNfo: true, stays: [], leaves: [], ref: { provider: "tvdb", providerId: "502" },
+  formerNfo: true, stays: [], leaves: [], takenBy: null, ref: { provider: "tvdb", providerId: "502" },
 };
 
 /** What the server refuses a correction with. */
@@ -226,7 +226,7 @@ describe("the correction of an episode", () => {
 
   it("shows every new name, or why there is none", () => {
     const preview: CorrectionPreview = {
-      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, left: ["a.nfo"],
+      title: "Demo", episodes: ["Five"], folder: "tv/Demo/Saison 01", rewritesNfo: true, seen: "s", block: null, takenBy: null, replacesNfo: null, left: ["a.nfo"],
       renames: [{ before: "a.mkv", after: "b.mkv" }, { before: "a.srt", after: "b.srt" }],
     };
     const html = renderToStaticMarkup(createElement(PreviewLines, { preview }));
@@ -235,6 +235,24 @@ describe("the correction of an episode", () => {
     const held = renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, renames: [], block: "episode_held" } }));
     expect(held).toContain("role=\"alert\"");
     expect(held).not.toContain("b.mkv");
+    expect(html).not.toContain(written(say("replacesNfo", { name: "b.nfo" })));
+    expect(renderToStaticMarkup(createElement(PreviewLines, { preview: { ...preview, replacesNfo: "b.nfo" } })))
+      .toContain(written(say("replacesNfo", { name: "b.nfo" })));
+  });
+
+  it("names the file that bears the name, in the preview, in the refusal and on a blocked undo", async () => {
+    const words = say("takenBy", { name: "b.nfo" });
+    const preview: CorrectionPreview = {
+      title: "Demo", episodes: ["Five"], folder: "", rewritesNfo: false, seen: "", block: "name_taken", takenBy: "b.nfo", replacesNfo: null,
+      left: [], renames: [],
+    };
+    expect(renderToStaticMarkup(createElement(PreviewLines, { preview }))).toContain(written(words));
+    expect(drawn([], { corrections: [{ ...CORRECTION, block: "name_taken", takenBy: "b.nfo", closable: true }] }))
+      .toContain(written(say("undoBlocked", { reason: words })));
+    answer = Object.assign(new Error("refused"),
+      { status: 409, code: "library.correction_refused", params: { reason: "name_taken", name: "b.nfo" } });
+    await undo(client, CORRECTION);
+    expect(toasts.at(-1)?.message).toBe(words);
   });
 
   it("words every reason a correction is refused", () => {
@@ -280,9 +298,11 @@ describe("the correction of an episode", () => {
     expect(html).toContain(written(say("stopped")));
     for (const place of stays) expect(html).toContain(place);
     expect(html).toContain(say("undo"));
+    expect(html).toContain(written(say("stoppedNext")));
     const unread = drawn([], { corrections: [{ ...CORRECTION, state: "stopped", stays: null, block: "unreadable" }] });
     expect(unread).toContain(written(say("staysUnknown")));
     expect(unread).not.toContain(say("dismiss.act"));
+    expect(unread).not.toContain(written(say("stoppedNext")));
   });
 
   it("says before and after the undo which sheet it leaves", async () => {

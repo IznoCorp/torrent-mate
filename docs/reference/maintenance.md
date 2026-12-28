@@ -251,7 +251,8 @@ catalogue was never read or is empty, is not listed, and is counted (`uncompared
 A person says a file is right (`POST /api/v1/library/off-catalogue/accept`): the numbers, by the show's provider id, enter
 `off_catalogue_accepted` (`app.db`) and the queue never asks them again, whatever file bears them later. The answer names every
 file as it was shown (name and size) and is refused whole (`library.folders_changed`) when the list changed since. It is listed
-apart (`accepted`), and can be taken back there. No file is touched.
+apart (`accepted`), and can be taken back there. No file is touched. It is answered: the line « hors catalogue (n) » under a season of
+the show's page no longer counts it (`readMediaSeasons`: `offCatalogue` leaves it out, `confirmed` holds it).
 
 A person says it is another episode of the same show (`app/library/episode_correction.py`, whose documentation holds the table of the
 act's states, where each failure lands and what protects a file): every new name is shown first (`previewEpisodeCorrection`),
@@ -268,6 +269,10 @@ of another show is not handled, and the form says so.
   the disk cannot be read). One whose undo cannot go says why (`block`); when it will not go by itself (`closable`: the video
   replaced or gone, the old name or number taken), `dismissEpisodeCorrection` closes it: no file is touched, and the former NFO's
   text is dropped. An NFO that came after the correction stays at the undo (`leaves`).
+- An NFO that stands alone under a corrected name (its video went, or an undo left it) refuses the next correction to that
+  episode, `name_taken`, and is named (`takenBy`): it is never overwritten. One that an earlier correction wrote, letter for
+  letter, as the digest in the journal's intent proves, gives way to the video's own NFO (`replacesNfo`), or becomes the NFO of
+  a video that has none.
 - An act refused at its turn in the queue carries its reason (`correctionBlock`).
 - The corrected NFO keeps only the file's own technical facts until the show is next rescraped.
 

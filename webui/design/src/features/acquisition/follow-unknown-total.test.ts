@@ -37,7 +37,7 @@ const show = (extra: Partial<FollowSubject>): FollowSubject => ({ title: TITLE, 
 /** What the panel reads of a medium nobody follows: the seasons the library holds, with the totals the answer gives. */
 function cacheOf(rows: { number: number; aired: number | null; held: number }[]): PanelCache {
   const answer = {
-    seasons: rows.map((row) => ({ number: row.number, episodes: row.aired, airDate: null, offCatalogue: [] })),
+    seasons: rows.map((row) => ({ number: row.number, episodes: row.aired, airDate: null, offCatalogue: [], confirmed: [] })),
     owned: Object.fromEntries(rows.map((row) => [String(row.number), Array.from({ length: row.held }, (_, index) => index + 1)])),
     aired: Object.fromEntries(rows.map((row) => [String(row.number), row.aired])),
     // As the server serves them, the aired episodes being 1..aired: the held among them, and the show's tally.

@@ -8,7 +8,7 @@
 // THE RULE: a percentage's numerator counts only what its denominator counts. What is held outside that count is
 // said apart, and counted, never added to « Possédés ».
 import { describe, expect, it } from "vitest";
-import { apartOf, completenessHeld, seasonTally, seasonsHeld, type SeasonsAnswer } from "./season-rows";
+import { apartOf, offCatalogueBySeason, completenessHeld, seasonTally, seasonsHeld, type SeasonsAnswer } from "./season-rows";
 
 /** 1..n. */
 const upTo = (count: number): number[] => Array.from({ length: count }, (_, index) => index + 1);
@@ -27,7 +27,7 @@ function showUndatedSeasons(): SeasonsAnswer {
   const sizes = [53, 53, 3, 3, 3, 3, 3, 7]; // S02..S09: 128 held in all
   sizes.forEach((size, index) => { held[String(index + 2)] = upTo(size); });
   return {
-    seasons: upTo(10).map((number) => ({ number, episodes: number === 10 ? 17 : 50, airDate: null, offCatalogue: [] })),
+    seasons: upTo(10).map((number) => ({ number, episodes: number === 10 ? 17 : 50, airDate: null, offCatalogue: [], confirmed: [] })),
     owned: held,
     aired: { "1": 1, "2": null, "3": null, "4": null, "5": null, "6": null, "7": null, "8": null, "9": null, "10": 1 },
     // As the server serves them: S01E01 aired and held, S10E17 aired and not held.
@@ -41,8 +41,8 @@ function showUndatedSeasons(): SeasonsAnswer {
 function showUnlistedSeason(): SeasonsAnswer {
   return {
     seasons: [
-      { number: 1, episodes: 26, airDate: null, offCatalogue: [] },
-      { number: 1988, episodes: 0, airDate: null, offCatalogue: [1] },
+      { number: 1, episodes: 26, airDate: null, offCatalogue: [], confirmed: [] },
+      { number: 1988, episodes: 0, airDate: null, offCatalogue: [1], confirmed: [] },
     ],
     owned: { "1988": [1] },
     aired: { "1": 26, "1988": null },
@@ -94,7 +94,7 @@ describe("a season row never claims a cause it cannot know", () => {
     // Six episodes catalogued, five aired, E01-E08 held: E07 and E08 are past the catalogue (served), E06 is beyond the
     // aired count and catalogued — its cause (undated, announced, aired late) is not known.
     const answer = {
-      seasons: [{ number: 1, episodes: 6, airDate: null, offCatalogue: [7, 8] }],
+      seasons: [{ number: 1, episodes: 6, airDate: null, offCatalogue: [7, 8], confirmed: [] }],
       owned: { "1": upTo(8) },
       aired: { "1": 5 },
       tally: { aired: 5, owned: 5 },
@@ -104,11 +104,27 @@ describe("a season row never claims a cause it cannot know", () => {
     expect(apartOf(answer)).toEqual({ total: 3, undated: {}, uncounted: { "1": 1 } });
   });
 
+  it("says nothing of an episode somebody said is right: it is answered, and no other cause is given to it", () => {
+    const answer = {
+      seasons: [
+        { number: 1, episodes: 6, airDate: null, offCatalogue: [8], confirmed: [7] },
+        { number: 2, episodes: 0, airDate: null, offCatalogue: [], confirmed: [1, 2] },
+      ],
+      owned: { "1": upTo(8), "2": [1, 2] },
+      aired: { "1": 6, "2": null },
+      tally: { aired: 6, owned: 6 },
+      heldAired: { "1": 6, "2": null },
+      missing: { "1": [], "2": [] },
+    } as SeasonsAnswer;
+    expect(apartOf(answer)).toEqual({ total: 1, undated: {}, uncounted: {} });
+    expect(offCatalogueBySeason(answer)).toEqual({ "1": 1 });
+  });
+
   it("says « sans date de diffusion » for a season with no aired count, apart from what is past the catalogue", () => {
     const answer = {
       seasons: [
-        { number: 1, episodes: 4, airDate: null, offCatalogue: [] },
-        { number: 2, episodes: 6, airDate: null, offCatalogue: [7] },
+        { number: 1, episodes: 4, airDate: null, offCatalogue: [], confirmed: [] },
+        { number: 2, episodes: 6, airDate: null, offCatalogue: [7], confirmed: [] },
       ],
       owned: { "1": [1], "2": upTo(7) },
       aired: { "1": 4, "2": null },
@@ -124,7 +140,7 @@ describe("a season row never claims a cause it cannot know", () => {
   // against 1..aired, the client drew 0/1 and said the held episode « non compté ».
   it("a dated episode that is not among the first reads held, as the server counts it, and nothing is apart", () => {
     const answer = {
-      seasons: [{ number: 10, episodes: 17, airDate: null, offCatalogue: [] }],
+      seasons: [{ number: 10, episodes: 17, airDate: null, offCatalogue: [], confirmed: [] }],
       owned: { "10": [17] },
       aired: { "10": 1 },
       tally: { aired: 1, owned: 1 },
@@ -141,7 +157,7 @@ describe("a medium with no season dated anywhere has no count to be outside of",
   // the figure beside it already says them in words: the same files twice.
   it("says nothing apart", () => {
     const answer = {
-      seasons: [{ number: 1, episodes: null, airDate: null, offCatalogue: [] }, { number: 2, episodes: null, airDate: null, offCatalogue: [] }],
+      seasons: [{ number: 1, episodes: null, airDate: null, offCatalogue: [], confirmed: [] }, { number: 2, episodes: null, airDate: null, offCatalogue: [], confirmed: [] }],
       owned: { "1": upTo(5), "2": upTo(3) },
       aired: { "1": null, "2": null },
       tally: { aired: 0, owned: 0 },
@@ -162,8 +178,8 @@ describe("a percentage never exceeds 100 %", () => {
     for (const first of AIRED) for (const second of AIRED) for (const one of HELD) for (const other of HELD) {
       const answer = {
         seasons: [
-          { number: 1, episodes: first, airDate: null, offCatalogue: [] },
-          { number: 2, episodes: second, airDate: null, offCatalogue: [] },
+          { number: 1, episodes: first, airDate: null, offCatalogue: [], confirmed: [] },
+          { number: 2, episodes: second, airDate: null, offCatalogue: [], confirmed: [] },
         ],
         owned: { "1": one, "2": other },
         aired: { "1": first, "2": second },

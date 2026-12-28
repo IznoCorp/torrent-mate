@@ -67,7 +67,7 @@ const gone = () => refused(404, "no such file waits", "media.not_found");
  */
 function previewed(file: File, show: Show, season: number, episode: number, lastEpisode: number): Preview {
   const known = show.seasons.find((one) => one.season === season);
-  const empty = { title: show.title, episodes: [null], folder: "", renames: [], left: [], rewritesNfo: false, seen: "" };
+  const empty = { title: show.title, episodes: [null], folder: "", renames: [], left: [], rewritesNfo: false, seen: "", takenBy: null, replacesNfo: null };
   if (known === undefined || episode < 1 || lastEpisode > known.last) return { ...empty, block: "unknown_episode" };
   const span = lastEpisode > episode ? `-E${two(lastEpisode)}` : "";
   const title = file.nearby.find((one) => one.season === season && one.episode === episode)?.title ?? `Episode ${episode}`;
@@ -78,7 +78,7 @@ function previewed(file: File, show: Show, season: number, episode: number, last
   return {
     title: show.title, episodes: [title], folder: `${file.folder.split("/").slice(0, -1).join("/")}/Saison ${two(season)}`,
     renames: tails.map((tail) => ({ before: `${old}${tail}`, after: `${stem}${tail}` })),
-    left: [], rewritesNfo: true, block: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
+    left: [], rewritesNfo: true, block: null, takenBy: null, replacesNfo: null, seen: `${file.id}:${season}:${episode}:${lastEpisode}`,
   };
 }
 
@@ -91,7 +91,7 @@ function keep(show: Show, file: File, preview: Preview): number {
     view: {
       id, title: show.title, before: file.name, after: preview.renames[0].after,
       at: pageNow().getTime() / 1000, state: "corrected", block: null, closable: false,
-      formerNfo: true, stays: [], leaves: [], ref: show.ref,
+      formerNfo: true, stays: [], leaves: [], takenBy: null, ref: show.ref,
     },
   });
   return id;

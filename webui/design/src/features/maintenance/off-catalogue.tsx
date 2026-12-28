@@ -10,6 +10,7 @@ import { useFlights } from "../../lib/acts-in-flight";
 import { sizeOf } from "../../lib/byte-size";
 import { dayOf } from "../../lib/clock";
 import { identityAttributes } from "../../lib/held-identity";
+import { correctionWords } from "../../lib/refusal";
 import { Disclosure } from "../../ui/disclosure";
 import { TopicRow } from "../../ui/topic-row";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
@@ -174,8 +175,9 @@ function CorrectionState({ one }: { one: EpisodeCorrection }): ReactElement {
           {one.stays === null ? say("staysUnknown") : `${say("stays")} ${one.stays.join(", ")}`}
         </span>
       ) : null}
+      {one.state === "stopped" && one.block === null ? <span className={line}>{say("stoppedNext")}</span> : null}
       {one.block === null ? null : (
-        <span className={line}>{say(one.block === "replaced" ? "undoGone" : one.closable ? "undoBlocked" : "noUndo", { reason: say(`block.${one.block}`) })}</span>
+        <span className={line}>{say(one.block === "replaced" ? "undoGone" : one.closable ? "undoBlocked" : "noUndo", { reason: correctionWords(one.block, one.takenBy) })}</span>
       )}
       {one.leaves.length === 0
         ? null : <span className={line} data-part="off-catalogue/leaves">{say("undoLeaves", { names: one.leaves.join(", ") })}</span>}

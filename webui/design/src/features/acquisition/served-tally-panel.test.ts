@@ -60,7 +60,7 @@ function cacheOf(answer: SeasonsAnswer, incomplete: { title: string; owned: numb
 /** 27 aired episodes scattered between 1 and 98, 13 of them at 41 or below; the library holds 1..41. */
 function scattered(): SeasonsAnswer {
   return {
-    seasons: [{ number: 1, episodes: 28, airDate: null, offCatalogue: [] }],
+    seasons: [{ number: 1, episodes: 28, airDate: null, offCatalogue: [], confirmed: [] }],
     owned: { "1": upTo(41) },
     aired: { "1": 27 },
     tally: { aired: 27, owned: 13 },
