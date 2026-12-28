@@ -155,13 +155,21 @@ def renamed_to(op: str, path: str, detail: str | None) -> str | None:
         detail: Its stored sentence.
 
     Returns:
-        The new name; ``None`` for another operation, a row that does not say it, and a move that kept the name.
+        The new name; ``None`` for another operation, a row that does not say it, a move that kept the name, and one
+        that stopped with the file back under its old name, or whose end is not known.
     """
-    if op != OP_MOVE:
+    said = detail or ""
+    if op != OP_MOVE or said.startswith((INTENT_PREFIX, UNKNOWN_PREFIX, FAILED_PREFIX)):
         return None
     name = PurePath(path).name
-    _before, found, after = (detail or "").partition(f"{name} -> ")
-    new = PurePath(after.partition(" [wrote ")[0]).name
+    before, found, after = said.partition(f"{name} -> ")
+    place = after.partition(" [wrote ")[0]
+    new = PurePath(place).name
+    # An act that stopped names first what it left under its new name: « partial: <each one> left; old -> new ».
+    if said.startswith(PARTIAL_PREFIX):
+        left = before.removeprefix(PARTIAL_PREFIX).rpartition(" left; ")[0]
+        if f", {place}, " not in f", {left}, ":
+            return None
     return new if found and new and new != name else None
 
 

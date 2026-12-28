@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -373,7 +374,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
         Number of files unlinked.
     """
     from personalscraper.indexer.db import _apply_pragmas
-    from personalscraper.indexer.release_linker import parse_episode_span, settle_spans
+    from personalscraper.indexer.release_linker import parse_episode_span
     from personalscraper.naming_patterns import season_number_from_dir
 
     db_path = config.indexer.db_path
@@ -387,7 +388,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
         scope_sql, scope_params = _scope_sql(scopes)
         rows = conn.execute(
             f"""
-            SELECT mf.id, mf.filename, p.rel_path, s.number, e.number, mf.release_id
+            SELECT mf.id, mf.filename, p.rel_path, s.number, e.number
             FROM media_file mf
             JOIN path p ON p.id = mf.path_id
             JOIN media_release mr ON mr.id = mf.release_id
@@ -398,7 +399,7 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
             scope_params,
         ).fetchall()
         stale: list[int] = []
-        for mf_id, filename, rel_path, season_number, episode_number, _release in rows:
+        for mf_id, filename, rel_path, season_number, episode_number in rows:
             located_season = season_number_from_dir(Path(rel_path).name)
             span = parse_episode_span(filename)
             if located_season is None or span is None:
@@ -406,15 +407,77 @@ def _run_realign_moved_files(config: Config, *, scopes: list[_Scope]) -> int:
             if (located_season, span[0]) != (season_number, episode_number):
                 stale.append(mf_id)
         conn.executemany("UPDATE media_file SET release_id = NULL WHERE id = ?", [(i,) for i in stale])
-        settled = settle_spans(conn, {row[5] for row in rows})
         conn.commit()
-        _log.info("post_maintenance_realign_done", unlinked=len(stale), spans_settled=settled)
+        _log.info("post_maintenance_realign_done", unlinked=len(stale))
     except Exception:
         conn.rollback()
         raise
     finally:
         conn.close()
     return len(stale)
+
+
+def _run_settle_spans(config: Config, *, scopes: list[_Scope]) -> int:
+    """Give each episode file under *scopes* the release of its own span (:func:`release_linker.settle_spans`).
+
+    An index written before two files that start at one episode had a release each holds the last one's end for both.
+
+    Args:
+        config: Validated application Config.
+        scopes: The subtrees to examine; nothing is done for none.
+
+    Returns:
+        Number of files that changed release.
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.release_linker import settle_spans
+
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    if not scopes:
+        return 0
+    conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
+    try:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        _apply_pragmas(conn)
+        conn.execute("BEGIN IMMEDIATE")
+        scope_sql, scope_params = _scope_sql(scopes)
+        releases = {
+            row[0]
+            for row in conn.execute(
+                "SELECT mf.release_id FROM media_file mf JOIN path p ON p.id = mf.path_id"  # noqa: S608 — placeholders
+                f" WHERE mf.release_id IS NOT NULL AND mf.deleted_at IS NULL AND {scope_sql}",
+                scope_params,
+            )
+        }
+        settled = settle_spans(conn, releases)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    return settled
+
+
+def _scopes_of(config: Config, destinations: dict[str, set[Path]]) -> list[_Scope]:
+    """Say which subtrees of the index a dispatch filed into.
+
+    Args:
+        config: Validated application Config.
+        destinations: The dispatched destinations per disk (:func:`collect_touched_destinations`).
+
+    Returns:
+        One scope per destination of a disk the index knows.
+    """
+    with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
+        rows = conn.execute("SELECT id, label, mount_path FROM disk WHERE mount_path IS NOT NULL").fetchall()
+    return [
+        _Scope(disk_id, mount, frozenset(_rel_path_variants(str(dest.relative_to(mount)))))
+        for disk_id, label, mount in rows
+        for dest in sorted(destinations.get(label, ()))
+        if dest.is_relative_to(mount)
+    ]
 
 
 def _run_recount_season_files(config: Config, *, scopes: list[_Scope]) -> int:
@@ -725,6 +788,12 @@ def run_post_dispatch_maintenance(
         relink_counts = {"linked": 0, "unmatched": 0, "errors": 0}
         relink_failed = True
         _log.warning("post_maintenance_relink_exception", error=str(exc))
+
+    # The spans of what was just filed: an index written before may hold one release for two of its files.
+    try:
+        _run_settle_spans(config, scopes=_scopes_of(config, destinations or {}))
+    except Exception as exc:  # noqa: BLE001 — a file keeps the release it had; the next full scan settles it
+        _log.warning("post_maintenance_settle_spans_exception", error=str(exc))
 
     # Global fix-season-counts — fast, DB-only.
     fix_failed = False
@@ -1211,6 +1280,7 @@ def run_scoped_refresh(
     # Files moved to another episode are unlinked first, so the relink attaches them anew.
     try:
         _run_realign_moved_files(config, scopes=scopes)
+        _run_settle_spans(config, scopes=scopes)
     except Exception as exc:  # noqa: BLE001
         report.failed_steps.append("realign")
         _log.warning("scoped_refresh_realign_exception", error=str(exc), exc_info=True)

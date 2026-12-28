@@ -17,6 +17,8 @@ from unittest.mock import patch
 
 import pytest
 
+from personalscraper.core.event_bus import EventBus
+from personalscraper.dispatch import post_maintenance
 from personalscraper.dispatch.post_maintenance import (
     ScopedRefreshIncomplete,
     _run_fix_season_counts,
@@ -24,6 +26,7 @@ from personalscraper.dispatch.post_maintenance import (
     _run_relink,
     _run_repair_drain,
     _Scope,
+    run_post_dispatch_maintenance,
     run_scoped_refresh,
 )
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
@@ -996,3 +999,29 @@ def test_realign_leaves_correctly_linked_files_alone(library) -> None:
 
     assert unlinked == 0
     assert _releases(db_path) == before
+
+
+def test_a_filing_gives_the_files_of_its_show_their_own_spans(library, monkeypatch) -> None:
+    """An older index holds one release for the files that start at one episode: the show just filed is put right."""
+    cfg, label, _disk_id, mount, db_path = library
+    names = ["S01E06-E08 - Triple.mkv", "S01E06-E07 - Double.mkv"]
+    show = _distinct_show(mount, "Les Groos (2022)", names)
+    _seed_show_item(db_path, show)
+    run_scoped_refresh(cfg, label, [show])
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        "UPDATE media_file SET release_id = (SELECT release_id FROM media_file WHERE filename = ?)", (names[1],)
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(post_maintenance, "_scan_disk_incremental", lambda *_a, **_k: 0)
+
+    run_post_dispatch_maintenance(cfg, {label}, event_bus=EventBus(), destinations={label: {show}})
+
+    conn = sqlite3.connect(db_path)
+    ends = conn.execute(
+        "SELECT f.filename, e.number FROM media_file f JOIN media_release r ON r.id = f.release_id"
+        " JOIN episode e ON e.id = r.episode_end_id"
+    ).fetchall()
+    conn.close()
+    assert dict(ends) == {names[0]: 8, names[1]: 7}
