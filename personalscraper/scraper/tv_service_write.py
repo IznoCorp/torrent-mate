@@ -31,6 +31,7 @@ from personalscraper.scraper._writeback import names_no_other, remove_former_med
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import (
+    JoinsStaged,
     _cleanup_empty_release_dirs,
     _cleanup_stale_files,
     apply_canonical_dir_rename,
@@ -72,6 +73,8 @@ class TvServiceWriteMixin:
     _journal: DestructionPort
     # Class default: a scraper given no records renames no library folder.
     _filings: FiledRecords | None = None
+    # Class default: only a journey, which holds the folder joined, lets the show a person identified join it.
+    enter_staged: Callable[[Path], None] | None = None
     _written: WrittenFiles
     _imdb: Any
     _rotten_tomatoes: Any
@@ -159,6 +162,9 @@ class TvServiceWriteMixin:
             journal=self._journal,
             staging_dir=self.config.paths.staging_dir if self.config is not None else None,
             filings=self._filings,
+            joins=None
+            if self.enter_staged is None
+            else JoinsStaged({f"{match.source}_id": str(match.api_id)}, self.enter_staged),
         )
         if result.error is not None:
             return result
@@ -166,9 +172,10 @@ class TvServiceWriteMixin:
             show_dir = renamed
             # Non-critical: clean stale files from before the rename. TV show
             # artwork uses fixed names (poster.jpg, tvshow.nfo), so this is a
-            # no-op for standard shows — kept as a safety net.
+            # no-op for standard shows — kept as a safety net. A folder joined holds another's files: none is stale.
             try:
-                _cleanup_stale_files(show_dir, old_dir_name, canonical)
+                if self.enter_staged is None or not result.merged:
+                    _cleanup_stale_files(show_dir, old_dir_name, canonical)
             except OSError as exc:
                 log.warning("stale_cleanup_failed", directory=show_dir.name, error=str(exc))
 
