@@ -24,7 +24,6 @@ import pytest
 from personalscraper.core.event_bus import (
     _EVENT_CLASS_REGISTRY,
     Event,
-    event_from_envelope,
     event_to_envelope,
 )
 from personalscraper.pipeline_events import (
@@ -35,6 +34,7 @@ from personalscraper.pipeline_events import (
     StepErrored,
     StepStarted,
 )
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 PIPELINE_EVENT_CLASSES: tuple[type[Event], ...] = (

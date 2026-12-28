@@ -652,7 +652,7 @@ def test_type_checking_api_import_is_not_flagged_by_cycle_guard() -> None:
 
 # ---------------------------------------------------------------------------
 # app/ (the application layer) is freed of HTTP: it imports neither fastapi nor
-# starlette (backend-brief § 5 Q11).  ``test_engine_does_not_import_web`` already
+# starlette (ruling Q11, docs/reference/rulings/backend-2026-10-02.md).  ``test_engine_does_not_import_web`` already
 # covers ``personalscraper.web``; this one covers the HTTP frameworks.  A
 # TYPE_CHECKING import is exempt, as everywhere in this file.
 # ---------------------------------------------------------------------------

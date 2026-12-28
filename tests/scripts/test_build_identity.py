@@ -161,7 +161,6 @@ def test_the_root_files_are_part_of_the_identity(tmp_path: Path) -> None:
 # tree and read by name in the freshness check: each of them must learn about a
 # new one in the same move. Every assembler is named.
 ASSEMBLERS = {
-    "test_design_fresh_build.py's BUILD_FILES": ROOT / "tests" / "scripts" / "test_design_fresh_build.py",
     "test_design_host_switches.py's scratch design root": ROOT / "tests" / "scripts" / "test_design_host_switches.py",
     "serve.py's BUILD_INPUTS": MAQUETTE / "serve.py",
 }

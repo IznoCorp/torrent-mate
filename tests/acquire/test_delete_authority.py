@@ -54,6 +54,7 @@ from personalscraper.core.delete_permit import (
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._doubles.idle_wal import leave_wal_database, refuse_idle_wal_read_only
+from tests.fixtures.acquire_rows import file_journey
 
 #: c411 declares its economy: the permit and the shared predicate read a row through it (row 832). Its
 #: floors today are no stricter than any row's here (no seed time, ratio 1.0), so each row's written floor
@@ -1400,7 +1401,7 @@ def _filed_unrecorded(store: ConcreteAcquireStore, folder: Path, info_hash: str 
         info_hash: The torrent's info hash.
     """
     store.provenance.upsert_grab(info_hash, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
-    store.provenance.set_dispatch(info_hash, dispatch_path=str(folder), dispatched_at=2)
+    file_journey(store, info_hash, dispatch_path=str(folder), dispatched_at=2)
 
 
 @pytest.mark.parametrize(("stored", "asked"), [("NFC", "NFD"), ("NFD", "NFC")])

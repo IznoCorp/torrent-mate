@@ -1,7 +1,7 @@
 // The Réglages rows say a value with its unit, and the search reads what a row says (preprod reading of 2026-12-26).
 //
-// WHAT MAKES THIS NON-VACUOUS. A row's value was the bare figure — « 720 » for a session's life, « 15 » for a
-// tracker's timeout — and the unit stood only beside the panel's field, or nowhere for a key with no unit suffix. The
+// WHAT MAKES THIS NON-VACUOUS. A row's value was the bare figure — « 720 » for a delay, « 300 » for a
+// breaker's cooldown — and the unit stood only beside the panel's field, or nowhere for a key with no unit suffix. The
 // search matched a label and a key only, so « 72 » or « heures » found nothing. Each leg reads the page's own markup:
 // a row with no unit fails the first, a search over labels and keys alone fails the second.
 import { createElement } from "react";
@@ -15,8 +15,7 @@ const TOPICS = [{
   id: "service",
   files: [],
   settings: [
-    { file: "web", key: "web.session_ttl_hours", type: "number", raw: 720 },
-    { file: "tracker", key: "tracker.timeout_per_tracker", type: "number", raw: 15 },
+    { file: "watch_seed", key: "watch.safety_net_hours", type: "number", raw: 720 },
     { file: "thresholds", key: "thresholds.circuit_breaker_cooldown", type: "number", raw: 300 },
     { file: "web", key: "web.port", type: "number", raw: 8710 },
     { file: "indexer", key: "indexer.db_path", type: "path", raw: null },
@@ -69,12 +68,11 @@ beforeEach(() => {
 
 describe("a setting's row", () => {
   it("says the unit its key's suffix names, beside the figure", async () => {
-    expect(valueOf(await searched("web"), "web:web.session_ttl_hours")).toBe("720 heures"); // french-ok: the row's value with its unit
+    expect(valueOf(await searched("watch"), "watch_seed:watch.safety_net_hours")).toBe("720 heures"); // french-ok: the row's value with its unit
   });
 
   it("says the unit of a key whose name carries none", async () => {
     const html = await searched("t");
-    expect(valueOf(html, "tracker:tracker.timeout_per_tracker")).toBe("15 secondes"); // french-ok: the row's value with its unit
     expect(valueOf(html, "thresholds:thresholds.circuit_breaker_cooldown")).toBe("300 secondes"); // french-ok: the row's value with its unit
   });
 
@@ -97,12 +95,12 @@ describe("a setting's row", () => {
 describe("the settings search", () => {
   it("finds a setting by the value its row says", async () => {
     expect(found(await searched("72"))).toContain("tracker:tracker.providers.c411.economy.min_seed_time");
-    expect(found(await searched("720"))).toEqual(["web:web.session_ttl_hours"]);
+    expect(found(await searched("720"))).toEqual(["watch_seed:watch.safety_net_hours"]);
   });
 
   it("finds a setting by its unit, and by its note", async () => {
     expect(found(await searched("heures"))).toEqual(expect.arrayContaining([
-      "web:web.session_ttl_hours", "tracker:tracker.providers.c411.economy.min_seed_time",
+      "watch_seed:watch.safety_net_hours", "tracker:tracker.providers.c411.economy.min_seed_time",
     ]));
     const note = (fr.settings.notes as Record<string, string>)["web.port"] ?? "";
     expect(note).not.toBe("");

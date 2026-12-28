@@ -18,6 +18,7 @@ from personalscraper.core.app_context import AppContext
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.i18n import t
+from tests.fixtures.acquire_rows import remove_follow_row
 
 runner = CliRunner()
 
@@ -384,7 +385,7 @@ def _seed_request(store, tvdb_id: int, title: str, *, ended: bool = False) -> in
         "UPDATE followed_series SET scope = 'request' WHERE id = ?", (request_id,)
     )
     if ended:
-        store.follow.mark_removed(request_id, now=500)
+        remove_follow_row(store, request_id, now=500)
     return request_id
 
 

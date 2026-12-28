@@ -22,7 +22,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.checks.base import CheckContext, CheckStage
-from personalscraper.verify.checks.catalog import run_check
+from personalscraper.verify.checks.registry import registry
 from personalscraper.verify.verifier import Verifier
 from tests.fixtures.settings_stub import make_typed_settings_stub
 from tests.verify.golden import _corpus
@@ -58,7 +58,7 @@ def _movie_ctx(media_dir: Path) -> CheckContext:
 def test_check_fails_for_unrenamed_video(tmp_path: Path) -> None:
     """A raw-release video stem fails ``movie_video_renamed`` (ERROR)."""
     d = _movie_dir(tmp_path, "Cube.1997.1080p.BluRay.x264-GROUP.mkv")
-    results = run_check(CheckStage.DISPATCH, "movie_video_renamed", _movie_ctx(d))
+    results = registry.get(CheckStage.DISPATCH, "movie_video_renamed").run(_movie_ctx(d))
 
     assert len(results) == 1
     assert results[0].passed is False
@@ -69,7 +69,7 @@ def test_check_fails_for_unrenamed_video(tmp_path: Path) -> None:
 def test_check_passes_for_canonical_video(tmp_path: Path) -> None:
     """The canonical ``{Title}.mkv`` stem passes ``movie_video_renamed``."""
     d = _movie_dir(tmp_path, "Cube.mkv")
-    results = run_check(CheckStage.DISPATCH, "movie_video_renamed", _movie_ctx(d))
+    results = registry.get(CheckStage.DISPATCH, "movie_video_renamed").run(_movie_ctx(d))
 
     assert len(results) == 1
     assert results[0].passed is True

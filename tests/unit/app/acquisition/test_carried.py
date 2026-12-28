@@ -28,6 +28,7 @@ from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.event_bus import Event
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import remove_follow_row
 from tests.unit.app.acquisition.follow_world import OWNER, FollowWorld
 
 SHOW = MediaRef(tvdb_id=81189, tmdb_id=1396, imdb_id="tt0903747")
@@ -292,7 +293,7 @@ def test_a_requester_v1_changed_differs_and_is_left(world: FollowWorld) -> None:
 def test_a_requester_of_a_follow_v1_removed_differs(world: FollowWorld) -> None:
     """An ask is not written onto a follow removed since."""
     followed_id = _carry_show(world)
-    world.store.follow.mark_removed(followed_id, now=ASKED_AT)
+    remove_follow_row(world.store, followed_id, now=ASKED_AT)
 
     assert _carry_owner(world) is CarriedAnswer.DIFFERS
     assert world.requesters(followed_id) == {}
@@ -459,14 +460,17 @@ def test_two_media_in_flight_are_two_lines(world: FollowWorld) -> None:
     second = carry_in_flight(world.open_store, _journey(info_hash=OTHER_HASH))
 
     assert second is CarriedAnswer.CARRIED
-    assert {row.info_hash for row in world.store.provenance.list_journeys()} == {HASH, OTHER_HASH}
+    assert world.store.provenance.by_hash(HASH) is not None
+    assert world.store.provenance.by_hash(OTHER_HASH) is not None
 
 
 def test_a_medium_v1_advanced_differs_and_is_left(world: FollowWorld) -> None:
     """A journey v1 moved on keeps v1's stage."""
     _carry_show(world)
     carry_in_flight(world.open_store, _journey(), follow_ref=SHOW, follow_kind="show")
-    world.store.provenance.set_scraped(HASH, scraped_ref=SHOW, scraped_at=FOLLOWED_AT + 90)
+    folder = world.store.provenance.by_hash(HASH)
+    assert folder is not None and folder.current_path is not None
+    world.store.provenance.set_scrape_run(folder.current_path, run_uid=None, scraped_at=FOLLOWED_AT + 90)
 
     assert carry_in_flight(world.open_store, _journey(), follow_ref=SHOW, follow_kind="show") is CarriedAnswer.DIFFERS
     row = world.store.provenance.by_hash(HASH)
@@ -492,7 +496,7 @@ def test_a_medium_in_flight_the_api_would_refuse_is_refused(
         carry_in_flight(world.open_store, journey)
 
     _refused(RefusalCode.REQUEST_INVALID, refused, field)
-    assert world.store.provenance.list_journeys() == []
+    assert world.store.provenance.by_hash(journey.info_hash) is None
 
 
 # ── silence ──────────────────────────────────────────────────────────────

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.api.metadata._tmdb_parsers import parse_media_details
-from personalscraper.nfo_utils import is_episode_nfo_usable
+from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper.nfo_carry_over import keep_what_nfo_held
 from personalscraper.scraper.nfo_generator import NFOGenerator
@@ -280,7 +280,7 @@ def test_every_episode_of_a_double_file_stays(tmp_path: Path) -> None:
     written = keep_what_nfo_held(_episode(), path)
     path.write_text(written, encoding="utf-8")
 
-    assert is_episode_nfo_usable(path)
+    assert episode_nfo_usable_or_unreadable(path)
     body = written.split("?>", 1)[1]
     said = [(e.findtext("title"), e.findtext("plot"), e.findtext("playcount")) for e in ET.fromstring(f"<n>{body}</n>")]
     assert said == [("One", "First.", "1"), ("Two", "Second.", "1")]

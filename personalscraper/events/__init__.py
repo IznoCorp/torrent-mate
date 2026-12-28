@@ -2,8 +2,8 @@
 
 Eagerly imports every producer module so ``Event.__init_subclass__`` populates
 ``personalscraper.core.event_bus._EVENT_CLASS_REGISTRY`` at import time. This
-guarantees ``event_from_envelope`` can resolve any production event class even
-if its declaring module has not been touched by the caller's import graph
+guarantees the registry holds any production event class even if its declaring
+module has not been touched by the caller's import graph
 (DESIGN §Event catalog).
 
 The catalog sits below the application layer and imports nothing from ``personalscraper.app``:
@@ -19,8 +19,8 @@ import StepCompleted``) but the package re-exports are stable.
 from __future__ import annotations
 
 # Eager-import every producer module so each event class is auto-registered
-# by ``Event.__init_subclass__`` before any consumer calls
-# ``event_from_envelope``.
+# by ``Event.__init_subclass__`` before any consumer reads
+# the registry.
 from personalscraper import pipeline_events as _pipeline_events  # noqa: F401
 from personalscraper.acquire import events as _acquire_events  # noqa: F401
 from personalscraper.acquire.events import (

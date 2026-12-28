@@ -19,21 +19,18 @@ from personalscraper.indexer.repos import (
     file_repo,
     item_repo,
     log_repo,
-    tv_repo,
 )
 from personalscraper.indexer.schema import (
     DeletedItemRow,
     DiskRow,
-    EpisodeRow,
     ItemAttributeRow,
     MediaFileRow,
     MediaItemRow,
-    MediaStreamRow,
     PathRow,
     ScanEventRow,
     ScanRunRow,
-    SeasonRow,
 )
+from tests.fixtures.scan_runs import scan_run
 
 # ---------------------------------------------------------------------------
 # Fixture: in-memory DB seeded with the full migration chain
@@ -99,7 +96,7 @@ def _insert_path(c: sqlite3.Connection, disk_id: int) -> int:
         dir_mtime_ns=None,
         last_walked_at=None,
     )
-    return disk_repo.insert_path(c, row)
+    return disk_repo.upsert_path(c, row)
 
 
 def _insert_show_item(c: sqlite3.Connection) -> int:
@@ -404,130 +401,6 @@ class TestFileRepo:
         assert fetched is not None
         assert fetched.id == file_id
 
-    def test_insert_stream_and_get_streams(self, conn: sqlite3.Connection) -> None:
-        """Inserting streams and fetching for a file returns them ordered by idx.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        disk_id = _insert_disk(conn)
-        path_id = _insert_path(conn, disk_id)
-        item_id = _insert_movie_item(conn)
-        release_id = _insert_release(conn, item_id)
-        row = self._make_file_row(release_id, path_id)
-        file_id = file_repo.insert(conn, row)
-
-        s1 = MediaStreamRow(
-            id=0,
-            file_id=file_id,
-            idx=0,
-            kind="video",
-            codec="h264",
-            lang=None,
-            channels=None,
-            width=1920,
-            height=1080,
-            duration_ms=7200000,
-            bitrate=8000000,
-        )
-        s2 = MediaStreamRow(
-            id=0,
-            file_id=file_id,
-            idx=1,
-            kind="audio",
-            codec="ac3",
-            lang="fr",
-            channels=6,
-            width=None,
-            height=None,
-            duration_ms=None,
-            bitrate=448000,
-        )
-        file_repo.insert_stream(conn, s2)
-        file_repo.insert_stream(conn, s1)
-
-        streams = file_repo.get_streams_for_file(conn, file_id)
-        assert len(streams) == 2
-        # Ordered by idx, so s1 (idx=0) comes first
-        assert streams[0].idx == 0
-        assert streams[0].kind == "video"
-        assert streams[1].idx == 1
-        assert streams[1].kind == "audio"
-
-
-# ---------------------------------------------------------------------------
-# tv_repo round-trip tests
-# ---------------------------------------------------------------------------
-
-
-class TestTvRepo:
-    """Round-trip tests for tv_repo."""
-
-    def test_insert_season_and_get(self, conn: sqlite3.Connection) -> None:
-        """Inserting a season under a show item and fetching by id returns equal data.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        item_id = _insert_show_item(conn)
-        season_row = SeasonRow(
-            id=0,
-            item_id=item_id,
-            number=1,
-            episode_count=0,
-            has_poster=0,
-            episodes_with_nfo=0,
-        )
-        season_id = tv_repo.insert_season(conn, season_row)
-        fetched = tv_repo.get_season_by_id(conn, season_id)
-        assert fetched is not None
-        assert fetched.id == season_id
-        assert fetched.item_id == item_id
-        assert fetched.number == 1
-
-    def test_insert_episode_and_get(self, conn: sqlite3.Connection) -> None:
-        """Inserting an episode and fetching by id returns equal data.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        item_id = _insert_show_item(conn)
-        season_row = SeasonRow(id=0, item_id=item_id, number=1, episode_count=0, has_poster=0, episodes_with_nfo=0)
-        season_id = tv_repo.insert_season(conn, season_row)
-        ep_row = EpisodeRow(id=0, season_id=season_id, number=3, title="Pilot")
-        ep_id = tv_repo.insert_episode(conn, ep_row)
-        fetched = tv_repo.get_episode_by_id(conn, ep_id)
-        assert fetched is not None
-        assert fetched.id == ep_id
-        assert fetched.number == 3
-        assert fetched.title == "Pilot"
-
-    def test_get_episodes_for_season_ordered(self, conn: sqlite3.Connection) -> None:
-        """Episodes are returned ordered by number.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        item_id = _insert_show_item(conn)
-        season_row = SeasonRow(id=0, item_id=item_id, number=2, episode_count=0, has_poster=0, episodes_with_nfo=0)
-        season_id = tv_repo.insert_season(conn, season_row)
-        tv_repo.insert_episode(conn, EpisodeRow(id=0, season_id=season_id, number=5, title="E5"))
-        tv_repo.insert_episode(conn, EpisodeRow(id=0, season_id=season_id, number=1, title="E1"))
-        tv_repo.insert_episode(conn, EpisodeRow(id=0, season_id=season_id, number=3, title="E3"))
-        episodes = tv_repo.get_episodes_for_season(conn, season_id)
-        assert [e.number for e in episodes] == [1, 3, 5]
-
-    def test_trigger_season_requires_show(self, conn: sqlite3.Connection) -> None:
-        """trg_season_requires_show fires when item kind is 'movie'.
-
-        Args:
-            conn: In-memory DB fixture.
-        """
-        movie_id = _insert_movie_item(conn)
-        season_row = SeasonRow(id=0, item_id=movie_id, number=1, episode_count=0, has_poster=0, episodes_with_nfo=0)
-        with pytest.raises(sqlite3.IntegrityError):
-            tv_repo.insert_season(conn, season_row)
-
 
 # ---------------------------------------------------------------------------
 # log_repo round-trip tests
@@ -556,7 +429,7 @@ class TestLogRepo:
             stats_json=None,
         )
         run_id = log_repo.insert_scan_run(conn, row)
-        fetched = log_repo.get_scan_run_by_id(conn, run_id)
+        fetched = scan_run(conn, run_id)
         assert fetched is not None
         assert fetched.id == run_id
         assert fetched.mode == "full"
@@ -582,7 +455,7 @@ class TestLogRepo:
         )
         run_id = log_repo.insert_scan_run(conn, row)
         log_repo.update_scan_run_status(conn, run_id, "ok", finished_at=now + 30)
-        fetched = log_repo.get_scan_run_by_id(conn, run_id)
+        fetched = scan_run(conn, run_id)
         assert fetched is not None
         assert fetched.status == "ok"
         assert fetched.finished_at == now + 30
@@ -630,7 +503,7 @@ class TestLogRepo:
             ),
         )
 
-        stale = log_repo.get_scan_run_by_id(conn, stale_id)
+        stale = scan_run(conn, stale_id)
         assert stale is not None
         assert stale.status == "aborted"
         assert stale.finished_at == now
@@ -671,7 +544,7 @@ class TestLogRepo:
                 stats_json=None,
             ),
         )
-        recent = log_repo.get_scan_run_by_id(conn, recent_id)
+        recent = scan_run(conn, recent_id)
         assert recent is not None
         assert recent.status == "running"  # untouched
 

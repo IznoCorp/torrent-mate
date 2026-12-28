@@ -17,9 +17,6 @@
     drift: {
       merkle_delta_freeze_threshold: 0.50,
     },
-    spotlight: {
-      use_when_available: true,           // delegate change detection to Spotlight
-    },
     log: {
       deleted_item_retention_days: 365,
     },

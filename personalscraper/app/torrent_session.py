@@ -88,11 +88,4 @@ def shared_torrent_client(torrent_config: TorrentConfig) -> Iterator[TorrentClie
             raise
 
 
-def invalidate_torrent_session() -> None:
-    """Drop the cached client so the next borrow rebuilds it (test hook)."""
-    global _client
-    with _lock:
-        _client = None
-
-
-__all__ = ["invalidate_torrent_session", "shared_torrent_client"]
+__all__ = ["shared_torrent_client"]

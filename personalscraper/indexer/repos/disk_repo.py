@@ -298,28 +298,6 @@ def update_last_seen_at(conn: sqlite3.Connection, id: int, last_seen_at: int) ->
 # ---------------------------------------------------------------------------
 
 
-def insert_path(conn: sqlite3.Connection, row: PathRow) -> int:
-    """Insert a new path row and return the assigned rowid.
-
-    Args:
-        conn: Open SQLite connection.
-        row: :class:`PathRow` to insert.  The ``id`` field is ignored (auto-assigned).
-
-    Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
-
-    Raises:
-        sqlite3.IntegrityError: If the ``(disk_id, rel_path)`` pair is not unique.
-    """
-    cursor = conn.execute(
-        "INSERT INTO path (disk_id, rel_path, dir_mtime_ns, last_walked_at) VALUES (?, ?, ?, ?)",
-        (row.disk_id, row.rel_path, row.dir_mtime_ns, row.last_walked_at),
-    )
-    rowid: int = cursor.lastrowid  # type: ignore[assignment]
-    log.info("indexer.disk.insert_path", disk_id=row.disk_id, rel_path=row.rel_path, rowid=rowid)
-    return rowid
-
-
 def upsert_path(conn: sqlite3.Connection, row: PathRow) -> int:
     """Upsert a path row, updating ``dir_mtime_ns`` and ``last_walked_at`` on conflict.
 

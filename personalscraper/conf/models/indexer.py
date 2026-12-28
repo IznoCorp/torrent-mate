@@ -1,9 +1,8 @@
 """Media indexer sub-system config models.
 
 Defines pydantic models for the indexer block of ``config.json5``: scan-engine
-tunables, drift-detection thresholds, Spotlight integration, audit-table
-retention and the SQLite ``db_path``. All defaults match the reference
-``indexer.json5`` from DESIGN §5.3.
+tunables, drift-detection thresholds, audit-table retention and the SQLite
+``db_path``. All defaults match the reference ``indexer.json5`` from DESIGN §5.3.
 
 The ``IndexerConfig._reject_external_mount`` validator resolves a relative
 ``db_path`` against the project root (set by :func:`personalscraper.conf.loader.load_config_dir`)
@@ -12,6 +11,7 @@ of where ``personalscraper`` is invoked from.
 """
 
 from pathlib import Path
+from typing import ClassVar
 
 from pydantic import Field, field_validator
 
@@ -83,22 +83,6 @@ class IndexerDriftConfig(_StrictModel):
     )
 
 
-class IndexerSpotlightConfig(_StrictModel):
-    """Spotlight (CoreSpotlight / mdutil) integration tunables.
-
-    Note: macFUSE-NTFS volumes are not Spotlight-indexable. These settings
-    apply only to APFS volumes where Spotlight is available.
-
-    Attributes:
-        use_when_available: Delegate change detection to Spotlight when available.
-    """
-
-    use_when_available: bool = Field(
-        default=True,
-        description="Delegate change detection to Spotlight when available.",
-    )
-
-
 class IndexerLogConfig(_StrictModel):
     """Retention policy for indexer audit tables.
 
@@ -140,9 +124,10 @@ class IndexerConfig(_StrictModel):
             mount. Recommended: place the DB under ``paths.data_dir``.
         scan: Scan-engine tunables.
         drift: Drift detection tunables.
-        spotlight: Spotlight integration tunables.
         log: Audit-table retention policy.
     """
+
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"spotlight"})
 
     db_path: Path | None = Field(
         default=None,
@@ -154,7 +139,6 @@ class IndexerConfig(_StrictModel):
     )
     scan: IndexerScanConfig = Field(default_factory=IndexerScanConfig)
     drift: IndexerDriftConfig = Field(default_factory=IndexerDriftConfig)
-    spotlight: IndexerSpotlightConfig = Field(default_factory=IndexerSpotlightConfig)
     log: IndexerLogConfig = Field(default_factory=IndexerLogConfig)
     post_dispatch_maintenance: PostDispatchMaintenanceConfig = Field(
         default_factory=PostDispatchMaintenanceConfig,

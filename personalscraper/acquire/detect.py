@@ -455,8 +455,8 @@ class DetectService:
             # THE INVARIANT (episode-states D1): a future episode is cached above
             # but is NOT searchable on trackers, so it never enters the enqueue
             # pass — it can never become a ``wanted`` row. The <= today filter
-            # that ``poll_aired`` applies to its result is applied HERE, in
-            # memory, over the single ``poll_known`` result (no re-poll).
+            # is applied HERE, in memory, over the single ``poll_known`` result
+            # (no re-poll).
             if ep.air_date > today:
                 continue
             self._detect_episode(ep, by_ref, actions, counts, dry_run=dry_run, now=now)

@@ -17,9 +17,9 @@ import pytest
 from personalscraper.core.event_bus import (
     _EVENT_CLASS_REGISTRY,
     Event,
-    event_from_envelope,
     event_to_envelope,
 )
+from tests.fixtures.event_decoder import event_from_envelope
 
 
 @dataclass(frozen=True, kw_only=True)

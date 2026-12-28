@@ -205,23 +205,6 @@ class SeasonRow:
 
 
 @dataclass(frozen=True, kw_only=True)
-class EpisodeRow:
-    """Row type for the ``episode`` table.
-
-    Args:
-        id: Primary key.
-        season_id: FK → ``season.id``.
-        number: Episode number within the season (0 = pilot/unnumbered).
-        title: Episode title; ``None`` if unknown.
-    """
-
-    id: int
-    season_id: int
-    number: int
-    title: str | None
-
-
-@dataclass(frozen=True, kw_only=True)
 class MediaFileRow:
     """Row type for the ``media_file`` table.
 

@@ -325,14 +325,14 @@ class TestLease:
         with logged_events() as events:
             second.tick_admission()
 
-        assert not second.holds_lease
+        assert not second._holding
         assert launcher.started == []
         assert "supervisor.lease_held" in [event["event"] for event in events]
 
         clock.now += LEASE_TTL_S + 1
         second.tick_admission()
 
-        assert second.holds_lease
+        assert second._holding
         assert launcher.started == [uid]
         lease = store.lease.read()
         assert lease is not None and lease.holder_pid == 200
@@ -362,7 +362,7 @@ class TestLease:
         with logged_events() as events:
             supervisor.tick_admission()
 
-        assert not supervisor.holds_lease
+        assert not supervisor._holding
         assert launcher.started == []
         assert "supervisor.lease_held" in [event["event"] for event in events]
         lease = store.lease.read()
@@ -371,7 +371,7 @@ class TestLease:
         assert store.lease.release(command_pid, _HOST)
         supervisor.tick_admission()
 
-        assert supervisor.holds_lease
+        assert supervisor._holding
         assert launcher.started == [uid]
         lease = store.lease.read()
         assert lease is not None and (lease.holder_pid, lease.holder_kind) == (200, SUPERVISOR_HOLDER)
@@ -407,7 +407,7 @@ class TestLease:
         with logged_events() as events:
             first.tick_admission()
 
-        assert not first.holds_lease
+        assert not first._holding
         assert launcher.started == []
         assert "supervisor.lease_renew_failed" in [event["event"] for event in events]
 
@@ -420,7 +420,7 @@ class TestLease:
         supervisor.stop()
 
         assert store.lease.read() is None
-        assert not supervisor.holds_lease
+        assert not supervisor._holding
 
 
 class TestPidAlive:
@@ -882,10 +882,10 @@ class TestWatcherHalf:
         supervisor.tick_watcher()
         assert not sentinel.exists()
 
-    def test_cross_seed_and_pending_run_go_through_the_port(
+    def test_cross_seed_goes_through_the_port(
         self, store: AppStore, watching: Config, launcher: FakeWorkerLauncher, clock: _Clock
     ) -> None:
-        """FIRE_CROSS_SEED hands the hashes to the port; every polled cycle publishes the pending run."""
+        """FIRE_CROSS_SEED hands the hashes to the port."""
         watcher = FakeWatcherHalf()
         watcher.inputs = [_input()]
         decision = WatcherOutput(
@@ -898,7 +898,6 @@ class TestWatcherHalf:
         supervisor.tick_watcher()
 
         assert watcher.cross_seeded == [["h1", "h2"]]
-        assert watcher.pending == [(None, 0, 1000.0)]
         assert store.runs.queued() == ()
 
     def test_a_successful_run_is_recorded_for_the_safety_net(
@@ -1337,7 +1336,7 @@ class TestLeaseDuringTheWatcher:
 
         second = _supervisor(store, watching, launcher, clock, pid=200)
         second.tick_admission()
-        assert not second.holds_lease
+        assert not second._holding
         lease = store.lease.read()
         assert lease is not None and lease.holder_pid == 100
         assert not [thread for thread in threading.enumerate() if thread.name == "supervisor-lease-keeper"]

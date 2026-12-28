@@ -20,13 +20,12 @@ from personalscraper.core.event_bus import (
     _EVENT_CLASS_REGISTRY,
     UTC,
     Event,
-    _decode_field_value,
     current_correlation_id,
-    event_from_envelope,
     event_to_dict,
     event_to_envelope,
 )
 from tests.fixtures.event_bus import assert_event_round_trip
+from tests.fixtures.event_decoder import decode_field_value, event_from_envelope
 
 
 class _Mode(Enum):
@@ -288,7 +287,7 @@ def test_envelope_decode_propagates_when_module_keeps_get_type_hints_resolution(
 def test_heterogeneous_tuple_decode_fails_loud_on_length_mismatch() -> None:
     """Decoding a wrong-length value against ``tuple[X, Y]`` raises, not truncates.
 
-    The heterogeneous fixed-length tuple branch of ``_decode_field_value`` pairs
+    The heterogeneous fixed-length tuple branch of ``decode_field_value`` pairs
     each value position with its declared type via ``zip(..., strict=True)``. A
     value whose length differs from the annotation's arity is a malformed
     envelope and MUST fail loud (``ValueError``) rather than silently truncate to
@@ -299,9 +298,9 @@ def test_heterogeneous_tuple_decode_fails_loud_on_length_mismatch() -> None:
     annotation = tuple[str, int]
     # One value short of the declared two positions — strict zip must raise.
     with pytest.raises(ValueError):
-        _decode_field_value(["only-one"], annotation)
+        decode_field_value(["only-one"], annotation)
     # One value too many — likewise.
     with pytest.raises(ValueError):
-        _decode_field_value(["a", 1, "extra"], annotation)
+        decode_field_value(["a", 1, "extra"], annotation)
     # Sanity: the exact-length case still decodes positionally without raising.
-    assert _decode_field_value(["a", 1], annotation) == ("a", 1)
+    assert decode_field_value(["a", 1], annotation) == ("a", 1)

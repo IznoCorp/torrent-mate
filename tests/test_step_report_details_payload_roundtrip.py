@@ -18,9 +18,10 @@ import dataclasses
 import json
 import typing
 
-from personalscraper.core.event_bus import _decode_field_value, event_to_dict
+from personalscraper.core.event_bus import event_to_dict
 from personalscraper.models import StepReport
 from personalscraper.reports.ingest import IngestDetails
+from tests.fixtures.event_decoder import decode_field_value
 
 
 def test_details_payload_flattens_typed_dataclass_to_dict() -> None:
@@ -48,7 +49,7 @@ def test_details_payload_envelope_roundtrip() -> None:
     raw = json.loads(json.dumps(encoded))
 
     hints = typing.get_type_hints(StepReport)
-    decoded = _decode_field_value(raw["details_payload"], hints["details_payload"])
+    decoded = decode_field_value(raw["details_payload"], hints["details_payload"])
 
     assert decoded == dataclasses.asdict(typed)
     assert decoded == report.details_payload

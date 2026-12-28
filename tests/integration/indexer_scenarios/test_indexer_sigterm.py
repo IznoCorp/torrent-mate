@@ -32,7 +32,7 @@ import pytest
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.repos import disk_repo, log_repo
+from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._shutdown import (
     is_shutdown_requested,
@@ -40,6 +40,7 @@ from personalscraper.indexer.scanner._shutdown import (
     reset_shutdown,
 )
 from personalscraper.indexer.schema import DiskRow
+from tests.fixtures.scan_runs import scan_run
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 _GUARD_PATCH = "personalscraper.indexer.scanner.guard_disk_mounted"
@@ -168,7 +169,7 @@ class TestSigtermCleanShutdown:
         assert result.budget_exhausted is True
 
         # scan_run row should be persisted with status='ok'.
-        latest = log_repo.get_scan_run_by_id(conn, result.scan_run_id)
+        latest = scan_run(conn, result.scan_run_id)
         assert latest is not None
         assert latest.status == "ok"
 
@@ -213,7 +214,7 @@ class TestSigtermCleanShutdown:
         # Either budget_exhausted (shutdown landed mid-walk) or files all
         # processed before the shutdown thread fired — both are acceptable.
         # Validate the persisted scan_run row in either case.
-        latest = log_repo.get_scan_run_by_id(conn, result.scan_run_id)
+        latest = scan_run(conn, result.scan_run_id)
         assert latest is not None
         assert latest.status == "ok"
 
