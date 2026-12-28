@@ -255,7 +255,20 @@ describe("abandoning a tunnel error", () => {
     folder = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
     await confirm("Lucky");
     expect(opened).toEqual([]);
-    expect(said).toEqual([i18next.t("refusals.media.not_found")]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.stagedRemoval.gone", { title: "Lucky" })]);
+    expect(invalidated).toHaveLength(3);
+  });
+
+  // The replay of 2026-12-28: « Ce média est inconnu », and the card stayed with its act.
+  it("says the folder left the staging when it went before the confirmation, and reads the cards again", async () => {
+    panelOpened();
+    refusal = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("verbs.acquisition.stagedRemoval.gone", { title: "Lucky" })]);
+    expect(said[0]).not.toBe("verbs.acquisition.stagedRemoval.gone");
+    expect(invalidated).toHaveLength(3);
+    expect(closed).toBe(1);
+    panelLeft();
   });
 
   it("sends nothing and says there is no folder for an act no card drew", async () => {

@@ -19,7 +19,7 @@ import { refusalWords } from "../../lib/refusal";
 import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
-import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { goneWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -59,6 +59,11 @@ function askedByFollow(title: string): boolean {
   return heldCards().some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW);
 }
 
+/** Reads again what a folder that left the staging moves. */
+async function readAgain(): Promise<void> {
+  for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+}
+
 /**
  * Quarantines one folder, then says where it went — or says it is held, refused, or failed.
  *
@@ -72,6 +77,13 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
   // HELD: the outbox keeps the quarantine, the folder has not moved, and the reads are not asked again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
+    const gone = goneWords(outcome.failure, title);
+    if (gone !== undefined) {
+      // NOTHING IS LEFT TO ABANDON: the server ended what waited on the folder, and its card goes with it.
+      await readAgain();
+      closePanelOf(tappedIn);
+      return void toast?.show({ message: gone });
+    }
     return void toast?.show({ message: refusalWords(outcome.failure, "verbs.acquisition.abandon.refused") });
   }
   if (outcome.kind === "failed") {
@@ -80,7 +92,7 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
     for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "none" });
     return void toast?.show({ message: say("unconfirmed") });
   }
-  for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+  await readAgain();
   // THE ACT IS TAKEN, now or at its turn: the panel it was tapped in has nothing more to offer.
   closePanelOf(tappedIn);
   const queued = queuedAct(outcome.answer);
@@ -113,7 +125,9 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
   const answer = await readStagedFolder(mediaId);
   if ("failed" in answer) return void toast?.show({ message: say("failed") });
   if ("refusal" in answer) {
-    return void toast?.show({ message: refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
+    const gone = goneWords(answer.refusal, title);
+    if (gone !== undefined) await readAgain();
+    return void toast?.show({ message: gone ?? refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
   }
   const { folder } = answer;
   const cancel = { text: say("cancel"), tone: "ghost" as const, dismiss: true };

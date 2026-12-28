@@ -69,7 +69,7 @@ const { installDecisionLookup } = await import("./decision-queries");
 const TITLE = "Severance";
 const MEDIUM = "bbbbbbbbbbbbbbbb";
 // THE IDENTITY THE ADD SCREEN HANDS THE QUEUE beside the title (row 573): the result's TVDB id, reached by a search.
-const IDENTITY = { provider: "tvdb", providerId: 371980, via: "search_override", title: "Severance (2022)" };
+const IDENTITY = { provider: "tvdb", providerId: 371980, via: "search_override", title: "Severance (2022)", kind: "show" };
 
 /**
  * Taps a card's « Résoudre », as its foot or its panel draws it.

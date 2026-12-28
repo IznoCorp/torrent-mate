@@ -22,7 +22,7 @@ import { panelRecord } from "../lib/navigation-entry";
 import { panelLeft, panelOpened } from "../lib/panel-opening";
 import { registerLayer, unwindLayer } from "./layers";
 import { followStaleReads } from "./panel-stale-read";
-import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
+import { askPanel, interfaceMoved, lastAsk, stillAsked, watchLandings } from "./panel-moves";
 import { isOnItsOwnEntry, notOpenedWords, panelAddress } from "./panel-readers";
 
 /** Re-asks for what the moved producers read — filled at install. */
@@ -201,17 +201,17 @@ function isPanelOpen(): boolean {
    whose subject left says nothing, where a tap or a typed address is told (`notOpenedWords`). */
 let redrawing = false;
 
-function producePanel(kind: string, subject = ""): void {
+function producePanel(kind: string, subject = ""): Promise<void> | undefined {
   const produce = producerFor(kind);
   if (produce === null) refuseProducer(kind);
-  const asked = askPanel();
+  const asked = redrawing ? lastAsk() : askPanel();
   const descriptor = produce(subject, { held });
   if (descriptor !== null) {
     openKind = kind;
     openSubject = subject;
     openPanel(descriptor, { kind, subject });
     readStaleNeeds(kind, subject);
-    return;
+    return undefined;
   }
   /* NOTHING IN THE CACHE YET — so it is asked for, and the panel opens when the
      answer lands. This is not a retry loop dressed up: it is the one case a
@@ -239,12 +239,16 @@ function producePanel(kind: string, subject = ""): void {
      knows both that the open was deferred and that it was addressed. */
   const addressed = onCurrentEntry;
   const silent = redrawing;
-  void Promise.all(
+  /* AND IT IS HANDED BACK: the verb tapped holds its control until the panel opens (`lib/verbs.ts`), so the tap is
+     seen taken while its read is out. */
+  return Promise.all(
     needsFor(kind, subject).map((required) => queryClient.prefetchQuery(required)),
   ).then(() => {
     /* THE INTERFACE MOVED WHILE THE READ WAS OUT — a landing, a close, a newer
        ask — so what was asked for is no longer what is shown (`panel-moves.ts`). */
     if (!stillAsked(asked)) return;
+    // THE PANEL IT WAS TO PUT BACK HAS GIVEN ITS PLACE to the one a tap asked for: it is not laid over it.
+    if (silent && (openKind !== kind || openSubject !== subject)) return;
     const landed = produce(subject, { held });
     if (landed === null) {
       /* THE ANSWER CAME AND THE SUBJECT IS NOT IN IT. Before `panelHolds`
@@ -356,7 +360,7 @@ function redrawPanel(): void {
   const subject = openSubject;
   redrawing = true;
   try {
-    openPanelOnCurrentEntry(() => producePanel(kind, subject));
+    openPanelOnCurrentEntry(() => void producePanel(kind, subject));
   } finally {
     redrawing = false;
   }

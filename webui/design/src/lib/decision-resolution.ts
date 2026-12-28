@@ -2,6 +2,7 @@
 //
 // ITS OWN MODULE because the queue's is at its size ceiling, and only its acts call this.
 import type { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
 import { read } from "./query-client";
 
@@ -14,8 +15,14 @@ type IdentityRoute = Schemas["DecisionRoute"];
  * It is what `resolveDecision` applies; a title alone applies nothing (`continueStagedMedia` logs it
  * `choice_not_applied`). The title goes with it so that the settled decision can name a medium a search found,
  * which no candidate of the decision names.
+ *
+ * `kind` is said by a search result, which may be of the other kind than the folder: it is compared here and never
+ * sent, since the server reads the kind off its own decision.
  */
-export type Identity = { provider: string; providerId: number; via: IdentityRoute; title?: string };
+export type Identity = { provider: string; providerId: number; via: IdentityRoute; title?: string; kind?: Schemas["PendingDecision"]["kind"] };
+
+/** An association that cannot be, said in the interface's words: nothing was sent. */
+export class NotAssociable extends Error {}
 
 /**
  * The waiting decision of a FILED medium (« Corriger » on its library sheet): its folder left the staging, so no
@@ -35,6 +42,9 @@ const LEFT: Schemas["DecisionState"] = "dismissed";
 /** The one send that answers a decision: its address, and the identity a resolve carries. */
 export type Resolution = { address: string; body?: Identity };
 
+/** What is read of a decision that waits. */
+type Waiting = { id: string; kind?: Schemas["PendingDecision"]["kind"] };
+
 /** What the decisions read answers with, as the interface's own query shapes it. */
 type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["SettledDecision"][] };
 
@@ -46,7 +56,7 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
  *
  * THE CACHE IS ASKED FIRST, THEN THE SERVER: the decisions read is cached for good and refreshed by
  * events, so a cache that is empty, not loaded yet or behind holds no proof that none waits. Only the
- * server's answer says so; one that fails says nothing, and the folder is then only continued.
+ * server's answer says so; one that fails fails the act, which never says « none was waiting » for it.
  *
  * @param queryClient The cache.
  * @param mediaId The staged medium.
@@ -55,23 +65,38 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
 async function decisionWaitingOn(
   queryClient: QueryClient,
   mediaId: string,
-): Promise<{ id: string } | undefined> {
-  const waiting = (answer: Partial<DecisionsRead> | undefined): { id: string } | undefined =>
+): Promise<Waiting | undefined> {
+  const waiting = (answer: Partial<DecisionsRead> | undefined): Waiting | undefined =>
     answer?.pending?.find((decision) => decision.mediaId === mediaId) ??
     answer?.settled?.find((decision) => decision.mediaId === mediaId && decision.state === LEFT);
   const known = waiting(queryClient.getQueryData<DecisionsRead>(DECISIONS_KEY));
   if (known !== undefined) return known;
-  try {
-    return waiting(
-      await queryClient.fetchQuery({
-        queryKey: DECISIONS_KEY,
-        queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
-        staleTime: 0,
-      }),
-    );
-  } catch {
-    return undefined;
-  }
+  return waiting(
+    await queryClient.fetchQuery({
+      queryKey: DECISIONS_KEY,
+      queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
+      staleTime: 0,
+    }),
+  );
+}
+
+/**
+ * What a decision's resolve carries, when the medium chosen can be the folder's.
+ *
+ * A FILM ON A SHOW'S FOLDER APPLIES NOTHING: one provider number can name both (TVDB numbers its films and its shows
+ * apart), so the server would take it for the show of that number. Said by its name, and nothing is sent.
+ *
+ * @param identity The identity the tap carried.
+ * @param waiting The decision, where it is held.
+ * @returns The body.
+ * @throws NotAssociable When the folder holds the other kind, or the provider names no film by that number.
+ */
+function answerOf({ kind, ...body }: Identity, waiting: Waiting | undefined): Identity {
+  const say = (key: string) => i18next.t(`verbs.acquisition.${key}`, { title: body.title });
+  if (kind !== undefined && waiting?.kind !== undefined && kind !== waiting.kind)
+    throw new NotAssociable(say(waiting.kind === "show" ? "folderHoldsShow" : "folderHoldsFilm"));
+  if (kind === "movie" && body.provider !== "tmdb") throw new NotAssociable(say("filmWithoutTmdb"));
+  return body;
 }
 
 /**
@@ -107,18 +132,21 @@ export async function resolutionOf(
   if (identity === undefined) return undefined;
   const waiting = await decisionWaitingOn(queryClient, mediaId);
   if (waiting === undefined) return undefined;
-  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: identity };
+  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: answerOf(identity, waiting) };
 }
 
 /**
  * What answers the decision of a filed medium: its resolve with the identity chosen, or its dismissal, which
  * leaves the medium as it was filed. There is no « continue »: nothing of it waits in the staging area.
  *
+ * @param queryClient The cache, which says the kind of the medium the decision is about.
  * @param filed The decision.
  * @param identity The identity the tap carried; none for « Laisser tel quel ».
  * @returns The send.
  */
-export function filedAnswer(filed: FiledDecision, identity: Identity | undefined): Resolution {
+export function filedAnswer(queryClient: QueryClient, filed: FiledDecision, identity: Identity | undefined): Resolution {
   const address = `/api/v1/decisions/${encodeURIComponent(filed.decisionId)}`;
-  return identity === undefined ? { address: `${address}/dismiss` } : { address: `${address}/resolve`, body: identity };
+  if (identity === undefined) return { address: `${address}/dismiss` };
+  const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY)?.pending;
+  return { address: `${address}/resolve`, body: answerOf(identity, held?.find((one) => one.id === filed.decisionId)) };
 }

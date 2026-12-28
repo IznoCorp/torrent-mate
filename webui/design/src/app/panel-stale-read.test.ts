@@ -65,3 +65,57 @@ it("leaves a panel that did not ask to follow events as it is", async () => {
   await new Promise((done) => setTimeout(done, 20));
   expect(server.reads).toBe(reads);
 });
+
+// « Corriger l'année », while journeys were running (dev, twice on 2026-12-28): the first tap did nothing, the second
+// worked. The tap asked for a panel whose read was not held yet; a journey's event redrew the panel under it meanwhile,
+// and that redraw counted as a newer ask, which dropped the reader's.
+const gate = { open: () => undefined as void };
+const slow = {
+  queryKey: ["slow"], staleTime: () => Infinity,
+  queryFn: () => new Promise<string>((land) => { gate.open = () => land("landed"); }),
+};
+registerProducer("door", {
+  needs: () => [slow],
+  produce: (_subject, cache) => {
+    const landed = cache.held(slow.queryKey);
+    return landed === undefined ? null : { title: String(landed), blocs: [] } as never;
+  },
+});
+
+it("opens the panel a tap asked for, though an event redraws the one it was tapped in meanwhile", async () => {
+  panel.produce("facts", "");
+  const opens = panel.produce("door", "x");
+  server.at = "10:00";
+  await client.invalidateQueries({ queryKey: read.queryKey });
+  await vi.waitFor(() => expect(shown()).toBe("10:00"));
+
+  gate.open();
+  await opens;
+
+  expect(shown()).toBe("landed");
+});
+
+it("keeps the panel a tap opened when the redraw of the one before lands after it", async () => {
+  panel.produce("facts", "");
+  client.removeQueries({ queryKey: read.queryKey });
+  const redrawn = panel.redraw();
+  client.setQueryData(slow.queryKey, "landed");
+  panel.produce("door", "x");
+  await redrawn;
+  await new Promise((done) => setTimeout(done, 5));
+
+  expect(shown()).toBe("landed");
+});
+
+it("holds what was tapped until its panel opens, and nothing for one that opens at once", async () => {
+  const opens = panel.produce("door", "x");
+  let landed = false;
+  void opens?.then(() => { landed = true; });
+  await new Promise((done) => setTimeout(done, 5));
+  expect(landed).toBe(false);
+  gate.open();
+  await opens;
+
+  expect(shown()).toBe("landed");
+  expect(panel.produce("door", "x")).toBeUndefined();
+});

@@ -36,7 +36,7 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { DECISIONS_KEY, decisionHeldWaits, filedAnswer, resolutionOf, type Identity, type Resolution, type Subject } from "./decision-resolution";
+import { DECISIONS_KEY, decisionHeldWaits, filedAnswer, NotAssociable, resolutionOf, type Identity, type Resolution, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
@@ -640,7 +640,7 @@ function resolveOutcome(sending: Promise<"resolved" | "continued" | "held">): Pr
   return sending.then(
     (applied): ResolveOutcome => (applied === "resolved" ? "identified" : applied),
     (refusal): ResolveOutcome => {
-      const reason = isRequestFailure(refusal) ? failureWords(refusal) : undefined;
+      const reason = refusal instanceof NotAssociable ? refusal.message : isRequestFailure(refusal) ? failureWords(refusal) : undefined;
       return reason === undefined ? "refused" : { refused: reason };
     },
   );
@@ -702,7 +702,7 @@ export function installQueueActions(queryClient: QueryClient): void {
       // A TITLE APPLIES NOTHING: `continue` resumes the tunnel and logs the choice `choice_not_applied`,
       // so the scrape asked again. Where a decision waits and the tap carried the identity, THE DECISION
       // IS RESOLVED instead — the choice is written and the tunnel resumed from its scrape, in one verb.
-      resolution = typeof subject !== "string" ? filedAnswer(subject, identity)
+      resolution = typeof subject !== "string" ? filedAnswer(queryClient, subject, identity)
         : outcome === "resolved" ? await resolutionOf(queryClient, subject, identity) : undefined;
       answer =
         resolution === undefined

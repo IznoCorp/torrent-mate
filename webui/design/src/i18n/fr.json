@@ -4563,6 +4563,10 @@
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
+      "folderHoldsShow": "« {{title}} » est un film, et ce dossier contient une série : rien n'a été associé, le dossier reste à traiter. Choisissez une série.",
+      "folderHoldsFilm": "« {{title}} » est une série, et ce dossier contient un film : rien n'a été associé, le dossier reste à traiter. Choisissez un film.",
+      "filmWithoutTmdb": "« {{title}} » n'a pas d'identifiant TMDB, et un film ne s'associe que par lui : rien n'a été associé, le dossier reste à traiter.",
+      "resultWithoutId": "« {{title}} » n'a pas d'identifiant : il ne peut pas être associé. Choisissez un autre résultat.",
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
@@ -4633,6 +4637,7 @@
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
+        "gone": "Le dossier de « {{title}} » n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
         "others": "Voir les {{count}} autres vidéos",
         "othersFold": "Replier la liste",
         "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."

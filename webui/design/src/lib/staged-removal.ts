@@ -9,6 +9,7 @@ import type { Schemas } from "./contract-schemas";
 import { sizeOf } from "./byte-size";
 import { isRequestFailure, read, type RequestFailure } from "./query-client";
 import { stagedMediaAddress } from "./queue";
+import { refusalCode } from "./refusal";
 import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 
 /** What a staged folder holds, as the server reads it. */
@@ -18,6 +19,20 @@ export type StagedFolder = {
 
 /** The videos listed before the rest folds: one hidden alone would cost the line that hides it. */
 const LISTED = 5;
+
+/** The code a staged medium no folder answers to is refused with. */
+const NOT_STAGED = "media.not_found";
+
+/**
+ * What a removal says of a folder that left the staging since its card was drawn: it is gone, not unknown.
+ *
+ * @param failure The server's refusal, of the read or of the removal.
+ * @param title The medium.
+ * @returns The sentence; undefined for any other refusal.
+ */
+export function goneWords(failure: RequestFailure, title: string): string | undefined {
+  return refusalCode(failure) === NOT_STAGED ? i18next.t("verbs.acquisition.stagedRemoval.gone", { title }) : undefined;
+}
 
 /** What reading a staged folder answered: it, the server's refusal, or nothing at all. */
 export type FolderRead = { folder: StagedFolder } | { refusal: RequestFailure } | { failed: true };

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.core.languages import LANGUAGE_ALIASES
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._root_videos import PART_RE, root_feature_videos
 
 if TYPE_CHECKING:
@@ -416,7 +417,13 @@ def name_film_subtitles(
             _move_together(files, movie_dir, name)
         except OSError as exc:
             log.warning("film_subtitle_rename_failed", source=stem, dest=name, error=str(exc))
-            result.warnings.append(f"Subtitle rename failed: {stem}: {exc}")
+            # The words of this reason name the file, whatever it is: « … not renamed ».
+            result.reasons.append(
+                StepReason(
+                    StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+                    {"file": files[0].name, "errorClass": type(exc).__name__},
+                )
+            )
             continue
         renamed = True
         log.info("film_subtitle_renamed", source=stem, dest=name)

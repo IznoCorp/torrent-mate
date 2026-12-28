@@ -16,6 +16,7 @@ import pytest
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
 from tests._destruction_journal import RecordingJournal
@@ -205,7 +206,7 @@ def test_a_pair_half_renamed_is_put_back(scrape: Scrape) -> None:
     folder, result = scrape(files, fail=".fr.sub")
 
     assert set(_subtitles(folder)) == set(files[1:])
-    assert any("Subtitle rename failed" in one for one in result.warnings)
+    assert [one.code for one in result.reasons] == [StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED]
 
 
 @pytest.mark.parametrize(
@@ -265,7 +266,7 @@ def test_a_name_held_by_what_is_no_file_is_never_written_over(scrape: Scrape) ->
 
     assert (folder / link).is_symlink()
     assert (folder / f"{_RELEASE}.fr.srt").is_file()
-    assert any("Subtitle rename failed" in one for one in result.warnings)
+    assert [one.code for one in result.reasons] == [StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED]
 
 
 def test_a_dry_run_names_nothing(scrape: Scrape) -> None:
