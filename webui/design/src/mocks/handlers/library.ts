@@ -9,6 +9,8 @@ import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import LIBRARY_TOTAL from "../seeds/library-total.json";
 import SYNOPSES from "../seeds/synopses.json";
 import RECENT from "../seeds/recent.json";
+import { letterMarks } from "../../lib/scroll-marks";
+import { compareTitles } from "../../lib/title-order";
 import { DELETE, GET, POST, field, route } from "./shared";
 import { mockState } from "../state";
 import { settledNow } from "./decisions";
@@ -36,11 +38,6 @@ const REVERSED = "1";
 
 // The providers an identity is read at, as the contract's `MediaRef` names them.
 const PROVIDERS: readonly string[] = ["tvdb", "tmdb", "imdb"];
-
-// The collation the alphabetical order is read in. It is the engine's own, and
-// it is not cosmetic: « Écran » sorts before « Emma » in French and after it
-// under the default.
-const COLLATION = "fr";
 
 // What a title neither source knows about answers. It sorts last, and it is the
 // engine's own answer rather than a default chosen here.
@@ -84,7 +81,7 @@ function ordered<Row extends { title: string }>(
 ): Row[] {
   const held = rows.slice();
   if (key === BY_TITLE) {
-    held.sort((left, right) => left.title.localeCompare(right.title, COLLATION));
+    held.sort((left, right) => compareTitles(left.title, right.title));
   }
   else if (key === BY_WHAT_IS_MISSING) {
     held.sort((left, right) => missing(right) - missing(left));
@@ -93,12 +90,12 @@ function ordered<Row extends { title: string }>(
 }
 
 /**
- * Answers one page of the listing, filtered and sorted as the query asks.
+ * The rows a listing's question keeps, in the order it asks for.
  *
- * @param request The request.
- * @returns The page, and how many titles there are in all.
+ * @param request The request: `query`, `category`, `sort`, `reversed`.
+ * @returns The rows, and whether anything narrowed them.
  */
-function listing(request: MockRequest): unknown {
+function asked(request: MockRequest) {
   const state = mockState();
   const wanted = (request.query.get("query") ?? "").toLowerCase();
   const leaves = request.query.getAll("category");
@@ -118,12 +115,38 @@ function listing(request: MockRequest): unknown {
   // set and sort it itself, which is the only arrangement under which a page
   // index means nothing; now the order is asked for and the page is a page of
   // that order.
-  rows = ordered(rows, request.query.get("sort") ?? "", request.query.get("reversed") === REVERSED);
+  return { rows: ordered(rows, request.query.get("sort") ?? "", request.query.get("reversed") === REVERSED), filtered };
+}
+
+/**
+ * Where each letter starts in the listing the same question pages.
+ *
+ * THE DEFAULT ORDER HAS NO MONTH TO MARK HERE: a seeded row carries no date it was added at, so the
+ * layer marks none rather than inventing one, as it does for « ce qu'il manque ».
+ *
+ * @param request The request.
+ * @returns The marks.
+ */
+function listingIndex(request: MockRequest): Schemas["LibraryIndex"] {
+  if (request.query.get("sort") !== BY_TITLE) return { by: null, matching: null, marks: [] };
+  const { rows } = asked(request);
+  return { by: "letter", matching: rows.length, marks: [...letterMarks(rows.map((row) => row.title)).marks] };
+}
+
+/**
+ * Answers one page of the listing, filtered and sorted as the query asks.
+ *
+ * @param request The request.
+ * @returns The page, and how many titles there are in all.
+ */
+function listing(request: MockRequest): unknown {
+  const state = mockState();
+  const { rows, filtered } = asked(request);
   // An UNREADABLE page is not the end of the list. `Number("abc")` is NaN and
   // `slice(NaN, NaN)` answers an empty array, which reads exactly like having
   // scrolled past the last row.
-  const asked = Number(request.query.get("page") ?? 0);
-  const page = Number.isInteger(asked) && asked >= 0 ? asked : 0;
+  const wanted = Number(request.query.get("page") ?? 0);
+  const page = Number.isInteger(wanted) && wanted >= 0 ? wanted : 0;
   return {
     // HOW MANY ROWS THIS QUESTION MATCHES, which is what a page is a page of.
     // It is neither of the two below, and conflating it with `total` is what
@@ -247,6 +270,7 @@ function deleteOne(one: MediaRef): Schemas["LibraryDeletion"] {
 export function libraryRoutes(): MockRoute[] {
   return [
     route("readLibraryItems", GET, "/library/items", listing),
+    route("readLibraryIndex", GET, "/library/index", listingIndex),
     route("readLibraryCategories", GET, "/library/categories", () => LIBRARY_CATEGORIES),
     route("readLibraryRecent", GET, "/library/recent", () => RECENT),
     route("readLibraryIncomplete", GET, "/library/incomplete", () => {

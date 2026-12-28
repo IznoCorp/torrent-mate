@@ -87,6 +87,8 @@ LOCAL_DETAILS = {
         10,
     ): "the ORDER OF TRANSITION GROUPS, a stacking space of its own that exists for the length of a crossing",
     ("::view-transition-group(leaving-panel)", 20): "the same crossing's other group, ranked above the bar's",
+    ("indexBubble", 10): "the landmark said in large, over the list its rail stands beside",
+    ("farLoadError", 10): "the notice stuck at the foot of the list, over the rows that pass under it",
     ("viewTabs", 30): "tabs sticky over the body they scroll with",
     (
         "heroImage",

@@ -135,7 +135,7 @@ He ticked the four groups; none is dropped, and they are built in this order (de
   `acquire/profile_override.py`, `setAcquisitionProfile`).
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
-- **D** — finishing: the Système index page, the scroll index, the off-catalogue « à vérifier »
+- **D** — finishing: the Système index page, the off-catalogue « à vérifier »
   queue, the 22 duplicate groups, the Plex watchlist.
 
 ### The harness
@@ -316,7 +316,6 @@ are still open.
 
 - **Système as an index page**, like a phone's settings: one line per section with its badge, each
   opening its page. Missing: the page; the split of the sections is his to give.
-- **The scroll index of long lists** (letters or months, by the sort). Missing: all of it.
 - **The off-catalogue « à vérifier » queue**: the « hors catalogue (n) » line under a season is
   built; missing: the Maintenance queue and its correction act.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
@@ -332,8 +331,6 @@ are still open.
   petite PR de suppression après la bascule ».
 - **The harness deleted** after his test (§ 4), and the dead code (about 1 700 lines with no caller)
   after the switchover.
-- **The offer to enable notifications at the opening of the installed application** (his « LES
-  DEUX »: the offer and the line in Profil). The line in Profil is built; the offer is not drawn.
 - **A push when an item enters « À traiter »**: the type is declared and nothing sends it.
 - **An analysis of the disk I/O load, prod and preprod** (noted by him for later, 2026-10). A report
   of 2026-10-02 exists outside the repository, measured on an unusual day and before the preprod

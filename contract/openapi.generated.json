@@ -4245,6 +4245,69 @@
         "title": "LibraryDeletionPreviewResult",
         "type": "object"
       },
+      "LibraryIndex": {
+        "additionalProperties": false,
+        "description": "``readLibraryIndex``'s answer: the marks of the listing the same question pages.\n\nAttributes:\n    by: What the marks are; ``null`` for an order no landmark serves.\n    matching: How many entries the question matches; ``null`` when nothing is marked.\n    marks: The marks, in the listing's order.",
+        "properties": {
+          "by": {
+            "enum": [
+              "letter",
+              "month",
+              null
+            ],
+            "title": "By",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryIndexMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "matching": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matching"
+          }
+        },
+        "required": [
+          "by",
+          "matching",
+          "marks"
+        ],
+        "title": "LibraryIndex",
+        "type": "object"
+      },
+      "LibraryIndexMark": {
+        "additionalProperties": false,
+        "description": "The contract's ``LibraryIndexMark``: where one letter or month starts in the listing.\n\nAttributes:\n    value: ``A`` to ``Z``, ``#`` for a title no Latin letter opens, or a month ``YYYY-MM``.\n    position: The rank of its first entry in the listing, zero based.",
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "position"
+        ],
+        "title": "LibraryIndexMark",
+        "type": "object"
+      },
       "LibraryItem": {
         "additionalProperties": false,
         "description": "The contract's ``LibraryItem``: a listing row with its category and its synopsis.\n\nAttributes:\n    title: The title the library files it under.\n    category: The engine leaf category it is filed under.\n    overview: The synopsis in the metadata language where one is held, else the NFO's, or ``None``.\n    ids: Its provider ids, at least one.\n    poster: Its poster's address, or ``None``.\n    year: Its year, or ``None``.\n    kind: ``movie`` or ``show``.",
@@ -20587,6 +20650,167 @@
           }
         },
         "summary": "Read Library Incomplete"
+      }
+    },
+    "/library/index": {
+      "get": {
+        "description": "Where each letter or month starts in the listing the same question pages.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    category: The leaf categories to keep, repeated; absent, every one.\n    sort: ``az`` or ``missing``; absent, the most recently added first.\n    reversed_: ``\"1\"`` to run the order the other way.\n    query: The search text.\n\nReturns:\n    The marks, in the listing's order; none for ``missing``.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readLibraryIndex",
+        "parameters": [
+          {
+            "description": "the engine leaf category ids to keep",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the engine leaf category ids to keep",
+              "title": "Category"
+            }
+          },
+          {
+            "description": "the order; absent, the most recent first",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "az",
+                    "missing"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the order; absent, the most recent first",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "the other way round",
+            "in": "query",
+            "name": "reversed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "1",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the other way round",
+              "title": "Reversed"
+            }
+          },
+          {
+            "description": "the search text",
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the search text",
+              "title": "Query"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Library Index"
       }
     },
     "/library/items": {

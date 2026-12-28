@@ -186,6 +186,9 @@ export const skeleton = cva(
         tile: "tile aspect-[2/3] rounded-2",
         row: "row h-[62px] rounded-3",
         line: "rounded-2",
+        // A row of a windowed list still being read: as high as the row that comes, so the list's length holds.
+        awaitedCard: "h-[126px] rounded-3",
+        awaitedTile: "h-[203px] rounded-2",
       },
     },
     defaultVariants: { shape: "line" },
@@ -405,6 +408,15 @@ export const loadError = cva(
   "loaderr [border:1px_solid_color-mix(in_oklab,var(--color-danger)_45%,transparent)] " +
     "[background:color-mix(in_oklab,var(--color-danger)_8%,transparent)] " +
     "rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
+);
+
+/**
+ * The same, for rows met in the middle of a list: said over the port's foot, where the reader is,
+ * on an opaque ground, since the list passes under it.
+ */
+export const farLoadError = cva(
+  "sticky z-10 bottom-[calc(var(--tm-bottom-bar-h,0px)+var(--spacing-4))] mt-5 " +
+    "border border-danger bg-popover rounded-3 p-5 text-3 leading-[1.45] [&_b]:text-danger-text",
 );
 
 /** Its retry. */

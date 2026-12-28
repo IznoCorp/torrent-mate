@@ -2015,7 +2015,8 @@
         "keptAll": "No file was deleted.",
         "keptPartly": "Some of the files were deleted before the failure.",
         "close": "Close"
-      }
+      },
+      "farLoadError": "These titles could not be loaded."
     },
     "acquisition": {
       "nowNoteLead": "“In progress” view — what moves, on its own.",
@@ -3447,7 +3448,13 @@
       "undated": "no air date ({{count}})",
       "uncounted": "not counted ({{count}})"
     },
-    "reading": "Reading…"
+    "reading": "Reading…",
+    "scrollIndex": {
+      "letters": "Go to a letter of the list",
+      "months": "Go to a month of the list",
+      "noLetter": "Digits and symbols",
+      "noDate": "No date"
+    }
   },
   "states": {
     "active": "active",
@@ -5334,6 +5341,18 @@
       "stepAdd": "Choose “Add to Home Screen”, then “Add”.",
       "action": "Install TorrentMate",
       "dismiss": "Dismiss"
+    },
+    "pushOffer": {
+      "region": "Offer to turn notifications on",
+      "title": "Receive notifications on this device?",
+      "text": "A film filed, a decision to make, a problem: TorrentMate tells you here, even closed. The types are chosen in Profile.",
+      "yes": "Turn on",
+      "no": "No thanks",
+      "again": "Try again",
+      "granted": "Notifications are on for this device. The types are chosen in Profile.",
+      "denied": "The browser refused notifications: they are restored in this application's settings on the device.",
+      "unanswered": "Nothing is turned on: the request was closed without an answer. Profile lets you ask again.",
+      "declined": "All right, nothing is turned on. You can do it in Profile."
     }
   },
   "reasons": {
