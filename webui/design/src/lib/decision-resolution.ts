@@ -65,6 +65,18 @@ async function decisionWaitingOn(
 }
 
 /**
+ * Whether the decisions held say that one waits on a staged medium.
+ *
+ * @param queryClient The cache.
+ * @param mediaId The staged medium, or null where nothing names it.
+ * @returns True when one does; false too where the cache holds none.
+ */
+export function decisionHeldWaits(queryClient: QueryClient, mediaId: string | null): boolean {
+  const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY);
+  return mediaId !== null && (held?.pending ?? []).some((decision) => decision.mediaId === mediaId);
+}
+
+/**
  * What applies the choice of a staged medium, when a decision waits on it and its identity is known.
  *
  * THE IDENTITY IS WHAT THE TAP CARRIED — a search result's ids, a candidate's provider and id — and

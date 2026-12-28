@@ -36,7 +36,7 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { DECISIONS_KEY, resolutionOf, type Identity, type Resolution } from "./decision-resolution";
+import { DECISIONS_KEY, decisionHeldWaits, resolutionOf, type Identity, type Resolution } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
@@ -823,7 +823,8 @@ export function installQueueActions(queryClient: QueryClient): void {
         ...(queue?.blocked ?? []),
         ...(queue?.arrivals ?? []),
       ].some((card) => ofMedium(mediaId)(card) && !isSetAside(card));
-      if (!queued) return null;
+      // NOR IS A LIST NOT READ YET a proof that nothing waits: the decision the arbitration draws is one.
+      if (!queued && !decisionHeldWaits(queryClient, mediaId)) return null;
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), ofMedium(mediaId)),
       };

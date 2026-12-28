@@ -312,9 +312,9 @@ function rowCode(season: number, episode: number | undefined): string {
  *
  * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
  * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
- * was taken, whatever the profile refused beside them, so it is said with its own count. The copy in place, found
- * alone (`held_copy`), is said for what it is. So are the releases kept for
- * a person's pick because no name states the year (`year`).
+ * was taken, whatever the profile refused beside them, so it is said with its own count. So are the releases kept for
+ * a person's pick because no name states the year (`year`), then the copy in place found with nothing else to take
+ * (`held_copy`).
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -325,9 +325,9 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
   const inPlace = countOf(refusals, HELD_COPY_CAUSE);
   if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter + inPlace });
-  if (inPlace > 0) return t("screens.acquisition.refused.held_copy.only", { count: inPlace });
   const yearUnsaid = countOf(refusals, YEAR_CAUSE);
   if (yearUnsaid > 0) return t("screens.acquisition.refused.year.notStated", { count: yearUnsaid });
+  if (inPlace > 0) return t("screens.acquisition.refused.held_copy.only", { count: inPlace });
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });

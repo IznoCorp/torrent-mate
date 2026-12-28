@@ -61,6 +61,9 @@ export type MediaScreenProperties = {
   kind?: MediaKind;
 };
 
+/** The provider whose numbers name a series alone. */
+const SERIES_PROVIDER = "tvdb";
+
 export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
@@ -126,10 +129,13 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // NEVER ASKED OF A FILM. A film has no seasons, and its address answers 404
   // `media.not_found` — three of them, and three red lines in the console, on one
   // opening of a healthy sheet (row 532, D10). The medium is a film when the address
-  // says so (`?kind=movie`) or when the sheet has said so; WHILE NEITHER IS KNOWN THE
-  // SEASONS WAIT: an address typed or shared says no kind, and each film opened by it was
-  // asked for its seasons. A sheet that failed says nothing, ever: the read is then made.
-  const seasonsWanted = kind !== "movie" && isFilm !== true && (kind === "show" || isFilm === false || failed);
+  // says so (`?kind=movie`) or when the sheet has said so.
+  // A SERIES IS ASKED AT ONCE, before its sheet lands: the address says `?kind=show`, or
+  // names a TVDB number, which only a series is identified by here (a film is by TMDB).
+  // A TMDB NUMBER WITH NO KIND NAMES EITHER, and its seasons wait for the sheet to say
+  // which. A sheet that failed never will: the read is then made.
+  const isSeries = kind === "show" || isFilm === false || provider === SERIES_PROVIDER;
+  const seasonsWanted = kind !== "movie" && isFilm !== true && (isSeries || failed);
   const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
   useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   const catalogue = seasonsRead.data;
