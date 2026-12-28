@@ -958,6 +958,7 @@ def test_detects_a_keyed_operation_without_its_conflict() -> None:
 _JOURNEY_OPERATIONS: Final = (
     "readJourney",
     "requeueJourney",
+    "setJourneyYear",
     "rescrapeJourney",
     "resolvePlexMatch",
     "abandonJourney",

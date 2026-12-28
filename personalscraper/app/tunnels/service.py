@@ -41,6 +41,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -48,7 +49,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.model import AcquisitionKey
-from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppConflict, AppForbidden, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import (
     RequestState,
@@ -88,6 +89,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
+from personalscraper.app.tunnels.typed_year import DETAIL_TYPED_YEAR, FIRST_FILM_YEAR, awaits_year
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
@@ -107,6 +109,7 @@ __all__ = [
     "PlexCorrectionRefused",
     "TunnelNotFound",
     "TunnelService",
+    "YearNotAwaited",
     "runs",
     "scrape_begun",
 ]
@@ -206,6 +209,10 @@ class JourneyFiled(MediumFiled):
 
 class JourneyRunning(IllegalMove):
     """An abandon of a tunnel a worker is on: its worker, or its request admitted."""
+
+
+class YearNotAwaited(IllegalMove):
+    """A year typed for a tunnel that waits on none: another cause blocks it, or it is on its way."""
 
 
 class JourneyNotFiled(IllegalMove):
@@ -396,6 +403,45 @@ class TunnelService:
         answer = self._relaunch(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
         for other in self.waiting_beside(tunnel) if taken_up else ():
             self._relaunch(actor, other, TunnelAction.RESUME, RunTrigger.WEB)
+        return answer
+
+    @requires("setJourneyYear")
+    def set_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
+        """Keep the year a person typed for a film no source dates, and send the film on from its verification.
+
+        Args:
+            actor: Who asks; as for :meth:`requeue`.
+            tunnel_id: The tunnel.
+            year: The film's year.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            JourneyEnded: The tunnel has ended.
+            YearNotAwaited: It waits on no year: the one typed would be dropped in silence.
+            AppBadRequest: ``request.invalid`` naming ``year``, before the first film or after next year.
+            AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
+        """
+        self._authorise_target(actor, tunnel_id)
+        now = self._clock()
+        if not FIRST_FILM_YEAR <= year <= datetime.fromtimestamp(now, UTC).year + 1:
+            raise AppBadRequest(
+                "No film is of that year.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["year"]}
+            )
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            if tunnel.state in _ENDED:
+                raise JourneyEnded(f"year of tunnel {tunnel_id} refused: it is {tunnel.state}")
+            if not awaits_year(tunnel):
+                raise YearNotAwaited(f"year of tunnel {tunnel_id} refused: it waits on none")
+            # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
+            tunnel.block_details = {**tunnel.block_details, DETAIL_TYPED_YEAR: year}
+            tunnel.resume(int(now))
+            self._store.tunnels.save(tunnel)
+            answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+        self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.STEP_ERROR))
         return answer
 
     def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:

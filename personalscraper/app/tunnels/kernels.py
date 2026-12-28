@@ -60,13 +60,14 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
+from personalscraper.app.tunnels.typed_year import MISSING_YEAR, PARAM_MISSING, typed_year
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
-from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
+from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -891,6 +892,7 @@ class EngineKernels:
             tunnel: The tunnel.
             medium: Where the medium is.
 
+        A year typed on its card is written first into a film's sheet that says none: the naming fix reads it there.
         A fix that renamed the folder moves its decision with it, as the scrape's rename does.
 
         Returns:
@@ -899,9 +901,13 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or it is blocked.
         """
+        from personalscraper.verify.film_year import date_film, lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
+        year = typed_year(tunnel)
+        if year is not None:
+            date_film(folder, year)
         result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
             checks = "; ".join(result.error_codes)
@@ -909,7 +915,7 @@ class EngineKernels:
                 f"verify {result.status}: {checks}",
                 code=RunErrorCode.VERIFY_BLOCKED,
                 params={"status": result.status, "checks": checks},
-                step_reason=_verify_reason(folder, result.error_codes),
+                step_reason=_verify_reason(folder, result.error_codes, asks_year=lacks_only_its_year(folder)),
             )
         self._follow(folder, result.media_path)
         return result.media_path
@@ -1364,17 +1370,21 @@ def _no_response_names() -> frozenset[str]:
     return frozenset(names)
 
 
-def _verify_reason(folder: Path, checks: Iterable[str]) -> StepReason:
+def _verify_reason(folder: Path, checks: Iterable[str], *, asks_year: bool = False) -> StepReason:
     """Name what a verification refused a medium for, as the pipeline's own step does.
 
     Args:
         folder: The medium's folder.
         checks: The names of the checks it fails.
+        asks_year: Its film lacks a year a person can type.
 
     Returns:
         The reason its card and its journey say.
     """
-    return StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": folder.name, "checks": list(dict.fromkeys(checks))})
+    facts: dict[str, ReasonParam] = {"name": folder.name, "checks": list(dict.fromkeys(checks))}
+    if asks_year:
+        facts[PARAM_MISSING] = MISSING_YEAR
+    return StepReason(StepReasonCode.VERIFY_BLOCKED, facts)
 
 
 def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:

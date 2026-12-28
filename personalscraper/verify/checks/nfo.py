@@ -21,9 +21,23 @@ if TYPE_CHECKING:
     from pathlib import Path
     from typing import Any
 
+    from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.verify.checks.base import CheckContext, IndexContext
 
 log = get_logger("verify.checks.nfo")
+
+
+def movie_nfo_of(folder: Path, patterns: NamingPatterns) -> Path:
+    """The NFO a film's folder is expected to hold.
+
+    Args:
+        folder: The film's folder.
+        patterns: The naming patterns.
+
+    Returns:
+        Its path (may not exist).
+    """
+    return folder / patterns.format("movie_nfo", Title=_extract_title_from_dir(folder.name))
 
 
 def _movie_nfo_path(ctx: CheckContext) -> Path:
@@ -39,9 +53,7 @@ def _movie_nfo_path(ctx: CheckContext) -> Path:
     Returns:
         Path to the expected movie NFO (may not exist).
     """
-    parsed_title = _extract_title_from_dir(ctx.media_dir.name)
-    nfo_name = ctx.patterns.format("movie_nfo", Title=parsed_title)
-    return ctx.media_dir / nfo_name
+    return movie_nfo_of(ctx.media_dir, ctx.patterns)
 
 
 def _tvshow_nfo_path(ctx: CheckContext) -> Path:

@@ -8,6 +8,7 @@ engine leaves it; no worker runs, so a request asked stays queued.
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -24,13 +25,16 @@ from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right, SignedIn
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_json
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.typed_year import typed_year
 from personalscraper.conf.models.api_config import TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 _READER: Final = frozenset({Right.ACQUISITION_SEE_OTHERS})
 _PILOT: Final = frozenset({Right.ACQUISITION_PILOT_ANY, Right.ACQUISITION_SEE_OTHERS})
@@ -336,6 +340,91 @@ class TestRelaunchRefusals:
         _stored(client)
 
         assert _problem(client.post(f"/acquisition/journeys/tunnel-1/{verb}")) == (403, "right.missing")
+
+
+def _awaiting_year(client: TestClient, missing: str | None = "year") -> Tunnel:
+    """Store a tunnel its verification refused.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        missing: What the refusal says is missing; ``None`` for another cause.
+
+    Returns:
+        The tunnel, saved.
+    """
+    facts: dict[str, Any] = {"name": "A Quiet Quarry", "checks": ["nfo_valid"]}
+    reason = StepReason(StepReasonCode.VERIFY_BLOCKED, facts if missing is None else {**facts, "missing": missing})
+    tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH)
+    tunnel.advance(Rung.VERIFY, 1100)
+    tunnel.block(BlockReason.STEP_ERROR, {DETAIL_STEP_REASON: step_reason_json(reason)}, 1200)
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
+class TestSetJourneyYear:
+    """``setJourneyYear``: date a film no source dates, and send it on."""
+
+    _ADDRESS = "/acquisition/journeys/tunnel-1/year"
+
+    def test_the_year_typed_is_kept_and_the_journey_goes_on(self, v1_client: Callable[..., TestClient]) -> None:
+        """202, queued; the year stands in the block it lifted, where the verification reads it."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_year(client)
+
+        response = client.post(self._ADDRESS, json={"year": 2019})
+
+        assert response.status_code == 202
+        assert response.json()["queued"] is True
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert (stored.state, typed_year(stored)) == (TunnelState.QUEUED, 2019)
+
+    @pytest.mark.parametrize("year", [1887, 0, -2019, 99999, "next"])
+    def test_a_year_no_film_can_have_is_refused(self, v1_client: Callable[..., TestClient], year: int | str) -> None:
+        """Before 1888 or after next year: 400 naming ``year``, the journey still blocked."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_year(client)
+        asked = time.gmtime().tm_year + 2 if year == "next" else year
+
+        response = client.post(self._ADDRESS, json={"year": asked})
+
+        assert _problem(response) == (400, "request.invalid")
+        assert response.json()["params"]["fields"] == ["year"]
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
+
+    @pytest.mark.parametrize("next_year", [False, True])
+    def test_the_first_and_the_last_year_are_taken(self, v1_client: Callable[..., TestClient], next_year: bool) -> None:
+        """1888, the first film, and next year, one announced."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_year(client)
+
+        year = time.gmtime().tm_year + 1 if next_year else 1888
+
+        assert client.post(self._ADDRESS, json={"year": year}).status_code == 202
+
+    def test_a_journey_that_waits_on_no_year_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """Another cause, or the year sent twice: 409, never a year dropped in silence."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_year(client, missing=None)
+        assert _problem(client.post(self._ADDRESS, json={"year": 2019})) == (409, "journey.year_not_awaited")
+
+        _awaiting_year(client)
+        assert client.post(self._ADDRESS, json={"year": 2019}).status_code == 202
+        assert _problem(client.post(self._ADDRESS, json={"year": 2020})) == (409, "journey.year_not_awaited")
+
+    def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A closed tunnel moves no more: 409 ``journey.ended``."""
+        client = v1_client(rights=_PILOT)
+        _moved(client, _awaiting_year(client), lambda one: one.close(ClosureReason.FILES_ABSENT, None, 1300))
+
+        assert _problem(client.post(self._ADDRESS, json={"year": 2019})) == (409, "journey.ended")
+
+    def test_a_journey_not_its_own_is_refused_without_pilot_any(self, v1_client: Callable[..., TestClient]) -> None:
+        """``acquisition.pilot.own`` acts on the actor's own tunnels only: 403, nothing asked."""
+        client = v1_client(rights=frozenset({Right.ACQUISITION_PILOT_OWN, Right.ACQUISITION_SEE_OTHERS}))
+        _awaiting_year(client)
+
+        assert _problem(client.post(self._ADDRESS, json={"year": 2019})) == (403, "right.missing")
 
 
 class TestRescrapeJourney:
