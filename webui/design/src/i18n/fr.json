@@ -1282,6 +1282,8 @@
       "notMedia": "Ce n'est pas un média",
       "note2Title": "Laisser tel quel n'est pas ignorer.",
       "note2Body": "C'est « plus tard » : le dossier reste sur la machine, mis de côté, replié en fin d'« À traiter » — hors de son compte, jamais oublié. Vous le reprenez de là quand vous voulez.",
+      "correctTitle": "Rien n'est changé pour l'instant.",
+      "correctBody": "Ce média reste rangé tel quel tant que vous n'avez rien choisi. Un choix refait ses informations et renomme son dossier.",
       "settledHere": "Ce dossier est déjà réglé : il n'attend plus de réponse.",
       "settledCorrect": "Le média se retrouve par sa fiche : c'est de là que l'identité se corrige.",
       "settledSheet": "Voir la fiche",
@@ -3581,7 +3583,7 @@
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
-        "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
+        "identity_pending": "L'identification attend votre choix.",
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
         "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
         "already_taken": "Téléchargé, mais ce torrent a déjà été pris une fois par cette instance : il ne sera pas rangé une seconde fois. Abandonnez la demande, ou choisissez une autre release.",
@@ -5096,7 +5098,7 @@
     "reason": {
       "similar_to_owned": {
         "named": "Parce que vous avez {{titles}}.",
-        "unnamed": "Proche de ce que contient votre médiathèque.",
+        "unnamed": "Proposé d'après votre médiathèque, à la dernière mise à jour des suggestions.",
         "counted_one": "Recoupé par {{figure}} titre de votre médiathèque.",
         "counted_other": "Recoupé par {{figure}} titres de votre médiathèque.",
         "countedNamed_one": "Recoupé par {{figure}} titre de votre médiathèque, dont {{titles}}.",

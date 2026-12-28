@@ -393,6 +393,11 @@ export function decisionRoutes(): MockRoute[] {
     }),
     route("resolveDecision", POST, "/decisions/{decisionId}/resolve", (request) => {
       // A FOLDER LEFT AS IT IS IS ANSWERED TOO: the server takes it up again, then resolves it.
+      // SO IS A FILED MEDIUM'S SETTLED DECISION: the choice corrects it, re-opened and settled in one request.
+      const settledHere = settledOf(request.parameters.decisionId);
+      if (settledHere !== undefined && settledHere.state === RESOLVED && mediumOfFolder(settledHere.folder) === null) {
+        reopen(request.parameters.decisionId);
+      }
       const found = pendingOf(request.parameters.decisionId) ?? takenUp(request.parameters.decisionId);
       if (found === undefined) return noDecision(request.parameters.decisionId);
       const provider = text(request.body, "provider");

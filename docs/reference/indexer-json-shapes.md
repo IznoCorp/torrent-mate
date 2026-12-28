@@ -375,7 +375,7 @@ Notes:
 
 Populated when the operator resolves a decision (the interface's pick or search, or the CLI `scrape-resolve`). `NULL`
 for a row never settled; an engine-settled row keeps its choice here, and so does one « Corriger » sent back to
-`pending`, whose candidates mark it.
+`pending` (a staged medium's), whose candidates mark it.
 
 ```json
 {
