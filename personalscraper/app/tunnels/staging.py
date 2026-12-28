@@ -1390,13 +1390,13 @@ class StagedMedia:
                     self._record_folder_left(tunnel)
 
     def _taken_with(self, held: Tunnel) -> list[Tunnel]:
-        """The tunnels whose folder a reclassification took away together: the holder of the name, and those left with it.
+        """The tunnels whose folder a reclassification took away with *held*, itself among them.
 
         Args:
             held: The tunnel holding the name, its folder taken away.
 
         Returns:
-            Them, it among them.
+            Them.
         """
         return [
             one
