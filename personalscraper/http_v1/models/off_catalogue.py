@@ -12,6 +12,7 @@ from personalscraper.app.library.episode_correction import (
     CorrectionPreview,
     CorrectionView,
     EpisodeTarget,
+    NfoDoubt,
 )
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.off_catalogue import (
@@ -25,7 +26,6 @@ from personalscraper.app.library.off_catalogue import (
 )
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
-from personalscraper.indexer.folder_identity import NfoDoubt
 
 BlockOrNone = Annotated[
     CorrectionBlock | None,

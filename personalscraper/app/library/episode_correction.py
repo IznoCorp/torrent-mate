@@ -90,6 +90,7 @@ __all__ = [
     "CorrectionView",
     "EpisodeCorrections",
     "EpisodeTarget",
+    "NfoDoubt",
 ]
 
 #: How long a correction stays listed, with its undo.
