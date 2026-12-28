@@ -797,7 +797,7 @@ def _rescrape_item(
                 stream_info = extract_stream_info(video_file) if video_file else None
                 movie_dict = _coerce_to_movie_data(api_data)
                 _inject_db_external_ids(movie_dict, external_ids_json)
-                xml = nfo_gen.generate_movie_nfo(movie_dict, stream_info)
+                xml = nfo_gen.generate_movie_nfo(movie_dict, stream_info, known_year=year)
             else:
                 nfo_path = media_dir / "tvshow.nfo"
                 show_dict = _coerce_to_show_data(api_data)

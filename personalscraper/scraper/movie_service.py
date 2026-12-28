@@ -554,7 +554,9 @@ class MovieServiceMixin:
 
         # Generate and write NFO
         try:
-            xml = self._nfo.generate_movie_nfo(movie_data_dict, stream_info, category_id=category_id)
+            xml = self._nfo.generate_movie_nfo(
+                movie_data_dict, stream_info, category_id=category_id, known_year=api_year
+            )
             if not self.dry_run:
                 self._nfo.write_nfo(xml, nfo_path)
                 result.nfo_written = True

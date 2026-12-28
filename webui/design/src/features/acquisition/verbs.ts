@@ -24,7 +24,8 @@ import { idOn } from "../../lib/act-ids";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
 import { runSettled } from "./run-settled";
-import { sharedQueryClient } from "../../lib/query-client";
+import { read, sharedQueryClient } from "../../lib/query-client";
+import type { components } from "../../contract/types";
 import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -71,6 +72,8 @@ registerVerb("sheetprim", (value, element) => {
   return searchNow(title, key);
 });
 
+type RunDetail = components["schemas"]["RunDetail"];
+
 /** What a search leaves behind, read afterwards: the follow's card and the release picker. */
 const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/acquisition/releases"]];
 
@@ -104,7 +107,29 @@ async function askSearch(title: string, key: string): Promise<void> {
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   toast?.show({ message: i18next.t("verbs.acquisition.searchQueued", { title: baseTitle(title) }) });
-  if (sent.answer !== undefined) void readResultsOnceSettled(sent.answer.runUid);
+  if (sent.answer !== undefined) void readResultsOnceSettled(sent.answer.runUid).then(() => saySearched(sent.answer?.runUid ?? "", title));
+}
+
+/**
+ * Says what a settled search really asked, from the counts its run recorded.
+ *
+ * A SEASON'S SEARCH MAY SPLIT IT INTO ITS EPISODES, and « le résultat arrivera » said nothing of how many were
+ * searched, nor that none was. An account that may not read the runs is told nothing more.
+ *
+ * @param runUid The search's run.
+ * @param title The follow's title.
+ */
+async function saySearched(runUid: string, title: string): Promise<void> {
+  const run = await read<RunDetail>(`/api/v1/pipeline/history/${encodeURIComponent(runUid)}`).catch(() => null);
+  const counts = run?.steps?.find((step) => step.counts?.waiting !== undefined)?.counts;
+  if (counts == null) return;
+  const { available = 0, waiting = 0, unverified = 0 } = counts;
+  const named = { title: baseTitle(title) };
+  const said = [
+    available + waiting > 0 ? i18next.t("verbs.acquisition.searchDone", { ...named, count: available + waiting, found: available }) : null,
+    unverified > 0 ? i18next.t("verbs.acquisition.searchDoneUnread", { ...named, count: unverified }) : null,
+  ].filter((one) => one !== null);
+  toast?.show({ message: said.length > 0 ? said.join(" ") : i18next.t("verbs.acquisition.searchNone", named) });
 }
 
 /**
