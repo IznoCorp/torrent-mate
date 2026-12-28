@@ -100,8 +100,8 @@ from personalscraper.app.acquisition.refusals import (
     refuse_not_restorable,
     refuse_ownership_unknown,
     refuse_shared,
-    refuse_still_arriving,
     refuse_show_only,
+    refuse_still_arriving,
 )
 from personalscraper.app.acquisition.search_schedule import next_search
 from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
