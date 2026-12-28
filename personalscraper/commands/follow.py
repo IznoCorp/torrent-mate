@@ -295,7 +295,7 @@ def follow_detect(
 
     settings = cli_helpers.get_settings()
     with (
-        cli_run_row(config, "follow-detect") as run_rec,
+        cli_run_row(config, "follow-detect", dry_run=dry_run) as run_rec,
         per_step_boundary(config, settings, build_torrent_client=False) as app_context,
     ):
         redis_publisher = build_redis_publisher(app_context.event_bus, config.web, origin="cli")

@@ -144,6 +144,10 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   reidentifyLibraryFolder: {
     method: "POST", template: "/library/duplicates/reidentify", holding: "never", gesture: "screens.library.sameId.another",
   },
+  // A REPLAY DAYS LATER would answer for files seen no more.
+  acceptOffCatalogue: {
+    method: "POST", template: "/library/off-catalogue/accept", holding: "never", gesture: "screens.maintenance.offCatalogue.right",
+  },
   // A REPLAY DAYS LATER would delete an account its Admin kept since.
   deleteAccount: {
     method: "DELETE", template: "/accounts/{accountId}", holding: "never", gesture: "screens.accounts.accountDelete.act",

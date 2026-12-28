@@ -1,4 +1,4 @@
--- 035: the other ids of a title an account rejected.
+-- 036: the other ids of a title an account rejected.
 --
 -- A card is rejected under the id of the provider that recommended it, a Trakt slug for one. The same film comes back
 -- under its TMDB id from another source, or from a follow rule: compared by the first id alone, it read as never
@@ -9,6 +9,6 @@ BEGIN TRANSACTION;
 
 ALTER TABLE suggestion_rejection ADD COLUMN also_ids TEXT NOT NULL DEFAULT '';
 
-PRAGMA user_version = 35;
+PRAGMA user_version = 36;
 
 COMMIT;

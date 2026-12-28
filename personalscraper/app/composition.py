@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     from personalscraper.app.history.run_reader import RunRow
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
     from personalscraper.app.library.rescrape import LibraryRescrape
@@ -698,6 +699,7 @@ def build_app_services(
         rescrape=rescrape,
         deletion=deletion,
         same_id=same_id,
+        off_catalogue=_build_off_catalogue(config, view, app_store, event_bus),
         catalogue_view=view,
         app_store=app_store,
         sessions=sessions,
@@ -1810,6 +1812,26 @@ def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelSer
         ranking=config.ranking,
         identify=tunnels.decisions.identify_anew,
     )
+
+
+def _build_off_catalogue(config: Config, view: CatalogueView, app_store: AppStore, event_bus: EventBus) -> OffCatalogue:
+    """Build the queue of the episodes the catalogue does not know.
+
+    Args:
+        config: The configuration, naming the index.
+        view: The catalogues.
+        app_store: The environment's ``app.db``.
+        event_bus: The process's bus.
+
+    Returns:
+        The queue; nothing is opened yet.
+    """
+    from personalscraper.app.library.off_catalogue import OffCatalogue  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return OffCatalogue(index=LibraryIndex(index_db), view=view, store=app_store, bus=event_bus)
 
 
 def build_ownership_checker(config: Config) -> OwnershipChecker:

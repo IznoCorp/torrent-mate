@@ -37,6 +37,7 @@ from typing import ContextManager, Final, Literal
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
+from personalscraper.indexer.episode_files import EpisodeFile, episode_files
 from personalscraper.indexer.merkle import BULK_CHANGE_FROZEN_EVENT
 from personalscraper.indexer.ownership import VIDEO_WITH_CONTENT_SQL
 from personalscraper.indexer.repos import item_repo
@@ -967,6 +968,14 @@ class LibraryReader:
             ``[(mount path, "<category>/<media folder>"), …]``, distinct and sorted.
         """
         return mounted_media_folders(self._conn, item_id)
+
+    def episode_files(self) -> list[EpisodeFile]:
+        """Every live episode video, with the numbers the index holds for it (:func:`~.episode_files.episode_files`).
+
+        Returns:
+            The files, by show, season, episode then name.
+        """
+        return episode_files(self._conn)
 
     def duplicate_groups(self) -> list[DuplicateGroup]:
         """The ids held by two rows or two media folders (:func:`~.duplicates.find_provider_id_duplicates`).

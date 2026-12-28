@@ -146,6 +146,9 @@ function notesOf(entry: unknown, trial: boolean): string[] {
     const seen = typeof entry.seen_at === "number" ? said("seen", { moment: momentOf(entry.seen_at) }) : said("neverSeen");
     notes.push(`${said(entry.mounted ? "mounted" : "unmounted")}, ${seen}`);
   }
+  if (typeof entry.season === "number") {
+    notes.push(said("seasonCount", { season: entry.season, before: entry.old_count, after: entry.actual_count }));
+  }
   if (typeof entry.passes_left === "number") notes.push(said("passesLeft", { count: entry.passes_left }));
   const failing = checksInWords(entry.checks);
   if (failing !== "") notes.push(said("failing", { checks: failing }));

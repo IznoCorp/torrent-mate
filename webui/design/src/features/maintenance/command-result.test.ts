@@ -32,6 +32,14 @@ describe("a command's result", () => {
     }
   });
 
+  it("names each season whose episode count was wrong, in a trial as in the run itself", () => {
+    const details = [{ title: "Friends", season: 9, old_count: 49, actual_count: 23 }];
+    const season = i18next.t("panels.maintenance.result.entry.seasonCount", { season: 9, before: 49, after: 23 });
+    for (const result of [{ apply: false, would_fix: 1, details }, { apply: true, fixed: 1, details }]) {
+      expect(said(result)).toContain(`· Friends\n    ${season}`);
+    }
+  });
+
   it("says a flag only when it is true, and nothing of a value that is not known", () => {
     expect(said({ processed: 3, budget_exhausted: false })).toBe(`${field("processed")} : 3`);
     expect(said({ processed: 3, budget_exhausted: true })).toContain(field("budget_exhausted"));

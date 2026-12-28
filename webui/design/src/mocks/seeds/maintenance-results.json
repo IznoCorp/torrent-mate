@@ -1,4 +1,26 @@
 {
+  "library-fix-season-counts": {
+    "outcome": "success",
+    "facts": {
+      "apply": true,
+      "seasons_scanned": 1406,
+      "fixed": 2,
+      "details": [
+        {
+          "title": "Les Zinzins de l'espace",
+          "season": 0,
+          "old_count": 3,
+          "actual_count": 0
+        },
+        {
+          "title": "Friends",
+          "season": 9,
+          "old_count": 12,
+          "actual_count": 23
+        }
+      ]
+    }
+  },
   "library-doctor": {
     "outcome": "warned",
     "facts": {

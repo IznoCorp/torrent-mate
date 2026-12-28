@@ -801,6 +801,60 @@ def test_a_step_error_names_its_failed_step(
     assert _rung(card.ladder, LadderRung.SHELVED).resumes is Resumes.HAND
 
 
+def test_what_waits_for_a_hand_is_named_and_what_the_engine_lifts_is_not(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """« À traiter »'s push reads the judgements alone: never an outage, a full disk nor a closure."""
+    blocks = {
+        "t-identify": (Rung.SCRAPE, BlockReason.IDENTITY_PENDING),
+        "t-error": (Rung.SORT, BlockReason.STEP_ERROR),
+        "t-full": (Rung.DISPATCH, BlockReason.LIBRARY_FULL),
+        "t-outage": (Rung.SCRAPE, BlockReason.PROVIDER_UNREACHABLE),
+    }
+    for number, (tunnel_id, (rung, reason)) in enumerate(blocks.items(), start=1):
+        acquisitions.add(_acquisition(number, ALICE, episode=number, grabbed_hash=str(number) * 40))
+        tunnel = _tunnel(tunnel_id, wanted_id=number, episode=number, info_hash=str(number) * 40, rung=rung)
+        tunnel.state = TunnelState.RUNNING
+        tunnel.advance(rung, 120)
+        tunnel.block(reason, {}, 130)
+        repository.save(tunnel)
+    closed = _tunnel("t-closed", wanted_id=None, info_hash="9" * 40)
+    closed.close(ClosureReason.TORRENT_REMOVED, None, 140)
+    repository.save(closed)
+
+    waiting = reads.waiting_for_a_hand(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS))
+
+    assert [(one.key, one.title, one.journey_id, one.since) for one in waiting] == [
+        ("t-identify", "Silo S02E01", "t-identify", 130),
+        ("t-error", "Silo S02E02", "t-error", 130),
+    ]
+    assert {one.askers for one in waiting} == {frozenset({ALICE})}
+
+
+def test_a_match_already_corrected_waits_for_nobody_while_it_is_checked_again(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Corrected, the match leaves the push for its new check, queued then running; a check that fails calls again."""
+    acquisitions.add(_acquisition(1, ALICE))
+    tunnel = _tunnel("t-match", rung=Rung.PLEX, state=TunnelState.RUNNING, rungs=_passed(Rung.INGEST))
+    tunnel.advance(Rung.PLEX, 120)
+
+    def waiting() -> list[int | None]:
+        """Save the tunnel, and read since when each item waits."""
+        repository.save(tunnel)
+        return [one.since for one in reads.waiting_for_a_hand(_actor(ALICE))]
+
+    tunnel.block(BlockReason.PLEX_MATCH, {"match_title": "Other"}, 130)
+    assert waiting() == [130]
+    tunnel.resume(200)
+    assert waiting() == []
+    tunnel.advance(Rung.PLEX, 210)
+    assert waiting() == []
+    assert _rung(_only(reads.queue(_actor(ALICE)).arrivals).ladder, LadderRung.VERIFIED).state is StageState.BLOCKED
+    tunnel.block(BlockReason.PLEX_MATCH, {"match_title": "Other"}, 1100)
+    assert waiting() == [1100]
+
+
 def test_a_folder_dropped_by_hand_starts_at_arrived(reads: CardReads, repository: TunnelRepository) -> None:
     """No torrent, no acquisition: dropped by hand, no requester, read by the owner, ``arrivé`` done at its opening."""
     repository.save(

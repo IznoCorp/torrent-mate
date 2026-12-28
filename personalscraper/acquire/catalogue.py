@@ -256,6 +256,24 @@ class CatalogueStore:
                 raise
         return self._read_episodes(self._ensure_open(), key)
 
+    def fetched_at(self, provider: str, provider_id: str) -> float | None:
+        """When a show's catalogue was last read at its provider.
+
+        Args:
+            provider: ``"tvdb"`` or ``"tmdb"``.
+            provider_id: The show's id at that provider.
+
+        Returns:
+            Epoch seconds; ``None`` when it was never fetched, or when a read-only store holds no catalogue.
+        """
+        conn = self._reader() if self._read_only else self._ensure_open()
+        if conn is None:
+            return None
+        row = conn.execute(
+            "SELECT fetched_at FROM catalogue_show WHERE provider = ? AND provider_id = ?", (provider, provider_id)
+        ).fetchone()
+        return None if row is None or row[0] is None else float(row[0])
+
     @staticmethod
     def _read_episodes(conn: sqlite3.Connection, key: tuple[str, str]) -> list[CatalogueEpisode] | None:
         """Read one show's catalogue on an open connection.
