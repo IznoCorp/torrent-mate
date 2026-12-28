@@ -35,6 +35,7 @@ export function MatchCard({ match, ruleId, asking = false }: {
     match.estimatedBytes === null ? null : t("screens.rules.sizeAbout", { size: sizeOf(match.estimatedBytes) }),
     match.waiting ? t("screens.rules.waiting") : null,
     match.seasonsBeyond === null ? null : t("screens.rules.seasonsBeyond", { count: match.seasonsBeyond }),
+    match.autoFailure === null ? null : t(`screens.rules.autoFailure.${match.autoFailure}`),
   ].filter((one) => one !== null);
   const target = `${ruleId}|${match.id}`;
   return (

@@ -231,6 +231,23 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 class TestStore:
     """The three tables' reads and writes."""
 
+    def test_every_date_ahead_of_now_is_brought_back(self, store: ConcreteAcquireStore) -> None:
+        """The clock was set back: a request, a title's failure, the day a rule was allowed and its last whole read."""
+        rule_id = store.rules.add(rule(auto_per_week=2, auto_since=9_000))
+        store.rules.record_matches(
+            rule_id, [RuleMatch("movie", 1, "A"), RuleMatch("movie", 2, "B")], at=9_000, counts={}, whole=True
+        )
+        store.rules.mark_failed(rule_id, ("movie", 1), "request_failed", at=9_000)
+        store.rules.mark_failed(rule_id, ("movie", 2), "request_failed", at=400)
+        followed = store.follow.add(FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="A", added_at=1, kind="movie"))
+        store.rules.record_request(RuleRequest(rule_id, "movie", 1, True, 9_000), followed)
+        store.rules.bring_back(1_000)
+        read = store.rules.get(rule_id)
+        assert read is not None
+        assert (read.auto_since, read.matched_at) == (1_000, 1_000)
+        assert {one.tmdb_id: one.failed_at for one in store.rules.matches(rule_id)} == {1: 1_000, 2: 400}
+        assert [one.requested_at for one in store.rules.requests_of("alice")] == [1_000]
+
     def test_a_rule_is_read_as_it_was_written(self, store: ConcreteAcquireStore) -> None:
         """Every column comes back."""
         stated = rule(since_year=2000, auto_per_week=2, auto_since=100)

@@ -834,7 +834,7 @@ export interface paths {
         put?: never;
         /**
          * State a follow rule
-         * @description The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.already_exists` (409) when the account has a rule on the same criterion and value.
+         * @description The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.too_many` (409) when the account has as many rules as one may, 30. `rule.already_exists` (409) when the account has a rule on the same criterion and value.
          */
         post: operations["createFollowRule"];
         delete?: never;
@@ -4586,7 +4586,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "rule.not_found" | "rule.already_exists" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "rule.not_found" | "rule.already_exists" | "rule.too_many" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -4971,7 +4971,7 @@ export interface components {
             sinceYear: number | null;
             /** @description it is no longer matched and asks for nothing; its proposals stay */
             paused: boolean;
-            /** @description the most the account's rules together ask for BY THEMSELVES in any seven days for this rule to ask on: a film counts one, a show one for each season that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never does */
+            /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never asks by itself */
             autoPerWeek: number | null;
             /** @description how many places the account's rules, this one and the others, took by themselves in the last seven days */
             automaticThisWeek: number;
@@ -4988,6 +4988,8 @@ export interface components {
             total: number;
             /** @description how many of them were read: fewer than `total` when only the first were */
             read: number;
+            /** @description how many shows are missing from its titles, their own record not read: they are read again the next day */
+            unread: number;
             /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
             possessionUnknown: boolean;
             counts: components["schemas"]["RuleCounts"];
@@ -5020,6 +5022,11 @@ export interface components {
             waiting: boolean;
             /** @description the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise */
             seasonsBeyond: number | null;
+            /**
+             * @description why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed
+             * @enum {string|null}
+             */
+            autoFailure: "no_tvdb_id" | "ids_unread" | "seasons_unread" | "request_failed" | "not_allowed" | null;
             /** @description about what it would weigh, from what the library's own films and episodes weigh; null when nothing tells, or when it is not proposed */
             estimatedBytes: number | null;
         };
@@ -5044,6 +5051,8 @@ export interface components {
             total: number;
             /** @description how many of them were read: fewer than `total` when only the first were */
             read: number;
+            /** @description how many shows are missing from its titles, their own record not read: asked again, the preview may have them */
+            unread: number;
             /** @description the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself */
             possessionUnknown: boolean;
             estimate: components["schemas"]["SizeEstimate"];
@@ -6936,6 +6945,7 @@ export interface operations {
                     /** @enum {string} */
                     kinds?: "movie" | "show" | "both";
                     sinceYear?: number | null;
+                    /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null or left out: it never asks by itself */
                     autoPerWeek?: number | null;
                 };
             };
@@ -7087,6 +7097,7 @@ export interface operations {
                     kinds?: "movie" | "show" | "both";
                     sinceYear?: number | null;
                     paused?: boolean;
+                    /** @description how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null: it no longer asks by itself; left out, it keeps the number it has */
                     autoPerWeek?: number | null;
                 };
             };

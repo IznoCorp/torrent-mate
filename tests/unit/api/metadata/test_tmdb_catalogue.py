@@ -164,3 +164,39 @@ def test_a_film_s_other_ids_are_read_in_one_call() -> None:
     reads, transport = _reads({"/movie/603/external_ids": {"id": 603, "imdb_id": "tt0133093", "tvdb_id": None}})
     assert reads.film_ids(603) == {"imdb": "tt0133093"}
     assert len(transport.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"total_pages": 3, "total_results": 50},
+        {"results": None, "total_pages": 3, "total_results": 50},
+        {"results": [], "total_results": 50},
+        {"results": [_film(2)], "total_pages": "3", "total_results": 50},
+    ],
+)
+def test_a_page_that_cannot_be_read_is_a_failure_never_the_end(broken: dict[str, Any]) -> None:
+    """Taken for the end, the titles after it would be missing with nothing said."""
+    first = {"results": [_film(1)], "total_pages": 3, "total_results": 50}
+    reads, _ = _reads({"/discover/movie": [first, broken, first]})
+    with pytest.raises(ApiError):
+        reads.studio_titles(1, MediaType.MOVIE, max_pages=3)
+
+
+def test_an_empty_page_before_the_last_is_not_the_end() -> None:
+    """The next one is read, and what the provider counts still says that some is missing."""
+    pages = [
+        {"results": [_film(1)], "total_pages": 3, "total_results": 50},
+        {"results": [], "total_pages": 3, "total_results": 50},
+        {"results": [_film(3)], "total_pages": 3, "total_results": 50},
+    ]
+    reads, _ = _reads({"/discover/movie": pages})
+    found = reads.studio_titles(1, MediaType.MOVIE, max_pages=5)
+    assert ([one.tmdb_id for one in found.titles], found.total) == ([1, 3], 50)
+
+
+def test_no_title_at_all_is_an_answer() -> None:
+    """TMDB counts no page, or one, when it finds nothing."""
+    for pages in (0, 1):
+        reads, _ = _reads({"/search/movie": {"results": [], "total_pages": pages, "total_results": 0}})
+        assert reads.named_titles("nothing", MediaType.MOVIE, max_pages=3).total == 0

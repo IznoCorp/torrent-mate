@@ -16,9 +16,11 @@ A rule allowed to ask by itself does so for FUTURE releases only: dated after th
 widened, and ONCE RELEASED, never ahead (a film followed ahead downloads the day it comes out, whatever the week
 already holds). Its account's rules together ask for at most ``auto_per_week`` in any seven days, a film counting one
 and a show one for each season its follow asks for: those out already, read before it is asked for, then each that
-starts. A title that does not fit in what is left waits, and those after it wait behind it, so that a show of several
-seasons gets its turn; a show with more seasons out than the number is never asked for, and is the person's to ask. A
-title that could not be asked for goes behind those not tried since. The rule is read again and
+starts. The titles of all the account's rules take their turn together. One that does not fit in what is left waits, and
+those after it wait behind it, whichever rule they are of, so that a show of several seasons gets its turn; a rule
+allowed more a week than the one that waits is not held to it. A show with more seasons out than the number is never
+asked for, and is the person's to ask. A title that could not be asked for says why on its card and goes behind those
+not tried since. An account that is gone, or may no longer sign in, has nothing asked for it. The rule is read again and
 the week counted in the transaction that makes the follow, so that a change made meanwhile, or another run, is obeyed.
 Nothing is asked while the library cannot say what it holds. It asks as its own account, with that account's rights.
 What a rule asks for is an
@@ -46,6 +48,7 @@ from personalscraper.acquire.events import SuggestionsChanged
 from personalscraper.acquire.follow_rules import (
     FILM_ONLY,
     TRANSPORT_FAILURES,
+    AskFailure,
     Catalogue,
     Criterion,
     FollowRule,
@@ -94,7 +97,9 @@ log = get_logger("app.acquisition.follow_rules")
 __all__ = [
     "MAX_AUTO_PER_WEEK",
     "MAX_REQUESTS_PER_CALL",
+    "MAX_RULES",
     "MIN_INTERVAL_S",
+    "AutoFailure",
     "FollowRules",
     "MatchView",
     "RequestOutcome",
@@ -111,6 +116,12 @@ type MatchState = Literal["proposed", "requested", "refused", "held"]
 #: What asking for one proposal came to.
 type RequestResult = Literal["requested", "already_requested", "held", "failed"]
 
+#: Why a rule allowed to ask for a title by itself did not: what failed, or its account may no longer have it ask.
+type AutoFailure = Literal[AskFailure, "not_allowed"]
+
+#: The most rules an account has at once: each is read from the provider every day.
+MAX_RULES: Final[int] = 30
+
 #: The most a rule may be allowed to ask for by itself in a week.
 MAX_AUTO_PER_WEEK: Final[int] = 10
 
@@ -125,7 +136,7 @@ _MAX_RULES_PER_RUN: Final[int] = 50
 
 _WEEK_S: Final[int] = 7 * 86400
 
-#: The most titles one rule tries to ask for in one run: some turn out to be held, and each costs a call.
+#: The most titles the rules of an account try to ask for in one run: some turn out to be held, and each costs a call.
 _MAX_TRIES: Final[int] = 40
 
 #: How long, and how many, answers of the provider are kept for the preview, the creation and the edits.
@@ -214,6 +225,7 @@ class MatchView:
         waiting: The rule may ask for it by itself, and waits for a place in the week.
         seasons_beyond: The seasons out of a show the rule would ask for by itself, were they not more than its
             week's number; ``None`` for any other title.
+        auto_failure: Why the rule could not ask for it by itself, though it may; ``None`` when nothing failed.
         estimate: The bytes it would weigh, about; ``None`` when nothing tells.
     """
 
@@ -222,6 +234,7 @@ class MatchView:
     automatic: bool = False
     waiting: bool = False
     seasons_beyond: int | None = None
+    auto_failure: AutoFailure | None = None
     estimate: int | None = None
 
     @property
@@ -270,6 +283,7 @@ class RuleMatches:
         total: How many the provider counts, read or not.
         read: How many were read.
         estimate: What the proposals would weigh together.
+        unread: How many shows are missing from them, their record not read.
         possession_unknown: The library cannot say what it holds: a title proposed may be held.
         view: The rule; ``None`` for a draft.
         existing: The account's standing rule on the same criterion and value, for a draft.
@@ -279,6 +293,7 @@ class RuleMatches:
     total: int
     read: int
     estimate: SizeEstimate
+    unread: int = 0
     possession_unknown: bool = False
     view: RuleView | None = None
     existing: int | None = None
@@ -305,11 +320,13 @@ class RuleRefresh:
         matched: Rules the provider answered for.
         failed: Rules it did not.
         requested: Titles asked for by a rule itself.
+        unread: Shows left out of what they matched, their record not read.
     """
 
     matched: int = 0
     failed: int = 0
     requested: int = 0
+    unread: int = 0
 
 
 #: What an answer of the provider is kept under: the criterion, its value, the first year asked, the kind.
@@ -568,7 +585,7 @@ class FollowRules:
             standing = self._standing(actor, store, ownership)
             found = store.rules.matches_of(actor.account_id)
             return [
-                self._counted(standing, rule, self._states(standing, _covered(rule, found.get(rule.id or 0, [])), rule))
+                self._counted(standing, rule, self._states(standing, _covered(rule, found.get(rule.id or 0, []))))
                 for rule in store.rules.list_for(actor.account_id)
             ]
 
@@ -589,12 +606,18 @@ class FollowRules:
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             rule = self._own(actor, store, rule_id)
             standing = self._standing(actor, store, ownership)
-            views = self._sized(self._states(standing, _covered(rule, store.rules.matches(rule_id)), rule))
+            found = store.rules.matches_of(actor.account_id)
+            turn = self._turn(standing, store.rules.list_for(actor.account_id), found)
+            views = self._told(
+                actor, rule, self._states(standing, _covered(rule, found.get(rule_id, []))), turn, standing
+            )
+            views = self._sized(views)
         return RuleMatches(
             _laid(views, self._today()),
             rule.catalogue_total,
             rule.catalogue_read,
             _estimate_of(views),
+            unread=rule.unread,
             possession_unknown=standing.library.unknown is not None,
             view=self._counted(standing, rule, views),
         )
@@ -659,6 +682,7 @@ class FollowRules:
             sum(answer.total for answer in found.values()),
             sum(answer.read for answer in found.values()),
             _estimate_of(views),
+            unread=sum(answer.unread for answer in found.values()),
             possession_unknown=standing.library.unknown is not None,
             existing=None if existing is None else existing.id,
         )
@@ -678,10 +702,13 @@ class FollowRules:
 
         Raises:
             AppBadRequest: ``request.invalid`` naming what cannot be read.
-            AppConflict: ``rule.already_exists`` when the account has a standing rule on the same thing.
+            AppConflict: ``rule.already_exists`` when the account has a standing rule on the same thing;
+                ``rule.too_many`` when it has :data:`MAX_RULES`.
             AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``; nothing is stored.
         """
         stated = _checked(draft)
+        with closing(self._open_store()) as store:
+            self._require_room(actor, store, stated)  # before the provider is asked for nothing
         found = self._find(stated.criterion, stated.value, kinds_of(stated.kinds), stated.since_year)
         named = [one.title for answer in found.values() for one in answer.matches]
         label = stated.label
@@ -700,10 +727,9 @@ class FollowRules:
             auto_since=None if stated.auto_per_week is None else now,
         )
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-            try:
+            with store.transaction():
+                self._require_room(actor, store, stated)
                 rule_id = store.rules.add(rule)
-            except sqlite3.IntegrityError as exc:
-                raise self._already(actor, store, stated) from exc
             self._store_found(store, ownership, rule_id, found, now)
             view = self._view(actor, store, ownership, self._own(actor, store, rule_id))
         log.info("app.follow_rules.created", rule_id=rule_id, criterion=rule.criterion, matches=len(named))
@@ -760,7 +786,18 @@ class FollowRules:
                     auto_since=None if asked.auto_per_week is None else (kept or now),
                 )
             if found:
-                self._store_found(store, ownership, rule_id, found, now, whole=set(found) == set(kinds_of(asked.kinds)))
+                self._store_found(
+                    store,
+                    ownership,
+                    rule_id,
+                    found,
+                    now,
+                    whole=set(found) == set(kinds_of(asked.kinds)),
+                    # READ IN PART, WHAT IT NOW COVERS IS READ WHOLE THE NEXT DAY: from sixty days before the last
+                    # whole read alone, the older titles left out would never be seen.
+                    restart=any(answer.unread for answer in found.values()),
+                    covering=(asked.kinds, asked.since_year),
+                )
             view = self._view(actor, store, ownership, self._own(actor, store, rule_id))
         log.info("app.follow_rules.updated", rule_id=rule_id, changed=sorted(change.changed))
         self._announce(actor.account_id)
@@ -812,7 +849,9 @@ class FollowRules:
                 raise _not_found()
             views = self._states(self._standing(actor, store, ownership), [by_key[key] for key in keys])
         outcomes = [
-            RequestOutcome(view.match_id, self._ask(actor, rule_id, view, automatic=False, prime=len(views) == 1))
+            RequestOutcome(
+                view.match_id, self._ask(actor, rule_id, view, automatic=False, prime=len(views) == 1) or "failed"
+            )
             for view in views
         ]
         self._announce(actor.account_id)
@@ -867,28 +906,30 @@ class FollowRules:
     def refresh(self) -> RuleRefresh:
         """Match the rules due again, and ask for what those allowed to may ask for by themselves.
 
-        The rules last tried the longest ago come first. A refused key, a rate limit or an open circuit ends the run's
-        asks, since the same provider serves every rule: the rules left are due in the next. Any other failure is the
-        rule's own, which says it, and the next rule is read.
+        The rules last tried the longest ago come first; those of an account that is gone or may no longer sign in are
+        left out before they are counted, so that they hold no other's turn. A refused key, a rate limit or an open
+        circuit ends the run's asks, since the same provider serves every rule: the rules left are due in the next. Any
+        other failure is the rule's own, which says it, and the next rule is read. What the rules may ask for by
+        themselves is asked for once they are read, account by account.
 
         Returns:
             What the run did.
         """
         now = int(self._clock())
-        matched = failed = requested = 0
+        matched = failed = requested = unread = 0
         with closing(self._open_store()) as store:
             store.rules.bring_back(now)
-            due = store.rules.due(now - MIN_INTERVAL_S, _MAX_RULES_PER_RUN, now=now)
-        for rule in due:
+            due = store.rules.due(now - MIN_INTERVAL_S, now=now)
+        there = {one: self._actor_of(AccountId(one)) is not None for one in {rule.account_id for rule in due}}
+        read_for: dict[str, None] = {}
+        for rule in [one for one in due if there[one.account_id]][:_MAX_RULES_PER_RUN]:
             assert rule.id is not None  # read from the store
-            if self._actor_of(AccountId(rule.account_id)) is None:
-                continue  # nobody is left to read what it would find
             with closing(self._open_store()) as store:
                 if not store.rules.claim(rule.id, now - MIN_INTERVAL_S, at=now):
                     continue  # another run took it, or it was paused or deleted meanwhile
             try:
                 with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-                    self._match_again(store, ownership, rule, now)
+                    unread += self._match_again(store, ownership, rule, now)
             except (*TRANSPORT_FAILURES, AppUnavailable) as exc:
                 failed += 1
                 with closing(self._open_store()) as store:
@@ -898,14 +939,16 @@ class FollowRules:
                     break
                 continue
             matched += 1
+            read_for[rule.account_id] = None
+        for account_id in read_for:
             try:
-                requested += self._ask_by_itself(rule, now)
-            except Exception:  # one rule's defect leaves the others their turn
-                log.exception("app.follow_rules.auto_failed", rule_id=rule.id)
-            self._announce(rule.account_id)
-        return RuleRefresh(matched, failed, requested)
+                requested += self._ask_by_itself(account_id, now)
+            except Exception:  # one account's defect leaves the others their turn
+                log.exception("app.follow_rules.auto_failed", account_id=account_id)
+            self._announce(account_id)
+        return RuleRefresh(matched, failed, requested, unread)
 
-    def _match_again(self, store: AcquireStore, ownership: _LibraryReader, rule: FollowRule, now: int) -> None:
+    def _match_again(self, store: AcquireStore, ownership: _LibraryReader, rule: FollowRule, now: int) -> int:
         """Read a rule's titles from the provider and store what is new.
 
         Args:
@@ -913,6 +956,9 @@ class FollowRules:
             ownership: What the library holds.
             rule: The rule.
             now: Epoch seconds.
+
+        Returns:
+            How many shows were left out, their record not read.
         """
         assert rule.id is not None
         known = {one.key: one for one in store.rules.matches(rule.id)}
@@ -933,77 +979,149 @@ class FollowRules:
         }
         # A STUDIO'S LATE READ COUNTS ITS LATE TITLES ONLY: the whole catalogue's count is the first read's.
         late = read_on is not None and rule.criterion == "studio"
-        self._store_found(store, ownership, rule.id, found, now, counted=not late)
+        covering = (rule.kinds, rule.since_year)
+        self._store_found(store, ownership, rule.id, found, now, counted=not late, covering=covering)
+        return sum(answer.unread for answer in found.values())
 
-    def _ask_by_itself(self, rule: FollowRule, now: int) -> int:
-        """Ask for a rule's titles released since it was allowed to, within its account's week.
+    def _ask_by_itself(self, account_id: str, now: int) -> int:
+        """Ask for the titles an account's rules may ask for by themselves, within its week.
 
         Args:
-            rule: The rule, read again before anything is asked.
+            account_id: The account; its rules are read again before anything is asked.
             now: Epoch seconds.
 
         Returns:
             How many were asked for.
         """
-        actor = self._actor_of(AccountId(rule.account_id))
-        if rule.id is None or actor is None:
+        actor = self._actor_of(AccountId(account_id))
+        if actor is None or not _may_automate(actor):
+            log.info("app.follow_rules.auto_not_allowed", account_id=account_id)
             return 0
-        if not (actor.holds(Right.ACQUISITION_REQUEST) and actor.holds(Right.ACQUISITION_FOLLOW)):
-            log.info("app.follow_rules.auto_not_allowed", rule_id=rule.id, account_id=rule.account_id)
-            return 0
-        today = self._today()
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
-            read_again = store.rules.get(rule.id)
-            if read_again is None or read_again.auto_per_week is None:
-                return 0
             standing = self._standing(actor, store, ownership)
-            views = self._states(standing, _covered(read_again, store.rules.matches(rule.id)))
+            turn = self._turn(standing, store.rules.list_for(account_id), store.rules.matches_of(account_id))
         if standing.library.unknown is not None:
-            log.warning("app.follow_rules.auto_library_unknown", rule_id=rule.id, reason=standing.library.unknown)
+            log.warning("app.follow_rules.auto_library_unknown", account_id=account_id, reason=standing.library.unknown)
             return 0
-        turn = _in_turn(read_again, views, today)[:_MAX_TRIES]
-        return self._ask_in_turn(actor, rule.id, turn, read_again.auto_per_week, standing.used, now)
+        return self._ask_in_turn(actor, turn, standing.used, now)
 
-    def _ask_in_turn(
-        self, actor: Actor, rule_id: int, turn: Sequence[MatchView], week: int, used: int, now: int
-    ) -> int:
-        """Ask for titles in turn until one does not fit in what is left of the week.
-
-        That one waits, and those after it: passed over, a show of several seasons would never get its places.
+    def _turn(
+        self, standing: _Standing, rules: Sequence[FollowRule], found: Mapping[int, Sequence[RuleMatch]]
+    ) -> list[tuple[FollowRule, MatchView]]:
+        """Order the titles an account's rules may ask for by themselves, those that never fit in the week left out.
 
         Args:
-            actor: The rule's account.
-            rule_id: The rule.
-            turn: The titles, in turn.
-            week: The rule's number.
+            standing: What was read for the account.
+            rules: Its standing rules.
+            found: Their titles, by rule.
+
+        Returns:
+            Those that never failed first, then the ones that failed the longest ago; among them the oldest release
+            first, a show with no id of the library's last, since it is asked for only once the provider gives one.
+        """
+        today = self._today()
+        asking = [
+            (rule, view)
+            for rule in sorted(rules, key=lambda one: one.id or 0)
+            if rule.auto_per_week is not None
+            for view in self._states(standing, _covered(rule, found.get(rule.id or 0, [])))
+            if view.state == "proposed"
+            and view.match.places <= rule.auto_per_week
+            and _asks_by_itself(rule, view.match, today)
+        ]
+        return sorted(
+            asking,
+            key=lambda one: (
+                one[1].match.failed_at or 0,
+                one[1].match.kind == "show" and one[1].match.tvdb_id is None,
+                one[1].match.release_date or "",
+            ),
+        )
+
+    def _ask_in_turn(self, actor: Actor, turn: Sequence[tuple[FollowRule, MatchView]], used: int, now: int) -> int:
+        """Ask for titles in turn; one that does not fit in what is left of the week waits, and holds those after it.
+
+        Passed over, a show of several seasons would never get its places. It holds the titles of every rule allowed no
+        more a week than its own.
+
+        Args:
+            actor: The rules' account.
+            turn: The rules' titles, in turn.
             used: The places taken.
             now: Epoch seconds.
 
         Returns:
             How many were asked for.
         """
-        asked = 0
-        left = week - used
-        for view in turn:
-            if view.match.places > left:
+        asked = tried = held = 0
+        for rule, view in turn:
+            week = rule.auto_per_week or 0
+            assert rule.id is not None  # read from the store
+            if tried == _MAX_TRIES:
                 break
-            now_known = self._identified(actor, rule_id, view.match, now)
-            if now_known is not None:
-                places = now_known.match.places
-                if places > week:
-                    log.info("app.follow_rules.auto_beyond_week", rule_id=rule_id, match=view.match_id, places=places)
-                    continue
-                if places > left:
-                    break
-                if self._ask(actor, rule_id, now_known, automatic=True, prime=False) == "requested":
-                    asked += 1
-                    left -= places
-                    continue
-            with closing(self._open_store()) as store:
-                store.rules.mark_failed(rule_id, view.match.key, at=now)
+            if week <= held or view.match.places > week - used:
+                held = max(held, week)
+                continue
+            tried += 1
+            known, failure, stop = self._ready(actor, rule.id, view.match, now)
+            if known is not None and known.match.places > week:
+                log.info("app.follow_rules.auto_beyond_week", rule_id=rule.id, match=view.match_id)
+            elif known is not None and known.match.places > week - used:
+                held = week
+            elif known is not None:
+                result = self._ask(actor, rule.id, known, automatic=True, prime=False)
+                failure = "request_failed" if result == "failed" else None
+                if result == "requested":
+                    asked, used = asked + 1, used + known.match.places
+            self._keep_why(rule.id, view.match, failure, now)
+            if stop:
+                break
         return asked
 
-    def _identified(self, actor: Actor, rule_id: int, match: RuleMatch, now: int) -> MatchView | None:
+    def _keep_why(self, rule_id: int, match: RuleMatch, failure: AskFailure | None, now: int) -> None:
+        """Keep why a rule could not ask for a title by itself, or that nothing keeps it from it any more.
+
+        Args:
+            rule_id: The rule.
+            match: The title, as it was read.
+            failure: Why; ``None`` when nothing failed.
+            now: Epoch seconds.
+        """
+        key = match.key
+        if failure is None and match.failure is None:
+            return
+        with closing(self._open_store()) as store:
+            if failure is None:
+                store.rules.clear_failure(rule_id, key)
+            else:
+                store.rules.mark_failed(rule_id, key, failure, at=now)
+
+    def _ready(
+        self, actor: Actor, rule_id: int, match: RuleMatch, now: int
+    ) -> tuple[MatchView | None, AskFailure | None, bool]:
+        """Read what a title lacks to be asked for, a defect of ours kept from the titles after it.
+
+        Args:
+            actor: The rule's account.
+            rule_id: The rule.
+            match: The title.
+            now: Epoch seconds.
+
+        Returns:
+            The title still proposed, or ``None``; why it cannot be asked for, or ``None``; and whether the provider
+            stops every ask, the ones after it too.
+        """
+        try:
+            read = self._identified(actor, rule_id, match, now)
+        except (*TRANSPORT_FAILURES, AppUnavailable) as exc:
+            log.warning("app.follow_rules.ids_unread", rule_id=rule_id, tmdb_id=match.tmdb_id, error=str(exc))
+            return None, "ids_unread", _stops_every_ask(exc)
+        except Exception:
+            log.exception("app.follow_rules.auto_failed", rule_id=rule_id, tmdb_id=match.tmdb_id)
+            return None, "request_failed", False
+        return (None, read, False) if isinstance(read, str) else (read, None, False)
+
+    def _identified(self, actor: Actor, rule_id: int, match: RuleMatch, now: int) -> MatchView | AskFailure | None:
         """Read the ids a title lacks, then place it again: held, asked for or refused under one of them, or not.
 
         The seasons of a show still proposed are read too, each time: one may have started since.
@@ -1015,27 +1133,29 @@ class FollowRules:
             now: Epoch seconds.
 
         Returns:
-            The title, still proposed; ``None`` when it is not, or when what is held cannot be told: the provider
-            did not answer, it knows no TVDB id for a show, its seasons could not be read, or the library cannot be.
+            The title, still proposed; ``None`` when it is not, or when the library cannot be read; or why what is
+            held cannot be told: the provider knows no TVDB id for a show, or its seasons could not be read.
+
+        Raises:
+            ApiError: The provider did not give the ids.
+            CircuitOpenError: Its circuit is open.
+            requests.RequestException: It could not be reached.
+            AppUnavailable: Its client is not built.
         """
         known = match
-        try:
-            if match.kind == "movie" and match.imdb_id is None:
-                ids = self._client().film_ids(match.tmdb_id)
-                tvdb = ids.get("tvdb", "")
-                known = replace(match, imdb_id=ids.get("imdb"), tvdb_id=int(tvdb) if tvdb.isdecimal() else None)
-            elif match.kind == "show" and match.tvdb_id is None:
-                facts = self._client().show_facts(match.tmdb_id)
-                tvdb = facts.external_ids.get("tvdb", "")
-                known = replace(
-                    match,
-                    tvdb_id=int(tvdb) if tvdb.isdecimal() else None,
-                    imdb_id=facts.external_ids.get("imdb") or match.imdb_id,
-                    episodes=facts.episodes or match.episodes,
-                )
-        except (*TRANSPORT_FAILURES, AppUnavailable) as exc:
-            log.warning("app.follow_rules.ids_unread", rule_id=rule_id, tmdb_id=match.tmdb_id, error=str(exc))
-            return None
+        if match.kind == "movie" and match.imdb_id is None:
+            ids = self._client().film_ids(match.tmdb_id)
+            tvdb = ids.get("tvdb", "")
+            known = replace(match, imdb_id=ids.get("imdb"), tvdb_id=int(tvdb) if tvdb.isdecimal() else None)
+        elif match.kind == "show" and match.tvdb_id is None:
+            facts = self._client().show_facts(match.tmdb_id)
+            tvdb = facts.external_ids.get("tvdb", "")
+            known = replace(
+                match,
+                tvdb_id=int(tvdb) if tvdb.isdecimal() else None,
+                imdb_id=facts.external_ids.get("imdb") or match.imdb_id,
+                episodes=facts.episodes or match.episodes,
+            )
         with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
             if known != match:
                 store.rules.set_ids(rule_id, known)
@@ -1043,14 +1163,14 @@ class FollowRules:
             (view,) = self._states(standing, [known])
             if view.state == "held":
                 store.rules.mark_held(rule_id, [known.key], at=now)
-        if known.kind == "show" and known.tvdb_id is None:
-            log.info("app.follow_rules.auto_no_tvdb_id", rule_id=rule_id, tmdb_id=known.tmdb_id)
-            return None
         if view.state != "proposed" or standing.library.unknown is not None:
             return None
+        if known.kind == "show" and known.tvdb_id is None:
+            log.info("app.follow_rules.auto_no_tvdb_id", rule_id=rule_id, tmdb_id=known.tmdb_id)
+            return "no_tvdb_id"
         return view if known.kind == "movie" else self._with_seasons(rule_id, view)
 
-    def _with_seasons(self, rule_id: int, view: MatchView) -> MatchView | None:
+    def _with_seasons(self, rule_id: int, view: MatchView) -> MatchView | AskFailure:
         """Read how many seasons of a show its follow would ask for, and keep the number.
 
         Args:
@@ -1058,13 +1178,13 @@ class FollowRules:
             view: The show.
 
         Returns:
-            The show with its seasons; ``None`` when they could not be read.
+            The show with its seasons; why not when they could not be read.
         """
         known = view.match
         seasons = self._seasons_out(known.ref, known.title, self._today())
         if seasons is None:
             log.warning("app.follow_rules.seasons_unread", rule_id=rule_id, tmdb_id=known.tmdb_id)
-            return None
+            return "seasons_unread"
         counted = replace(known, seasons=seasons)
         if counted != known:
             with closing(self._open_store()) as store:
@@ -1073,7 +1193,9 @@ class FollowRules:
 
     # ── pieces ───────────────────────────────────────────────────────────
 
-    def _ask(self, actor: Actor, rule_id: int, view: MatchView, *, automatic: bool, prime: bool) -> RequestResult:
+    def _ask(
+        self, actor: Actor, rule_id: int, view: MatchView, *, automatic: bool, prime: bool
+    ) -> RequestResult | None:
         """Make the follow of one title and keep which rule asked for it, in one transaction.
 
         Args:
@@ -1084,7 +1206,8 @@ class FollowRules:
             prime: Whether its first search is asked at once.
 
         Returns:
-            What it came to; a failure is logged, and the title stays as it was.
+            What it came to; a failure is logged, and the title stays as it was. ``None`` when a rule asking by itself
+            was changed, its week filled or the title refused meanwhile: nothing failed, and nothing was asked for.
         """
         if view.state in ("requested", "held"):
             return "already_requested" if view.state == "requested" else "held"
@@ -1109,7 +1232,8 @@ class FollowRules:
             )
         except _Withheld as withheld:
             log.info("app.follow_rules.withheld", rule_id=rule_id, match=view.match_id, result=withheld.result)
-            return withheld.result
+            # CHANGED MEANWHILE IS NO FAILURE of a rule asking by itself: the rule, its week or its title moved.
+            return None if automatic and withheld.result == "failed" else withheld.result
         except Exception as exc:
             # THE TITLES ALREADY ASKED FOR ARE TOLD, whatever this one ran into; and this one is asked for when its
             # follow was committed, though reading it back failed.
@@ -1136,7 +1260,8 @@ class FollowRules:
             guard: What went with it.
 
         Returns:
-            ``True`` when they are there.
+            ``True`` when they are there; ``False`` too when the store cannot say, which is logged: asked for again, a
+            title that was is answered « already asked for ».
         """
         if not guard.recorded:
             return False
@@ -1144,6 +1269,7 @@ class FollowRules:
             with closing(self._open_store()) as store:
                 kept = store.rules.requests_of(actor.account_id)
         except sqlite3.Error:
+            log.exception("app.follow_rules.request_unverified", rule_id=guard.rule_id, tmdb_id=guard.match.tmdb_id)
             return False
         return any(one.rule_id == guard.rule_id and (one.kind, one.tmdb_id) == guard.match.key for one in kept)
 
@@ -1227,6 +1353,8 @@ class FollowRules:
         *,
         whole: bool = True,
         counted: bool = True,
+        restart: bool = False,
+        covering: tuple[RuleKinds, int | None] | None = None,
     ) -> None:
         """Store what the provider gave, and remember what the library already holds of it.
 
@@ -1238,6 +1366,8 @@ class FollowRules:
             now: Epoch seconds.
             whole: Every kind the rule covers was read: the next ask starts from here.
             counted: The answers count the whole catalogue; ``False`` leaves the numbers stored.
+            restart: What the rule covers is to be read whole again, whatever was before.
+            covering: The kinds and the first year the rule covered when it was read, if it may have changed since.
         """
         store.rules.record_matches(
             rule_id,
@@ -1245,6 +1375,9 @@ class FollowRules:
             at=now,
             counts={kind: (answer.total, answer.read) for kind, answer in found.items()} if counted else {},
             whole=whole and not any(answer.unread for answer in found.values()),
+            unread=found["show"].unread if "show" in found else None,
+            restart=restart,
+            covering=covering,
         )
         library = ownership.live_titles()
         held = [
@@ -1286,15 +1419,12 @@ class FollowRules:
             reads=reads,
         )
 
-    def _states(
-        self, standing: _Standing, matches: Sequence[RuleMatch], rule: FollowRule | None = None
-    ) -> list[MatchView]:
+    def _states(self, standing: _Standing, matches: Sequence[RuleMatch]) -> list[MatchView]:
         """Tell where each title stands for an account.
 
         Args:
             standing: What was read for it.
             matches: The titles.
-            rule: The rule they are of, to say which of them wait for a place in the week; ``None`` for a draft.
 
         Returns:
             One view per title, in the order given.
@@ -1311,16 +1441,46 @@ class FollowRules:
             elif standing.refused and not set(_refusal_keys(match)).isdisjoint(standing.refused):
                 state = "refused"
             views.append(MatchView(match, state, automatic=standing.asked.get(match.key, False)))
-        if rule is None or rule.auto_per_week is None:
-            return views
-        today, week = self._today(), rule.auto_per_week
-        turn = _in_turn(rule, views, today)
-        first = next((at for at, one in enumerate(turn) if one.match.places > week - standing.used), len(turn))
-        waiting = {one.match.key for one in turn[first:]}
-        return [
-            replace(one, waiting=one.match.key in waiting, seasons_beyond=_seasons_beyond(rule, one, today))
-            for one in views
-        ]
+        return views
+
+    def _told(
+        self,
+        actor: Actor,
+        rule: FollowRule,
+        views: Sequence[MatchView],
+        turn: Sequence[tuple[FollowRule, MatchView]],
+        standing: _Standing,
+    ) -> list[MatchView]:
+        """Say of each title a rule may ask for by itself why it has not: it waits, it is too much, or it failed.
+
+        Args:
+            actor: The rule's account.
+            rule: The rule.
+            views: Its titles.
+            turn: The turn of the titles of all the account's rules.
+            standing: What was read for the account.
+
+        Returns:
+            The same titles.
+        """
+        today, waiting, held = self._today(), set(), 0
+        for one, view in turn:
+            week = one.auto_per_week or 0
+            if week <= held or view.match.places > week - standing.used:
+                held = max(held, week)
+                waiting.add((one.id, view.match.key))
+
+        def told(view: MatchView) -> MatchView:
+            """Say it of one title."""
+            if view.state != "proposed" or not _asks_by_itself(rule, view.match, today):
+                return view
+            if not _may_automate(actor):
+                return replace(view, auto_failure="not_allowed")
+            if view.match.places > (rule.auto_per_week or 0):
+                return replace(view, seasons_beyond=view.match.places)
+            return replace(view, waiting=(rule.id, view.match.key) in waiting, auto_failure=view.match.failure)
+
+        return [told(one) for one in views]
 
     def _asked_by_hand(self, actor: Actor, store: AcquireStore, row: FollowedSeries) -> bool:
         """Whether a follow the actor reads holds a title: standing, or one it left itself.
@@ -1441,23 +1601,30 @@ class FollowRules:
         same = (draft.criterion, draft.value)
         return next((one for one in store.rules.list_for(actor.account_id) if (one.criterion, one.value) == same), None)
 
-    def _already(self, actor: Actor, store: AcquireStore, draft: RuleDraft) -> AppConflict:
-        """Build the refusal of a second rule on the same thing.
+    def _require_room(self, actor: Actor, store: AcquireStore, draft: RuleDraft) -> None:
+        """Refuse a rule the account already has, or one more than it may have.
 
         Args:
             actor: The account.
             store: The open store.
-            draft: The draft.
+            draft: The draft, checked.
 
-        Returns:
-            ``rule.already_exists`` naming the standing rule.
+        Raises:
+            AppConflict: ``rule.already_exists`` naming the standing rule; ``rule.too_many`` with the number.
         """
         standing = self._existing(actor, store, draft)
-        return AppConflict(
-            "The account already has this rule.",
-            code=RefusalCode.RULE_ALREADY_EXISTS,
-            params={"label": draft.label if standing is None else standing.label},
-        )
+        if standing is not None:
+            raise AppConflict(
+                "The account already has this rule.",
+                code=RefusalCode.RULE_ALREADY_EXISTS,
+                params={"label": standing.label},
+            )
+        if len(store.rules.list_for(actor.account_id)) >= MAX_RULES:
+            raise AppConflict(
+                "The account has as many rules as one may.",
+                code=RefusalCode.RULE_TOO_MANY,
+                params={"count": MAX_RULES},
+            )
 
     def _announce(self, account_id: str) -> None:
         """Say that an account's own proposals moved.
@@ -1593,49 +1760,16 @@ def _asks_by_itself(rule: FollowRule, match: RuleMatch, today: date) -> bool:
     return allowed_on < match.release_date <= today.isoformat() and bool(_covered(rule, [match]))
 
 
-def _seasons_beyond(rule: FollowRule, view: MatchView, today: date) -> int | None:
-    """Count the seasons out of a show a rule cannot ask for by itself, its week having no room for them.
+def _may_automate(actor: Actor) -> bool:
+    """Whether an account may have a rule ask by itself: what it may do by hand, a follow of its own.
 
     Args:
-        rule: The rule.
-        view: The title.
-        today: Today's date.
+        actor: The account.
 
     Returns:
-        How many are out; ``None`` for a title it may ask for, or would not ask for anyway.
+        ``True`` when it may both ask for a medium and state a follow.
     """
-    places = view.match.places
-    if places <= (rule.auto_per_week or 0) or view.state != "proposed":
-        return None
-    return places if _asks_by_itself(rule, view.match, today) else None
-
-
-def _in_turn(rule: FollowRule, views: Sequence[MatchView], today: date) -> list[MatchView]:
-    """Order the titles a rule may ask for by itself, one that can never fit in its week left out.
-
-    Args:
-        rule: The rule.
-        views: Its titles.
-        today: Today's date.
-
-    Returns:
-        Those that never failed first, then the ones that failed the longest ago; among them the oldest release first,
-        a show with no id of the library's last, since it is asked for only once the provider gives one.
-    """
-    return sorted(
-        (
-            one
-            for one in views
-            if one.state == "proposed"
-            and one.match.places <= (rule.auto_per_week or 0)
-            and _asks_by_itself(rule, one.match, today)
-        ),
-        key=lambda one: (
-            one.match.failed_at or 0,
-            one.match.kind == "show" and one.match.tvdb_id is None,
-            one.match.release_date or "",
-        ),
-    )
+    return actor.holds(Right.ACQUISITION_REQUEST) and actor.holds(Right.ACQUISITION_FOLLOW)
 
 
 def _in_years(match: RuleMatch, since_year: int | None) -> bool:

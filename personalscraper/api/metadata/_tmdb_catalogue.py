@@ -183,21 +183,23 @@ class TmdbCatalogueReads:
             The titles read and how many TMDB counts.
 
         Raises:
-            ApiError: A call failed.
+            ApiError: A call failed, or answered no list of titles: taken for the end, it would lose the ones after it.
         """
         rows: list[object] = []
         total = 0
-        whole = False
+        whole = True
         for page in range(1, max_pages + 1):
             raw = self._object(path, {**params, "language": self._language, "page": page})
-            results = raw.get("results")
-            rows.extend(results if isinstance(results, list) else [])
+            results, pages = raw.get("results"), raw.get("total_pages")
+            if not isinstance(results, list) or not isinstance(pages, int):
+                raise ApiError(provider="tmdb", http_status=0, message=f"Page {page} of {path} is no list of titles")
+            rows.extend(results)
             counted = raw.get("total_results")
             total = counted if isinstance(counted, int) else len(rows)
-            pages = raw.get("total_pages")
-            if not results or not isinstance(pages, int) or page >= pages:
-                whole = True
+            if page >= pages:
                 break
+            # AN EMPTY PAGE BEFORE THE LAST is a gap, not the end: the count then says what is missing.
+            whole = whole and bool(results) and page < max_pages
         titles = tuple(_titles_of(rows, media_type))
         # READ TO THE END, WHAT WAS READ IS ALL THERE IS: an entry left out (no title, adult) is not one unread.
         return CatalogueTitles(titles, len(titles) if whole else total)

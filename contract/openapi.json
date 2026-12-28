@@ -3694,7 +3694,7 @@
         "operationId": "createFollowRule",
         "x-rights": "acquisition.follow",
         "summary": "State a follow rule",
-        "description": "The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.already_exists` (409) when the account has a rule on the same criterion and value.",
+        "description": "The rule's titles are read at once and PROPOSED: creating a rule asks for nothing. `rule.too_many` (409) when the account has as many rules as one may, 30. `rule.already_exists` (409) when the account has a rule on the same criterion and value.",
         "tags": [
           "acquisition"
         ],
@@ -3778,7 +3778,8 @@
                       "null"
                     ],
                     "minimum": 1,
-                    "maximum": 10
+                    "maximum": 10,
+                    "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null or left out: it never asks by itself"
                   }
                 },
                 "required": [
@@ -4049,7 +4050,8 @@
                       "null"
                     ],
                     "minimum": 1,
-                    "maximum": 10
+                    "maximum": 10,
+                    "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; null: it no longer asks by itself; left out, it keeps the number it has"
                   }
                 }
               }
@@ -17513,6 +17515,7 @@
           "suggestion.not_found",
           "rule.not_found",
           "rule.already_exists",
+          "rule.too_many",
           "staging.not_in_tunnel",
           "staging.not_reclassified",
           "staging.place_taken",
@@ -18876,7 +18879,7 @@
               "integer",
               "null"
             ],
-            "description": "the most the account's rules together ask for BY THEMSELVES in any seven days for this rule to ask on: a film counts one, a show one for each season that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never does"
+            "description": "how many places a week the account's rules together may take BY THEMSELVES for this one to ask on: a film takes one, a show one for each season out when it is asked for, then one for each that starts; only titles released since the day it was allowed, resumed or last covered more, once they are released; null, the default: it never asks by itself"
           },
           "automaticThisWeek": {
             "type": "integer",
@@ -18914,6 +18917,10 @@
             "type": "integer",
             "description": "how many of them were read: fewer than `total` when only the first were"
           },
+          "unread": {
+            "type": "integer",
+            "description": "how many shows are missing from its titles, their own record not read: they are read again the next day"
+          },
           "possessionUnknown": {
             "type": "boolean",
             "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
@@ -18938,6 +18945,7 @@
           "read",
           "sinceYear",
           "total",
+          "unread",
           "value"
         ]
       },
@@ -19023,6 +19031,21 @@
             ],
             "description": "the seasons out of a show, when they are more than the week's number: the rule never asks for it by itself, the person may; null otherwise"
           },
+          "autoFailure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "no_tvdb_id",
+              "ids_unread",
+              "seasons_unread",
+              "request_failed",
+              "not_allowed",
+              null
+            ],
+            "description": "why the rule could not ask for it by itself, though it may: `no_tvdb_id`, the provider gives the show no TVDB id, by which the library knows it; `ids_unread` and `seasons_unread`, the provider did not give its ids or its seasons; `request_failed`, the request failed; `not_allowed`, the account may no longer have a rule ask; tried again every day; null when nothing failed"
+          },
           "estimatedBytes": {
             "type": [
               "integer",
@@ -19032,6 +19055,7 @@
           }
         },
         "required": [
+          "autoFailure",
           "automatic",
           "episodes",
           "estimatedBytes",
@@ -19107,6 +19131,10 @@
             "type": "integer",
             "description": "how many of them were read: fewer than `total` when only the first were"
           },
+          "unread": {
+            "type": "integer",
+            "description": "how many shows are missing from its titles, their own record not read: asked again, the preview may have them"
+          },
           "possessionUnknown": {
             "type": "boolean",
             "description": "the library cannot say what it holds: a title `proposed` may be held, and no rule asks for anything by itself"
@@ -19128,7 +19156,8 @@
           "matches",
           "possessionUnknown",
           "read",
-          "total"
+          "total",
+          "unread"
         ]
       },
       "RuleSubject": {

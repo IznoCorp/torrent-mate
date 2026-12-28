@@ -70,8 +70,8 @@ def run(
         index_factory: Opens the library index the seeds are read through.
         on_warning: Told that no recommendation provider is configured, in words.
         on_report: Told the run's summary (asked, failed, stored, remaining, fresh, details_remaining,
-            synopses_stored, synopses_remaining; rules_matched, rules_failed and rules_requested when a follow
-            rule was due).
+            synopses_stored, synopses_remaining; rules_matched, rules_failed, rules_requested and rules_unread
+            when a follow rule was due).
 
     Returns:
         Code 0 with the summary's figures; 1 with them when calls were made and none answered; 1
@@ -147,7 +147,8 @@ def _match_rules(
         providers: The job's provider registry.
 
     Returns:
-        ``rules_matched``, ``rules_failed`` and ``rules_requested``; empty where no rule is due.
+        ``rules_matched``, ``rules_failed``, ``rules_requested``, and ``rules_unread``, the shows left out for want
+        of their record; empty where no rule is due.
     """
     store = build_acquire_store(config.acquire)
     now = int(time.time())
@@ -163,7 +164,12 @@ def _match_rules(
         done = services.acquisition.rules.refresh()
     finally:
         services.close()
-    return {"rules_matched": done.matched, "rules_failed": done.failed, "rules_requested": done.requested}
+    return {
+        "rules_matched": done.matched,
+        "rules_failed": done.failed,
+        "rules_requested": done.requested,
+        "rules_unread": done.unread,
+    }
 
 
 def lacks_first_fill(config: Config) -> bool:

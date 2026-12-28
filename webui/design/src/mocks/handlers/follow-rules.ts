@@ -24,10 +24,12 @@ const CONFLICT = 409;
 const NO_RULE = "this account has no such rule, or it matched no such title";
 const NO_VALUE = "that value is not in its criterion's format";
 const ALREADY = "this account already has a rule on the same thing";
+const FULL = "this account has as many rules as one may";
 const FILM_ONLY = new Set(["director", "collection"]);
 const MATCH_ID = /^(movie|show):tmdb:\d+$/;
 const MOST_ASKED = 10;
 const MOST_WEEKLY = 10;
+const MOST_RULES = 30;
 const SECOND = 1000;
 
 // ABOUT WHAT A FILM AND AN EPISODE WEIGH, and how many episodes a seeded show counts: invented, no index is read.
@@ -43,6 +45,8 @@ const WAITING_EVERY = 4;
 // A show has this many seasons more than the week's number allows, of a rule that asks by itself.
 const SEASONS_MORE = 3;
 const TWO_DAYS_AGO = 172_800_000;
+// The studio whose shows are not all read, and how many are missing.
+const UNREAD: Record<string, number> = { "10342": 2 };
 
 /** What the search of a name answers: invented studios, people and collections. */
 const SUBJECTS: Record<string, Omit<Schemas["RuleSubject"], "image">[]> = {
@@ -110,11 +114,13 @@ function titlesOf(stated: Stated, requested: readonly string[], week: number | n
     const byItself = week !== null && stands === "proposed" && Math.floor(index / SLICES) % WAITING_EVERY === 1;
     const seasonsBeyond = byItself && title.kind === "show" ? week + SEASONS_MORE : null;
     const waiting = byItself && seasonsBeyond === null && taken >= week;
+    // THE OTHERS IT MAY ASK FOR, the week not taken, are the ones whose request failed.
+    const autoFailure = byItself && seasonsBeyond === null && !waiting ? "request_failed" : null;
     const episodes = title.kind === "show" ? EPISODES : null;
     return {
       id: title.id, title: title.title, kind: title.kind as Match["kind"], year: title.year,
-      releaseDate: waiting || seasonsBeyond !== null ? new Date(Date.parse(today()) - TWO_DAYS_AGO).toISOString().slice(0, 10) : index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
-      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false, waiting, seasonsBeyond,
+      releaseDate: byItself ? new Date(Date.parse(today()) - TWO_DAYS_AGO).toISOString().slice(0, 10) : index % AHEAD_EVERY === AHEAD_EVERY - 1 ? `2027-0${1 + (index % 9)}-14` : title.year === null ? null : `${title.year}-05-02`,
+      poster: title.poster, ids: title.ids as Match["ids"], episodes, state: stands, automatic: false, waiting, seasonsBeyond, autoFailure,
       estimatedBytes: stands !== "proposed" ? null : episodes === null ? FILM_BYTES : episodes * EPISODE_BYTES,
     };
   }).filter((one) => one !== null).sort((one, other) => order.indexOf(one.state) - order.indexOf(other.state));
@@ -127,6 +133,10 @@ const estimateOf = (titles: Match[]): Schemas["SizeEstimate"] =>
 /** How many titles the provider counts: a studio's catalogue is wider than what is read of it. */
 const totalOf = (criterion: string, read: number): number => (criterion === "studio" && read > 0 ? read + BEYOND : read);
 
+/** How many shows a rule could not read. */
+const unreadOf = ({ criterion, value, kinds }: Stated): number =>
+  (criterion === "studio" && kinds !== "movie" ? UNREAD[value] ?? 0 : 0);
+
 /**
  * A rule as it is served.
  *
@@ -137,7 +147,7 @@ function served(held: Held): Rule {
   const titles = heldTitles(held);
   const count = (state: Match["state"]) => titles.filter((one) => one.state === state).length;
   return {
-    ...held.rule, total: totalOf(held.rule.criterion, titles.length), read: titles.length, possessionUnknown: false,
+    ...held.rule, total: totalOf(held.rule.criterion, titles.length), read: titles.length, unread: unreadOf(held.rule), possessionUnknown: false,
     counts: { proposed: count("proposed"), requested: count("requested"), held: count("held"), refused: count("refused") },
   };
 }
@@ -195,6 +205,7 @@ export function followRuleRoutes(): MockRoute[] {
       if (isRefused(stated)) return stated;
       const already = standing(stated);
       if (already !== undefined) return refused(CONFLICT, ALREADY, "rule.already_exists", { label: already.rule.label });
+      if (own().length >= MOST_RULES) return refused(CONFLICT, FULL, "rule.too_many", { count: MOST_RULES });
       const now = Math.floor(Date.now() / SECOND);
       const state = mockState();
       const held: Held = {
@@ -225,7 +236,7 @@ export function followRuleRoutes(): MockRoute[] {
       if (isRefused(stated)) return stated;
       const titles = titlesOf(stated, []);
       return {
-        matches: titles, total: totalOf(stated.criterion, titles.length), read: titles.length, possessionUnknown: false,
+        matches: titles, total: totalOf(stated.criterion, titles.length), read: titles.length, unread: unreadOf(stated), possessionUnknown: false,
         estimate: estimateOf(titles),
         existingRuleId: standing(stated)?.rule.id ?? null,
       };

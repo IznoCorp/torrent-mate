@@ -98,7 +98,8 @@ def create_follow_rule(
 
     Raises:
         AppBadRequest: ``request.invalid`` naming what cannot be read.
-        AppConflict: ``rule.already_exists`` when the account has a rule on the same thing.
+        AppConflict: ``rule.already_exists`` when the account has a rule on the same thing;
+            ``rule.too_many`` when it has as many as it may.
         AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.
     """
     return FollowRuleModel.from_view(app_services.acquisition.rules.create(signed_in, body.draft()))

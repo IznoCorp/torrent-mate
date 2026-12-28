@@ -3066,6 +3066,7 @@
       "toAnswer_other": "{{count}} to see",
       "entry": "Follow rules",
       "entryNone": "Follow a studio, a director, a collection or a title",
+      "entryFailed": "Your rules could not be read",
       "entryCount_one": "{{count}} rule",
       "entryCount_other": "{{count}} rules",
       "criteria": {
@@ -3088,6 +3089,8 @@
       "partOf_other": "{{count}} titles read out of {{total}}: the most popular and the coming releases.",
       "partOfWords_one": "{{count}} title read of the {{total}} TMDB finds: use more precise words if one is missing.",
       "partOfWords_other": "{{count}} titles read of the {{total}} TMDB finds: use more precise words if one is missing.",
+      "unread_one": "{{count}} show could not be read from TMDB and is missing from this list: it will be read again at the next daily refresh.",
+      "unread_other": "{{count}} shows could not be read from TMDB and are missing from this list: they will be read again at the next daily refresh.",
       "possessionUnknown": "The library could not be read: a proposed title may already be yours. Nothing is requested automatically meanwhile.",
       "failure": {
         "refused": "TMDB refuses our key: new titles are no longer read. The key must be replaced in Configuration.",
@@ -3110,6 +3113,13 @@
       "waiting": "Waiting for a place in this week's limit",
       "seasonsBeyond_one": "{{count}} season already out, more than the weekly limit: request it yourself",
       "seasonsBeyond_other": "{{count}} seasons already out, more than the weekly limit: request it yourself",
+      "autoFailure": {
+        "no_tvdb_id": "Cannot be requested automatically: TMDB gives no TVDB identifier for this show. Request it yourself.",
+        "ids_unread": "Automatic request failed: TMDB did not answer. Trying again tomorrow.",
+        "seasons_unread": "Automatic request failed: the seasons already out could not be read. Trying again tomorrow.",
+        "request_failed": "Automatic request failed: the follow could not be created. Trying again tomorrow.",
+        "not_allowed": "Automatic requests stopped: your account may no longer create follows through a rule."
+      },
       "request": "Request",
       "refuse": "Refuse",
       "proposeAgain": "Propose again",
@@ -3161,6 +3171,8 @@
         "yearHint": "Optional. Titles with no date stay proposed.",
         "previewSubject": "the preview",
         "noneNow": "No title to propose for now",
+        "unread_one": "{{count}} show could not be read from TMDB and is missing from this preview. Try again in a moment, or create the rule: it will read it again.",
+        "unread_other": "{{count}} shows could not be read from TMDB and are missing from this preview. Try again in a moment, or create the rule: it will read them again.",
         "answered_one": "{{count}} title already requested, owned or refused",
         "answered_other": "{{count}} titles already requested, owned or refused",
         "asksNothing": "Creating the rule downloads nothing: you choose afterwards.",
@@ -4629,6 +4641,10 @@
       "all": {
         "done_one": "{{count}} title requested.",
         "done_other": "{{count}} titles requested.",
+        "already_one": "{{count}} title was already requested.",
+        "already_other": "{{count}} titles were already requested.",
+        "held_one": "{{count}} title is already in the library.",
+        "held_other": "{{count}} titles are already in the library.",
         "left_one": "{{count}} title could not be and stays proposed.",
         "left_other": "{{count}} titles could not be and stay proposed."
       },
@@ -5077,7 +5093,8 @@
     },
     "rule": {
       "not_found": "That rule no longer exists, or no longer proposes that title: nothing was changed.",
-      "already_exists": "You already have the rule {{label}} on this: change that one instead."
+      "already_exists": "You already have the rule {{label}} on this: change that one instead.",
+      "too_many": "You already have {{count}} rules, the most allowed: delete one to create another."
     }
   },
   "push": {

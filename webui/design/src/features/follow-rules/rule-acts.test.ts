@@ -43,12 +43,12 @@ vi.mock("../../lib/query-client", async (importOriginal) => {
 const { default: i18next } = await import("../../i18n");
 await import("./rule-acts");
 const { changeRule } = await import("./rule-acts");
-const { ruleMatchesQuery } = await import("./queries");
+const { ruleMatchesQuery, rulePreviewQuery } = await import("./queries");
 const { isSaving, requestingOf } = await import("./requesting");
 
 const RULE = {
   id: 7, criterion: "studio", value: "1", label: "A24", kinds: "both", sinceYear: null, paused: false, autoPerWeek: null,
-  automaticThisWeek: 0, createdAt: 1, matchedAt: 1, failure: null, total: 12, read: 12, possessionUnknown: false,
+  automaticThisWeek: 0, createdAt: 1, matchedAt: 1, failure: null, total: 12, read: 12, unread: 0, possessionUnknown: false,
   counts: { proposed: 12, requested: 0, held: 0, refused: 0 },
 } as const;
 const id = (n: number) => `movie:tmdb:${n}`;
@@ -56,7 +56,7 @@ const id = (n: number) => `movie:tmdb:${n}`;
 /** Twelve proposals, the last of a size nothing tells. */
 const matches = () => Array.from({ length: 12 }, (_, n) => ({
   id: id(n), title: `Film ${n}`, kind: "movie", year: 2020, releaseDate: null, poster: null, ids: { tmdb: n }, episodes: null,
-  state: "proposed", automatic: false, waiting: false, seasonsBeyond: null, estimatedBytes: n === 11 ? null : 1_000,
+  state: "proposed", automatic: false, waiting: false, seasonsBeyond: null, autoFailure: null, estimatedBytes: n === 11 ? null : 1_000,
 }));
 const held = () => net.client!.getQueryData(ruleMatchesQuery(7).queryKey)!;
 const stateOf = (n: number) => held().matches.find((one) => one.id === id(n))!.state;
@@ -101,6 +101,17 @@ describe("« Tout demander »", () => {
     const [first] = net.asked!.actions;
     await Promise.all([first.run!(), first.run!()]);
     expect(net.sent).toHaveLength(2);
+  });
+
+  it("counts apart what was already asked for and what the library holds: neither was asked for", async () => {
+    const results = ["requested", "held", "held", "already_requested"];
+    net.answer = (sent) => asked(sent).map((one, n) => ({ id: one, result: results[n] ?? "requested" }));
+    tap("rule-request-all", "7");
+    await net.asked!.actions[0].run!();
+
+    // Ten then two: the second call's two are answered « requested » and « held ».
+    const said = (key: string, count: number) => i18next.t(`verbs.rules.all.${key}`, { count });
+    expect(net.toasts[0].message).toBe([said("done", 8), said("already", 1), said("held", 3)].join(" "));
   });
 
   it("says both counts when a call fails half-way, and leaves the rest proposed", async () => {
@@ -163,6 +174,17 @@ describe("the rule itself", () => {
     expect(held().rule.autoPerWeek).toBe(2);
     await changing;
     expect(held().rule.autoPerWeek).toBeNull();
+  });
+
+  it("deleted, no longer keeps the form from stating it again: its previews are read anew", async () => {
+    const stated = rulePreviewQuery({ criterion: "studio", value: "1", kinds: "both", sinceYear: null });
+    net.client!.setQueryData(stated.queryKey, { existingRuleId: 7 } as never);
+    net.answer = () => ({ ok: true });
+    tap("rule-delete", "7");
+    vi.stubGlobal("location", { pathname: "/acquisition/rules" });
+    await net.asked!.actions[0].run!();
+    vi.unstubAllGlobals();
+    expect(net.client!.getQueryData(stated.queryKey)).toBeUndefined();
   });
 
   it("is deleted only once confirmed", async () => {

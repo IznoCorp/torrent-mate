@@ -3254,7 +3254,7 @@
       },
       "FollowRuleModel": {
         "additionalProperties": false,
-        "description": "The contract's ``FollowRule``: a rule as its account reads it.\n\nAttributes:\n    id: The rule's handle.\n    criterion: What it matches on.\n    value: What it matches: a provider id, the words of a title, or an IMDb id.\n    label: Its name.\n    kinds: Films, shows or both.\n    since_year: The first year it covers, ``None`` for all.\n    paused: Whether it is paused.\n    auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.\n    automatic_this_week: The places the account's rules took by themselves in the last seven days.\n    created_at: When it was made, epoch seconds.\n    matched_at: When its titles were last read whole, ``None`` until then.\n    failure: Why the last ask of the provider gave nothing, ``None`` when it answered.\n    total: How many titles the provider counts for it, read or not.\n    read: How many of them were read.\n    possession_unknown: The library cannot say what it holds.\n    counts: Its titles by state.",
+        "description": "The contract's ``FollowRule``: a rule as its account reads it.\n\nAttributes:\n    id: The rule's handle.\n    criterion: What it matches on.\n    value: What it matches: a provider id, the words of a title, or an IMDb id.\n    label: Its name.\n    kinds: Films, shows or both.\n    since_year: The first year it covers, ``None`` for all.\n    paused: Whether it is paused.\n    auto_per_week: The most it asks for by itself in seven days, ``None`` when it never does.\n    automatic_this_week: The places the account's rules took by themselves in the last seven days.\n    created_at: When it was made, epoch seconds.\n    matched_at: When its titles were last read whole, ``None`` until then.\n    failure: Why the last ask of the provider gave nothing, ``None`` when it answered.\n    total: How many titles the provider counts for it, read or not.\n    read: How many of them were read.\n    unread: How many shows are missing from its titles, their record not read; read again the next day.\n    possession_unknown: The library cannot say what it holds.\n    counts: Its titles by state.",
         "properties": {
           "autoPerWeek": {
             "anyOf": [
@@ -3357,6 +3357,10 @@
             "title": "Total",
             "type": "integer"
           },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
+          },
           "value": {
             "title": "Value",
             "type": "string"
@@ -3377,6 +3381,7 @@
           "failure",
           "total",
           "read",
+          "unread",
           "possessionUnknown",
           "counts"
         ],
@@ -8177,6 +8182,7 @@
           "suggestion.not_found",
           "rule.not_found",
           "rule.already_exists",
+          "rule.too_many",
           "staging.not_in_tunnel",
           "staging.not_reclassified",
           "staging.place_taken",
@@ -8903,8 +8909,23 @@
       },
       "RuleMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    waiting: The rule may ask for it by itself, and it waits for a place in the week.\n    seasons_beyond: The seasons out of a show, when they are more than the week's number: the rule never asks for\n        it by itself. ``None`` otherwise.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
+        "description": "The contract's ``RuleMatch``: one title a rule matched.\n\nAttributes:\n    id: Its handle, ``<kind>:tmdb:<id>``.\n    title: Its title.\n    kind: ``movie`` or ``show``.\n    year: Its year, ``None`` when it has no date.\n    release_date: Its release (or first air) date, ISO, ``None`` when unknown.\n    poster: Its poster's address, or ``None``.\n    ids: Its provider identity, which its sheet opens by.\n    episodes: A show's number of episodes, ``None`` for a film or when unknown.\n    state: Where it stands for the account.\n    automatic: The rule asked for it by itself.\n    waiting: The rule may ask for it by itself, and it waits for a place in the week.\n    seasons_beyond: The seasons out of a show, when they are more than the week's number: the rule never asks for\n        it by itself. ``None`` otherwise.\n    auto_failure: Why the rule could not ask for it by itself, ``None`` when nothing failed.\n    estimated_bytes: What it would weigh, about; ``None`` when nothing tells, or when it is not proposed.",
         "properties": {
+          "autoFailure": {
+            "enum": [
+              "no_tvdb_id",
+              "ids_unread",
+              "seasons_unread",
+              "request_failed",
+              "not_allowed",
+              null
+            ],
+            "title": "Autofailure",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "automatic": {
             "title": "Automatic",
             "type": "boolean"
@@ -9040,6 +9061,7 @@
           "automatic",
           "waiting",
           "seasonsBeyond",
+          "autoFailure",
           "estimatedBytes"
         ],
         "title": "RuleMatchModel",
@@ -9073,7 +9095,7 @@
       },
       "RulePreviewModel": {
         "additionalProperties": false,
-        "description": "The contract's ``RulePreview``: what a rule would propose, nothing stored.\n\nAttributes:\n    matches: Its titles, the proposals first.\n    total: How many the provider counts, read or not.\n    read: How many of them were read.\n    possession_unknown: The library cannot say what it holds.\n    estimate: What the proposals would weigh together.\n    existing_rule_id: The account's rule on the same thing, ``None`` when it has none.",
+        "description": "The contract's ``RulePreview``: what a rule would propose, nothing stored.\n\nAttributes:\n    matches: Its titles, the proposals first.\n    total: How many the provider counts, read or not.\n    read: How many of them were read.\n    unread: How many shows are missing from its titles, their record not read.\n    possession_unknown: The library cannot say what it holds.\n    estimate: What the proposals would weigh together.\n    existing_rule_id: The account's rule on the same thing, ``None`` when it has none.",
         "properties": {
           "estimate": {
             "$ref": "#/components/schemas/SizeEstimateModel"
@@ -9107,12 +9129,17 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "unread": {
+            "title": "Unread",
+            "type": "integer"
           }
         },
         "required": [
           "matches",
           "total",
           "read",
+          "unread",
           "possessionUnknown",
           "estimate",
           "existingRuleId"
@@ -17168,7 +17195,7 @@
         "summary": "Read Follow Rules"
       },
       "post": {
-        "description": "State a rule: its titles are proposed, none is asked for.\n\nArgs:\n    body: The rule.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rule, its proposals counted.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming what cannot be read.\n    AppConflict: ``rule.already_exists`` when the account has a rule on the same thing.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
+        "description": "State a rule: its titles are proposed, none is asked for.\n\nArgs:\n    body: The rule.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The rule, its proposals counted.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming what cannot be read.\n    AppConflict: ``rule.already_exists`` when the account has a rule on the same thing;\n        ``rule.too_many`` when it has as many as it may.\n    AppUnavailable: ``provider.unavailable`` or ``provider.key_refused``.",
         "operationId": "createFollowRule",
         "parameters": [
           {

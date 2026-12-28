@@ -75,6 +75,8 @@ PILOT = RoleId("role-pilot")
 MANAGER = RoleId("role-manager")
 #: A member who may follow and restore, but not ask for a medium (no ``acquisition.request``).
 WATCHER = RoleId("role-watcher")
+#: A member who may ask for a medium, but state and keep no follow of a kind (no ``acquisition.follow``).
+ASKER = RoleId("role-asker")
 #: A member who may also delete from the library: a replacement replaces the copy held (row 1012).
 LIBRARIAN = RoleId("role-librarian")
 
@@ -84,6 +86,7 @@ ROLES: dict[RoleId, frozenset[Right]] = {
     PILOT: MEMBER_RIGHTS | {Right.ACQUISITION_PILOT_ANY},
     MANAGER: MEMBER_RIGHTS | {Right.ACQUISITION_REASSIGN, Right.ACQUISITION_PILOT_ANY},
     WATCHER: MEMBER_RIGHTS - {Right.ACQUISITION_REQUEST},
+    ASKER: MEMBER_RIGHTS - {Right.ACQUISITION_FOLLOW},
     LIBRARIAN: MEMBER_RIGHTS | {Right.LIBRARY_DELETE},
 }
 ACCOUNTS: dict[AccountId, RoleId] = {

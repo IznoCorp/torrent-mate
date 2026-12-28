@@ -41,15 +41,20 @@ export const ruleSubjectsQuery = (criterion: Criterion, name: string) => queryOp
   queryFn: () => read<Schemas["RuleSubject"][]>(`${RULES_ADDRESS}/subjects`, new URLSearchParams({ criterion, query: name })),
 });
 
+/** What every preview is kept under. */
+export const PREVIEWS_KEY = `${RULES_ADDRESS}/preview`;
+
 /**
- * What a rule would propose.
+ * What a rule would propose. READ AGAIN AT EVERY OPENING: whether the account already has the rule, and what it holds,
+ * move with no word to the form; the server keeps the provider's answers.
  *
  * @param asked The rule stated.
  * @returns The query.
  */
 export const rulePreviewQuery = ({ criterion, value, kinds, sinceYear }: PreviewAsked) => queryOptions({
-  queryKey: [`${RULES_ADDRESS}/preview`, criterion, value, kinds, sinceYear],
-  queryFn: () => read<Schemas["RulePreview"]>(`${RULES_ADDRESS}/preview`, new URLSearchParams({
+  queryKey: [PREVIEWS_KEY, criterion, value, kinds, sinceYear],
+  queryFn: () => read<Schemas["RulePreview"]>(PREVIEWS_KEY, new URLSearchParams({
     criterion, value, kinds, ...(sinceYear === null ? {} : { sinceYear: String(sinceYear) }),
   })),
+  refetchOnMount: "always",
 });

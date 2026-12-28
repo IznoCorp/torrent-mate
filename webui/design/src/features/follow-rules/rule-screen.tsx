@@ -91,7 +91,10 @@ function Rule({ read }: { read: RuleMatches }): ReactElement {
       {rule.possessionUnknown ? (
         <SurfaceError tone="warning" part="rule/possession">{t("screens.rules.possessionUnknown")}</SurfaceError>
       ) : null}
-      {proposed.length === 0 ? (
+      {rule.unread === 0 ? null : (
+        <SurfaceError tone="warning" part="rule/unread">{t("screens.rules.unread", { count: rule.unread })}</SurfaceError>
+      )}
+      {proposed.length === 0 ? rule.unread > 0 ? null : (
         <div className={emptyNote()} data-part="empty-state">
           <b>{t("screens.rules.nothingProposed")}</b>
           {t(rule.paused ? "screens.rules.nothingProposedPaused" : "screens.rules.nothingProposedBody")}

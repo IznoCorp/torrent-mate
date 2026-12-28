@@ -100,3 +100,29 @@ def test_a_reader_of_the_library_reads_no_rule(v1_client: Callable[..., TestClie
     """The rules are an asker's."""
     reader = v1_client(rights=frozenset({Right.LIBRARY_READ}))
     assert reader.get("/acquisition/rules").status_code == 403
+
+
+def test_what_could_not_be_read_or_asked_for_is_on_the_wire(
+    v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The preview and the rule count the shows left out; a title that has nothing against it says so."""
+    shows = (RuleMatch("show", 1, "Show 1", release_date="2020-01-01"),)
+    monkeypatch.setattr(follow_rules, "find_matches", lambda *_a, **_k: Found(shows, 40, unread=3))
+    client = v1_client(rights=_ALL)
+    preview = client.get("/acquisition/rules/preview", params={"criterion": "studio", "value": "1", "kinds": "show"})
+    assert preview.json()["unread"] == 3
+    rule = _created(client, kinds="show")
+    assert rule["unread"] == 3
+    (match,) = client.get(f"/acquisition/rules/{rule['id']}/matches").json()["matches"]
+    assert match["autoFailure"] is None
+
+
+def test_an_account_holds_only_so_many_rules(
+    v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One more is refused with the number."""
+    monkeypatch.setattr(follow_rules, "MAX_RULES", 1)
+    client = v1_client(rights=_ALL)
+    _created(client)
+    more = client.post("/acquisition/rules", json={**_BODY, "value": "2"})
+    assert (more.status_code, more.json()["code"], more.json()["params"]) == (409, "rule.too_many", {"count": 1})

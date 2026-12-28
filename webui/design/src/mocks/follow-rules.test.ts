@@ -39,6 +39,23 @@ describe("the follow rules", () => {
     expect(beyond.every((one) => one.kind === "show" && Number(one.seasonsBeyond) > 2 && !one.waiting)).toBe(true);
   });
 
+  it("says what it could not ask for by itself, and what it could not read", () => {
+    Object.assign(mockState().followRules[0].rule, { autoPerWeek: 5, automaticThisWeek: 0 });
+    const failed = read(1).matches.filter((one) => one.autoFailure !== null);
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed.every((one) => one.state === "proposed" && !one.waiting && one.seasonsBeyond === null)).toBe(true);
+    const preview = ask<Schemas["RulePreview"]>("GET", "/acquisition/rules/preview?criterion=studio&value=10342");
+    expect(preview.unread).toBeGreaterThan(0);
+  });
+
+  it("refuses a rule more than an account may have, with the number", () => {
+    const state = mockState();
+    while (state.followRules.length < 30) state.followRules.push({ ...state.followRules[0], requested: [] });
+    expect(ask("POST", "/acquisition/rules", { criterion: "title", value: "Wonder Woman" })).toMatchObject({
+      status: 409, coded: { code: "rule.too_many", params: { count: 30 } },
+    });
+  });
+
   it("refuses a second rule on the same thing, and names the first", () => {
     const again = ask("POST", "/acquisition/rules", { criterion: "title", value: "Green Lantern" });
     expect(again).toMatchObject({

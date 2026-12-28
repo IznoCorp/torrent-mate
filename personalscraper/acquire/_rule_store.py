@@ -12,15 +12,16 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 
 from personalscraper.acquire.domain import FollowKind
-from personalscraper.acquire.follow_rules import FollowRule, RuleFailure, RuleKinds, RuleMatch, RuleRequest
+from personalscraper.acquire.follow_rules import AskFailure, FollowRule, RuleFailure, RuleKinds, RuleMatch, RuleRequest
 
 _RULE = (
     "account_id, criterion, value, label, kinds, created_at, since_year, paused, auto_per_week, auto_since,"
-    " tried_at, matched_at, failure, movie_total, movie_read, show_total, show_read, deleted_at, id"
+    " tried_at, matched_at, failure, movie_total, movie_read, show_total, show_read, show_unread,"
+    " deleted_at, id"
 )
 _MATCH = (
     "kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id, episodes, popularity, held_at, original_title,"
-    " seasons, failed_at"
+    " seasons, failed_at, auto_failure"
 )
 _REQUEST = "rule_id, kind, tmdb_id, automatic, requested_at, places"
 
@@ -152,14 +153,14 @@ class _RuleSubStore:
         ).fetchall()
         return [_to_rule(tuple(row)) for row in rows]
 
-    def due(self, tried_before: int, limit: int, *, now: int) -> list[FollowRule]:
+    def due(self, tried_before: int, limit: int = -1, *, now: int) -> list[FollowRule]:
         """Read the rules to match again: standing, not paused, not tried lately, the longest untried first.
 
         A rule last tried well ahead of ``now`` was tried under a clock set back since: it is due.
 
         Args:
             tried_before: Only rules last tried before this unix time, or never.
-            limit: The most rules returned.
+            limit: The most rules returned; all by default.
             now: Epoch seconds.
 
         Returns:
@@ -279,6 +280,9 @@ class _RuleSubStore:
         at: int,
         counts: Mapping[FollowKind, tuple[int, int]],
         whole: bool,
+        unread: int | None = None,
+        restart: bool = False,
+        covering: tuple[RuleKinds, int | None] | None = None,
     ) -> None:
         """Add what the provider gave to a rule's matches, one already there taking the newer facts.
 
@@ -291,7 +295,13 @@ class _RuleSubStore:
             counts: How many titles of a kind the provider counts, and how many were read; a kind left out keeps
                 the numbers stored.
             whole: The answer was read whole: the next ask reads only what is recent or ahead.
+            unread: How many shows were left out, their record not read; ``None`` when no show was read, and the
+                number stored stays.
+            restart: The next ask reads the whole catalogue again, whatever was read before.
+            covering: The kinds and the first year the rule covered when it was read. One that covers something else
+                by now was not read whole; ``None`` when it cannot have changed.
         """
+        kinds, since_year = covering or (None, None)
         with self._write_tx(self._conn):
             self._conn.executemany(
                 "INSERT INTO follow_rule_match (rule_id, kind, tmdb_id, title, release_date, poster, tvdb_id, imdb_id,"
@@ -323,12 +333,19 @@ class _RuleSubStore:
                 "UPDATE follow_rule SET tried_at = ?, failure = NULL,"
                 " movie_total = COALESCE(?, movie_total), movie_read = COALESCE(?, movie_read),"
                 " show_total = COALESCE(?, show_total), show_read = COALESCE(?, show_read),"
-                " matched_at = CASE WHEN ? THEN ? ELSE matched_at END WHERE id = ?",
+                " show_unread = COALESCE(?, show_unread),"
+                " matched_at = CASE WHEN ? THEN NULL"
+                " WHEN ? AND (? IS NULL OR (kinds = ? AND since_year IS ?)) THEN ? ELSE matched_at END WHERE id = ?",
                 (
                     at,
                     *counts.get("movie", (None, None)),
                     *counts.get("show", (None, None)),
+                    unread,
+                    int(restart),
                     int(whole),
+                    kinds,
+                    kinds,
+                    since_year,
                     at,
                     rule_id,
                 ),
@@ -394,18 +411,34 @@ class _RuleSubStore:
                 (match.tvdb_id, match.imdb_id, match.episodes, match.seasons, rule_id, match.kind, match.tmdb_id),
             )
 
-    def mark_failed(self, rule_id: int, key: tuple[FollowKind, int], *, at: int) -> None:
-        """Keep that a rule failed to ask for a title by itself: the titles not tried since come before it.
+    def mark_failed(self, rule_id: int, key: tuple[FollowKind, int], failure: AskFailure, *, at: int) -> None:
+        """Keep that a rule failed to ask for a title by itself, and why: the titles not tried since come before it.
 
         Args:
             rule_id: The rule.
             key: The match, by kind and TMDB id.
+            failure: Why.
             at: When, unix time.
         """
         with self._write_tx(self._conn):
             self._conn.execute(
-                "UPDATE follow_rule_match SET failed_at = ? WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
-                (at, rule_id, *key),
+                "UPDATE follow_rule_match SET failed_at = ?, auto_failure = ?"
+                " WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
+                (at, failure, rule_id, *key),
+            )
+
+    def clear_failure(self, rule_id: int, key: tuple[FollowKind, int]) -> None:
+        """Forget why a rule had failed to ask for a title: what failed was read since, and the title has its turn.
+
+        Args:
+            rule_id: The rule.
+            key: The match, by kind and TMDB id.
+        """
+        with self._write_tx(self._conn):
+            self._conn.execute(
+                "UPDATE follow_rule_match SET failed_at = NULL, auto_failure = NULL"
+                " WHERE rule_id = ? AND kind = ? AND tmdb_id = ?",
+                (rule_id, *key),
             )
 
     def mark_held(self, rule_id: int, keys: Collection[tuple[FollowKind, int]], *, at: int) -> None:

@@ -277,8 +277,12 @@ class SessionService:
             account_id: The account.
 
         Returns:
-            The actor, or ``None`` when the account or its role is gone.
+            The actor, or ``None`` when the account or its role is gone, or when its sign-in is cut: it could do
+            nothing of the kind itself.
         """
+        account = self._store.accounts.account(account_id)
+        if account is None or not account.sign_in_allowed:
+            return None
         return self._account_actor(self._store, account_id)
 
     def _account_actor(self, store: AppStore, account_id: AccountId) -> Actor | None:

@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -208,6 +209,37 @@ class TestLiveTitles:
         assert not read.holds("show", MediaRef(tvdb_id=9001))
         assert not read.holds("movie", MediaRef(tvdb_id=9002))
         assert read.unknown == "never_scanned"
+
+    def test_a_title_is_held_under_each_id_the_library_knows(self, tmp_path: Path) -> None:
+        """A film under its TMDB id alone, and under its IMDb id alone."""
+        _seed_library_db(tmp_path / "library.db")
+        for provider, one, ref in (("tmdb", "603", MediaRef(tmdb_id=603)), ("imdb", "tt42", MediaRef(imdb_id="tt42"))):
+            with closing(sqlite3.connect(tmp_path / "library.db")) as conn, conn:
+                known = json.dumps({provider: {"series_id": one, "episode_id": None}})
+                conn.execute("UPDATE media_item SET external_ids_json = ?", (known,))
+            checker = IndexerOwnershipChecker(tmp_path / "library.db")
+            read = checker.live_titles()
+            checker.close()
+            assert read.ids == {("movie", provider, one)}
+            assert read.holds("movie", ref)
+            assert not read.holds("movie", MediaRef(tvdb_id=9001))
+
+    def test_a_show_is_held_by_one_of_its_episodes(self, tmp_path: Path) -> None:
+        """Its file is an episode's; gone, the show is no longer held."""
+        _seed_library_db(tmp_path / "library.db")
+        with closing(sqlite3.connect(tmp_path / "library.db")) as conn, conn:
+            conn.execute("UPDATE media_item SET kind = 'show'")
+            conn.execute("INSERT INTO season(item_id, number) VALUES (1, 1)")
+            conn.execute("INSERT INTO episode(season_id, number) VALUES (1, 1)")
+            conn.execute("UPDATE media_release SET item_id = NULL, episode_id = 1")
+        for gone, held in ((None, True), (1, False)):
+            with closing(sqlite3.connect(tmp_path / "library.db")) as conn, conn:
+                conn.execute("UPDATE media_file SET deleted_at = ?", (gone,))
+            checker = IndexerOwnershipChecker(tmp_path / "library.db")
+            read = checker.live_titles()
+            checker.close()
+            assert read.holds("show", MediaRef(tvdb_id=9001)) is held
+            assert not read.holds("movie", MediaRef(tvdb_id=9001))
 
     def test_a_film_whose_file_is_gone_is_not_held(self, tmp_path: Path) -> None:
         """Nor one whose folder holds a picture alone."""

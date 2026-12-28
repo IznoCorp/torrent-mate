@@ -11,7 +11,8 @@ account accepts). This module holds the rule's facts and reads its matches from 
 
 A show is asked one call more: its TVDB id, by which the library knows most shows, and its number of episodes; once
 both are known it is not asked again.
-A show whose record could not be read is left out and counted (``unread``), never proposed as « not held » by guess.
+A show whose record could not be read is left out and counted (``unread``), never proposed as « not held » by guess. A
+refused key, a rate limit or an open circuit ends the read: every other record would fail too.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ log = get_logger("acquire.follow_rules")
 __all__ = [
     "FILM_ONLY",
     "TRANSPORT_FAILURES",
+    "AskFailure",
     "Catalogue",
     "Criterion",
     "FollowRule",
@@ -58,11 +60,18 @@ type RuleKinds = Literal["movie", "show", "both"]
 #: director or collection any more.
 type RuleFailure = Literal["refused", "unreachable", "gone"]
 
+#: Why a rule could not ask for a title by itself: the provider gives a show no TVDB id, by which the library knows it;
+#: the title's other ids, or its seasons, could not be read; or the request itself failed.
+type AskFailure = Literal["no_tvdb_id", "ids_unread", "seasons_unread", "request_failed"]
+
 #: The criteria the provider lists films only for.
 FILM_ONLY: Final[frozenset[Criterion]] = frozenset({"director", "collection"})
 
 #: What a call raises when the provider or the way to it fails; anything else is a defect of ours.
 TRANSPORT_FAILURES: Final = (ApiError, CircuitOpenError, requests.RequestException)
+
+#: What the provider answers to a key it refuses.
+_KEY_REFUSED: Final[frozenset[int]] = frozenset({401, 403})
 
 #: Pages (20 titles, one call each) read of a studio's released titles, per kind.
 _POPULAR_PAGES: Final[Mapping[FollowKind, int]] = {"movie": 5, "show": 2}
@@ -155,6 +164,7 @@ class FollowRule:
         movie_read: How many of them were read.
         show_total: How many shows it counts.
         show_read: How many of them were read.
+        show_unread: How many shows the last read left out, their record not read; they are read again.
         deleted_at: When it was deleted; its row stays, which what it asked for names.
         id: Its rowid, ``None`` before it is stored.
     """
@@ -176,6 +186,7 @@ class FollowRule:
     movie_read: int = 0
     show_total: int = 0
     show_read: int = 0
+    show_unread: int = 0
     deleted_at: int | None = None
     id: int | None = None
 
@@ -188,6 +199,11 @@ class FollowRule:
     def catalogue_read(self) -> int:
         """How many of them were read: fewer than the provider counts when only the first were."""
         return sum({"movie": self.movie_read, "show": self.show_read}[kind] for kind in kinds_of(self.kinds))
+
+    @property
+    def unread(self) -> int:
+        """How many shows it covers could not be read, and are missing from its titles until they are."""
+        return self.show_unread if "show" in kinds_of(self.kinds) else 0
 
 
 @dataclass(frozen=True)
@@ -209,6 +225,7 @@ class RuleMatch:
         seasons: A show's seasons out when the rule last read them, as its follow would ask for them; ``None`` until
             then.
         failed_at: When the rule last failed to ask for it by itself.
+        failure: Why it did; ``None`` when it did not, or no longer.
     """
 
     kind: FollowKind
@@ -224,6 +241,7 @@ class RuleMatch:
     original_title: str = ""
     seasons: int | None = None
     failed_at: int | None = None
+    failure: AskFailure | None = None
 
     @property
     def key(self) -> tuple[FollowKind, int]:
@@ -307,6 +325,18 @@ def holds_off(failure: BaseException) -> bool:
         ``True`` when asking on would only hammer it.
     """
     return isinstance(failure, CircuitOpenError) or getattr(failure, "http_status", None) == 429
+
+
+def _stops_every_ask(failure: BaseException) -> bool:
+    """Whether what one show's record ran into would stop the others' too.
+
+    Args:
+        failure: What the call raised.
+
+    Returns:
+        ``True`` for a refused key, a rate limit or an open circuit.
+    """
+    return holds_off(failure) or getattr(failure, "http_status", None) in _KEY_REFUSED
 
 
 def title_words(text: str) -> tuple[str, ...]:
@@ -497,6 +527,10 @@ def _with_show_facts(
 
     Returns:
         The matches; the shows whose record could not be read are counted, not made.
+
+    Raises:
+        ApiError: The provider refuses the key, or holds the calls off.
+        CircuitOpenError: Its circuit is open.
     """
 
     def facts_of(title: CatalogueTitle) -> ShowFacts | None:
@@ -507,6 +541,10 @@ def _with_show_facts(
 
         Returns:
             Its facts, ``None`` when the provider did not give them.
+
+        Raises:
+            ApiError: The provider refuses the key, or holds the calls off.
+            CircuitOpenError: Its circuit is open.
         """
         stored: ShowFacts | None = None
         before = known.get(("show", title.tmdb_id))
@@ -518,6 +556,8 @@ def _with_show_facts(
         try:
             return catalogue.show_facts(title.tmdb_id)
         except TRANSPORT_FAILURES as exc:
+            if _stops_every_ask(exc):
+                raise
             log.warning("acquire.follow_rules.show_unread", tmdb_id=title.tmdb_id, error=str(exc))
             return stored
 

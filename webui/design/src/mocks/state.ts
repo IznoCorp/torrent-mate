@@ -122,7 +122,7 @@ export type MockState = {
    */
   rejectedSuggestions: Record<string, string[]>;
   /** The follow rules of every account, and what each asked for (torrent-mate#193). */
-  followRules: { account: string; rule: Omit<Schemas["FollowRule"], "counts" | "total" | "read" | "possessionUnknown">; requested: string[] }[];
+  followRules: { account: string; rule: Omit<Schemas["FollowRule"], "counts" | "total" | "read" | "unread" | "possessionUnknown">; requested: string[] }[];
   /** The push tokens devices registered (K5), in arrival order. */
   pushDevices: Schemas["PushDevice"][];
   /**

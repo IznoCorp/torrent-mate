@@ -369,9 +369,7 @@ class TestTheWeek:
             """Ask again from inside the first ask."""
             if not told:
                 told.append(1)
-                with closing(world.open_store()) as store:
-                    rule = store.rules.list_for(ALICE)[0]
-                world.rules._ask_by_itself(rule, int(world.clock))
+                world.rules._ask_by_itself(ALICE, int(world.clock))
             return real(key)
 
         world.follows._film_release = other_run  # type: ignore[method-assign, assignment]

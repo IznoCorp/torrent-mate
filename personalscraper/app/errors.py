@@ -114,6 +114,7 @@ class RefusalCode(StrEnum):
     SUGGESTION_NOT_FOUND = "suggestion.not_found"
     RULE_NOT_FOUND = "rule.not_found"
     RULE_ALREADY_EXISTS = "rule.already_exists"
+    RULE_TOO_MANY = "rule.too_many"
     STAGING_NOT_IN_TUNNEL = "staging.not_in_tunnel"
     STAGING_NOT_RECLASSIFIED = "staging.not_reclassified"
     STAGING_PLACE_TAKEN = "staging.place_taken"

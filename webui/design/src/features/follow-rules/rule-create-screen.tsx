@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { RULES_ADDRESS, followRulesQuery, type FollowRule } from "../../lib/follow-rules";
+import type { Schemas } from "../../lib/contract-schemas";
 import { HELD, send } from "../../lib/query-client";
 import { forgetDraft, useDraftSaid, useScreenDraft } from "../../lib/screen-draft";
 import { screens, toast } from "../../lib/shell-doors";
@@ -22,7 +23,7 @@ import {
   actionButton, emptyNote, foldedCards, formControl, guidance, option, optionLabel, optionList, optionMark, surfaceError,
 } from "../../ui/variants";
 import { MatchCard } from "./match-card";
-import { rulePreviewQuery, ruleSubjectsQuery, type Criterion, type Kinds, type PreviewAsked } from "./queries";
+import { PREVIEWS_KEY, rulePreviewQuery, ruleSubjectsQuery, type Criterion, type Kinds, type PreviewAsked } from "./queries";
 import { WeeklyBound } from "./rule-screen";
 import { CRITERIA, FIRST_WEEKLY_BOUND, estimateLine, filmsOnly, kindsLabel, partRead, yearTyped } from "./rule-words";
 import { askRow, ruleGroup, ruleSummary, ruleSwitchRow } from "./variants";
@@ -78,6 +79,24 @@ export function askedOf(criterion: Criterion, typed: string): string | null {
  */
 export function retyped(draft: Pick<Draft, "criterion" | "asked">, typed: string): Partial<Draft> {
   return askedOf(draft.criterion, typed) === draft.asked ? { typed } : { typed, asked: "", subject: null };
+}
+
+/**
+ * The rule the form states: what its preview showed, and what it was allowed to ask for by itself.
+ *
+ * @param draft The form.
+ * @param value What it matches.
+ * @param kinds The kinds it covers.
+ * @param sinceYear Its first year, null for all.
+ * @returns The creation's body.
+ */
+export function statedRule(
+  draft: Pick<Draft, "criterion" | "subject" | "weekly">, value: string, kinds: Kinds, sinceYear: number | null,
+): Record<string, unknown> {
+  return {
+    criterion: draft.criterion, value, kinds, sinceYear, autoPerWeek: draft.weekly,
+    ...(draft.subject === null ? {} : { label: draft.subject.name }),
+  };
 }
 
 /**
@@ -140,16 +159,15 @@ function RuleForm(): ReactElement {
     setSending(true);
     setRefusal(null);
     try {
-      const made = await send<FollowRule>("POST", RULES_ADDRESS, {
-        criterion: draft.criterion, value, kinds, sinceYear: year, autoPerWeek: draft.weekly,
-        ...(draft.subject === null ? {} : { label: draft.subject.name }),
-      });
+      const made = await send<FollowRule>("POST", RULES_ADDRESS, statedRule(draft, value, kinds, year));
       if (made === undefined || made === HELD) return;
       await client.refetchQueries({ queryKey: followRulesQuery.queryKey, exact: true });
       forgetDraft(ADDRESS);
       // ONLY WHILE IT IS THE PAGE DRAWN: a reader who left meanwhile is not taken anywhere. THE RULE TAKES THE FORM'S
       // PLACE: « Retour » leads to the list, never to a form already sent.
       if (location.pathname === ADDRESS) screens?.rule(made.id, true);
+      client.setQueriesData<Schemas["RulePreview"]>({ queryKey: [PREVIEWS_KEY, draft.criterion, value] },
+        (held) => (held === undefined ? held : { ...held, existingRuleId: made.id }));
       toast?.show({ message: t("verbs.rules.created", { label: made.label }) });
     } catch (failure) {
       setRefusal(neverHeldWords(failure, "verbs.rules.refused"));
@@ -250,9 +268,14 @@ function RuleForm(): ReactElement {
       ) : read === undefined ? <Reading count={3} /> : (
         <div className={ruleGroup()} data-part="rule-create/preview">
           <div className={ruleSummary()} role="status">
-            <b>{proposed === 0 ? t("screens.rules.create.noneNow") : t("screens.rules.proposals", { count: proposed })}</b>
+            {/* NOTHING FOUND AND NOTHING READ ARE TWO THINGS (§ 8). */}
+            {proposed === 0 && read.unread > 0 ? null
+              : <b>{proposed === 0 ? t("screens.rules.create.noneNow") : t("screens.rules.proposals", { count: proposed })}</b>}
             {proposed === 0 ? null : <span>{estimateLine(read.estimate)}</span>}
             {matches.length > proposed ? <span>{t("screens.rules.create.answered", { count: matches.length - proposed })}</span> : null}
+            {read.unread === 0 ? null : (
+              <span data-part="rule-create/unread">{t("screens.rules.create.unread", { count: read.unread })}</span>
+            )}
             {cut === null ? null : <span>{cut}</span>}
             {read.possessionUnknown ? <span>{t("screens.rules.possessionUnknown")}</span> : null}
             <span data-part="rule-create/outcome">{outcome}</span>

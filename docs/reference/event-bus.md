@@ -271,7 +271,8 @@ The application layer adds its own subscribers, wired by the composition root:
   (`AccountRightsChanged`);
 - the **ratio alert** (`app/trackers/alert.py`), which listens to `RatioMeasured` and raises `RatioAlertRaised`;
 - the **job relay** (`app/jobs/base.py`, `repeat_events`): a scheduled job builds its own context and bus, and repeats
-  what that bus carries on the caller's bus.
+  what that bus carries on the caller's bus. The worker streams that caller's bus to Redis while the body runs, so an
+  open application hears the job; `seed-sweep` alone streams its own (`ScheduledBody.streams_itself`).
 
 The interface's live feed is not a subscriber of the web process's bus: a process publishes to the Redis stream, and the
 relay (`app/relay.py`) reads the stream and fans the envelopes out to the WebSocket clients, with the stream id as the

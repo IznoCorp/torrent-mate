@@ -6,13 +6,14 @@
 -- `auto_per_week` NULL (the default) never asks by itself; `auto_since` is when it was switched on, resumed or last
 -- widened: a title released on that day or before is never asked automatically.
 --
--- `movie_total` and `show_total` are the provider's counts, `movie_read` and `show_read` how many of them were read.
+-- `movie_total` and `show_total` are the provider's counts, `movie_read` and `show_read` how many of them were read;
+-- `show_unread` is how many shows the last read left out, their own record not read.
 --
 -- `follow_rule_match` holds what the provider gave: the facts of a title, never a state derived elsewhere. The state
 -- a screen shows is read from the library, the follows and the account's rejections; `held_at` alone is kept, so a
 -- title the library once held is never proposed again after a deletion. `seasons` is how many seasons of a show were
--- out when the rule last read them, `failed_at` when it last failed to ask for the title by itself: the titles
--- not tried since come before it.
+-- out when the rule last read them, `failed_at` when it last failed to ask for the title by itself and `auto_failure` why:
+-- the titles not tried since come before it.
 --
 -- `follow_rule_request` outlives the rule: a deleted rule keeps its row (`deleted_at`) and its name, and what it
 -- asked for still says which rule asked. `places` is what the title took of the week when it was asked for: one for a
@@ -41,6 +42,7 @@ CREATE TABLE follow_rule (
     movie_read      INTEGER NOT NULL DEFAULT 0,
     show_total      INTEGER NOT NULL DEFAULT 0,
     show_read       INTEGER NOT NULL DEFAULT 0,
+    show_unread     INTEGER NOT NULL DEFAULT 0,
     deleted_at      INTEGER,
     CHECK ((auto_per_week IS NULL) = (auto_since IS NULL))
 );
@@ -63,6 +65,7 @@ CREATE TABLE follow_rule_match (
     found_at     INTEGER NOT NULL,
     held_at      INTEGER,
     failed_at    INTEGER,
+    auto_failure TEXT    CHECK (auto_failure IN ('no_tvdb_id', 'ids_unread', 'seasons_unread', 'request_failed')),
     PRIMARY KEY (rule_id, kind, tmdb_id)
 ) WITHOUT ROWID;
 

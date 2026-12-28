@@ -9,7 +9,7 @@ import type { Schemas } from "../../lib/contract-schemas";
 import { bridge, dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
-import { ruleMatchesQuery, type RuleMatch, type RuleMatches } from "./queries";
+import { PREVIEWS_KEY, ruleMatchesQuery, type RuleMatch, type RuleMatches } from "./queries";
 import { isSaving, requestingOf, sayRequesting, saySaving } from "./requesting";
 import { REQUESTS_PER_CALL, estimateLine } from "./rule-words";
 
@@ -54,7 +54,7 @@ function move(ruleId: number, ids: readonly string[], state: State): void {
   const moved = new Set(ids);
   sharedQueryClient?.setQueryData(ruleMatchesQuery(ruleId).queryKey, (held: RuleMatches | undefined) => {
     if (held === undefined) return held;
-    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state, waiting: false, seasonsBeyond: null } : one));
+    const matches = held.matches.map((one) => (moved.has(one.id) ? { ...one, state, waiting: false, seasonsBeyond: null, autoFailure: null } : one));
     const proposed = matches.filter((one) => one.state === "proposed");
     const count = (of: State) => matches.filter((one) => one.state === of).length;
     return {
@@ -116,20 +116,21 @@ async function requestOne(ruleId: number, matchId: string): Promise<void> {
 /**
  * Asks for every proposal of a rule, a few at a time, and says how many were asked for.
  *
- * A CALL THAT FAILS ENDS IT: what was asked for before it stays asked for, and the sentence counts both.
+ * A CALL THAT FAILS ENDS IT: what was asked for before it stays asked for, and the sentence counts both. WHAT WAS NOT
+ * ASKED FOR IS NOT COUNTED SO: a title the library holds by now, or asked for elsewhere meanwhile, is told apart.
  *
  * @param ruleId The rule.
  * @param matchIds The proposals, as they were counted in the question.
  */
 export async function requestAll(ruleId: number, matchIds: readonly string[]): Promise<void> {
   if (requestingOf(ruleId) !== undefined || matchIds.length === 0) return;
-  let asked = 0;
+  const came = { requested: 0, already_requested: 0, held: 0, failed: 0 };
   let reason: string | null = null;
   sayRequesting(ruleId, { done: 0, total: matchIds.length });
   try {
     for (let from = 0; from < matchIds.length; from += REQUESTS_PER_CALL) {
       const outcomes = await ask(ruleId, matchIds.slice(from, from + REQUESTS_PER_CALL));
-      asked += outcomes.filter((one) => one.result !== "failed").length;
+      for (const { result } of outcomes) came[result] += 1;
       sayRequesting(ruleId, { done: Math.min(from + REQUESTS_PER_CALL, matchIds.length), total: matchIds.length });
     }
   } catch (failure) {
@@ -137,9 +138,11 @@ export async function requestAll(ruleId: number, matchIds: readonly string[]): P
   } finally {
     sayRequesting(ruleId, undefined);
   }
-  const left = matchIds.length - asked;
+  const left = matchIds.length - came.requested - came.already_requested - came.held;
   const words = [
-    asked === 0 ? null : say("all.done", { count: asked }),
+    came.requested === 0 ? null : say("all.done", { count: came.requested }),
+    came.already_requested === 0 ? null : say("all.already", { count: came.already_requested }),
+    came.held === 0 ? null : say("all.held", { count: came.held }),
     left === 0 ? null : say("all.left", { count: left }),
     reason,
   ];
@@ -256,6 +259,8 @@ function askBeforeDelete(ruleId: number): void {
           // OFF THE LIST FIRST: the way back would otherwise draw it for the time of a read.
           sharedQueryClient?.setQueryData(followRulesQuery.queryKey,
             (held: FollowRule[] | undefined) => held?.filter((one) => one.id !== ruleId));
+          // THE FORM MAY STATE IT AGAIN: a preview read before says that the account has it.
+          sharedQueryClient?.removeQueries({ queryKey: [PREVIEWS_KEY] });
           if (location.pathname === `/acquisition/rules/${ruleId}`) bridge.back();
           toast?.show({ message: say("deleted", { label }) });
           sharedQueryClient?.removeQueries({ queryKey: ruleMatchesQuery(ruleId).queryKey, type: "inactive" });

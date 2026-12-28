@@ -1679,11 +1679,12 @@ class TestFollowRules:
             store.close()
         with patch("personalscraper.app.composition.build_app_services") as build:
             build.return_value.acquisition.rules.refresh.return_value = SimpleNamespace(
-                matched=1, failed=0, requested=2
+                matched=1, failed=0, requested=2, unread=3
             )
             result = _invoke(_Provider(), _FakeIndex([]), test_config=test_config)
 
         line = next(ln for ln in result.output.splitlines() if ln.startswith("{"))  # type: ignore[attr-defined]
         report = json.loads(line)
         assert (report["rules_matched"], report["rules_failed"], report["rules_requested"]) == (1, 0, 2)
+        assert report["rules_unread"] == 3
         build.return_value.close.assert_called_once_with()
