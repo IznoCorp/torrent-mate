@@ -63,11 +63,18 @@ beforeEach(async () => {
   net.open.length = 0;
   net.toasts.length = 0;
   forgetFlights();
+  PIPELINE.state = "running";
 });
 
 describe("« Mettre le rangement en pause »", () => {
   it("says what it pauses and what goes on", () => {
     expect(drawn()).toContain(i18next.t("screens.system.pauseScope").replaceAll("'", "&#x27;"));
+  });
+
+  it.each(["idle", "running", "queued"])("is offered whatever runs, nothing included (%s)", (state) => {
+    PIPELINE.state = state;
+    expect(drawn()).toContain(i18next.t("screens.system.pauseAll"));
+    expect(drawn().includes(i18next.t("screens.system.nothingRunning"))).toBe(state === "idle");
   });
 
   it("turns busy with words at the tap, sends once, and comes back when the answer lands", async () => {

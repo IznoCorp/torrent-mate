@@ -63,8 +63,8 @@ describe("the signed-in account", () => {
 });
 
 describe("the pipeline's levers", () => {
-  it("PipelineStateChanged moves the pipeline's status and the pause the lock read says", () => {
-    expect(refreshedBy("PipelineStateChanged")).toEqual([LOCKS, PIPELINE]);
+  it("PipelineStateChanged moves the pipeline's status, the pause the lock read says, and what the pause holds", () => {
+    expect(refreshedBy("PipelineStateChanged")).toEqual([JOURNEYS, LOCKS, PIPELINE, QUEUE, STAGING].sort());
   });
 });
 

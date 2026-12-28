@@ -40,6 +40,9 @@ LEVERS = """()=>[...document.querySelectorAll(
   '#view [data-part="levers/pause"], #view [data-part="levers/resume"], #view [data-part="levers/nothing-running"]')]
   .map((one) => one.dataset.part)"""
 
+# AT REST: the pause can be asked before anything runs, and the section says that nothing does.
+AT_REST = ["levers/pause", "levers/nothing-running"]
+
 # THE LAYER MOVED BEHIND THE INTERFACE'S BACK: a raw request, which no verb
 # follows with a re-read.
 LAYER = """async (path) => {
@@ -78,14 +81,14 @@ async def main():
         journal.check(f"the named state {SYSTEM_STATE} exists", answer is None, answer or "")
         await settle(page)
         at_rest = await page.evaluate(LEVERS)
-        journal.check("at rest the levers say nothing runs",
-                      at_rest == ["levers/nothing-running"], str(at_rest))
+        journal.check("at rest the levers say nothing runs, and offer the pause",
+                      at_rest == AT_REST, str(at_rest))
 
         await page.evaluate(LAYER, RUN)
         await settle(page)
         before_event = await page.evaluate(LEVERS)
         journal.check("the layer set running, and with no event yet the levers have not moved",
-                      before_event == ["levers/nothing-running"], str(before_event))
+                      before_event == AT_REST, str(before_event))
 
         await page.evaluate(EMIT, "PipelineStarted")
         await settle(page)
@@ -105,7 +108,7 @@ async def main():
         await settle(page)
         ended = await page.evaluate(LEVERS)
         journal.check("« PipelineEnded » arrives, and the levers say nothing runs",
-                      ended == ["levers/nothing-running"], str(ended))
+                      ended == AT_REST, str(ended))
 
         journal.check("no JS error", not errors, str(errors))
         await context.close()

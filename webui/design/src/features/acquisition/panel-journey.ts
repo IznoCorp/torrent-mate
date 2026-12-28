@@ -30,7 +30,7 @@ import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
-import { ladderIdOf, leftByTheTriage, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
+import { ladderIdOf, heldUp, leftByTheTriage, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
 import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
@@ -164,9 +164,6 @@ function removedLine(own: QueueCard | undefined, stages: readonly Stage[]): stri
   const removed = Object.keys(REMOVED_LINE).find((via) => vias.has(via as never));
   return removed === undefined ? undefined : i18next.t(REMOVED_LINE[removed]);
 }
-
-/** What holds a journey that nobody has to lift: it goes on by itself, and its sheet says what it waits for. */
-const HELD_UP: ReadonlySet<string> = new Set(["pipeline_paused", "medium_held"]);
 
 /**
  * What the merged metadata line says when a part of it failed: which one, and why where the part says.
@@ -399,6 +396,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
   const closed = own?.closure != null;
   const removed = removedLine(own, stages);
+  const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -430,8 +428,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own === undefined || triageWait(own) === null ? []
         : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${triageWait(own)}`) }]),
       // A JOURNEY HELD UP SAYS BY WHAT, in its card's own sentence: the pipeline's pause, or its folder held.
-      ...stages.filter((stage) => stage.state === "waiting" && HELD_UP.has(stage.reason ?? ""))
-        .map((stage) => ({ type: "note" as const, text: translate(`surfaces.ladder.reasons.${stage.reason}`) })),
+      // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
+      ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).

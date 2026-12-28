@@ -99,7 +99,8 @@ DRAWN_AS_BUSY = """async ()=>{
   window.__store.write({page: 'sys'});
   window.__store.touch();
   await new Promise((done) => setTimeout(done, 800));
-  const busy = !!document.querySelector('#view [data-part="levers/pause"]');
+  const offered = (part) => !!document.querySelector(`#view [data-part="levers/${part}"]`);
+  const busy = offered('pause') && !offered('nothing-running');
   window.__store.write({page: 'acq', acqTab: 'follows'});
   window.__store.touch();
   await new Promise((done) => setTimeout(done, 800));
