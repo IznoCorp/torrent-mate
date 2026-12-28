@@ -300,7 +300,8 @@ def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]
 def _placed_of_its_own(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
     """Whether the scrape placed an episode only this journey can have brought, when nothing says which it brought.
 
-    A folder dropped whole in the show's place names no episode: what no other journey brought there is its own.
+    A folder dropped whole in the show's place names no episode: what nobody else can have brought there is its own.
+    In doubt it is not: a journey taken as filed ends, and its torrent's records would name the library's folder.
 
     Args:
         tunnel: The journey.
@@ -308,18 +309,21 @@ def _placed_of_its_own(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]
         on_folder: Every journey that names the folder, newest first.
 
     Returns:
-        Whether it did; never for a journey whose episodes are known.
+        Whether it did; never for a torrent's journey, for one whose episodes are known, nor beside another whose
+        episodes are not.
 
     Raises:
         OSError: The folder cannot be listed whole.
     """
     from personalscraper.verify.unplaced import episodes_at, placed_videos  # noqa: PLC0415 — idem
 
-    if _covered(tunnel):
+    if tunnel.info_hash is not None or _covered(tunnel):
         return False
     # A journey that filed the folder before took its files along: one of the same number there now is not its own.
-    others = [one for one in journeys_on(on_folder) if one.id != tunnel.id]
-    claimed = frozenset[tuple[int, int]]().union(*map(_covered, others))
+    others = [_covered(one) for one in journeys_on(on_folder) if one.id != tunnel.id]
+    if not all(others):
+        return False
+    claimed = frozenset[tuple[int, int]]().union(*others)
     return any(not episodes_at(video) <= claimed for video in placed_videos(folder))
 
 

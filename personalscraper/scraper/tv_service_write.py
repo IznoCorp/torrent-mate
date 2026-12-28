@@ -31,7 +31,6 @@ from personalscraper.scraper._writeback import names_no_other, remove_former_med
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import (
-    JoinsStaged,
     _cleanup_empty_release_dirs,
     _cleanup_stale_files,
     apply_canonical_dir_rename,
@@ -73,8 +72,6 @@ class TvServiceWriteMixin:
     _journal: DestructionPort
     # Class default: a scraper given no records renames no library folder.
     _filings: FiledRecords | None = None
-    # Class default: only a journey, which holds the folder joined, lets the show a person identified join it.
-    enter_staged: Callable[[Path], None] | None = None
     _written: WrittenFiles
     _imdb: Any
     _rotten_tomatoes: Any
@@ -162,9 +159,6 @@ class TvServiceWriteMixin:
             journal=self._journal,
             staging_dir=self.config.paths.staging_dir if self.config is not None else None,
             filings=self._filings,
-            joins=None
-            if self.enter_staged is None
-            else JoinsStaged({f"{match.source}_id": str(match.api_id)}, self.enter_staged),
         )
         if result.error is not None:
             return result

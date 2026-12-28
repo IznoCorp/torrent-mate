@@ -188,10 +188,10 @@ class RungWaiting(Exception):
 
 
 class PlacementChanged(Exception):
-    """A rung refused to move the medium: its real destination is not the folder it holds.
+    """A placed rung refused to move the medium: its real destination is not the folder it holds.
 
     Attributes:
-        folder: The media folder the real move would have put the medium into.
+        folder: The media folder the real move would have filed the medium into.
     """
 
     def __init__(self, folder: Path) -> None:
@@ -200,7 +200,7 @@ class PlacementChanged(Exception):
         Args:
             folder: It.
         """
-        super().__init__(f"the medium would go into {folder}, not the folder held")
+        super().__init__(f"the sort would file into {folder}, not the folder held")
         self.folder = folder
 
 

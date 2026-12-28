@@ -6,8 +6,6 @@ import os
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,19 +35,6 @@ _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
 _EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
 _EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
-
-
-@dataclass(frozen=True)
-class JoinsStaged:
-    """What lets a show a person identified join the folder its medium already has in the staging.
-
-    Attributes:
-        ids: The provider ids the person gave it, by NFO field (``tvdb_id``); its own sheet is not written yet.
-        enter: Holds the other folder until the scrape ends; raises when another journey works on it, nothing moved.
-    """
-
-    ids: Mapping[str, str]
-    enter: Callable[[Path], None]
 
 
 def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
@@ -201,7 +186,6 @@ def apply_canonical_dir_rename(
     journal: DestructionPort,
     staging_dir: Path | None = None,
     filings: FiledRecords | None = None,
-    joins: JoinsStaged | None = None,
 ) -> Path:
     """Rename a media directory to its canonical name (case-safe, NFC-aware).
 
@@ -250,8 +234,6 @@ def apply_canonical_dir_rename(
         staging_dir: The staging root: a folder outside it is the library's. ``None`` when there is none (a scraper
             built without a config): every folder is then a staged one.
         filings: What is recorded of a library folder by its path; ``None`` refuses to rename one.
-        joins: For a show a person identified: its ids, read when *current* has no sheet of its own, and what holds
-            the folder it joins. ``None`` when nobody asserted its identity.
 
     Returns:
         The resulting directory path — the new path on a successful rename/merge,
@@ -290,9 +272,7 @@ def apply_canonical_dir_rename(
                 log.warning("library_folder_name_taken", source=current.name, dest=canonical_name)
                 return current
             else:
-                if joins is not None:
-                    joins.enter(new_path)
-                refusal = merge_refusal(media_type, current, new_path, joins.ids if joins is not None else None)
+                refusal = merge_refusal(media_type, current, new_path)
                 if refusal is not None:
                     result.error = f"Merge refused, identity unverified: {refusal}"
                     result.code = StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED
