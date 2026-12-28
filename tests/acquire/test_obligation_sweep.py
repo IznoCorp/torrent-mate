@@ -361,7 +361,7 @@ def test_satisfied_and_released_rows_are_never_rewritten(store: ConcreteAcquireS
     assert store.seed.mark_absent(oid, 60) == 0
     row = _row(store, oid)
     assert (row["satisfied_at"], row["released_at"], row["absent_since"]) == (10, 30, None)
-    assert store.seed.list_open() == []
+    assert store.seed.list_unreleased() == []
 
 
 # -- 7: the production consequence -----------------------------------------------------------
