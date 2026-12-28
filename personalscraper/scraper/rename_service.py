@@ -9,6 +9,7 @@ import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.folder_renames import announce_renamed
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -263,6 +264,7 @@ def apply_canonical_dir_rename(
                     _rename_filed(current, new_path, filings)
                 else:
                     _rename_dir_case_safe(current, new_path)
+                    announce_renamed(current, new_path)
                 log.info("media_folder_renamed", source=current.name, dest=canonical_name)
             elif in_library:
                 result.error = f"Rename refused, another library folder is named {canonical_name!r}"
@@ -289,6 +291,8 @@ def apply_canonical_dir_rename(
                     act=lambda: _merge_dirs(current, new_path),
                     failure=merge_failure(current),
                 )
+                if not current.exists():  # a merge that left something behind left its records there too
+                    announce_renamed(current, new_path)
                 result.merged = True
                 result.merged_one_onto_one = paired and not merge_failed
                 log.info("media_folder_merged", source=current.name, dest=canonical_name, items=moved)
@@ -300,6 +304,7 @@ def apply_canonical_dir_rename(
                 _rename_filed(current, new_path, filings)
             else:
                 _rename_dir_case_safe(current, new_path)
+                announce_renamed(current, new_path)
             log.info("media_folder_renamed", source=current.name, dest=canonical_name)
     except OSError as exc:
         result.error = f"Rename/merge failed: {exc}"

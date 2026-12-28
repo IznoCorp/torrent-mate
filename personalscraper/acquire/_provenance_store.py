@@ -621,7 +621,7 @@ class _ProvenanceSubStore:
             log.warning("acquire.provenance.list_stuck_failed", error=str(exc))
             return []
 
-    def prune_stale(self, exists_fn: Callable[[str], bool]) -> int:
+    def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
         """Prune ORPHANED in-flight rows whose ``current_path`` no longer exists.
 
         FS = truth: a mid-pipeline row whose staging folder vanished (a failed /
@@ -630,8 +630,13 @@ class _ProvenanceSubStore:
         legitimately gone (the media moved to disk), and the completed journey is
         an audit record the provenance view (F1) reads. Best-effort (0 on error).
 
+        A folder gone from its recorded path may only have been renamed. The row of a torrent that still has an open
+        seeding obligation is KEPT: it is what ties the obligation to its medium, and the deletion permit reads it.
+        So is that of a torrent a live journey carries.
+
         Args:
             exists_fn: Predicate ``path -> bool`` (typically ``os.path.exists``).
+            carried: The lower-case info hashes the live journeys carry.
 
         Returns:
             The count of rows pruned (0 on any error).
@@ -640,9 +645,14 @@ class _ProvenanceSubStore:
             self._conn.row_factory = sqlite3.Row
             rows = self._conn.execute(
                 "SELECT info_hash, current_path FROM staging_provenance "
-                "WHERE current_path IS NOT NULL AND status != 'dispatched'"
+                "WHERE current_path IS NOT NULL AND status != 'dispatched' AND lower(info_hash) NOT IN"
+                " (SELECT lower(info_hash) FROM seed_obligation WHERE released_at IS NULL)"
             ).fetchall()
-            stale = [r["info_hash"] for r in rows if not exists_fn(r["current_path"])]
+            stale = [
+                r["info_hash"]
+                for r in rows
+                if r["info_hash"].lower() not in carried and not exists_fn(r["current_path"])
+            ]
             for info_hash in stale:
                 self._safe_write("DELETE FROM staging_provenance WHERE info_hash = ?", (info_hash,))
             return len(stale)

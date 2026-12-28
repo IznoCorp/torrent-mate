@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.destruction_port import DestructionPort
+from personalscraper.core.folder_renames import announce_renamed
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
@@ -176,6 +177,8 @@ def dedup_folders(
                         act=lambda: _merge_dirs(source, target),  # noqa: B023 — called at once
                         failure=merge_failure(source),
                     )
+                    if not source.exists():  # a merge that left something behind left its records there too
+                        announce_renamed(source, target)
                     log.info(
                         "process_dedup_merged",
                         source=source.name,

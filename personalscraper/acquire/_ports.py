@@ -1428,8 +1428,8 @@ class ProvenanceSubStore(Protocol):
         """Return in-flight items stuck past *older_than* whose folder still exists (F4; fail-soft)."""
         ...
 
-    def prune_stale(self, exists_fn: Callable[[str], bool]) -> int:
-        """Delete rows whose ``current_path`` no longer exists (FS = truth)."""
+    def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
+        """Delete rows whose ``current_path`` no longer exists, save those still owed or *carried* by a journey."""
         ...
 
 

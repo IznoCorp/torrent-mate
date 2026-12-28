@@ -29,6 +29,7 @@ from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
 from personalscraper.acquire.obligations import binding_rule, deadline_of, judge, rules_unwritten
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
+from personalscraper.acquire.unplaced_obligations import may_be_filed_in
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -394,6 +395,7 @@ class DeleteAuthority:
         staging_source: Path,
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
+        torrents: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate the staging source to a live seeding torrent and persist an obligation.
 
@@ -435,6 +437,8 @@ class DeleteAuthority:
                 (does not yet exist at call time).
             left: The keys (``release_key``) of the releases the filing leaves in the staging: their rows
                 stay open, and their obligations take no library path.
+            torrents: The lower-case info hashes the caller knows the source holds: a hash does not move, where a
+                path can be lost, and a torrent added by hand has no provenance to be found by.
 
         Returns:
             Always an empty list. Wanted-row closure + followed-film retirement
@@ -452,7 +456,7 @@ class DeleteAuthority:
             # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
             held_hashes = [
                 info_hash
-                for info_hash in self._store.provenance.hashes_under(str(staging_source))
+                for info_hash in sorted({*self._store.provenance.hashes_under(str(staging_source)), *torrents})
                 if not left or not self._is_left(info_hash, left)
             ]
             self._store.provenance.record_dispatch_by_path(
@@ -1060,7 +1064,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     (:func:`~personalscraper.acquire.obligations.deadline_of`, the date the card and the dialog serve).
     With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
-    :func:`_unrecorded_or_allow`), whatever other rows lie there.
+    :func:`_unrecorded_or_allow`), whatever other rows lie there. With neither, an owed obligation whose torrent's
+    filing is recorded nowhere vetoes with ``filing_unknown`` the folder it may concern (:func:`_unplaced_owed`).
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -1074,7 +1079,17 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     now = int(time.time())
     unmet, unrecorded = _owed_under(seed, path, economies, now)
     if not unmet:
-        return _unrecorded_or_allow(seed, path, unrecorded)
+        decision = _unrecorded_or_allow(seed, path, unrecorded)
+        lost = _unplaced_owed(seed, path, economies, now) if decision is ALLOW else []
+        if not lost:
+            return decision
+        log.warning("acquire.delete_authority.veto_filing_unknown", path=str(path), info_hash=lost[0].info_hash)
+        return veto(
+            f"seeding obligation whose filing is not recorded may concern it: tracker={lost[0].source_tracker} "
+            f"info_hash={lost[0].info_hash[:8]}...",
+            owed_until=None,
+            filing_unknown=True,
+        )
 
     # Positively-known unmet obligation → VETO.
     unknown = [one for one in unmet if rules_unwritten(one, economies)]
@@ -1155,13 +1170,42 @@ def _owed_under(
     return [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER], unrecorded
 
 
+def _unplaced_owed(
+    seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
+) -> list[SeedObligation]:
+    """Read the owed rows no folder is known for that *path* may concern (:mod:`.unplaced_obligations`).
+
+    Unknown is never free (operator ruling O-3 B), and never everything: a row holds only the folder what is known of
+    its torrent fits. One whose torrent nothing identifies holds none, and is logged.
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted or filed over.
+        economies: Each tracker's economy now.
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        The rows, in the store's order.
+    """
+    held: list[SeedObligation] = []
+    for obligation, traces in seed.unplaced():
+        if traces.elsewhere or not _owed(obligation, economies, now):
+            continue
+        if not traces.identified:
+            log.info("acquire.delete_authority.obligation_unidentified", info_hash=obligation.info_hash)
+        elif may_be_filed_in(path, traces):
+            held.append(obligation)
+    return held
+
+
 def _vetoing(
     seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
 ) -> dict[str, FilingBreak]:
     """Name every torrent that keeps *path* from being filed over, and why: the veto's rows, hash by hash.
 
     The same rows as :func:`_decide` (:func:`_owed_under`), and the torrents filed under *path* that no
-    row records (:meth:`_SeedSubStore.unrecorded_under`), which veto it too (:func:`_unrecorded_or_allow`).
+    row records (:meth:`_SeedSubStore.unrecorded_under`), which veto it too (:func:`_unrecorded_or_allow`),
+    and the owed ones whose filing is not recorded (:func:`_unplaced_owed`).
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -1177,6 +1221,7 @@ def _vetoing(
         Exception: Whatever the store raises.
     """
     unmet, unrecorded = _owed_under(seed, path, economies, now)
+    unmet = [*unmet, *_unplaced_owed(seed, path, economies, now)]
     held: dict[str, FilingBreak] = {}
     for info_hash in (*unrecorded, *seed.unrecorded_under(path)):
         held[info_hash.lower()] = FilingBreak.STATE_UNRECORDED

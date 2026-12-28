@@ -76,6 +76,7 @@ class PostDispatchReconcileSubscriber:
         ownership: OwnershipChecker,
         *,
         on_their_way: Callable[[FollowedSeries], bool] | None = None,
+        carried_torrents: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         """Register the scan-completed handler and store the acquire ports.
 
@@ -89,7 +90,10 @@ class PostDispatchReconcileSubscriber:
                 grabbed/pending rows the library now owns.
             on_their_way: Whether an open journey still carries a film: its follow
                 then ends with that journey. ``None`` retires every film closed.
+            carried_torrents: The torrents the live journeys carry, whose records are never pruned.
+                ``None`` for a caller that knows no journey.
         """
+        self._carried_torrents = carried_torrents
         self._on_their_way = on_their_way
         self._bus = bus
         self._store = store
@@ -154,7 +158,9 @@ class PostDispatchReconcileSubscriber:
         # mutated to match the DB. Dispatched rows are kept (completed journey).
         # Best-effort: a prune error never disrupts the scanner.
         try:
-            self._store.provenance.prune_stale(os.path.exists)
+            # Journeys that cannot be read raise here: nothing is pruned on what is not known.
+            carried = self._carried_torrents() if self._carried_torrents is not None else frozenset()
+            self._store.provenance.prune_stale(os.path.exists, carried=carried)
         except Exception as exc:  # noqa: BLE001 — advisory: prune never disrupts the scan
             log.warning("acquire.post_dispatch_reconcile.provenance_prune_failed", error=str(exc))
 
@@ -193,6 +199,7 @@ def build_post_dispatch_reconcile_subscriber(
     acquire: AcquireContext | None,
     *,
     on_their_way: Callable[[FollowedSeries], bool] | None = None,
+    carried_torrents: Callable[[], frozenset[str]] | None = None,
 ) -> PostDispatchReconcileSubscriber | None:
     """Build + wire the post-dispatch reconcile subscriber for a dispatch call.
 
@@ -210,6 +217,9 @@ def build_post_dispatch_reconcile_subscriber(
         on_their_way: Whether an open journey still carries a film
             (:meth:`~personalscraper.app.tunnels.film_ending.FilmJourneys.on_their_way`);
             ``None`` for a caller that knows no journey.
+        carried_torrents: The torrents the live journeys carry
+            (:meth:`~personalscraper.app.tunnels.film_ending.FilmJourneys.torrents_on_their_way`); ``None``
+            likewise.
 
     Returns:
         A live (already-subscribed) :class:`PostDispatchReconcileSubscriber`, or
@@ -222,7 +232,9 @@ def build_post_dispatch_reconcile_subscriber(
     ownership = getattr(acquire, "ownership", None)
     if store is None or ownership is None:
         return None
-    return PostDispatchReconcileSubscriber(event_bus, store, ownership, on_their_way=on_their_way)
+    return PostDispatchReconcileSubscriber(
+        event_bus, store, ownership, on_their_way=on_their_way, carried_torrents=carried_torrents
+    )
 
 
 __all__ = ["PostDispatchReconcileSubscriber", "build_post_dispatch_reconcile_subscriber"]

@@ -11,6 +11,7 @@ from personalscraper.app.tunnels.blocks import RungRefused
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.conf.models.config import Config
+from personalscraper.core.folder_renames import announce_renamed
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.run import ScrapeContext
 from personalscraper.verify.checks.base import CheckContext, CheckResult
@@ -278,6 +279,7 @@ def test_a_scrape_that_fails_after_its_rename_is_followed(config: Config, monkey
     def _scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
         """Rename the folder, then fail to write its sheet."""
         path.rename(renamed)
+        announce_renamed(path, renamed)
         return ScrapeResult(media_path=renamed, media_type="movie", action="error", error="no sheet")
 
     monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)

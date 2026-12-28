@@ -399,15 +399,27 @@ class _Decided:
         return tracker
 
     def state_unrecorded(self, path: Path) -> bool:
-        """Whether a folder was vetoed because a torrent filed there has no recorded seeding state.
+        """Whether a folder was vetoed because what a torrent filed there owes is not recorded.
 
         Args:
             path: A vetoed folder of the request.
 
         Returns:
-            ``True`` on such a veto (row 873).
+            ``True`` when its seeding state is recorded nowhere (row 873), or when a torrent still owed its
+            seeding may be filed there (:meth:`filing_unknown`): no debt of the folder is known.
         """
-        return bool(getattr(self._decisions[path], "state_unrecorded", False))
+        return bool(getattr(self._decisions[path], "state_unrecorded", False)) or self.filing_unknown(path)
+
+    def filing_unknown(self, path: Path) -> bool:
+        """Whether a folder was vetoed because a torrent still owed its seeding may be filed there.
+
+        Args:
+            path: A vetoed folder of the request.
+
+        Returns:
+            ``True`` on such a veto: nothing recorded says where the torrent was filed.
+        """
+        return bool(getattr(self._decisions[path], "filing_unknown", False))
 
 
 #: The Plex outcomes of a medium's sections, the worst first: the worst speaks for it.
@@ -952,6 +964,7 @@ class LibraryDeletion:
             rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
             folders_refused=refused,
             state_unrecorded=bool(vetoes) and all(decided.state_unrecorded(directory) for directory in vetoes),
+            filing_unknown=bool(vetoes) and all(decided.filing_unknown(directory) for directory in vetoes),
             folders_of_another=plan.of_another,
         )
         kept = judged.folders_vetoed + judged.folders_failed + judged.folders_unreachable + judged.folders_refused
@@ -1412,6 +1425,7 @@ class LibraryDeletion:
         owed: list[int | None] = []
         unwritten: list[str | None] = []
         unrecorded: list[bool] = []
+        unplaced: list[bool] = []
         refused, judged = self._judged_in_sandbox(plan, provider)
         failed += judged
         # A medium in several folders goes whole or not at all (row 840): one folder owed to a tracker, on
@@ -1422,6 +1436,7 @@ class LibraryDeletion:
         owed.extend(permit.owed_until(directory) for directory in vetoed_first)
         unwritten.extend(permit.rules_unwritten_tracker(directory) for directory in vetoed_first)
         unrecorded.extend(permit.state_unrecorded(directory) for directory in vetoed_first)
+        unplaced.extend(permit.filing_unknown(directory) for directory in vetoed_first)
         for root, directory in plan.targets if refused + judged == 0 and not held_back else ():
             try:
                 result = delete_media_folder(
@@ -1445,6 +1460,7 @@ class LibraryDeletion:
                 owed.append(permit.owed_until(directory))
                 unwritten.append(permit.rules_unwritten_tracker(directory))
                 unrecorded.append(permit.state_unrecorded(directory))
+                unplaced.append(permit.filing_unknown(directory))
             elif result.outcome is DeleteOutcome.FAILED:
                 failed += 1
             elif result.outcome is DeleteOutcome.PARTIAL:
@@ -1528,6 +1544,7 @@ class LibraryDeletion:
                 folders_refused=refused,
                 # Every vetoed folder's seeding state unrecorded: none named a debt (row 873).
                 state_unrecorded=bool(unrecorded) and all(unrecorded),
+                filing_unknown=bool(unplaced) and all(unplaced),
                 folders_partial=partial,
                 folders_of_another=plan.of_another,
             ),
@@ -1575,6 +1592,7 @@ class LibraryDeletion:
             rules_unwritten_tracker=next((tracker for tracker in unwritten if tracker is not None), None),
             folders_refused=refused,
             state_unrecorded=bool(vetoed) and all(permit.state_unrecorded(folder) for folder in vetoed),
+            filing_unknown=bool(vetoed) and all(permit.filing_unknown(folder) for folder in vetoed),
             folders_of_another=tuple(name for plan in plans for name in plan.of_another),
         )
         if vetoed or refused or unjudged:

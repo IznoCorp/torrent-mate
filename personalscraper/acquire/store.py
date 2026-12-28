@@ -77,6 +77,7 @@ from personalscraper.acquire._rule_store import _RuleSubStore
 from personalscraper.acquire._set_aside_store import _SetAsideSubStore
 from personalscraper.acquire._stall_watch import _StallWatchSubStore
 from personalscraper.acquire._store_rows import (
+    _media_ref_from_json,
     _media_ref_to_json,
     _row_to_followed,
     _row_to_obligation_record,
@@ -116,6 +117,7 @@ from personalscraper.acquire.errors import (
     AcquireMigrationError,
 )
 from personalscraper.acquire.refusals import PROFILE_CAUSES, SearchRefusals
+from personalscraper.acquire.unplaced_obligations import TorrentTraces
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.path_forms import is_same_or_under, path_key, rebased
@@ -1220,6 +1222,37 @@ class _FollowSubStore:
             )
 
 
+def _traces(info_hash: str, journey: sqlite3.Row | None, grab: sqlite3.Row | None) -> TorrentTraces:
+    """Gather what is recorded of a torrent no library folder is known for.
+
+    Args:
+        info_hash: The torrent, in lower case.
+        journey: Its provenance's row, if any.
+        grab: The row of the acquisition that grabbed it, if any.
+
+    Returns:
+        Its traces; a blob that cannot be read says nothing.
+    """
+    ref = None
+    for source in (journey, grab):
+        if ref is None and source is not None and source["media_ref_json"]:
+            try:
+                ref = _media_ref_from_json(source["media_ref_json"])
+            except (ValueError, TypeError, KeyError):
+                continue
+    staged = [] if journey is None else [journey["ingest_path"], journey["current_path"]]
+    named = [*(Path(one).name for one in staged if one), None if journey is None else journey["release_name"]]
+    return TorrentTraces(
+        info_hash=info_hash,
+        ref=ref,
+        kind=(journey["kind"] if journey is not None else None) or (grab["kind"] if grab is not None else None),
+        names=tuple(dict.fromkeys(one for one in (*named, None if grab is None else grab["title"]) if one)),
+        status=None if journey is None else journey["status"],
+        recorded=journey is not None,
+        staged_at=None if journey is None else journey["current_path"],
+    )
+
+
 class _SeedSubStore:
     """Writer + reader for the ``seed_obligation`` table (deletion authority)."""
 
@@ -1611,6 +1644,52 @@ class _SeedSubStore:
             """
         ).fetchall()
         return [_row_to_seed(r) for r in rows if r["info_hash"].lower() in filed_here]
+
+    def unplaced(self) -> list[tuple[SeedObligation, TorrentTraces]]:
+        """Return the unreleased rows no library folder is known for, each with what is recorded of its torrent.
+
+        Neither the row nor its torrent's provenance names a folder: :meth:`find_active_under` and
+        :meth:`pathless_filed_under` find such a row under no path. What the provenance lacks, the acquisition that
+        grabbed the torrent says.
+
+        Returns:
+            The rows, oldest id first, with their traces.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, info_hash, source_tracker, dispatched_path,
+                   min_seed_time_s, min_ratio, added_at,
+                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
+                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
+            FROM seed_obligation
+            WHERE dispatched_path IS NULL AND released_at IS NULL
+            ORDER BY id
+            """
+        ).fetchall()
+        if not rows:
+            return []
+        journeys = {
+            row["key"]: row
+            for row in self._conn.execute(
+                "SELECT lower(info_hash) AS key, media_ref_json, kind, status, release_name, ingest_path,"
+                " current_path, dispatch_path FROM staging_provenance"
+            )
+        }
+        grabs = {
+            row["key"]: row
+            for row in self._conn.execute(
+                "SELECT lower(w.grabbed_hash) AS key, w.media_ref_json, w.kind, f.title FROM wanted AS w"
+                " LEFT JOIN followed_series AS f ON f.id = w.followed_id WHERE w.grabbed_hash IS NOT NULL"
+            )
+        }
+        found: list[tuple[SeedObligation, TorrentTraces]] = []
+        for row in rows:
+            info_hash = row["info_hash"].lower()
+            journey, grab = journeys.get(info_hash), grabs.get(info_hash)
+            if journey is None or journey["dispatch_path"] is None:
+                found.append((_row_to_seed(row), _traces(info_hash, journey, grab)))
+        return found
 
     def find_active_under(self, path: Path) -> list[SeedObligation]:
         """Return all active obligations for *path* or any of its descendants.

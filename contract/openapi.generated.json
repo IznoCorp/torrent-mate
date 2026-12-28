@@ -4373,11 +4373,12 @@
         "type": "string"
       },
       "KeptReason": {
-        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed folder, rows 832\nand 873), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, ``another_medium``, then\n``failed`` for whatever else kept it.",
+        "description": "Why a medium was kept (operator ruling R2).\n\nThe first that holds, in the order :attr:`MediaDeletion.kept_reason` reads them:\n``seed_rules_unwritten`` / ``seed_filing_unknown`` / ``seed_owed`` / ``seed_state_unrecorded`` (a vetoed\nfolder, rows 832 and 873), ``disk_unreachable``,\n``failed`` for a folder whose removal failed, ``outside_sandbox``, ``another_medium``, then\n``failed`` for whatever else kept it.",
         "enum": [
           "seed_rules_unwritten",
           "seed_owed",
           "seed_state_unrecorded",
+          "seed_filing_unknown",
           "disk_unreachable",
           "failed",
           "outside_sandbox",
@@ -4530,6 +4531,7 @@
               "seed_rules_unwritten",
               "seed_owed",
               "seed_state_unrecorded",
+              "seed_filing_unknown",
               "disk_unreachable",
               "failed",
               "outside_sandbox",
@@ -4609,6 +4611,7 @@
               "seed_rules_unwritten",
               "seed_owed",
               "seed_state_unrecorded",
+              "seed_filing_unknown",
               "disk_unreachable",
               "failed",
               "outside_sandbox",
@@ -10702,6 +10705,7 @@
               "seed_rules_unwritten",
               "seed_owed",
               "seed_state_unrecorded",
+              "seed_filing_unknown",
               "disk_unreachable",
               "failed",
               "outside_sandbox",

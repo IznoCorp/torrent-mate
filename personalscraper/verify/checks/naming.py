@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.core.folder_renames import announce_renamed
 from personalscraper.i18n import t
 from personalscraper.text_utils import canonical_name
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
@@ -109,6 +110,7 @@ class DirNaming:
         if not ctx.dry_run:
             try:
                 ctx.media_dir.rename(new_dir)
+                announce_renamed(ctx.media_dir, new_dir)
                 log.info("dir_naming_fix_renamed", description=description)
             except OSError as exc:
                 log.error("dir_naming_fix_rename_failed", exc_info=True, error=str(exc))

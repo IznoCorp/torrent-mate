@@ -29,6 +29,8 @@ export function keptReason(medium: Pick<Schemas["LibraryDeletion"], "reason" | "
   // A torrent filed in it has no recorded seeding state (row 873): what it owes is unknown, and the
   // seed-obligation pass reads it again; never « owed » nor « deleted ».
   if (medium.reason === "seed_state_unrecorded") return said("keptSeedStateUnrecorded");
+  // A torrent still owed its seeding may have its files here: nothing recorded says where it was filed.
+  if (medium.reason === "seed_filing_unknown") return said("keptSeedFilingUnknown");
   // A SANDBOX'S GUARD REFUSED IT (row 718): its own words, never « a folder failed » — nothing was tried.
   if (medium.reason === "outside_sandbox") return said("keptOutsideSandbox");
   // ITS NFO NAMES ANOTHER MEDIUM: the index files it here until the library is indexed, and that is what to do.
