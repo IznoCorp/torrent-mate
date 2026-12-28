@@ -9,7 +9,6 @@ Public API
 - :data:`FIELD_REGISTRY` — maps every recognised field to its :class:`FieldSpec`.
 - :class:`QueryError` — raised for unknown fields, invalid operators, syntax errors.
 - :func:`execute` — tokenise → compile → execute SQL → return rows.
-- :func:`find_items_without_trailer` — named query: items with no ``trailer_found`` attribute.
 - :func:`find_all_items` — named query: every media item (the FS-probe audit universe).
 
 Token syntax
@@ -136,9 +135,6 @@ FIELD_REGISTRY: dict[str, FieldSpec] = {
     "lang": FieldSpec(column=None, field_type=FieldType.EXISTS_AUDIO_LANG),
     "quality": FieldSpec(column=None, field_type=FieldType.EXISTS_RELEASE_QUALITY),
 }
-
-# Sorted list of recognised field names for error messages.
-_KNOWN_FIELDS: list[str] = sorted(FIELD_REGISTRY)
 
 
 # ---------------------------------------------------------------------------
@@ -638,29 +634,10 @@ def execute(
 # ---------------------------------------------------------------------------
 
 
-def find_items_without_trailer(conn: sqlite3.Connection) -> list[MediaItemRow]:
-    """Return all media items that have no ``trailer_found`` attribute.
-
-    Implemented via :data:`FIELD_REGISTRY` using the flex-attr presence-negation
-    path (``-trailer_found``), which compiles to:
-    ``NOT EXISTS (SELECT 1 FROM item_attribute WHERE item_id=media_item.id AND key='trailer_found')``.
-
-    Args:
-        conn: Open, read-capable SQLite connection to the indexer database.
-
-    Returns:
-        List of :class:`~personalscraper.indexer.schema.MediaItemRow` instances
-        for every media item lacking a ``trailer_found`` attribute.  The list
-        is ordered by ``media_item.title_sort`` for deterministic output.
-    """
-    return execute(conn, "-trailer_found", limit=10_000)
-
-
 def find_all_items(conn: sqlite3.Connection) -> list[MediaItemRow]:
     """Return every media item (unfiltered) — the FS-probe audit universe.
 
-    Unlike :func:`find_items_without_trailer`, this applies no ``trailer_found``
-    predicate: the filesystem is the single truth for trailer existence
+    No ``trailer_found`` predicate applies: the filesystem is the single truth for trailer existence
     (constitution P26), so the audit enumerates ALL library items and probes the
     disk itself rather than trusting the derived index. Compiles to an empty
     ``WHERE`` clause (``SELECT ... FROM media_item ORDER BY title_sort``).

@@ -12,8 +12,6 @@ _FRENCH_ORIGIN_EN = {
     "cli_acquisition.grab.reswitch_label": "Switch:",
     "cli_acquisition.follow.detect.cell_film_acquired": "acquired — removed from follows",
     "cli_acquisition.follow.backfill.field_title": "title",
-    "cli_acquisition.confidence.none_of_these": "  [0] None of these results",
-    "cli_acquisition.confidence.choice_prompt": "Choice: ",
 }
 
 

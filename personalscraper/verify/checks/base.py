@@ -7,9 +7,8 @@ pre-1.0).
 
 from __future__ import annotations
 
-import xml.etree.ElementTree as ET
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum, StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
@@ -147,15 +146,6 @@ class CheckSpec:
 class CheckContext:
     """Shared context passed to every check plugin.
 
-    Exposes an OPTIONAL parse-once NFO cache (:meth:`nfo_root` /
-    :meth:`nfo_path`) that a plugin MAY use to avoid O(checks) re-parsing.
-    It is NOT currently wired into any plugin: the existing checks resolve
-    the NFO per their own path rules (movie NFO resolution differs from this
-    cache's first-candidate glob), so they parse independently. The cache
-    remains available for future plugins. First call parses and memoizes the
-    result; a ``_nfo_parsed`` flag distinguishes "not yet parsed" from a
-    cached "parse failed → None".
-
     Attributes:
         media_dir: Absolute path to the media directory.
         media_type: "movie" or "tvshow".
@@ -173,41 +163,6 @@ class CheckContext:
     patterns: NamingPatterns
     dry_run: bool = False
     resolved_category: str | None = None
-
-    _nfo_root: ET.Element | None | object = field(default=None, init=False, repr=False, compare=False)
-    _nfo_parsed: bool = field(default=False, init=False, repr=False, compare=False)
-
-    def nfo_root(self) -> ET.Element | None:
-        """Return cached NFO root, parsing on first call.
-
-        Returns:
-            Parsed root Element, or None if NFO absent or parse failed.
-        """
-        if not self._nfo_parsed:
-            self._nfo_parsed = True
-            p = self.nfo_path()
-            if p is None or not p.exists():
-                self._nfo_root = None
-            else:
-                try:
-                    self._nfo_root = ET.parse(p).getroot()
-                except (ET.ParseError, OSError) as exc:
-                    log.warning("nfo_root_parse_failed", nfo=str(p), exc_info=True, error=str(exc))
-                    self._nfo_root = None
-        return self._nfo_root  # type: ignore[return-value]
-
-    def nfo_path(self) -> Path | None:
-        """Return expected NFO path for this media item.
-
-        Returns:
-            Path to NFO file (may not exist).
-        """
-        if self.media_type == "tvshow":
-            return self.media_dir / "tvshow.nfo"
-        from personalscraper.nfo_utils import glob_nfo_candidates
-
-        candidates = glob_nfo_candidates(self.media_dir)
-        return candidates[0] if candidates else None
 
 
 @dataclass

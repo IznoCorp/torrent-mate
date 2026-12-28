@@ -206,7 +206,11 @@ export const messageHost = cva(
     + "[box-shadow:var(--mq-shadow-toast)] duration-200 ease-standard "
     // ON THE READING COLUMN on a desktop (DECIDED 1): beside the pinned menu, never under it.
     + "desk:left-[calc(var(--tm-rail-w)+14px)] desk:mx-auto "
-    + "desk:max-w-[calc(var(--tm-column-w)-28px)]",
+    + "desk:max-w-[calc(var(--tm-column-w)-28px)] "
+    // OFF THE SCROLL INDEX'S BAND wherever one is drawn (`variants/scroll-index.ts`, 28 px at the column's end):
+    // « Trié par A → Z » lay over its last letters. On a desktop the column's own ends move in, the message centred.
+    + "[:root:has([data-part=scroll-index])_&]:right-[36px] "
+    + "desk:[:root:has([data-part=scroll-index])_&]:max-w-[calc(var(--tm-column-w)-72px)]",
   {
     variants: {
       // WHERE IT IS PLACED — the ranked list above says why it moves at all.

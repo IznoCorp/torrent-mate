@@ -3,7 +3,7 @@
 Constitution P26: the filesystem is the single truth for trailer existence and
 §8 requires the audit to *show what exists*, not only what is missing. The
 legacy ``trailers audit`` was built on the items-WITHOUT-trailer query
-(``find_items_without_trailer`` → items lacking a ``trailer_found`` attribute,
+(items lacking a ``trailer_found`` attribute,
 further filtered to those with no trailer file on disk), so an item whose
 trailer *exists* was invisible to the audit. These tests seed a real indexer DB
 with a dispatched item that already has its trailer on disk and assert the audit

@@ -18,8 +18,7 @@ facades. The scraper layer must not call OMDb directly — it goes
 through the IMDb / RT facades, which expose the business semantics
 (``get_rating``, ``validate_id``) while sharing a
 single underlying HTTP client (one rate-limit budget, one circuit
-breaker). ``OMDBClient`` is preserved as a backward-compatible alias
-for existing import sites; new code should import ``OMDbAdapter``.
+breaker).
 """
 
 from __future__ import annotations
@@ -310,13 +309,6 @@ class OMDbAdapter(MetadataClient):
 
 
 # -- Response parsers -------------------------------------------------------
-
-
-# Backward-compatible alias — existing import sites keep working. The
-# canonical name is :class:`OMDbAdapter` (DESIGN §4). New code must
-# import :class:`OMDbAdapter` so the role (internal HTTP backend) is
-# explicit at the call site.
-OMDBClient = OMDbAdapter
 
 
 def _assert_dict(data: dict[str, Any] | str) -> dict[str, Any]:

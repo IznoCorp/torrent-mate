@@ -75,7 +75,7 @@ assert _spec is not None, f"Could not load spec from {SCRIPT}"
 _mod = _util.module_from_spec(_spec)
 assert _spec.loader is not None
 # Register in sys.modules BEFORE exec_module so @dataclass can resolve
-# cls.__module__ back to sys.modules (same pattern as test_audit_fk_orphans).
+# cls.__module__ back to sys.modules.
 sys.modules["check_acquisition_coherence"] = _mod
 _spec.loader.exec_module(_mod)
 

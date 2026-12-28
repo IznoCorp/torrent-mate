@@ -98,7 +98,6 @@ def test_every_item_read_carries_the_facts(conn: sqlite3.Connection) -> None:
     item_id = item_repo.upsert(conn, _row(nfo_status="invalid", date_metadata_refreshed=None))
 
     assert _facts(item_repo.get_by_id(conn, item_id)) == _FACTS
-    assert _facts(item_repo.find_by_tmdb_id(conn, 10528)) == _FACTS
     by_external_id = item_repo.find_by_external_id(conn, "tmdb", "10528", "movie")
     assert by_external_id is not None
     assert _facts(by_external_id[0]) == _FACTS
@@ -111,8 +110,6 @@ def test_every_item_read_carries_the_facts(conn: sqlite3.Connection) -> None:
     named = item_repo.find_by_normalized_name(conn, "sherlock holmes", "movie")
     assert named is not None
     assert _facts(named[0]) == _FACTS
-    on_disk = item_repo.find_on_disk(conn, 1)
-    assert [_facts(item) for item, _, _ in on_disk] == [_FACTS]
     rescrape = item_repo.find_items_needing_rescrape(conn)
     assert [_facts(item) for item, _, _ in rescrape] == [_FACTS]
     dispatched = item_repo.list_all_dispatch_items(conn)

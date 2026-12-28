@@ -186,7 +186,7 @@ class TestProviderNameClassVarValues:
         [
             ("personalscraper.api.metadata.tmdb", "TMDBClient", "tmdb"),
             ("personalscraper.api.metadata.tvdb", "TVDBClient", "tvdb"),
-            ("personalscraper.api.metadata.omdb", "OMDBClient", "omdb"),
+            ("personalscraper.api.metadata.omdb", "OMDbAdapter", "omdb"),
             ("personalscraper.api.metadata.trakt", "TraktClient", "trakt"),
         ],
     )

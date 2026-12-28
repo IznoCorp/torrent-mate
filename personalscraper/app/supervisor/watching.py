@@ -240,31 +240,6 @@ def _count_active_downloads(pending: list[TorrentItem], sandbox_categories: tupl
     return sum(1 for t in pending if not in_sandbox(t.category, sandbox_categories) and _is_actively_downloading(t))
 
 
-def _poll_active_downloads(
-    torrent_client: TorrentLister,
-    completed_hashes: frozenset[str],
-    scope: ClientScope | None = None,
-    sandbox_categories: tuple[str, ...] = (),
-) -> int | None:
-    """Count the torrents still actively downloading, or None on a client error.
-
-    Args:
-        torrent_client: The active torrent client.
-        completed_hashes: Hashes already known complete this cycle.
-        scope: The instance's scope in a shared client; ``None`` = the whole client.
-        sandbox_categories: Production and v0 only: categories of the sandboxes sharing the
-            client, subcategories included. Their downloads are not this instance's, so they
-            never hold its gate.
-
-    Returns:
-        The count of in-progress downloads, or None when the cycle must be skipped.
-    """
-    pending = _poll_pending(torrent_client, completed_hashes, scope)
-    if pending is None:
-        return None
-    return _count_active_downloads(pending, sandbox_categories)
-
-
 def _moving_entries(torrents: list[TorrentItem], sandbox_categories: tuple[str, ...] = ()) -> tuple[DownloadRate, ...]:
     """The torrents moving bytes, as the entries of one ``DownloadRates`` event (K5 E10).
 

@@ -21,7 +21,7 @@
 // candidate was retained, and WHERE the medium is followed from there.
 import i18next from "i18next";
 import { registerVerb } from "../../lib/verbs";
-import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
+import { bridge, screens, toast, redraw } from "../../lib/shell-doors";
 import { queueActions, queueNow, type TakeTarget } from "../../lib/queue";
 import { whileTaken } from "../../lib/act-taken";
 import { followKeyOf, followKeyOfTitle } from "../../lib/follow-key";

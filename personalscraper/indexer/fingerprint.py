@@ -6,12 +6,8 @@ Provides three tiers of file identity:
   Fast, zero I/O beyond the ``stat`` call already performed by the scanner walk.
 * **OSHash** — OpenSubtitles content hash: ``(filesize + sum(first 64 KiB as u64LE)
   + sum(last 64 KiB as u64LE)) mod 2^64``.  Survives renames; 128 KiB read per file.
-* **xxh3_partial** — ``xxh3_64(first N bytes || last N bytes)``.  Used as a
-  fast drift-detection fallback when tier-1 is racy or contradictory.
-
-Racy-mtime detection follows the git racy-index rule: a file whose mtime falls
-within the scan window (or in the future) is considered *racy* and escalated to
-tier-2 fingerprinting.
+* **xxh3_partial** — ``xxh3_64(first N bytes || last N bytes)``.  Recomputed
+  when a repair refreshes a file whose content drifted.
 """
 
 from __future__ import annotations
@@ -147,30 +143,6 @@ def normalize_tier1(
 # ---------------------------------------------------------------------------
 
 
-def is_racy(file_mtime_ns: int, scan_started_at_ns: int, window_ns: int) -> bool:
-    """Detect a racy mtime using the git racy-index escalation rule.
-
-    A file is *racy* if its mtime falls within the racy window before the scan
-    start, **or** if it is in the future relative to the scan start (clock
-    skew protection).  Formally: ``file_mtime_ns >= (scan_started_at_ns - window_ns)``.
-
-    The window boundary is **inclusive** — a file whose mtime equals
-    ``scan_started_at_ns - window_ns`` is considered racy.
-
-    Args:
-        file_mtime_ns: File modification time in nanoseconds (``st_mtime_ns``).
-        scan_started_at_ns: Timestamp when the scan started, in nanoseconds
-            (typically ``time.time_ns()`` captured before the walk begins).
-        window_ns: Racy window width in nanoseconds.  A common default is
-            ``2_000_000_000`` (2 seconds), matching git's heuristic.
-
-    Returns:
-        ``True`` if the file should be treated as racy (escalate to tier-2
-        fingerprinting); ``False`` if tier-1 alone is trustworthy.
-    """
-    return file_mtime_ns >= (scan_started_at_ns - window_ns)
-
-
 # ---------------------------------------------------------------------------
 # OSHash
 # ---------------------------------------------------------------------------
@@ -250,8 +222,7 @@ def oshash(path: Path) -> str:
 def xxh3_partial(path: Path, partial_bytes: int = 1_048_576) -> str:
     """Compute an ``xxh3_64`` hash over the first and last *N* bytes of a file.
 
-    Used as a fast drift-detection fallback when tier-1 fingerprinting is racy
-    or contradictory.  The read cost is at most ``2 * partial_bytes`` (2 MiB
+    The read cost is at most ``2 * partial_bytes`` (2 MiB
     by default), making it far cheaper than hashing the full file.
 
     For files smaller than ``2 * partial_bytes``, the entire file content is

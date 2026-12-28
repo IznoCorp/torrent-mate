@@ -157,11 +157,6 @@ def is_due_by_cadence(
     return (now - last_search_at) >= _interval_s(cadence, tier, last_outcome, outage_streak)
 
 
-#: Human temperature names for tier positions (Hot → Warm → Cold); any tier
-#: beyond the third keeps the coldest name. Past cutoff is reported separately.
-TIER_NAMES: tuple[str, ...] = ("hot", "warm", "cold")
-
-
 def _tier_index_for_age(cadence: Cadence, age: int) -> int:
     """Return the index of the tier governing an item of the given age.
 
@@ -202,24 +197,6 @@ def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_st
     if last_outcome in OUTAGE_OUTCOMES and outage_streak <= MAX_OUTAGE_RETRIES:
         return min(interval, cadence.tiers[0].interval_s)
     return interval
-
-
-def tier_name(cadence: Cadence, *, now: int, enqueued_at: int) -> str:
-    """Return the temperature name of the tier governing an item.
-
-    ``"hot"``/``"warm"``/``"cold"`` by tier position; an item past the last
-    tier, cutoff included, keeps the coldest name (it is still searched).
-
-    Args:
-        cadence: The effective cadence policy.
-        now: Current unix epoch seconds.
-        enqueued_at: Unix epoch seconds when the item was enqueued.
-
-    Returns:
-        One of ``"hot"``, ``"warm"``, ``"cold"``.
-    """
-    idx = _tier_index_for_age(cadence, now - enqueued_at)
-    return TIER_NAMES[min(idx, len(TIER_NAMES) - 1)]
 
 
 def next_search_at(
@@ -278,11 +255,9 @@ def is_past_cutoff(cadence: Cadence, *, now: int, enqueued_at: int) -> bool:
 __all__ = [
     "MAX_OUTAGE_RETRIES",
     "OUTAGE_OUTCOMES",
-    "TIER_NAMES",
     "Cadence",
     "CadenceTier",
     "is_due_by_cadence",
     "is_past_cutoff",
     "next_search_at",
-    "tier_name",
 ]

@@ -4,7 +4,7 @@
 // page keeps them apart: one « everything about the system » invalidation would
 // make every event refetch seven resources, which is a reload under another
 // name.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import type { LiveRule } from "../../lib/live-rule";
 
 /** The schedulers, and when each next runs. */
 const SCHEDULERS_KEY = ["/api/v1/maintenance/schedulers"];
@@ -189,25 +189,3 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "progress that is false of it",
   },
 ];
-
-/** The events that reach the system page and deliberately refresh nothing. */
-export const systemLiveExemptions: LiveExemptions = {
-  types: [
-    "BackfillItemCompleted",
-    "BackfillSkipped",
-    "VerifyItemDone",
-    "ItemProgressed",
-    "ProviderFallbackTriggered",
-    "RegistryFanOutCompleted",
-    "RegistryBootValidated",
-  ],
-  keys: [],
-  /* WHAT IS LEFT UNREFRESHED IS NOTHING: process liveness, which nothing
-     emitted, is `ServiceStateChanged` now, and the breakers are a rule above. */
-  because:
-    "every one of them is per-item or per-step progress, and this page reads "
-    + "state rather than progress. `BackfillItemCompleted` in particular fires "
-    + "once per item of a backfill that walks the whole library — mapping it to "
-    + "the index's health would refetch that read thousands of times for one "
-    + "number that moves once, at the end (`BackfillCompleted`, above)",
-};

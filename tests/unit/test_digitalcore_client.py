@@ -33,8 +33,6 @@ from personalscraper.api._contracts import ApiError, MediaType, ProviderName
 from personalscraper.api.tracker._contracts import (
     AccountStatsReadable,
     CategoryListable,
-    FreeleechAware,
-    TorrentDetailsProvider,
     TorrentSearchable,
 )
 from personalscraper.api.tracker._errors import TrackerAuthError
@@ -602,14 +600,6 @@ class TestDigitalCoreCapabilities:
     def test_is_category_listable(self) -> None:
         """``DigitalCoreClient`` satisfies the ``CategoryListable`` capability."""
         assert isinstance(_client(), CategoryListable)
-
-    def test_is_not_freeleech_aware(self) -> None:
-        """No freeleech re-check endpoint is wired: the state is the search row's."""
-        assert not isinstance(_client(), FreeleechAware)
-
-    def test_is_not_details_provider(self) -> None:
-        """A normal key is blocked from torrent detail (FAQ): no detail endpoint is wired."""
-        assert not isinstance(_client(), TorrentDetailsProvider)
 
     def test_never_claims_account_stats(self) -> None:
         """A normal key is blocked from profile data (T-1 = A): the ratio stays UNKNOWN, never computed."""

@@ -182,13 +182,7 @@
       "expires": "2028-05-08"
     },
     {
-      "anchor": "tier-2--racy-mtime-escalation",
-      "category": "documentation_only",
-      "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
-      "expires": "2028-05-08"
-    },
-    {
-      "anchor": "tier-3--oshash-rename-detection",
+      "anchor": "tier-2--oshash-rename-detection",
       "category": "documentation_only",
       "reason": "Bootstrapped during test-coverage Phase 9 — section is reference (drift policy tiers, scan modes table, JSON column shapes) rather than a behavior reachable from a single public function. Promote to a contract test if a regression surfaces.",
       "expires": "2028-05-08"

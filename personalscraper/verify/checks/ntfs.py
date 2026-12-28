@@ -1,6 +1,6 @@
 r"""NTFS-safe-names check (DISPATCH stage, both media types).
 
-Ported verbatim from ``verify/checker.py::_check_ntfs_safe_names``. Scans
+Scans
 recursively for files containing ``<>:"/\|?*`` in their names — these cause
 rsync failures on NTFS storage disks. ``fixable=True``; the real ``fix()``
 is added in Phase 3 — for now it is a stub.

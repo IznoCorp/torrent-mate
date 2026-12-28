@@ -7,7 +7,7 @@
 import i18next from "i18next";
 
 import { momentOf } from "../../lib/clock";
-import { sizeOf, written } from "../../lib/byte-size";
+import { written } from "../../lib/byte-size";
 import { scheduleInWords } from "../../lib/setting-words";
 import type { Schemas } from "../../lib/contract-schemas";
 import { askedAt, sourceName, type RecommendationSource } from "../../lib/recommendation-sources";

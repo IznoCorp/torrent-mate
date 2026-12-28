@@ -571,6 +571,6 @@ class TestFailSoftContract:
             ranking=RankingConfig(min_seeders=0),
         )
 
-        ranked = registry.search_all("Inception")
+        results = registry.search_candidates("Inception").results
 
-        assert [r.provider for r, _ in ranked] == ["c411"]
+        assert [r.provider for r in results] == ["c411"]

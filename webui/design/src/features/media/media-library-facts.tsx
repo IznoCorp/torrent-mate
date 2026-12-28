@@ -2,7 +2,6 @@
 // with its seasons, aired and owned counts and completeness — and the season
 // list beneath.
 import type { AcquisitionStanding } from "../../lib/film-request";
-import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { MediaSeasons } from "./queries";
 import type { ReactNode } from "react";
 import type { TFunction } from "i18next";

@@ -59,12 +59,6 @@ def set_active_bucket(bucket: TokenBucket | None) -> None:
         _active_bucket = bucket
 
 
-def get_active_bucket() -> TokenBucket | None:
-    """Return the currently installed bucket, or ``None`` if none is set."""
-    with _active_bucket_lock:
-        return _active_bucket
-
-
 def acquire(n_bytes: int) -> None:
     """Acquire ``n_bytes`` tokens from the active bucket if one is set.
 

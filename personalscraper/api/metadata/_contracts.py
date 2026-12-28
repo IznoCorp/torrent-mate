@@ -8,8 +8,8 @@ composes only the capabilities it actually implements (DESIGN §4
 
 The protocols are deliberately structural: a class satisfies a capability
 by exposing the right method name and signature, without inheriting.
-This unlocks ``isinstance(provider, RatingProvider)`` checks in helpers
-(``gather_ratings``) that operate on heterogeneous provider collections.
+This unlocks ``isinstance(provider, RatingProvider)`` checks where code
+operates on heterogeneous provider collections.
 
 One capability is **new** — it does not derive from a method on the
 legacy ``MetadataProvider`` — and exists to support the multi-provider IDs

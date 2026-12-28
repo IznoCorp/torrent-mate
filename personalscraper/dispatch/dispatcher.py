@@ -17,7 +17,6 @@ for backward-compatible calls from ``_move_new`` and tests.
 from __future__ import annotations
 
 import os
-import re
 import shutil
 from contextlib import ExitStack
 from pathlib import Path
@@ -40,7 +39,6 @@ from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapab
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
-from personalscraper.text_utils import _NTFS_ILLEGAL
 from personalscraper.verify.verifier import VerifyResult
 
 if TYPE_CHECKING:
@@ -361,15 +359,6 @@ class Dispatcher:
         return _tv.merge(source, dest)
 
     @staticmethod
-    def _purge_episode_conflicts(
-        source: Path,
-        dest: Path,
-        backup_dir: Path,
-    ) -> None:
-        """Delegate to ``_tv.purge_episode_conflicts``."""
-        _tv.purge_episode_conflicts(source, dest, backup_dir)
-
-    @staticmethod
     def _rsync(
         source: Path,
         dest: Path,
@@ -381,42 +370,9 @@ class Dispatcher:
         return _transfer.rsync(source, dest, delete=delete, capability=capability, resume=resume)
 
     @staticmethod
-    def _rsync_merge(
-        source: Path,
-        dest: Path,
-        backup_dir: Path,
-        capability: FilesystemCapability = NTFS_MACFUSE,
-    ) -> bool:
-        """Delegate to ``_transfer.rsync_merge`` (capability defaults to NTFS-safe)."""
-        return _transfer.rsync_merge(source, dest, backup_dir, capability)
-
-    @staticmethod
-    def _restore_merge_backup(dest: Path, backup_dir: Path) -> int:
-        """Delegate to ``_transfer.restore_merge_backup``."""
-        return _transfer.restore_merge_backup(dest, backup_dir)
-
-    @staticmethod
     def _verify_transfer(source: Path, dest: Path) -> bool:
         """Delegate to ``_transfer.verify_transfer``."""
         return _transfer.verify_transfer(source, dest)
-
-    @staticmethod
-    def _has_ntfs_illegal_names(
-        directory: Path,
-        pattern: re.Pattern[str] | None = _NTFS_ILLEGAL,
-    ) -> bool:
-        """Delegate to ``_transfer.has_ntfs_illegal_names`` (pattern defaults to NTFS set)."""
-        return _transfer.has_ntfs_illegal_names(directory, pattern=pattern)
-
-    @staticmethod
-    def _dir_size_gb(directory: Path) -> float:
-        """Delegate to ``_transfer.dir_size_gb``."""
-        return _transfer.dir_size_gb(directory)
-
-    @staticmethod
-    def _dir_stats(directory: Path) -> tuple[int, int]:
-        """Delegate to ``_transfer.dir_stats``."""
-        return _transfer.dir_stats(directory)
 
     # ------------------------------------------------------------------
     # Move-new (kept inline -- calls delegator methods above)

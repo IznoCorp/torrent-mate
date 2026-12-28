@@ -98,7 +98,6 @@ __all__ = [
     "StagingBuckets",
     "kind_named_by",
     "media_id_for",
-    "named_staged_media",
     "staged_card_journeys",
     "reclassified_places",
     "staging_media_id",
@@ -886,33 +885,6 @@ def _filed_title(filed_path: str | None) -> str | None:
     return found.group("title") if found is not None else name
 
 
-def named_staged_media(
-    tunnels: Sequence[Tunnel],
-    staged: Collection[str],
-    reclassifications: Sequence[Reclassification],
-    staging_root: PurePath,
-) -> frozenset[str]:
-    """The ``mediaId`` the staging read's cards name, whoever reads them (row 126).
-
-    The rule :meth:`CardReads.staging` cards by, read off for one folder at a time: a decision on a
-    folder names the staged medium its card names, and none where no card names it. A folder an
-    open tunnel carries is named by the latest tunnel opened on its path while that one is open,
-    its medium not filed and its folder never seen gone; a folder no tunnel carries is named by its
-    own card, or by the ``superseded`` tunnel still holding it; a folder a medium was reclassified
-    into has no card.
-
-    Args:
-        tunnels: Every tunnel, the oldest opened first.
-        staged: The ``mediaId`` of every folder the staging lists.
-        reclassifications: Every standing reclassification, the oldest first.
-        staging_root: The staging root a ``mediaId`` is relative to.
-
-    Returns:
-        The ids a staging card names.
-    """
-    return frozenset(staged_card_journeys(tunnels, staged, reclassifications, staging_root))
-
-
 def staged_card_journeys(
     tunnels: Sequence[Tunnel],
     staged: Collection[str],
@@ -921,7 +893,7 @@ def staged_card_journeys(
 ) -> dict[str, str | None]:
     """The journey each staging card serves, by the ``mediaId`` it names (rows 126 and 141).
 
-    The rule of :func:`named_staged_media`, with the tunnel each card stands for: the open tunnel
+    The open tunnel
     carrying the folder, the ``superseded`` one still holding it, ``None`` for a folder's own card
     no tunnel carries. A decision on a staged folder names that journey, so a decision and its card
     agree — never a filed tunnel's at the name a new folder took.

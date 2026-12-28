@@ -236,14 +236,6 @@ class SpotlightChangeDetector:
             self._attached_path = path
         return available
 
-    def is_attached(self) -> bool:
-        """Return ``True`` if the detector is currently attached to a path.
-
-        Returns:
-            Whether :meth:`try_attach` succeeded on a previous call.
-        """
-        return self._attached_path is not None
-
     def detach(self) -> None:
         """Release the current attachment, if any.
 

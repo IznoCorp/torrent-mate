@@ -202,7 +202,7 @@ floor keeps junk out). Every **write** stays canonical.
 ### Library-aware idempotence
 
 With `trailers.library_check.tv_shows = true` (the default) the orchestrator asks the index once, before it processes
-the TV items (`trailers.scanner.Scanner.scan_library`, which calls `indexer.query.find_items_without_trailer`). A show
+the TV items (`TrailersOrchestrator._build_library_index`). A show
 that is already indexed and has a valid trailer on a disk is marked and no network call is made. The movie check is off
 by default.
 

@@ -1,5 +1,5 @@
 // What a server event refreshes on maintenance.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import type { LiveRule } from "../../lib/live-rule";
 
 /** The actions, and whether each can run now. */
 const ACTIONS_KEY = ["/api/v1/maintenance/actions"];
@@ -61,13 +61,3 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
       + "only fills on reload is a journal nobody watches",
   },
 ];
-
-/** The events that reach maintenance and deliberately refresh nothing. */
-export const maintenanceLiveExemptions: LiveExemptions = {
-  types: ["PipelineStarted", "PipelineEnded", "PipelinePaused", "PipelineResumed"],
-  keys: [],
-  because:
-    "an action's availability is a duplicate of ITSELF, never the pipeline's "
-    + "boundaries: a run waiting behind the pipeline is queued, and the queue's "
-    + "own events say so (the rule above)",
-};

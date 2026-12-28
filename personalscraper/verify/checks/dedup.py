@@ -1,6 +1,5 @@
 """No-duplicate-videos check (DISPATCH stage, movie-only).
 
-Ported verbatim from ``verify/checker.py::_check_no_duplicate_videos``.
 TV shows are EXEMPT (multi-file seasons by design), so this check is
 movie-only — exactly as ``check_movie`` wires it.
 """
@@ -59,7 +58,7 @@ class NoDuplicateVideos:
 
 
 def _find_video_files(directory: Path) -> list[Path]:
-    """Find video files in a directory (non-recursive; copied from checker.py).
+    """Find video files in a directory (non-recursive).
 
     Args:
         directory: Directory to search.

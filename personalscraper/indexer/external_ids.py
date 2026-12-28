@@ -25,10 +25,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# Provider family literal. Matches the keys used by migration 005 +
-# downstream JSON-path indices.
-ProviderFamily = Literal["tvdb", "tmdb", "imdb"]
-
 # Rating source literal. Mirrors :class:`Notations.source` from the
 # metadata family for round-trip compatibility.
 RatingSource = Literal["imdb", "tmdb", "rotten_tomatoes", "metacritic", "trakt"]
@@ -90,5 +86,4 @@ __all__ = [
     "RatingEntry",
     "Ratings",
     "RatingSource",
-    "ProviderFamily",
 ]

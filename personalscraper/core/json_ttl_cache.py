@@ -15,7 +15,7 @@ Entries with ``cached_at`` older than ``ttl_seconds`` are treated as cache
 misses. Writes are atomic: temp file + ``os.replace``.
 
 Concurrent-write safety (I7):
-``set``, ``invalidate``, and ``compact`` hold an exclusive advisory lock on a
+``set`` and ``invalidate`` hold an exclusive advisory lock on a
 sibling ``.lock`` file for the duration of their read-modify-write cycle via
 ``fcntl.flock(LOCK_EX | LOCK_NB)`` with a bounded retry loop.  The lock
 prevents two concurrent processes (e.g. a cron pipeline and a manual CLI
@@ -255,7 +255,7 @@ class JsonTTLCache:
     Atomic writes are implemented via ``tempfile.NamedTemporaryFile`` +
     ``os.replace`` — the backing file is never left partially written.
 
-    Read-modify-write operations (``set``, ``invalidate``, ``compact``) hold
+    Read-modify-write operations (``set``, ``invalidate``) hold
     an exclusive ``fcntl`` advisory lock on a sibling ``.lock`` file for the
     duration of the operation so concurrent processes cannot drop entries.
 
@@ -343,31 +343,6 @@ class JsonTTLCache:
             data.pop(key, None)
 
         self._locked_update(_remove)
-
-    def compact(self) -> None:
-        """Remove all expired entries from the backing file.
-
-        Reads the file, drops expired entries, and writes back. A no-op if
-        the file does not exist.
-        """
-        now = datetime.now(UTC)
-
-        def _drop_expired(data: dict[str, Any]) -> None:
-            expired_keys = []
-            for k, entry in data.items():
-                try:
-                    cached_at = datetime.fromisoformat(str(entry["cached_at"]))
-                    ttl_secs = int(entry["ttl_seconds"])
-                    if not check_ttl(cached_at, ttl_secs, now=now):
-                        expired_keys.append(k)
-                except (KeyError, ValueError, TypeError) as exc:
-                    # Malformed entry — drop during compaction.
-                    logger.debug("json_ttl_cache_entry_dropped_during_compact", key=k, error=str(exc))
-                    expired_keys.append(k)
-            for k in expired_keys:
-                del data[k]
-
-        self._locked_update(_drop_expired)
 
     # ------------------------------------------------------------------
     # Private helpers

@@ -72,8 +72,7 @@ for (const methods of Object.values(PATHS)) {
  * and the choice is deliberate: this function runs inside the answer path of
  * every request, so raising here would turn a table/contract drift into a page
  * that cannot load, hiding the drift behind a symptom. The drift itself is held
- * by R85, which refuses a route the contract does not declare, and by
- * `declaredSuccessStatuses()` below, which lets a rule read the whole map.
+ * by R85, which refuses a route the contract does not declare.
  *
  * Args:
  *     operationId: The operation, as the contract names it.

@@ -451,17 +451,6 @@ def test_cadence_module_imports_are_pure() -> None:
             assert top in allowed, f"Forbidden import in cadence.py: {module}"
 
 
-def test_tier_name_by_age():
-    """tier_name returns hot/warm/cold by age band, cold past the cutoff (still searched)."""
-    from personalscraper.acquire.cadence import tier_name
-
-    c = _canon()
-    assert tier_name(c, now=NOW, enqueued_at=NOW) == "hot"  # age 0
-    assert tier_name(c, now=NOW, enqueued_at=NOW - (HOT_MAX + 1)) == "warm"  # age 72h+
-    assert tier_name(c, now=NOW, enqueued_at=NOW - (WARM_MAX + 1)) == "cold"  # age 14d+
-    assert tier_name(c, now=NOW, enqueued_at=NOW - COLD_MAX) == "cold"  # age = cutoff
-
-
 def test_next_search_at_never_searched_is_now():
     """A never-searched item within the window is due immediately (now)."""
     from personalscraper.acquire.cadence import next_search_at
