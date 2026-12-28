@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from personalscraper.app.tunnels.blocks import volume_of
 from personalscraper.app.tunnels.events import TunnelClosed, TunnelDone, identity_of
+from personalscraper.app.tunnels.folder_mark import interrupted_marks
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelState
 from personalscraper.app.tunnels.steps import TunnelStore, tunnel_lock_key
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
@@ -71,6 +72,17 @@ class TunnelsByHash(TunnelStore, Protocol):
 
         Returns:
             The tunnel, or ``None`` when the torrent has none.
+        """
+        ...
+
+    def on_staging_path(self, staging_path: str) -> list[Tunnel]:
+        """Read every tunnel opened on a staged folder.
+
+        Args:
+            staging_path: The folder.
+
+        Returns:
+            The tunnels, newest first.
         """
         ...
 
@@ -299,6 +311,8 @@ class VanishedTunnels:
         folder = held_folder(tunnel)
         if folder is None or not Path(folder).is_absolute() or Path(folder).exists():
             return False  # a relative path names nothing this process can look for
+        if not tunnel.filed and interrupted_marks(self._tunnels.on_staging_path(folder)):
+            return False  # a step over it was cut short and may have renamed it: the relaunch looks for it
         volume = volume_of(folder)
         return volume is None or self._mounted(volume)
 

@@ -72,6 +72,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.staged_contents import journeys_on, on_its_folder, same_stop, units_of
+from personalscraper.app.tunnels.typed_year import correctable_year
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -615,6 +616,8 @@ class Card:
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
+        typed_year: The year a person typed for its film, while it can still be corrected
+            (:func:`~personalscraper.app.tunnels.typed_year.correctable_year`); ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
@@ -663,6 +666,7 @@ class Card:
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
+    typed_year: int | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
@@ -2108,6 +2112,7 @@ class CardReads:
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             failed_reason=_failed_reason(tunnel),
+            typed_year=correctable_year(tunnel),
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns or shares else None,

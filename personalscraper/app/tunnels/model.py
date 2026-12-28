@@ -238,6 +238,8 @@ class Tunnel:
         folder_left_at: When its folder was seen gone from the staging, once closed.
         folder_taken_by: The medium a reclassification took its held folder away with, once closed;
             ``None`` while the folder is at its name.
+        folder_mark: What proves its staged folder on the disk while a step renames it
+            (:mod:`~personalscraper.app.tunnels.folder_mark`); left behind by a step cut short.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -269,6 +271,7 @@ class Tunnel:
     closure_winner: str | None = None
     folder_left_at: int | None = None
     folder_taken_by: str | None = None
+    folder_mark: str | None = None
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 
@@ -508,6 +511,29 @@ class Tunnel:
         self.blocked_since = None
         self.block_details = {}
         self.failed_step = None
+        self.updated_at = now
+
+    def climb_back_to(self, rung: Rung, now: int) -> None:
+        """Stand on an earlier rung again, to run it and the ones after it; a tunnel not past it stays where it is.
+
+        One that left the rung done and entered no other stands on the rung before: the next execution would else
+        take up at the one after.
+
+        Args:
+            rung: The rung.
+            now: When.
+
+        Raises:
+            IllegalMove: The tunnel is not queued.
+        """
+        self._require("climb back", TunnelState.QUEUED)
+        ladder = list(Rung)
+        last = self.rungs[-1] if self.rungs else None
+        left_done = last is not None and last.rung is rung is self.rung and last.state is RungState.DONE
+        if self.rung is None or (ladder.index(self.rung) <= ladder.index(rung) and not left_done):
+            return
+        self.leave_unfinished(now)
+        self.rung = ladder[ladder.index(rung) - 1] if left_done else rung
         self.updated_at = now
 
     def unresume(self, now: int) -> None:

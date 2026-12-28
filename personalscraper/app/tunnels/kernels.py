@@ -39,6 +39,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
+    RungFolderLost,
     RungOwned,
     RungRefused,
     RungVanished,
@@ -46,6 +47,7 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
+from personalscraper.app.tunnels.folder_mark import find_marked, interrupted_marks
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -61,12 +63,24 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
-from personalscraper.app.tunnels.renames import Following, JourneysOnFolder, follow_part, follow_rename
+from personalscraper.app.tunnels.renames import (
+    Following,
+    JourneysOnFolder,
+    follow_part,
+    follow_rename,
+    mark_before_rename,
+)
 from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
-from personalscraper.app.tunnels.typed_year import MISSING_YEAR, PARAM_MISSING, last_year_typed, typed_year
+from personalscraper.app.tunnels.typed_year import (
+    MISSING_YEAR,
+    PARAM_MISSING,
+    former_years,
+    last_year_typed,
+    typed_year,
+)
 from personalscraper.conf.plex_scope import library_settings
-from personalscraper.core.folder_renames import following_renames
+from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
@@ -300,6 +314,10 @@ class EngineKernels:
         filed tunnel's library folder is checked the same way (K-9): « Corriger » on a disk that is
         not mounted would otherwise recreate the folder under the mount point.
 
+        A folder missing since a step was cut short is looked for beside its name first: the step may have renamed it
+        and been killed before any record followed. Proved by the disk to be the same one, its records are moved and
+        the rung runs on it; not found, the tunnel says so and is never closed on files it cannot say are gone.
+
         Args:
             tunnel: The tunnel.
             medium: Where the medium is, if known.
@@ -309,6 +327,7 @@ class EngineKernels:
 
         Raises:
             RungRefused: The tunnel has no medium in the staging yet.
+            RungFolderLost: The folder left its name when a step was cut short, and none there is proved to be it.
             RungBlocked: ``content_missing``: the folder's volume is not mounted.
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
@@ -322,7 +341,30 @@ class EngineKernels:
                 {"path": str(folder), "volume": volume},
                 f"the medium's volume is not mounted: {volume}",
             )
-        raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
+        marks = [] if tunnel.filed else self._marks(tunnel, folder)
+        if not marks:
+            raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
+        found = find_marked(folder, marks)
+        if found is None:
+            raise RungFolderLost(folder)
+        log.info("tunnel.renamed_folder_found", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
+        self._renamed(tunnel, folder, found)
+        return found
+
+    def _marks(self, tunnel: Tunnel, folder: Path) -> list[str]:
+        """What would prove a folder that left its name when a step was cut short, whichever of its journeys ran it.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder, by the last name known.
+
+        Returns:
+            The marks; none when every step over that folder ended.
+        """
+        sharing: list[Tunnel] = []
+        if isinstance(self.filings, FolderTunnels):
+            sharing = self.filings.on_staging_path(str(folder))
+        return interrupted_marks([tunnel, *sharing])
 
     def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Ingest the tunnel's own torrent into the staging.
@@ -794,7 +836,7 @@ class EngineKernels:
                 decisions=self.decisions,
             ) as context,
         ):
-            context.scraper.typed_year = last_year_typed(tunnel)
+            context.scraper.typed_year = self._typed_on(tunnel, folder)
             if chosen is not None:
                 return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
             context.reopens = left
@@ -881,6 +923,20 @@ class EngineKernels:
         except Exception:  # the disk's next scan catches the index up
             log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
 
+    @staticmethod
+    def _typed_on(tunnel: Tunnel, folder: Path) -> int | None:
+        """The year a person typed that a folder's name may carry: no source gave it, so no search relies on it.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The film's folder.
+
+        Returns:
+            The one its name carries, corrected since or not; else the last typed.
+        """
+        carried = (one for one in former_years(tunnel) if folder.name.endswith(f"({one})"))
+        return next(carried, last_year_typed(tunnel))
+
     def _following(self, tunnel: Tunnel, renamed: Callable[[Tunnel, Path, Path], None]) -> Following:
         """Listen to the renames of a rung.
 
@@ -902,7 +958,24 @@ class EngineKernels:
             if not tunnel.filed:
                 follow_part(old, new, provenance=self._provenance)
 
-        return Following(partial(renamed, tunnel), parted)
+        def renaming(old: Path) -> None:
+            """Keep what proves the folder, before it leaves its name.
+
+            Args:
+                old: The folder.
+            """
+            mark_before_rename(tunnel, old, journeys=self._journeys)
+
+        return Following(partial(renamed, tunnel), parted, renaming)
+
+    @property
+    def _journeys(self) -> JourneysOnFolder | None:
+        """Where the journeys on a staged folder are read and saved, when this kernel set has them.
+
+        Returns:
+            It, or ``None``.
+        """
+        return self.filings if isinstance(self.filings, JourneysOnFolder) else None
 
     def _records_renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take what is recorded of a staged folder along with its rename, at once: what fails later finds it.
@@ -923,10 +996,10 @@ class EngineKernels:
         follow_rename(
             folder,
             renamed,
-            journeys=self.filings if isinstance(self.filings, JourneysOnFolder) else None,
+            journeys=self._journeys,
             provenance=self._provenance,
         )
-        tunnel.staging_path = str(renamed)
+        tunnel.staging_path, tunnel.folder_mark = str(renamed), None
 
     def _renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take a staged folder's records and its decision along with its rename.
@@ -1015,16 +1088,10 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or it is blocked.
         """
-        from personalscraper.naming_patterns import PATTERNS  # noqa: PLC0415
-        from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415
-        from personalscraper.verify.film_year import date_film, lacks_only_its_year  # noqa: PLC0415
+        from personalscraper.verify.film_year import lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = self._staged(tunnel, medium)
-        year = typed_year(tunnel)
-        if year is not None:
-            with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
-                date_film(folder, year)
+        folder = self._dated(tunnel, self._staged(tunnel, medium))
         with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
@@ -1047,6 +1114,45 @@ class EngineKernels:
                 step_reason=_verify_reason(result.media_path, (_UNPLACED,)),
             )
         return result.media_path
+
+    def _dated(self, tunnel: Tunnel, folder: Path) -> Path:
+        """Date a film by the year typed on its card, and rename a folder that carries one typed wrong.
+
+        The naming fix leaves alone a folder that carries a year, whichever it is. Done again, it changes nothing.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The film's folder.
+
+        Returns:
+            The folder, renamed when its year was corrected.
+
+        Raises:
+            RungRefused: Another folder bears the right name: the two are not merged.
+        """
+        from personalscraper.naming_patterns import PATTERNS  # noqa: PLC0415
+        from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415
+        from personalscraper.verify.film_year import date_film, dated_name, film_year  # noqa: PLC0415
+
+        year, former = typed_year(tunnel), former_years(tunnel)
+        if year is None:
+            return folder
+        # STILL THE APPLICATION'S SHEET once dated, or corrected into another film the folder would keep it.
+        with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
+            date_film(folder, year, instead_of=former)
+        named = folder.with_name(dated_name(folder, year, former))
+        if named == folder or film_year(folder) != str(year):
+            return folder
+        if named.exists():
+            raise RungRefused(
+                f"verify blocked: {_NAMING_CHECK}",
+                code=RunErrorCode.VERIFY_BLOCKED,
+                params={"status": "blocked", "checks": _NAMING_CHECK},
+                step_reason=_verify_reason(folder, (_NAMING_CHECK,)),
+            )
+        with following_renames(self._following(tunnel, self._renamed)):
+            rename_folder(folder, named)
+        return named
 
     def _own_left(self, tunnel: Tunnel, folder: Path) -> bool:
         """Whether the show verifies by another release's episodes, this tunnel's own being left unplaced.
@@ -1573,6 +1679,9 @@ def _no_response_names() -> frozenset[str]:
         roots.extend(root.__subclasses__())
     return frozenset(names)
 
+
+#: The check a folder's name fails.
+_NAMING_CHECK: Final = "dir_naming"
 
 #: The check a film's sheet without its year fails.
 _SHEET_CHECK: Final = "nfo_valid"

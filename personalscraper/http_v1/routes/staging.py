@@ -288,14 +288,18 @@ def read_quarantine(
         app_services: The application services.
 
     Returns:
-        Each entry, its size, where it came from, and why it would be kept if anything needs it.
+        Each entry, its size, where it came from, why it would be kept if anything needs it, and whether its deletion
+        already waits its turn.
 
     Raises:
         AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.
     """
     with staged_answers():
         entries = app_services.tunnels.quarantine.read(signed_in)
-    return QuarantineModel(entries=[QuarantinedModel.from_entry(one) for one in entries])
+    waiting = app_services.acts.quarantined_waiting(signed_in)
+    return QuarantineModel(
+        entries=[QuarantinedModel.from_entry(one, deletion_queued=one.id in waiting) for one in entries]
+    )
 
 
 @router.delete(

@@ -12,7 +12,7 @@
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
 import type { MediumCardFoot } from "./card-markup";
-import { asksYear } from "../../lib/reasons";
+import { asksYear, folderLost } from "../../lib/reasons";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -122,7 +122,9 @@ export function TodoTab(): ReactElement {
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
-        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse.
+        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
+        // step was cut short leaves the journey itself to give up.
+        ...(folderLost(card.failedReason) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
         ...(card.mediaId == null ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »

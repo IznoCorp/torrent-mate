@@ -273,7 +273,45 @@ def test_a_correction_that_cannot_be_undone_is_closed_where_it_stands(
 
     assert client.get(_QUEUE).json()["corrections"] == []
     assert orbit.names() == before
-    assert client.post(address, json=body).status_code == 404
+
+
+def test_a_correction_undone_elsewhere_is_said_gone_never_the_medium_unknown(
+    v1_client: Callable[..., TestClient], orbit: _Orbit
+) -> None:
+    """Another page undid it: the show is held still, and what is refused is the correction, under its own code."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    address, body = f"{_QUEUE}/corrections/{done}", _shown(client)
+    assert client.post(f"{address}/undo", json=body).status_code == 200
+    before = orbit.names()
+
+    for verb in ("undo", "dismiss"):
+        late = client.post(f"{address}/{verb}", json=body)
+        assert (late.status_code, late.json()["code"]) == (404, "library.correction_gone")
+    assert orbit.names() == before
+
+
+def test_a_queued_closing_or_undo_of_a_correction_gone_meanwhile_ends_truthfully(
+    v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
+) -> None:
+    """There is nothing left to close, which is done; an undo that did not take place is never said done."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    address, body = f"{_QUEUE}/corrections/{done}", _shown(client)
+    with orbit.held():
+        undoing = client.post(f"{address}/undo", json=body).json()["act"]
+    (orbit.season / "S01E12 - Wrong.mkv").write_bytes(b"came since")
+    with indexer_lock(Path(test_config.indexer.db_path)):
+        closing = client.post(f"{address}/dismiss", json=body).json()["act"]
+    assert client.post(f"{address}/dismiss", json=body).status_code == 200
+
+    assert (_run(client, test_config, closing), _run(client, test_config, undoing)) == (0, FAILED_EXIT)
+
+    ends = {act["uid"]: (act["outcome"], act["reason"]) for act in _acts(client)}
+    assert ends == {
+        closing: ("done", "library.correction_gone"),
+        undoing: ("refused", "library.correction_gone"),
+    }
 
 
 def test_closing_during_a_scan_waits_its_turn(

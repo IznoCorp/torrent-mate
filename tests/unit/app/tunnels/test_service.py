@@ -8,6 +8,7 @@ running joins that request (the only « refusal » § 6 allows, answered as a jo
 from __future__ import annotations
 
 from collections.abc import Collection, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.tunnels.model import BlockReason, IllegalMove, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import TunnelNotFound, TunnelService
+from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.core.event_bus import EventBus
 
 _SYSTEM = Actor.system(
@@ -389,3 +391,24 @@ class TestARescrapeOverAnOpenRequest:
 
         assert again.joined and again.uid == rescraped.uid
         assert _jobs(store) == [(RequestState.QUEUED, TunnelJob(TunnelAction.RESCRAPE, "tunnel-1"))]
+
+
+def test_a_year_is_corrected_on_no_journey_of_another(store: AppStore, service: TunnelService) -> None:
+    """Two requesters' releases on one folder: the one who may pilot its own only moves its own."""
+    for name, followed_id, letter in (("own", 7, "a"), ("another", 8, "b")):
+        tunnel = replace(_tunnel(name, followed_id=followed_id), info_hash=letter * 40, staging_path="/s/X (2091)")
+        tunnel.advance(Rung.VERIFY, 1100)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "no year"}, 1200)
+        tunnel.block_details = {**tunnel.block_details, **year_details(tunnel, 2091)}
+        tunnel.resume(1300)
+        tunnel.advance(Rung.DISPATCH, 1400)
+        tunnel.block(BlockReason.STEP_ERROR, {"error": "refused"}, 1500)
+        store.tunnels.save(tunnel)
+
+    service.set_year(_pilot("account-own", Right.ACQUISITION_PILOT_OWN), TunnelId("own"), 1950)
+
+    own, another = store.tunnels.get(TunnelId("own")), store.tunnels.get(TunnelId("another"))
+    assert own is not None and another is not None
+    assert (own.state, typed_year(own)) == (TunnelState.QUEUED, 1950)
+    assert (another.state, another.rung, typed_year(another)) == (TunnelState.BLOCKED, Rung.DISPATCH, 2091)
+    assert store.runs.open_for_tunnel(TunnelId("another")) == ()

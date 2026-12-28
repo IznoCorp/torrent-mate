@@ -29,6 +29,14 @@ __all__ = ["RenameListener", "follow_every_rename", "following_renames", "mergin
 class RenameListener(Protocol):
     """Whoever keeps records of the staged folders. It must not raise: the folder is renamed whatever it does."""
 
+    def renaming(self, old: Path) -> None:
+        """Hear that a folder is about to leave its name, before anything moves.
+
+        Args:
+            old: The folder, still there.
+        """
+        ...
+
     def renamed(self, old: Path, new: Path) -> None:
         """Hear that a folder is no longer where it was.
 
@@ -82,7 +90,7 @@ def following_renames(listener: RenameListener) -> Iterator[None]:
 
 
 def rename_folder(old: Path, new: Path, move: Callable[[Path, Path], object] | None = None) -> None:
-    """Rename a staged folder, and tell the listener.
+    """Rename a staged folder, and tell the listener before and after: a process killed between the two left a trace.
 
     Args:
         old: The folder.
@@ -92,18 +100,20 @@ def rename_folder(old: Path, new: Path, move: Callable[[Path, Path], object] | N
     Raises:
         OSError: The rename failed: the folder keeps its name, and nothing is told.
     """
+    listener = _heard_by() if new != old else None
+    if listener is not None:
+        listener.renaming(old)
     if move is None:
         old.rename(new)
     else:
         move(old, new)
-    listener = _heard_by()
-    if listener is not None and new != old:
+    if listener is not None:
         listener.renamed(old, new)
 
 
 @contextmanager
 def merging_folder(old: Path, new: Path) -> Iterator[None]:
-    """Tell the listener what a merge of two staged folders did, however it ended.
+    """Tell the listener of a merge of two staged folders, then what it did, however it ended.
 
     Args:
         old: The folder being merged.
@@ -112,10 +122,12 @@ def merging_folder(old: Path, new: Path) -> Iterator[None]:
     Yields:
         Once, for the merge.
     """
+    listener = _heard_by()
+    if listener is not None:
+        listener.renaming(old)
     try:
         yield
     finally:
-        listener = _heard_by()
         if listener is not None:
             if os.path.lexists(old):
                 listener.parted(old, new)
