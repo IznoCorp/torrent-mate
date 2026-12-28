@@ -15,12 +15,12 @@ import pytest
 
 from personalscraper.core.event_bus import (
     EventBus,
-    event_from_envelope,
     event_to_envelope,
 )
 from personalscraper.indexer.db import IndexerDiskFullError, check_free_space
 from personalscraper.indexer.events import DiskFullWarning
 from tests.fixtures.event_bus import CollectingSubscriber, assert_event_round_trip
+from tests.fixtures.event_decoder import event_from_envelope
 from tests.fixtures.event_samples import EVENT_SAMPLE_FACTORIES
 
 

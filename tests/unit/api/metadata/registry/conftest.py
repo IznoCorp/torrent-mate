@@ -440,9 +440,6 @@ def settings_stub() -> Any:
     return SimpleNamespace(
         tmdb_api_key="dummy",
         tvdb_api_key="dummy",
-        qbit_host="",
-        qbit_port=0,
-        qbit_username="",
         qbit_password="",
     )
 

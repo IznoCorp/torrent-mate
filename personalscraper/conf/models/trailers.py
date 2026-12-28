@@ -1,6 +1,6 @@
 """Trailer download feature config models."""
 
-from typing import Annotated
+from typing import Annotated, ClassVar
 
 from pydantic import Field
 
@@ -20,19 +20,14 @@ class TrailersCircuitBreakerConfig(_StrictModel):
 
 
 class TrailersCircuitBreakersConfig(_StrictModel):
-    """Two independent breakers: one per external service.
-
-    A YouTube outage must never trip the TMDB breaker used by the rest of the
-    scraper (and vice-versa).
+    """The breaker of the trailers' own service, apart from the TMDB one the scraper uses.
 
     Attributes:
-        tmdb_videos: Circuit breaker for TMDB /videos API calls.
         youtube: Circuit breaker for YouTube Data API / yt-dlp calls.
     """
 
-    tmdb_videos: TrailersCircuitBreakerConfig = Field(
-        default_factory=lambda: TrailersCircuitBreakerConfig(errors_threshold=5, cooldown_sec=1800)
-    )
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"tmdb_videos"})
+
     youtube: TrailersCircuitBreakerConfig = Field(
         default_factory=lambda: TrailersCircuitBreakerConfig(errors_threshold=5, cooldown_sec=3600)
     )

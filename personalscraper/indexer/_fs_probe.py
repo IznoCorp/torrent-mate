@@ -1,8 +1,7 @@
 """Re-export shim — real implementation moved to core/sqlite/_fs_probe.py (RP3).
 
 All existing importers (conf/models/indexer.py, conf/models/disks.py,
-indexer/_fs_capability.py, indexer/scanner/__init__.py,
-indexer/scanner/_spotlight.py, indexer/db.py) continue to import from this
+indexer/_fs_capability.py, indexer/scanner/__init__.py, indexer/db.py) continue to import from this
 module and get the same symbols without modification.
 """
 

@@ -37,9 +37,10 @@ from unittest.mock import MagicMock, patch
 
 from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.repos import disk_repo, log_repo
+from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.schema import DiskRow
+from tests.fixtures.scan_runs import scan_run
 
 if TYPE_CHECKING:
     from pyfakefs.fake_filesystem import FakeFilesystem
@@ -219,7 +220,7 @@ class TestColdScan:
         assert result.files_visited == _TOTAL_FILES, f"Expected {_TOTAL_FILES} files, got {result.files_visited}"
 
         # ---- scan_run row ----
-        run_row = log_repo.get_scan_run_by_id(conn, result.scan_run_id)
+        run_row = scan_run(conn, result.scan_run_id)
         assert run_row is not None
         assert run_row.status == "ok"
 

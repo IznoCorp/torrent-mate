@@ -81,7 +81,7 @@ from personalscraper.indexer._throttle import (
 )
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.merkle import DiskMountStatus, DiskUnmountedError, compute_merkle_root
-from personalscraper.indexer.repos import disk_repo, log_repo
+from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.scanner import (
     _RECOMMENDED_MOUNT_FLAGS,
     EXCLUDED_NAMES,
@@ -96,6 +96,7 @@ from personalscraper.indexer.scanner import (
     scan,
 )
 from personalscraper.indexer.schema import DiskRow
+from tests.fixtures.scan_runs import scan_run
 
 if TYPE_CHECKING:
     from pyfakefs.fake_filesystem import FakeFilesystem
@@ -420,7 +421,7 @@ class TestScanRunStatus:
             result = scan([disk], ScanMode.full, generation=1, conn=conn, event_bus=EventBus())
 
         assert result.status == "ok"
-        run_row = log_repo.get_scan_run_by_id(conn, result.scan_run_id)
+        run_row = scan_run(conn, result.scan_run_id)
         assert run_row is not None
         assert run_row.status == "ok"
         assert run_row.finished_at is not None
@@ -442,7 +443,7 @@ class TestScanRunStatus:
         # Disk-guard failure is a skip, not an abort — scan_run must finish 'ok'.
         assert result.status == "ok"
         assert result.files_visited == 0
-        run_row = log_repo.get_scan_run_by_id(conn, result.scan_run_id)
+        run_row = scan_run(conn, result.scan_run_id)
         assert run_row is not None
         assert run_row.status == "ok"
 

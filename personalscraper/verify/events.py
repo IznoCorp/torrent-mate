@@ -11,7 +11,7 @@ structured per-item observability without re-parsing log files.
 
 The module is imported by :mod:`personalscraper.verify.run` so
 ``Event.__init_subclass__`` registers ``VerifyItemDone`` before any
-consumer calls ``event_from_envelope``.
+consumer reads it.
 """
 
 from __future__ import annotations

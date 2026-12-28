@@ -17,6 +17,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore
 from personalscraper.app.acquisition.held_films import IndexedFilms
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
+from tests.fixtures.acquire_rows import file_journey
 from tests.unit.app.library.world import FixtureIndex
 
 FILM = MediaRef(tmdb_id=603)
@@ -173,7 +174,7 @@ def _store_filing(tmp_path: Path, folder: Path, *names: str | None) -> Callable[
             store.provenance.upsert_grab(
                 info_hash=info_hash, followed_id=None, media_ref=FILM, kind="movie", grabbed_at=index, release_name=name
             )
-            store.provenance.set_dispatch(info_hash, dispatch_path=str(folder), dispatched_at=index)
+            file_journey(store, info_hash, dispatch_path=str(folder), dispatched_at=index)
     return opened
 
 

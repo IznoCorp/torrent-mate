@@ -284,7 +284,9 @@ def episode_nfo_usable_or_unreadable(nfo_path: Path) -> bool:
         nfo_path: Path to the episode ``.nfo``.
 
     Returns:
-        The :func:`is_episode_nfo_usable` verdict when the file was read or is absent.
+        True when the file was read and every root element is the ``<episodedetails>`` the writer
+        produces, with a non-empty ``<title>``, ``<season>`` and ``<episode>``; False otherwise or
+        when the file is absent. A multi-root file carries several episodes and is conformant.
 
     Raises:
         OSError: The file is there but could not be read.
@@ -301,29 +303,6 @@ def episode_nfo_usable_or_unreadable(nfo_path: Path) -> bool:
         and all((root.findtext(field) or "").strip() for field in _EPISODE_NFO_REQUIRED_FIELDS)
         for root in roots
     )
-
-
-def is_episode_nfo_usable(nfo_path: Path) -> bool:
-    """Tell whether an existing episode NFO can be kept as it is.
-
-    The ONE definition shared by the TV scraper (which must not skip a
-    non-conformant NFO) and ``library-rescrape`` (which repairs them): the file
-    exists, is well-formed XML and every root element is the
-    ``<episodedetails>`` the writer produces, carrying a non-empty ``<title>``,
-    ``<season>`` and ``<episode>``. A multi-root file is readable and
-    carries data for several episodes, so it is conformant.
-
-    Args:
-        nfo_path: Path to the episode ``.nfo``.
-
-    Returns:
-        True when the NFO is readable and made of ``<episodedetails>`` roots only.
-    """
-    try:
-        return episode_nfo_usable_or_unreadable(nfo_path)
-    except OSError as exc:
-        log.debug("episode_nfo_unusable", file=nfo_path.name, error=str(exc))
-        return False
 
 
 def parse_title_year(dirname: str) -> tuple[str, int | None]:

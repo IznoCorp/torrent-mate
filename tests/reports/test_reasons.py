@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.event_bus import EventBus, event_from_envelope, event_to_envelope
+from personalscraper.core.event_bus import EventBus, event_to_envelope
 from personalscraper.models import StepReport
 from personalscraper.pipeline_events import StepCompleted
 from personalscraper.pipeline_protocol import record
 from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests.fixtures.event_decoder import event_from_envelope
 
 #: The codes that belong to no one step.
 _ANY_STEP = {"step.more", "step.crashed", "step.skipped"}

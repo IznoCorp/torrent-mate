@@ -29,10 +29,11 @@ import fakeredis
 import pytest
 
 from personalscraper.conf.models.web import WebConfig
-from personalscraper.core.event_bus import EventBus, event_from_envelope
+from personalscraper.core.event_bus import EventBus
 from personalscraper.indexer.events import BackfillCompleted
 from personalscraper.subscribers import redis_stream
 from personalscraper.subscribers.redis_stream import RedisEventPublisher
+from tests.fixtures.event_decoder import event_from_envelope
 
 #: Default stream key used across the producer tests (matches ``WebConfig``).
 STREAM_KEY = "personalscraper:events"

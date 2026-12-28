@@ -19,6 +19,7 @@ import pytest
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import log_repo
 from personalscraper.indexer.schema import DeletedItemRow, ScanEventRow, ScanRunRow
+from tests.fixtures.scan_runs import scan_run
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -79,7 +80,7 @@ def test_update_scan_run_status(conn: sqlite3.Connection) -> None:
     run_id = log_repo.insert_scan_run(conn, _make_scan_run(status="running"))
 
     # Sanity: row exists with status 'running'.
-    row = log_repo.get_scan_run_by_id(conn, run_id)
+    row = scan_run(conn, run_id)
     assert row is not None
     assert row.status == "running"
     assert row.finished_at is None
@@ -93,7 +94,7 @@ def test_update_scan_run_status(conn: sqlite3.Connection) -> None:
     )
     assert updated is True
 
-    row = log_repo.get_scan_run_by_id(conn, run_id)
+    row = scan_run(conn, run_id)
     assert row is not None
     assert row.status == "ok"
     assert row.finished_at == finished

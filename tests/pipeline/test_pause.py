@@ -122,13 +122,3 @@ class TestPauseController:
             ctrl.checkpoint()
 
     # --- is_paused probe -------------------------------------------------
-
-    def test_is_paused_reads_sentinel_existence(self, tmp_pause_file: Path, event_bus: EventBus) -> None:
-        """``is_paused()`` returns True iff the sentinel file exists."""
-        ctrl = self.make_controller(tmp_pause_file, event_bus)
-
-        assert ctrl.is_paused() is False
-        tmp_pause_file.touch()
-        assert ctrl.is_paused() is True
-        tmp_pause_file.unlink()
-        assert ctrl.is_paused() is False

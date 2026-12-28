@@ -24,7 +24,7 @@ from personalscraper.acquire._filters import apply_hard_filters
 from personalscraper.acquire._requester_store import _RequesterSubStore
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.catalogue import CatalogueEpisode, CatalogueStore
-from personalscraper.acquire.desired import cadence_to_json, quality_profile_from_json
+from personalscraper.acquire.desired import quality_profile_from_json
 from personalscraper.acquire.domain import FollowRequester
 from personalscraper.acquire.events import AcquisitionChanged, SeriesFollowed, SeriesUnfollowed, WantedAbandoned
 from personalscraper.api.tracker._base import TrackerResult
@@ -49,6 +49,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests.conftest import LoggedEvents
+from tests.fixtures.acquire_rows import cadence_json
 from tests.unit.app.acquisition.follow_world import (
     ALICE,
     BOB,
@@ -525,7 +526,7 @@ class TestNextSearch:
         row = _create(world, ALICE)
         weekly = Cadence(tiers=(CadenceTier(86_400 * 30, 7 * 86_400),), cutoff_s=86_400 * 30)
         world.store._ensure_open().execute(  # noqa: SLF001 — no store verb writes a follow's cadence
-            "UPDATE followed_series SET cadence_json = ? WHERE id = ?", (cadence_to_json(weekly), row)
+            "UPDATE followed_series SET cadence_json = ? WHERE id = ?", (cadence_json(weekly), row)
         )
         world.searched_row(row, 1, last_search_at=NOW - 3_600)
 

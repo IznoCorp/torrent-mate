@@ -47,6 +47,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.library import LibraryRow
 from personalscraper.indexer.library_view import ListingIndex, ListingMark, UnidentifiedItem
+from tests.fixtures.acquire_rows import file_journey
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = LibraryEntry(
@@ -945,7 +946,7 @@ class TestDeleteLibraryItemsEndToEnd:
         """
         store = build_acquire_store(test_config.acquire)
         try:
-            store.seed.list_open()
+            store.seed.list_unreleased()
         finally:
             store.close()
 
@@ -1210,7 +1211,7 @@ class TestDeleteLibraryItemsEndToEnd:
             store.provenance.upsert_grab(
                 "unrecorded-one", followed_id=None, media_ref=MediaRef(tmdb_id=949), kind="movie", grabbed_at=1
             )
-            store.provenance.set_dispatch("unrecorded-one", dispatch_path=str(folder), dispatched_at=2)
+            file_journey(store, "unrecorded-one", dispatch_path=str(folder), dispatched_at=2)
         finally:
             store.close()
 
