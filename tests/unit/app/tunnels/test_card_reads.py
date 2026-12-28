@@ -2983,6 +2983,20 @@ def test_a_title_suspect_match_says_its_cause(
     assert cards["t-mismatch"].plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
 
 
+def test_an_item_plex_did_not_recognise_is_no_match(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex lists the file under its own name and matched it to nothing: that name read as another medium's."""
+    acquisitions.add(_acquisition(1, ALICE))
+    details = {"cause": "unrecognised", "match_title": "Silo.S01.2160p", "held_title": "Silo", "rating_key": "42"}
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    repository.save(_tunnel("t-unrecognised", **blocked, block_details=details))
+
+    [card] = reads.queue(_actor(ALICE)).arrivals
+
+    assert card.plex_match == PlexMatch("Silo", recognised=False)
+
+
 _PENDING_MATCH = LiftedBlock(
     Rung.PLEX,
     BlockReason.PLEX_MATCH,

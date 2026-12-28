@@ -407,9 +407,9 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
     """Validate a single TV show directory.
 
     Checks:
-    - Orphan episode video files at the show root that match ``SxxEyy`` —
+    - Orphan episode video files at the root of a show with no ``tvshow.nfo`` that match ``SxxEyy`` —
       moved into the corresponding ``Saison NN/`` subdirectory (created if
-      missing).
+      missing). Once the show is scraped, its root is left as it is.
     - Empty non-season subdirectories (leftover torrent extraction dirs).
 
     Also warns when ``tvshow.nfo`` is absent, but does not mark this as
@@ -427,8 +427,10 @@ def _validate_tvshow(show_dir: Path, dry_run: bool, kept: frozenset[Path] = froz
     """
     result = StructureResult(path=show_dir, media_type="tvshow", action="validated")
 
-    # Move orphan episode files at root level into their Saison NN/ subdir.
-    _move_orphan_episodes_to_seasons(show_dir, result, dry_run)
+    # Move orphan episode files at root level into their Saison NN/ subdir, on a show not scraped yet. The scrape
+    # placed every episode it knows: one still at the root is known to nothing, and stays where its filing leaves it.
+    if not (show_dir / "tvshow.nfo").is_file():
+        _move_orphan_episodes_to_seasons(show_dir, result, dry_run)
 
     # Remove empty non-season subdirs left behind by torrent extractors.
     # Season dirs match ``Saison \d+`` and are always preserved.

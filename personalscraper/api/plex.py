@@ -121,9 +121,11 @@ class PlexItem:
             show's rating key (``grandparentRatingKey``). Empty on show-level
             and movie entries. This is the join that lets the guard locate a
             show from its episode file paths in ONE listing request.
+        own_guid: The item's own ``guid``: what Plex matched it to, ``plex://movie/…``, which it may hold
+            with no provider guid at all; ``local://…`` or ``""`` for an item it matched to nothing.
     """
 
-    __slots__ = ("files", "grandparent_key", "guids", "locations", "rating_key", "title")
+    __slots__ = ("files", "grandparent_key", "guids", "locations", "own_guid", "rating_key", "title")
 
     def __init__(
         self,
@@ -133,6 +135,7 @@ class PlexItem:
         files: list[str],
         locations: list[str],
         grandparent_key: str = "",
+        own_guid: str = "",
     ) -> None:
         """Store the item identity, its provider guids and its media paths.
 
@@ -143,6 +146,7 @@ class PlexItem:
             files: Absolute media part paths (movies; empty for shows).
             locations: Absolute folder paths (shows; empty for movies).
             grandparent_key: Show key for episode entries (``""`` otherwise).
+            own_guid: The item's own guid (``""`` when Plex gives none).
         """
         self.rating_key = rating_key
         self.title = title
@@ -150,6 +154,7 @@ class PlexItem:
         self.files = files
         self.locations = locations
         self.grandparent_key = grandparent_key
+        self.own_guid = own_guid
 
     def __repr__(self) -> str:
         """Return a debug repr (no credential is involved in an item)."""
@@ -563,7 +568,7 @@ class PlexClient:
                 full = self.item(episode.grandparent_key)
                 if full is None:
                     continue
-                show = PlexItem(full.rating_key, full.title, full.guids, [], full.locations)
+                show = PlexItem(full.rating_key, full.title, full.guids, [], full.locations, own_guid=full.own_guid)
                 shows[episode.grandparent_key] = show
             show.files.extend(episode.files)
         log.info("plex.section_shows_loaded", section=section.key, count=len(shows))
@@ -912,6 +917,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
         raw_grandparent = entry.get("grandparentRatingKey")
         grandparent_key = raw_grandparent if isinstance(raw_grandparent, str) and raw_grandparent else ""
         title = entry.get("title")
+        own_guid = entry.get("guid")
         items.append(
             PlexItem(
                 rating_key=rating_key,
@@ -920,6 +926,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
                 files=files,
                 locations=[loc for loc in locations if isinstance(loc, str) and loc],
                 grandparent_key=grandparent_key,
+                own_guid=own_guid if isinstance(own_guid, str) else "",
             )
         )
     return items
