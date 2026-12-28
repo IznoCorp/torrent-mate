@@ -1,7 +1,8 @@
-"""The episode files renamed as the episode they are, in ``app.db`` (migration 037): what an undo puts back."""
+"""The episode files renamed as the episode they are, in ``app.db`` (migrations 037, 038): what an undo puts back."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -57,6 +58,17 @@ class Correction:
             ``False`` when one of them was stopped in the middle.
         """
         return self.done_at is not None and self.undo_begun_at is None
+
+    @property
+    def seen(self) -> str:
+        """Which act this is, for a page that asks to undo or to close it: its number alone does not say of what file.
+
+        Returns:
+            A digest of the act and its video, the same from its first rename to its last.
+        """
+        video = self.moves[0]
+        facts = [self.id, self.begun_at, str(self.root), str(video.old), str(video.new), self.size_bytes, self.mtime_ns]
+        return hashlib.sha256(json.dumps(facts, ensure_ascii=True).encode()).hexdigest()[:32]
 
 
 _COLUMNS = (

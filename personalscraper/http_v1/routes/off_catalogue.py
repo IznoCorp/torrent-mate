@@ -19,6 +19,7 @@ from personalscraper.http_v1.models.off_catalogue import (
     AcceptedOffCatalogue,
     AcceptOffCatalogueBody,
     CorrectEpisodeBody,
+    CorrectionBody,
     CorrectionClosed,
     EpisodeCorrected,
     EpisodeCorrectionPreview,
@@ -168,6 +169,7 @@ def correct_episode(
 )
 def undo_episode_correction(
     correction_id: Annotated[int, Path(alias="correctionId", description="the correction")],
+    body: CorrectionBody,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> EpisodeCorrected:
@@ -175,6 +177,7 @@ def undo_episode_correction(
 
     Args:
         correction_id: The correction.
+        body: Which one the page showed.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -185,7 +188,7 @@ def undo_episode_correction(
         AppNotFound: ``media.not_found`` when no such correction stands.
         AppConflict: ``library.correction_refused``; everything is as it was.
     """
-    answer = app_services.acts.undo_correction(signed_in, correction_id)
+    answer = app_services.acts.undo_correction(signed_in, correction_id, seen=body.seen)
     return EpisodeCorrected.of(answer.uid if isinstance(answer, QueuedAct) else answer)
 
 
@@ -198,6 +201,7 @@ def undo_episode_correction(
 )
 def dismiss_episode_correction(
     correction_id: Annotated[int, Path(alias="correctionId", description="the correction")],
+    body: CorrectionBody,
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> CorrectionClosed:
@@ -205,6 +209,7 @@ def dismiss_episode_correction(
 
     Args:
         correction_id: The correction.
+        body: Which one the page showed.
         signed_in: The signed-in actor.
         app_services: The application services.
 
@@ -216,7 +221,7 @@ def dismiss_episode_correction(
         AppConflict: ``library.folders_changed`` when it can be undone, or may be later;
             ``library.correction_refused`` when the seeding records could not follow; it stands then.
     """
-    act = app_services.acts.close_correction(signed_in, correction_id)
+    act = app_services.acts.close_correction(signed_in, correction_id, seen=body.seen)
     return CorrectionClosed(
         status="done" if act is None else "queued", act=None if act is None else act.uid, correction=correction_id
     )

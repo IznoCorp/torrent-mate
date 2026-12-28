@@ -5,7 +5,7 @@
 // file and its companions within its show, after every new name was shown.
 //
 // WHAT WAS SHOWN IS WHAT IS DONE: every file is sent as the list gave it, a correction gives back the state its
-// preview read (`seen`), and a file that changed since is refused by the server.
+// preview read (`seen`), an undo or a closing the one its line bore, and a file that changed since is refused by the server.
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { takeAct } from "../../lib/act-taken";
@@ -292,7 +292,7 @@ export async function undo(client: QueryClient, one: EpisodeCorrection): Promise
     const end = takeAct(ANSWERING, say("undoing"));
     if (end === null) return;
     try {
-      const answer = await send<Corrected>("POST", `${ADDRESS}/corrections/${one.id}/undo`);
+      const answer = await send<Corrected>("POST", `${ADDRESS}/corrections/${one.id}/undo`, { seen: one.seen });
       if (answer === HELD || answer === undefined) return;
       if (answer.status === "queued") sayQueued("undo_correction", one.title, answer.act);
       else {
@@ -319,7 +319,7 @@ export function dismiss(client: QueryClient, one: EpisodeCorrection): void {
     const end = takeAct(ANSWERING, say("dismissing"));
     if (end === null) return;
     try {
-      const answer = await send<Closed>("POST", `${ADDRESS}/corrections/${one.id}/dismiss`);
+      const answer = await send<Closed>("POST", `${ADDRESS}/corrections/${one.id}/dismiss`, { seen: one.seen });
       if (answer === HELD || answer === undefined) return;
       if (answer.status === "queued") sayQueued("close_correction", one.title, answer.act);
       else toast?.show({ message: say("dismissed") });

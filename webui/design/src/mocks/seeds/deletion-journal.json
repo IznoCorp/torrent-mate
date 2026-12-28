@@ -54,10 +54,11 @@
     {
       "at": 1786001520,
       "op": "move",
-      "path": "/medias/series/Silo (2023)",
+      "path": "/medias/series/Silo (2023)/Saison 01/S01E12 - Episode 12.mkv",
       "title": "Silo (2023)",
-      "actor": "maintenance",
-      "runUid": null
+      "actor": "web",
+      "runUid": null,
+      "renamedTo": "S01E05 - The Janitor's Boy.mkv"
     },
     {
       "at": 1785995520,
