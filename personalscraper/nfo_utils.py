@@ -25,7 +25,7 @@ log = get_logger("nfo_utils")
 # Values that appear in <uniqueid> text but do not identify a real record.
 # These come from legacy NFOs written before a53a44f, when missing TMDB/TVDB
 # ids were still emitted as "0" or the literal string "None" (from str(None)).
-_INVALID_UNIQUEID_VALUES = frozenset({"0", "none"})
+INVALID_UNIQUEID_VALUES = frozenset({"0", "none"})
 
 # Title (Year) pattern — same as _parse_folder_name in scraper
 _TITLE_YEAR_RE = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
@@ -122,7 +122,7 @@ def is_nfo_complete(nfo_path: Path) -> bool:
         tree = ET.parse(nfo_path)
         root = tree.getroot()
         for uid in root.findall("uniqueid"):
-            if uid.text and uid.text.strip().lower() not in _INVALID_UNIQUEID_VALUES and uid.text.strip():
+            if uid.text and uid.text.strip().lower() not in INVALID_UNIQUEID_VALUES and uid.text.strip():
                 return True
         return False
     except ET.ParseError:

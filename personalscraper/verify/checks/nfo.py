@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.nfo_utils import INVALID_UNIQUEID_VALUES
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -284,7 +285,9 @@ def _parse_nfo(nfo_path: Path) -> ET.Element | None:
 
 
 def _extract_ids(root: ET.Element) -> dict[str, str]:
-    """Extract uniqueid values by type from NFO root.
+    """Extract uniqueid values by type from NFO root, a provider miss (``0``, ``None``) being no id.
+
+    The scrape searches such a medium again: one it finds nothing for must not be filed on that placeholder.
 
     Args:
         root: Parsed NFO root element.
@@ -296,7 +299,7 @@ def _extract_ids(root: ET.Element) -> dict[str, str]:
     for uid in root.findall("uniqueid"):
         uid_type = uid.get("type", "")
         uid_text = uid.text or ""
-        if uid_type and uid_text:
+        if uid_type and uid_text and uid_text.strip().lower() not in INVALID_UNIQUEID_VALUES:
             ids[uid_type] = uid_text
     return ids
 

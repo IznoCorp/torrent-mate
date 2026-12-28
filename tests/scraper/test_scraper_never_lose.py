@@ -43,6 +43,7 @@ from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.rename_service import _merge_dirs
 from personalscraper.scraper.scraper import Scraper
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 
 _TMDB_ID = 438631
 
@@ -556,7 +557,9 @@ def test_a_staged_release_folder_holding_subtitles_stays(tmp_path: Path) -> None
     srt.parent.mkdir(parents=True)
     srt.write_bytes(b"1\n00:00:01,000 --> 00:00:02,000\nBonjour\n")
 
-    removed = _cleanup_empty_release_dirs(show, staging_dir=tmp_path / "staging", journal=RecordingJournal())
+    removed = _cleanup_empty_release_dirs(
+        show, staging_dir=tmp_path / "staging", journal=RecordingJournal(), written=AllOurs()
+    )
 
     assert srt.is_file()
     assert removed == 0
@@ -574,7 +577,9 @@ def test_a_filed_show_folder_is_never_cleaned(tmp_path: Path) -> None:
     booklet.parent.mkdir(parents=True)
     booklet.write_bytes(b"%PDF")
 
-    removed = _cleanup_empty_release_dirs(show, staging_dir=tmp_path / "staging", journal=RecordingJournal())
+    removed = _cleanup_empty_release_dirs(
+        show, staging_dir=tmp_path / "staging", journal=RecordingJournal(), written=AllOurs()
+    )
 
     assert booklet.is_file()
     assert removed == 0
@@ -596,7 +601,9 @@ def test_a_release_folder_with_a_subfolder_that_cannot_be_listed_stays(tmp_path:
     _video(locked / "Show.S01E05.mkv", b"EP5", 1_000_000)
     locked.chmod(0)
     try:
-        removed = _cleanup_empty_release_dirs(show, staging_dir=tmp_path / "staging", journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(
+            show, staging_dir=tmp_path / "staging", journal=RecordingJournal(), written=AllOurs()
+        )
     finally:
         locked.chmod(0o755)
 
@@ -615,7 +622,7 @@ def test_a_staged_residual_release_folder_goes_journaled(tmp_path: Path) -> None
     (release / "release.nfo").write_bytes(b"nfo")
     journal = RecordingJournal()
 
-    removed = _cleanup_empty_release_dirs(show, staging_dir=tmp_path / "staging", journal=journal)
+    removed = _cleanup_empty_release_dirs(show, staging_dir=tmp_path / "staging", journal=journal, written=AllOurs())
 
     assert removed == 1
     assert not release.exists()

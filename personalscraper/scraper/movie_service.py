@@ -503,7 +503,7 @@ class MovieServiceMixin:
             nfo_path = movie_dir / nfo_name
             # Non-critical: clean stale artwork/NFO left from before the rename.
             try:
-                _cleanup_stale_files(movie_dir, old_title, resolved_title)
+                _cleanup_stale_files(movie_dir, old_title, resolved_title, written=self._written, journal=self._journal)
             except OSError as exc:
                 log.warning("stale_cleanup_failed", directory=movie_dir.name, error=str(exc))
 

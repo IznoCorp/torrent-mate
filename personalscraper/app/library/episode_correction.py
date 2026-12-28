@@ -547,7 +547,7 @@ class EpisodeCorrections:
             The new names, or the reason.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the file does not wait any more.
+            AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.
             AppUnavailable: ``library.unavailable``.
         """
         del actor  # authorised by ``@requires``
@@ -591,7 +591,7 @@ class EpisodeCorrections:
             What was done.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.
+            AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.
             AppConflict: ``library.locked``, ``library.folders_changed`` or ``library.correction_refused``: every file
                 has the name it had.
             AppInternalError: ``internal`` when it stopped on the way: the correction is listed as stopped, and its
@@ -918,7 +918,7 @@ class EpisodeCorrections:
             The show and its folder.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.file_not_waiting``.
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
         plan = self._as_shown(file_id, target, seen)
@@ -1007,7 +1007,7 @@ class EpisodeCorrections:
             The plan.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.file_not_waiting``.
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
         with open_reader(self._index) as reader:

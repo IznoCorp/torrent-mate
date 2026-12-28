@@ -815,12 +815,12 @@ class EngineKernels:
                 very identity they doubt.
         """
         records = self._decisions()
-        row = records.of_folder(folder) if records is not None else None
-        if records is None or row is None:
+        if records is None:
             return None, False
-        if row.awaits_a_person:
+        row = records.of_folder(folder)
+        if row is not None and row.awaits_a_person:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {"trigger": row.trigger}, "sent to arbitration by hand")
-        return records.operator_choice(folder), row.status == "dismissed"
+        return records.operator_choice(folder), row is not None and row.status == "dismissed"
 
     def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
         """Say on the provenance of a staged folder's torrents which medium a person said it holds.
@@ -1143,7 +1143,10 @@ class EngineKernels:
         """
         from personalscraper.enforce.run import run_enforce  # noqa: PLC0415
 
-        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=self._staged(tunnel, medium))
+        item = self._staged(tunnel, medium)
+        report = run_enforce(
+            self.settings, self.config, event_bus=self.event_bus, item=item, destruction=self.destruction
+        )
         if report.error_count:
             problems = _problems(report.reasons) or str(report.error_count)
             raise RungRefused(

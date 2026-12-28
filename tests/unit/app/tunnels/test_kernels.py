@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, Ru
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
@@ -877,18 +878,30 @@ def test_a_scrape_awaiting_a_decision_leaves_the_tunnel_unidentified(
 
 
 def test_the_enforce_runs_on_the_medium_alone(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The enforce is handed the medium as its one item."""
+    """The enforce is handed the medium as its one item, and the journal its removals are recorded in."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
     items: list[Path | None] = []
 
-    def _run_enforce(settings: Settings, cfg: Config, *, event_bus: EventBus, item: Path | None) -> StepReport:
+    journals: list[DestructionPort | None] = []
+
+    def _run_enforce(
+        settings: Settings,
+        cfg: Config,
+        *,
+        event_bus: EventBus,
+        item: Path | None,
+        destruction: DestructionPort | None,
+    ) -> StepReport:
         items.append(item)
+        journals.append(destruction)
         return StepReport(name="enforce")
 
     monkeypatch.setattr("personalscraper.enforce.run.run_enforce", _run_enforce)
 
-    assert _kernels(config).enforce(_tunnel(), medium) is None
+    kernels = _kernels(config)
+    assert kernels.enforce(_tunnel(), medium) is None
     assert items == [medium]
+    assert journals == [kernels.destruction] and kernels.destruction is not None
 
 
 def test_a_failed_enforce_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
