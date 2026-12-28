@@ -3166,15 +3166,18 @@
         "shelved"
       ],
       "searchVerdict": "Searched, nothing found — next search on {{day}}.",
+      "searchVerdictToday": "Searched, nothing found — next search at {{time}}.",
       "searchVerdictDue": "Searched, nothing found — next search on the next pass.",
       "searchVerdictBare": "Searched, nothing found.",
       "awaitedRelease": "Release expected on {{date}} — no automatic search before that date.",
       "awaitedUndated": "Announced, date unknown.",
       "plexChecking": "Shelved in the library — Plex check under way.",
       "searchRefused": "Searched: {{verdict}} — next search on {{day}}.",
+      "searchRefusedToday": "Searched: {{verdict}} — next search at {{time}}.",
       "searchRefusedDue": "Searched: {{verdict}} — next search at the next pass.",
       "searchRefusedBare": "Searched: {{verdict}}.",
       "searchFiltered": "Searched, releases exist but none passes the profile — next search on {{day}}.",
+      "searchFilteredToday": "Searched, releases exist but none passes the profile — next search at {{time}}.",
       "searchFilteredDue": "Searched, releases exist but none passes the profile — next search on the next pass.",
       "searchFilteredBare": "Searched, releases exist but none passes the profile.",
       "trackerKeyRefused": "The trackers refuse the identifier they are given: nothing can be searched until it is corrected, in Trackers.",
@@ -3600,6 +3603,7 @@
           "files_missing": "Indexed files missing from the disks",
           "soft_deleted": "Vanished files removed from the index",
           "ghost_items": "Entries whose folder no longer exists",
+          "gone_folders": "Folders of deleted media, taken out of the index",
           "ghost_items_capped": "Disks with too many vanished entries, left as they are",
           "ghost_items_failed": "Disks whose entries could not be checked",
           "oshash_collisions": "Renamed files to settle",
@@ -3851,7 +3855,7 @@
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",
-            "found": "folders missing from the disks: {{count}}"
+            "found": "folders missing from the disks: {{count}}. A full indexing takes them out of the index; those whose files still count there, after several passes without seeing them"
           },
           "nfo_missing": {
             "name": "NFO of the titles",

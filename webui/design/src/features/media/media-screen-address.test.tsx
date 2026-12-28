@@ -104,8 +104,14 @@ describe("the seasons read of a sheet", () => {
     expect(made()).toEqual(made().map(() => true));
   });
 
-  it("is made while nothing says what the medium is, so a series' rows need not wait for its sheet", async () => {
-    await rendered();
+  it("is made for a series its address says is one, before the sheet lands", async () => {
+    await rendered("show");
     expect(made()).toEqual(made().map(() => true));
+  });
+
+  it("waits while nothing says what the medium is: a film opened by its address was asked for its seasons", async () => {
+    await rendered();
+    expect(made().length).toBeGreaterThan(0);
+    expect(made()).toEqual(made().map(() => false));
   });
 });

@@ -18,7 +18,7 @@ import { mediumAddress } from "../../lib/medium-address";
 import { initials } from "../../lib/titles";
 import { cardMarkup } from "../../ui/card-markup";
 import type { StripCell, StripState } from "../../ui/card";
-import { dateLabel, dayOf, momentOf } from "../../lib/clock";
+import { dateLabel, dayOf, isToday, momentOf, timeOfDay } from "../../lib/clock";
 import { escapeMarkup } from "../../ui/markup";
 import { posterArtworkMarkup } from "../../ui/poster";
 import { posterFallback } from "../../ui/variants";
@@ -321,6 +321,8 @@ function searchVerdict(
   const words = cause === null ? {} : { verdict: cause };
   if (nextAt == null) return i18next.t(`surfaces.card.${verdict}Bare`, words);
   if (nextAt * 1000 <= Date.now()) return i18next.t(`surfaces.card.${verdict}Due`, words);
+  // ON THE VERY DAY, THE HOUR: « le 28 décembre » read on the 28th said nothing the panel's « à 15 h 40 » did not.
+  if (isToday(nextAt)) return i18next.t(`surfaces.card.${verdict}Today`, { ...words, time: timeOfDay(nextAt) });
   return i18next.t(`surfaces.card.${verdict}`, { ...words, day: dayOf(nextAt) });
 }
 

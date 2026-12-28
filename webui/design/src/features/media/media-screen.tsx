@@ -126,16 +126,17 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   // NEVER ASKED OF A FILM. A film has no seasons, and its address answers 404
   // `media.not_found` — three of them, and three red lines in the console, on one
   // opening of a healthy sheet (row 532, D10). The medium is a film when the address
-  // says so (`?kind=movie`) or when the sheet has said so; while neither is known the
-  // read is asked as it always was, so a series' rows can be drawn before its sheet lands.
-  const seasonsWanted = kind !== "movie" && isFilm !== true;
+  // says so (`?kind=movie`) or when the sheet has said so; WHILE NEITHER IS KNOWN THE
+  // SEASONS WAIT: an address typed or shared says no kind, and each film opened by it was
+  // asked for its seasons. A sheet that failed says nothing, ever: the read is then made.
+  const seasonsWanted = kind !== "movie" && isFilm !== true && (kind === "show" || isFilm === false || failed);
   const seasonsRead = useMediaSeasons(provider, id, kind, seasonsWanted);
   useSheetEpisodesAfterwards(sheetRead, seasonsRead);
   const catalogue = seasonsRead.data;
   // The seasons have no placeholder — nothing the tap knew says what is
   // aired — so their flight is the plain one. A read never asked is not in
-  // flight: a film waits for nothing.
-  const seasonsInFlight = seasonsWanted && seasonsRead.isPending;
+  // flight: a film waits for nothing. One that waits for the kind is still to come.
+  const seasonsInFlight = kind !== "movie" && isFilm !== true && seasonsRead.isPending;
   // THE SECOND READ FAILS ON ITS OWN, and the screen said nothing about it. The
   // sheet lands, `seasonsInFlight` goes false, and the library block printed
   // « Possédés 0 » and « Complétude inconnue » — a count of what the reader

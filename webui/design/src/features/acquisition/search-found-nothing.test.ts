@@ -4,6 +4,7 @@
 // the grab rung it had not reached, in the present — with no verdict and no date.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { timeOfDay } from "../../lib/clock";
 import { mediumCardMarkup, type MediumCard } from "./card-markup";
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -59,6 +60,21 @@ describe("a card whose search found nothing", () => {
     const at = Math.floor(Date.now() / 1000) + 5 * DAY;
     const markup = mediumCardMarkup(searchedNothing({ nextSearchAt: at }));
     expect(markup).toContain(i18next.t("surfaces.card.searchVerdict", { day: new Date(at * 1000).toLocaleDateString("fr", { day: "numeric", month: "long" }) }));
+  });
+
+  it("names the hour, never the day, when that search is today", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 28, 9, 0));
+      const at = Math.floor(new Date(2026, 11, 28, 15, 40).getTime() / 1000);
+      const markup = mediumCardMarkup(searchedNothing({ nextSearchAt: at }));
+      expect(markup).toContain(i18next.t("surfaces.card.searchVerdictToday", { time: timeOfDay(at) }));
+      expect(markup).not.toContain("28");
+      vi.setSystemTime(new Date(2026, 11, 27, 9, 0));
+      expect(mediumCardMarkup(searchedNothing({ nextSearchAt: at }))).toContain("28");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says the next search is the next pass once it is due", () => {
