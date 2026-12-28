@@ -42,6 +42,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -79,9 +80,11 @@ from personalscraper.lock import dispatch_disk_lock, library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import is_frame_size
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+from personalscraper.verify.unplaced import is_unplaced, unplaced_entries
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.core.event_bus import Event
     from personalscraper.dispatch.dispatcher import Dispatcher
 
 log = get_logger("dispatcher.item")
@@ -246,7 +249,9 @@ def replace_transfer(source: Path, dest: Path, capability: FilesystemCapability)
     return TransferOutcome(success=success, destroyed=success)
 
 
-def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -> TransferOutcome:
+def merge_transfer(
+    source: Path, dest: Path, capability: FilesystemCapability, leave: frozenset[Path] = frozenset()
+) -> TransferOutcome:
     """TV transfer strategy: backup/restore merge (REUSES ``_tv.merge``).
 
     A merge only destroys content when it supersedes an existing **episode** — a
@@ -264,6 +269,7 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
         source: Staging show directory (the new version).
         dest: Existing on-disk show directory to merge into.
         capability: Filesystem capability of the destination volume.
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         A :class:`TransferOutcome`; ``destroyed`` is True only when the merge
@@ -273,8 +279,8 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
     """
     from personalscraper.dispatch._tv import merge  # noqa: PLC0415  (lazy: avoid import cycle after P2.3 rewiring)
 
-    destroyed, rewritten = _merge_impact(source, dest)
-    success = merge(source, dest, capability=capability)
+    destroyed, rewritten = _merge_impact(source, dest, leave)
+    success = merge(source, dest, capability=capability, leave=leave)
     return TransferOutcome(
         success=success,
         destroyed=success and bool(destroyed),
@@ -283,7 +289,9 @@ def merge_transfer(source: Path, dest: Path, capability: FilesystemCapability) -
     )
 
 
-def _destroyed_payload(spec: DispatchSpec, source: Path, dest: Path) -> tuple[Path, ...]:
+def _destroyed_payload(
+    spec: DispatchSpec, source: Path, dest: Path, leave: frozenset[Path] = frozenset()
+) -> tuple[Path, ...]:
     """Name the library paths filing ``source`` over ``dest`` deletes or replaces, where a seed may be owed.
 
     A replace (a movie) supersedes the whole folder in place: the folder is destroyed. A merge destroys
@@ -295,16 +303,23 @@ def _destroyed_payload(spec: DispatchSpec, source: Path, dest: Path) -> tuple[Pa
         spec: The family being dispatched.
         source: Staging directory (the new version).
         dest: Existing on-disk directory.
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         The destroyed paths; empty when the filing deletes or replaces no library content under ``dest``.
     """
     if spec.existing_action == "replaced":
         return (dest,)
-    return tuple(_merge_impact(source, dest)[0])
+    return tuple(_merge_impact(source, dest, leave)[0])
 
 
-def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[EpisodeKey] = frozenset()) -> bool:
+def _adds_media(
+    spec: DispatchSpec,
+    source: Path,
+    dest: Path,
+    held: frozenset[EpisodeKey] = frozenset(),
+    leave: frozenset[Path] = frozenset(),
+) -> bool:
     """Tell whether filing ``source`` over ``dest`` puts in the library media it did not hold (row 820).
 
     A replace (a movie) puts back the film already filed: nothing arrives. A merge adds an episode
@@ -318,6 +333,7 @@ def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[Ep
         source: Staging directory (the new version).
         dest: Existing on-disk directory.
         held: The staged episodes a later choice holds, which the merge leaves out (``kept_newer``).
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         True when the filing brings at least one episode the library did not hold; True too when a
@@ -327,7 +343,7 @@ def _adds_media(spec: DispatchSpec, source: Path, dest: Path, held: frozenset[Ep
     if spec.existing_action == "replaced":
         return False
     try:
-        return bool(set(_episodes_of(source)) - held - set(_episodes_of(dest)))
+        return bool(set(_episodes_of(source, leave)) - held - set(_episodes_of(dest)))
     except Exception as exc:
         # Any fault, not only an unreadable folder: the library folder may hold names nothing parses,
         # and this reading must never stand between the filing and its transfer.
@@ -358,7 +374,9 @@ def _is_library_content(rel: Path) -> bool:
     return not any(part.lower() == TV_TRAILER_SUBFOLDER.lower() for part in rel.parts)
 
 
-def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], frozenset[RewrittenKind]]:
+def _merge_impact(
+    source: Path, dest: Path, leave: frozenset[Path] = frozenset()
+) -> tuple[list[Path], frozenset[RewrittenKind]]:
     """Walk what merging ``source`` into ``dest`` touches: the library files it destroys, and the sidecars.
 
     Reuses the same ``_extract_season_episode`` key parser the purge step uses,
@@ -368,6 +386,7 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], frozenset[Rewri
     Args:
         source: Staging show directory (the new version).
         dest: Existing on-disk show directory.
+        leave: What stays in the staging, by path below *source*.
 
     Returns:
         The on-disk library files the merge overwrites (same relative path) or purges (same
@@ -387,6 +406,8 @@ def _merge_impact(source: Path, dest: Path) -> tuple[list[Path], frozenset[Rewri
         if not src_file.is_file():
             continue
         rel = src_file.relative_to(source)
+        if is_unplaced(rel, leave):
+            continue
         source_is_content = _is_library_content(rel)
         # (1) Same relative path already on disk → rsync overwrites it. Only
         # library content is a destruction; rewriting a sidecar or a trailer is
@@ -574,7 +595,9 @@ def _covered_episodes(name: str, *, marked_only: bool = False) -> tuple[EpisodeK
     return tuple((season, episode) for episode in sorted(set(numbers)))
 
 
-def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...] | None, Path]]:
+def _episode_files(
+    show: Path, leave: frozenset[Path] = frozenset()
+) -> Iterator[tuple[tuple[EpisodeKey, ...] | None, Path]]:
     """Walk a show's episode files, as the merge's conflict purge reads them.
 
     Only the files directly under a season folder carry an episode: the video and its sidecars
@@ -582,6 +605,7 @@ def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...] | None, 
 
     Args:
         show: The show's folder.
+        leave: What of a staged show its filing leaves there, by path below it: not walked.
 
     Yields:
         Each episode file with every episode it covers, or ``None`` for a file whose name holds an episode
@@ -591,7 +615,7 @@ def _episode_files(show: Path) -> Iterator[tuple[tuple[EpisodeKey, ...] | None, 
         if not season_dir.is_dir():
             continue
         for file in sorted(season_dir.iterdir()):
-            if not file.is_file():
+            if not file.is_file() or is_unplaced(file.relative_to(show), leave):
                 continue
             covered = _covered_episodes(file.name)
             if covered is None or covered:
@@ -616,11 +640,12 @@ def _first_episode(name: str) -> tuple[EpisodeKey, ...]:
     return () if season is None or episode is None else ((season, episode),)
 
 
-def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
+def _episodes_of(show: Path, leave: frozenset[Path] = frozenset()) -> tuple[EpisodeKey, ...]:
     """The episodes a staged show carries: every one its episode videos cover.
 
     Args:
         show: The staged show's folder.
+        leave: What its filing leaves in the staging, by path below it: not counted.
 
     Returns:
         Their keys, sorted.
@@ -629,7 +654,7 @@ def _episodes_of(show: Path) -> tuple[EpisodeKey, ...]:
         sorted(
             {
                 key
-                for covered, file in _episode_files(show)
+                for covered, file in _episode_files(show, leave)
                 if _is_library_content(file.relative_to(show))
                 # A file of unknown coverage files its first episode at least.
                 for key in (covered if covered is not None else _first_episode(file.name))
@@ -705,7 +730,7 @@ def _recover_aside(show: Path, journal: DestructionPort | None = None) -> None:
         _put_back(aside, show, journal)
 
 
-def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
+def _set_aside(show: Path, held: frozenset[EpisodeKey], leave: frozenset[Path] = frozenset()) -> Path:
     """Move the files covering an episode a later choice holds out of the staged show, before its merge.
 
     The aside is created with its :data:`_NOT_MERGED_MARK` before any file moves into it.
@@ -713,6 +738,7 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     Args:
         show: The staged show's folder, whole (:func:`_recover_aside` ran).
         held: The episodes a later choice holds.
+        leave: What the filing leaves in the staging, by path below *show*: never set aside, the aside goes.
 
     Returns:
         The aside folder, holding their files under their relative paths.
@@ -720,7 +746,7 @@ def _set_aside(show: Path, held: frozenset[EpisodeKey]) -> Path:
     aside = _aside_of(show)
     aside.mkdir()
     (aside / _NOT_MERGED_MARK).touch()
-    for covered, file in list(_episode_files(show)):
+    for covered, file in list(_episode_files(show, leave)):
         # A file of unknown coverage never goes aside: the aside is removed once the show is filed, and the
         # episodes the name holds beyond the ones read would go with it.
         if covered is not None and held.intersection(covered):
@@ -815,12 +841,58 @@ def _is_another_medium(result: DispatchResult, src: Path, dest: Path, spec: Disp
     return True
 
 
-def _filed_as_new(dispatcher: Dispatcher, spec: DispatchSpec) -> DispatchSpec:
+def _releases_left(show: Path, leave: frozenset[Path]) -> frozenset[str]:
+    """Name the releases of which a filing takes no episode, among what it leaves in the staging.
+
+    A pack of which some episodes were placed is none of them: its files are partly in the library, and its
+    seeding obligation must know that folder. When the names do not say it, the release is taken for such a pack.
+
+    Args:
+        show: The staged show.
+        leave: What its filing leaves, by path below it.
+
+    Returns:
+        The names of their folders or files, as their torrents name them.
+    """
+    placed = set(_episodes_of(show, leave))
+    left: set[str] = set()
+    for entry in leave:
+        lone = (show / entry).is_file()
+        files = [entry.name] if lone else [file.name for _covered, file in _episode_files(show / entry)]
+        held = {key for name in files for key in _covered_episodes(name) or ()}
+        named = set(_covered_episodes(entry.name) or ())
+        whole = named <= held if named else not {season for season, _ in held} & {season for season, _ in placed}
+        if held and whole:
+            left.add(entry.name)
+    return frozenset(left)
+
+
+def _record_dispatch(dispatcher: Dispatcher, src: Path, dest: Path, leave: frozenset[Path]) -> list[Event]:
+    """Record what a filing owes to the torrents it files, before it moves anything.
+
+    Args:
+        dispatcher: The dispatcher.
+        src: The staged medium.
+        dest: Its folder in the library.
+        leave: What the filing leaves in the staging, by path below *src*.
+
+    Returns:
+        The events to emit once it is filed.
+    """
+    if not leave:
+        return dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
+    return dispatcher._recorder.record_dispatch(
+        staging_source=src, dispatched_dest=dest, left=_releases_left(src, leave)
+    )
+
+
+def _filed_as_new(dispatcher: Dispatcher, spec: DispatchSpec, leave: frozenset[Path] = frozenset()) -> DispatchSpec:
     """Give a family the transfer of a new medium: its folder in place was deleted while the dispatch waited for it.
 
     Args:
         dispatcher: The dispatcher, whose staged move files a new medium.
         spec: The family.
+        leave: What the filing leaves in the staging, by path below the staged medium.
 
     Returns:
         The family, whose transfer destroys nothing and makes the category folder again when it went too.
@@ -837,13 +909,19 @@ def _filed_as_new(dispatcher: Dispatcher, spec: DispatchSpec) -> DispatchSpec:
         Returns:
             Whether it landed; nothing is ever destroyed.
         """
-        return TransferOutcome(success=dispatcher._move_new(source, dest, capability=capability), destroyed=False)
+        return TransferOutcome(
+            success=dispatcher._move_new(source, dest, capability=capability, leave=leave), destroyed=False
+        )
 
     return replace(spec, transfer_fn=move)
 
 
 def _apply_precedence(
-    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort
+    result: DispatchResult,
+    src: Path,
+    spec: DispatchSpec,
+    precedence: FilingPrecedencePort,
+    leave: frozenset[Path] = frozenset(),
 ) -> frozenset[EpisodeKey] | None:
     """Ask the filing precedence what of the staged medium files over the copy in place (DESIGN § 2.8).
 
@@ -857,6 +935,7 @@ def _apply_precedence(
         src: The staged medium.
         spec: Its family.
         precedence: The rule bound to the release being filed.
+        leave: What the filing leaves in the staging, by path below *src*: not asked.
 
     Returns:
         The episodes a later choice holds (possibly none); ``None`` when the medium is superseded.
@@ -870,7 +949,9 @@ def _apply_precedence(
         result.reason = f"Superseded by {winner}"
         result.step_reason = _superseded_reason(src, winner)
         return None
-    files = [(covered, file) for covered, file in _episode_files(src) if _is_library_content(file.relative_to(src))]
+    files = [
+        (covered, file) for covered, file in _episode_files(src, leave) if _is_library_content(file.relative_to(src))
+    ]
     videos = [covered for covered, _ in files if covered is not None]
     # A video of unknown coverage is filed by its first episode, never left, and keeps the show filed.
     unknown = sorted({key for covered, file in files if covered is None for key in _first_episode(file.name)})
@@ -946,7 +1027,11 @@ def _merge_beside(
 
 
 def _superseded_without_room(
-    result: DispatchResult, src: Path, spec: DispatchSpec, precedence: FilingPrecedencePort | None
+    result: DispatchResult,
+    src: Path,
+    spec: DispatchSpec,
+    precedence: FilingPrecedencePort | None,
+    leave: frozenset[Path] = frozenset(),
 ) -> bool:
     """Tell whether a medium skipped for lack of room is in fact wholly superseded (DESIGN § 2.8).
 
@@ -959,13 +1044,14 @@ def _superseded_without_room(
         src: The staged medium.
         spec: Its family.
         precedence: The rule bound to the release being filed; ``None`` for the batch.
+        leave: What the filing leaves in the staging, by path below *src*.
 
     Returns:
         ``True`` when the medium is superseded.
     """
     if precedence is None:
         return False
-    if _apply_precedence(result, src, spec, precedence) is None:
+    if _apply_precedence(result, src, spec, precedence, leave) is None:
         return True
     result.episodes_filed = ()
     result.kept_newer = ()
@@ -1171,10 +1257,28 @@ def _dispatch_item_holding(
         result.step_reason = StepReason(StepReasonCode.DISPATCH_ASIDE_LEFT, {"name": src.name, "aside": aside.name})
         return result
 
+    # The episodes the scrape did not place stay in the staging, each with its journey: read once, before anything
+    # moves, so that every step below files and removes the same files.
+    leave: frozenset[Path] = frozenset()
+    if spec.media_type != "movie":
+        try:
+            leave = unplaced_entries(src)
+        except OSError as exc:
+            result.action = "skipped"
+            result.reason = f"Not filed: {src} cannot be listed whole, what it holds is unknown ({exc})"
+            result.step_reason = StepReason(
+                StepReasonCode.DISPATCH_FOLDER_UNLISTED, {"name": src.name, "path": str(src)}
+            )
+            return result
+    if leave:
+        log.warning("dispatch.unplaced_left", item=src.name, left=sorted(map(str, leave)))
+        if spec.transfer_fn is merge_transfer:
+            spec = replace(spec, transfer_fn=partial(merge_transfer, leave=leave))
+
     # Disk statuses keyed by disk ID for the resolver / free-space gate.
     disk_statuses = [get_disk_status(c) for c in dispatcher._disk_configs]
     free_space_by_id = {s.config.id: s.free_space_gb if s.is_mounted else 0.0 for s in disk_statuses}
-    item_size_gb = _transfer.dir_size_gb(src)
+    item_size_gb = _transfer.dir_size_gb(src, leave)
 
     # Existing-copy detection, validated against the filesystem (index can drift
     # when folders are moved manually; the resolver is year/external-id aware so
@@ -1210,7 +1314,7 @@ def _dispatch_item_holding(
         disk_free = free_space_by_id.get(existing.disk, 0.0)
         if disk_free < threshold:
             # A medium a later choice wholly supersedes files nothing, so it needs no room.
-            if _superseded_without_room(result, src, spec, precedence):
+            if _superseded_without_room(result, src, spec, precedence, leave):
                 log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
                 return result
             result.action = "skipped"
@@ -1238,7 +1342,7 @@ def _dispatch_item_holding(
         # before the dry-run branch so the preview says what the filing would leave.
         kept_newer: frozenset[EpisodeKey] = frozenset()
         if precedence is not None:
-            to_leave = _apply_precedence(result, src, spec, precedence)
+            to_leave = _apply_precedence(result, src, spec, precedence, leave)
             if to_leave is None:
                 log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
                 return result
@@ -1258,14 +1362,14 @@ def _dispatch_item_holding(
             gone = listed_absent(dest, _disk_root_for(dispatcher, existing.disk))
             if gone:
                 log.info("dispatch.folder_gone_while_waiting", item=src.name, destination=str(dest))
-                spec = _filed_as_new(dispatcher, spec)
+                spec = _filed_as_new(dispatcher, spec, leave)
             elif _is_another_medium(result, src, dest, spec):
                 return result
             if precedence is not None:
                 # A later choice of the same medium may have filed while this one waited: ask again
                 # under the lock, which every tunnel's filing onto this disk holds. Asked before the
                 # room, which a superseded medium does not need.
-                to_leave = _apply_precedence(result, src, spec, precedence)
+                to_leave = _apply_precedence(result, src, spec, precedence, leave)
                 if to_leave is None:
                     log.info("dispatch.superseded", item=src.name, winner=result.winner, destination=str(dest))
                     return result
@@ -1299,7 +1403,7 @@ def _dispatch_item_holding(
         # obligations are not consulted (row 528). Only a torrent whose content lies in what the
         # filing destroys makes it wait (row 1013).
         decision: PermitDecision = ALLOW
-        destroyed = () if gone else _destroyed_payload(spec, src, dest)
+        destroyed = () if gone else _destroyed_payload(spec, src, dest, leave)
         supersedes = bool(destroyed)
         if supersedes:
             try:
@@ -1328,10 +1432,10 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): record the obligation for the NEWLY
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
-        acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
-        adds_media = gone or _adds_media(spec, src, dest, kept_newer)
+        adds_media = gone or _adds_media(spec, src, dest, kept_newer, leave)
         # §7 / row 645 — the intent row BEFORE the destructive call: a stop mid-transfer leaves it open,
         # the trace of an act begun. The act's own row (below), or a row saying it destroyed nothing, closes it.
         journal = dispatcher._destruction
@@ -1343,7 +1447,7 @@ def _dispatch_item_holding(
             # The episodes a later choice holds wait beside the show while the rest is merged: gone with
             # the staged show once it is filed, back in it only if the merge returns a failure; a raise
             # leaves them aside, and the next pass holds the show.
-            aside = _set_aside(src, kept_newer)
+            aside = _set_aside(src, kept_newer, leave)
             outcome = _merge_beside(spec, src, dest, cap, aside, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
@@ -1386,7 +1490,7 @@ def _dispatch_item_holding(
     else:
         if precedence is not None and spec.media_type != "movie":
             # No copy in place: nothing a later choice holds is here, every episode files.
-            result.episodes_filed = _episodes_of(src)
+            result.episodes_filed = _episodes_of(src, leave)
         # New media — move to the most-free eligible disk via the resolver.
         target_disk = resolver.pick_disk_for(
             dispatcher.config,
@@ -1440,8 +1544,8 @@ def _dispatch_item_holding(
         # Write-before-move (DESIGN §7.2): the new media may itself be a live
         # seed, so record its obligation BEFORE the FS move. No permit consult
         # here — there is no pre-existing library content to delete.
-        acquired_events = dispatcher._recorder.record_dispatch(staging_source=src, dispatched_dest=dest)
-        success = dispatcher._move_new(src, dest, capability=cap)
+        acquired_events = _record_dispatch(dispatcher, src, dest, leave)
+        success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:
             for _evt in acquired_events:

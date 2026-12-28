@@ -1389,9 +1389,15 @@ class ProvenanceSubStore(Protocol):
         ...
 
     def record_dispatch_by_path(
-        self, staging_path: str, *, dispatch_path: str, dispatched_at: int, run_uid: str | None = None
+        self,
+        staging_path: str,
+        *,
+        dispatch_path: str,
+        dispatched_at: int,
+        run_uid: str | None = None,
+        hashes: list[str] | None = None,
     ) -> None:
-        """Record the dispatch of every open row the folder at *staging_path* holds."""
+        """Record the dispatch of every open row the folder at *staging_path* holds, or of *hashes* alone."""
         ...
 
     def set_resolution(

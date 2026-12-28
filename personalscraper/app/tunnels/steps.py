@@ -90,6 +90,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.staged_contents import still_holds
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.filing_signal import (
     FilingStopped,
@@ -768,6 +769,8 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     covered = covered_episodes(tunnel.release_name or "") or tunnel.carried
     if filing is None or filing.media_key is None or not covered:
         return None
+    if still_holds(tunnel, Path(tunnel.staging_path)):
+        return None  # the filing left its file in the staging: nothing was judged, it is still to be answered
     holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]
     if any(held is None or held.chosen_at <= tunnel.chosen_at for held in holders):
         return None
@@ -817,9 +820,10 @@ def _take_along(tunnel: Tunnel, rung: Rung, folder: Path | None, renamed: Path, 
 def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     """End the journeys a person left on the folder this tunnel just filed, each on what became of its release.
 
-    Nothing runs them, and their folder left with the filing: one whose release is in place ends done, filed;
+    Nothing runs them, and their files left with the filing: one whose release is in place ends done, filed;
     one a later choice outranks closes ``superseded``, the release in place its winner; one no record speaks of
-    closes ``files_absent``, as an open tunnel over a vanished folder does.
+    closes ``files_absent``, as an open tunnel over a vanished folder does. One whose files the filing left in the
+    staging stays as the person left it.
 
     A failure is logged, never raised: the medium is filed.
 
@@ -831,14 +835,17 @@ def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
     if rung is not Rung.DISPATCH or tunnel.staging_path is None or not isinstance(ctx.tunnels, FiledRecords):
         return
     try:
-        if not tunnel.filed or Path(tunnel.staging_path).exists():
+        if not tunnel.filed:
             return
         for left in ctx.tunnels.on_staging_path(tunnel.staging_path):
             if not left.holds_set_aside:
                 continue
+            filed = _filed_by_sibling(left, ctx)
+            if not filed and still_holds(left, Path(tunnel.staging_path)):
+                continue  # the filing left its files there: it stays with them
             left.take_up(ctx.now())
             left.resume(ctx.now())
-            if _filed_by_sibling(left, ctx):
+            if filed:
                 _done(left, ctx)
                 continue
             winner = _held_by_sibling_filing(left, ctx)

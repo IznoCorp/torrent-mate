@@ -26,8 +26,10 @@ __all__ = [
     "copies_of",
     "journeys_on",
     "label_of",
+    "left_by_filing",
     "left_superseded",
     "on_its_folder",
+    "still_holds",
     "unclaimed",
     "units_of",
     "videos_in",
@@ -218,6 +220,72 @@ def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
         return False
     claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder))
     return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
+
+
+def _episodes_at(below: Path) -> frozenset[tuple[int, int]]:
+    """The episodes a staged video marks, by its own name, else by its release folder's.
+
+    Args:
+        below: Its path below the show's folder.
+
+    Returns:
+        The ``(season, episode)`` pairs.
+    """
+    return _episodes(below.name) or (_episodes(below.parts[0]) if len(below.parts) > 1 else frozenset())
+
+
+def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether a filing of a staged show would leave this journey's own files in the staging.
+
+    The show's checks pass with any episode the scrape placed, whoever brought it: the journey of an episode that
+    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them.
+
+    Args:
+        tunnel: The journey.
+        folder: The show's staged folder.
+        on_folder: Every journey that names the folder.
+
+    Returns:
+        Whether it would; never for a pack of which one episode is placed, which files that one. A journey nothing
+        says the episodes of is left when an unplaced video is claimed by no other.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import placed_videos, unplaced_videos  # noqa: PLC0415 — idem
+
+    left = [_episodes_at(video) for video in unplaced_videos(folder)]
+    if not left:
+        return False
+    placed = [_episodes_at(video) for video in placed_videos(folder)]
+    own = _covered(tunnel)
+    if not own:
+        claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder if one.id != tunnel.id))
+        return any(not episodes or not episodes <= claimed for episodes in left)
+    if own in left and own not in placed:  # its one file, though other releases placed episodes it covers
+        return True
+    return any(own & episodes for episodes in left) and not any(own & episodes for episodes in placed)
+
+
+def still_holds(tunnel: Tunnel, folder: Path) -> bool:
+    """Whether a staged folder still holds a video of a journey's own episodes.
+
+    Args:
+        tunnel: The journey.
+        folder: The folder; one that is gone holds none.
+
+    Returns:
+        Whether it does; ``True`` too when it is there and cannot be read, or the journey's episodes are not known.
+    """
+    from personalscraper.verify.unplaced import episode_videos  # noqa: PLC0415 — idem
+
+    if not folder.exists():
+        return False
+    own = _covered(tunnel)
+    try:
+        return not own or any(own & _episodes_at(video) for video in episode_videos(folder))
+    except OSError:
+        return True
 
 
 def units_of(names: Sequence[str]) -> tuple[str, ...]:

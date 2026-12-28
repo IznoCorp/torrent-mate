@@ -620,7 +620,7 @@ def test_new_media_moves_via_move_new_and_never_journals(
         char_config, Settings(), index, event_bus=bus, destruction=AppDestructionJournal(char_config.app_db_path)
     )
 
-    def _fake_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+    def _fake_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
         move_calls.append((src, dst))
         return True
 
@@ -713,7 +713,7 @@ def test_new_media_on_an_unmarked_disk_is_refused_under_staging(
     )
     move_calls: list[tuple[Path, Path]] = []
 
-    def _fake_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+    def _fake_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
         move_calls.append((src, dst))
         return True
 
@@ -1305,7 +1305,7 @@ def test_a_stop_asked_while_it_waited_for_its_disk_files_nothing(
     transfer = _ProbingTransfer(data_dir, "disk1")
     moved: list[Path] = []
 
-    def move_new(src: Path, _dest: Path, capability: object = None) -> bool:
+    def move_new(src: Path, _dest: Path, capability: object = None, leave: object = None) -> bool:
         moved.append(src)
         return True
 
@@ -1356,7 +1356,7 @@ def test_a_new_media_move_holds_the_picked_disk_lock(
     )
     held: dict[str, bool] = {}
 
-    def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+    def _probing_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
         held["disk2"] = _disk_is_held(data_dir, "disk2")
         held["disk1"] = _disk_is_held(data_dir, "disk1")
         return True
@@ -1465,7 +1465,7 @@ def test_a_new_media_move_rereads_the_picked_disk_free_space_under_the_lock(
     )
     moved: list[Path] = []
 
-    def _recording_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+    def _recording_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
         moved.append(dst)
         return True
 
@@ -1506,7 +1506,9 @@ def test_dispatch_one_files_the_medium_under_its_disk_lock_with_its_events(
     data_dir = char_config.paths.data_dir
     held: list[bool] = []
 
-    def _probing_move_new(self: Dispatcher, src: Path, dst: Path, capability: object = None) -> bool:
+    def _probing_move_new(
+        self: Dispatcher, src: Path, dst: Path, capability: object = None, leave: object = None
+    ) -> bool:
         held.append(_disk_is_held(data_dir, "disk2"))
         return True
 
@@ -1667,7 +1669,7 @@ def test_dispatch_one_keeps_its_filing_when_a_step_after_it_raises(
         {str(char_disks[0]): 100 * _GB, str(char_disks[1]): 500 * _GB, str(char_disks[2]): 200 * _GB},
     )
     source = _make_media_dir(tmp_path / "staging_src", "Oppenheimer (2023)", {"movie.mkv": b"\x00" * 4096})
-    monkeypatch.setattr(Dispatcher, "_move_new", lambda self, src, dst, capability=None: True)
+    monkeypatch.setattr(Dispatcher, "_move_new", lambda self, src, dst, capability=None, leave=frozenset(): True)
 
     def _raises(*args: object, **kwargs: object) -> None:
         raise sqlite3.OperationalError("database is locked")
@@ -1754,7 +1756,7 @@ def test_a_filed_medium_names_no_room_needed(
     dispatcher = Dispatcher(
         char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
     )
-    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None: True)
+    monkeypatch.setattr(dispatcher, "_move_new", lambda src, dst, capability=None, leave=frozenset(): True)
     try:
         result = _dispatch_item(
             dispatcher, source, CID.MOVIES, _spec(transfer_fn=_FakeTransfer(success=True, destroyed=False))
@@ -2013,7 +2015,7 @@ def test_a_new_media_move_holds_the_lock_of_the_folder_it_creates(
     dispatcher = Dispatcher(char_config, Settings(), index, event_bus=EventBus())
     held: dict[str, bool] = {}
 
-    def _probing_move_new(src: Path, dst: Path, capability: object = None) -> bool:
+    def _probing_move_new(src: Path, dst: Path, capability: object = None, leave: object = None) -> bool:
         held["destination"] = _folder_is_held(data_dir, dst)
         held["sibling"] = _folder_is_held(data_dir, dst.with_name("Another (2020)"))
         return True

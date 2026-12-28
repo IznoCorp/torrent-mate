@@ -223,6 +223,40 @@ def is_sample_path(path: Path) -> bool:
     return is_sample_filename(path.name)
 
 
+# Lowercased names of subdirectory types that contain bonus/extra content
+# and must NEVER be used for title recovery, even as a fallback.
+# Note: bare "specials" is intentionally absent — it is a legitimate Plex
+# season-0 directory and should not be excluded.
+EXTRAS_DIR_NAMES: frozenset[str] = frozenset(
+    {
+        "extras",
+        "featurettes",
+        "featurette",
+        "bonus",
+        "bonuses",
+        "behind the scenes",
+        "deleted scenes",
+        "deleted",
+        "interviews",
+        "making of",
+        "trailers",
+        "supplements",
+    }
+)
+
+
+def is_extras_path(below: Path) -> bool:
+    """Check whether a file of a show lies under one of its bonus folders.
+
+    Args:
+        below: The file's path below the show's folder.
+
+    Returns:
+        ``True`` when a folder on its way is one of :data:`EXTRAS_DIR_NAMES`.
+    """
+    return any(part.lower().strip() in EXTRAS_DIR_NAMES for part in below.parts[:-1])
+
+
 def is_archive_filename(name: str) -> bool:
     """Check whether a filename is an archive container or RAR volume part.
 

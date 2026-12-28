@@ -970,7 +970,7 @@ def test_a_superseded_film_on_a_disk_short_of_room_is_superseded(
     monkeypatch.setattr(
         _item, "get_disk_status", lambda disk_config: replace(real_status(disk_config), free_space_gb=0.0)
     )
-    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path: 0.001)
+    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path, leave: 0.001)
 
     result = _dispatch(
         config,
@@ -1012,7 +1012,7 @@ def test_a_later_choice_that_filled_the_disk_while_the_dispatch_waited_supersede
 
     monkeypatch.setattr(_item, "dispatch_disk_lock", _lock)
     monkeypatch.setattr(_item, "_free_space_gb_now", lambda dispatcher, disk_id: 0.0 if locked else 100.0)
-    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path: 0.001)
+    monkeypatch.setattr(_item._transfer, "dir_size_gb", lambda path, leave: 0.001)
 
     result = _dispatch(config, source, CID.MOVIES, FilingPrecedence(records).for_release(_FILM, 100), disk_lock=True)
 

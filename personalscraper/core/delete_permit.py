@@ -140,6 +140,7 @@ class SeedObligationRecorder(Protocol):
         *,
         staging_source: Path,
         dispatched_dest: Path,
+        left: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate staging_source to a live seeding torrent and record the obligation.
 
@@ -148,6 +149,8 @@ class SeedObligationRecorder(Protocol):
         Args:
             staging_source: Absolute path of the file in the staging area.
             dispatched_dest: Absolute path of the destination after dispatch.
+            left: The names of the releases the filing leaves in the staging, none of their files going to
+                *dispatched_dest*: their journeys stay open and their obligations take no library path.
 
         Returns:
             Bus events the caller should emit once the move succeeds, opaque to
@@ -275,12 +278,14 @@ class AllowAllPermit:
         *,
         staging_source: Path,
         dispatched_dest: Path,
+        left: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """No-op recorder — records nothing and announces nothing.
 
         Args:
             staging_source: Ignored.
             dispatched_dest: Ignored.
+            left: Ignored.
 
         Returns:
             An empty list (no events to emit).

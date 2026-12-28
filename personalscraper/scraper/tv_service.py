@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from personalscraper.api.metadata._contracts import TvDetailsProvider
 from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
@@ -58,52 +58,6 @@ log = get_logger("scraper")
 # not at the end — survives).
 _SEASON_TOKEN_RE = re.compile(r"\s*-?\s*S\d+(?:E\d+)?\s*$", re.IGNORECASE)
 
-# Lowercased names of subdirectory types that contain bonus/extra content
-# and must NEVER be used for title recovery, even as a fallback.
-# Note: bare "specials" is intentionally absent — it is a legitimate Plex
-# season-0 directory and should not be excluded.
-_EXTRAS_DIR_NAMES: frozenset[str] = frozenset(
-    {
-        "extras",
-        "featurettes",
-        "featurette",
-        "bonus",
-        "bonuses",
-        "behind the scenes",
-        "deleted scenes",
-        "deleted",
-        "interviews",
-        "making of",
-        "trailers",
-        "supplements",
-    }
-)
-
-
-def _is_extras_location(path: Path, show_dir: Path) -> bool:
-    """Return True if any ancestor dir between show_dir and path is an extras dir.
-
-    Walks the chain of parent directories strictly between ``show_dir`` (exclusive)
-    and the file itself (exclusive). If any intermediate directory name, lowercased
-    and stripped, matches a name in ``_EXTRAS_DIR_NAMES``, the file is considered
-    bonus content and must be excluded from title recovery.
-
-    Args:
-        path: Path to the candidate video file.
-        show_dir: Root directory of the TV show staging folder.
-
-    Returns:
-        True when the file lives under a known extras subdirectory, False otherwise.
-    """
-    # Iterate ancestors from the file's immediate parent up to (but not including)
-    # show_dir itself to find any intervening extras-type directory.
-    current = path.parent
-    while current != show_dir and current != current.parent:
-        if current.name.lower().strip() in _EXTRAS_DIR_NAMES:
-            return True
-        current = current.parent
-    return False
-
 
 def _recover_title_from_episodes(show_dir: Path) -> str | None:
     """Recover the show title from episode filenames when the folder name is degenerate.
@@ -124,7 +78,7 @@ def _recover_title_from_episodes(show_dir: Path) -> str | None:
     2. **Fallback set**: when the restricted set is empty (e.g. all episodes
        are in exotic season dirs such as ``"Saison 3 - VOSTFR"``, ``"Staffel 3"``,
        ``"S03"``, ``"Disc 1"``), the fallback is all video files minus samples
-       minus any file under an extras-type directory (``_EXTRAS_DIR_NAMES``).
+       minus any file under an extras-type directory (``EXTRAS_DIR_NAMES``).
 
     Args:
         show_dir: Path to the TV show staging directory.
@@ -157,7 +111,7 @@ def _recover_title_from_episodes(show_dir: Path) -> str | None:
         # FALLBACK — all videos minus extras-type locations.
         # Handles exotic season dirs (VOSTFR, Staffel, S03, Disc NN, …) that do
         # not match SEASON_DIR_RE but are not bonus content either.
-        video_files = sorted(f for f in _all_videos() if not _is_extras_location(f, show_dir))
+        video_files = sorted(f for f in _all_videos() if not is_extras_path(f.relative_to(show_dir)))
 
     if not video_files:
         return None

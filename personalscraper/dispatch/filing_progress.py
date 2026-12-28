@@ -37,6 +37,7 @@ from typing import Final, Protocol
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.events import FilingProgressed
 from personalscraper.logger import get_logger
+from personalscraper.verify.unplaced import is_unplaced
 
 __all__ = [
     "CopyMeter",
@@ -563,7 +564,9 @@ class _CopyReader:
             )
 
 
-def _reader_for(filing: _Filing, source: Path, dest: Path, *, resume: bool) -> _CopyReader | None:
+def _reader_for(
+    filing: _Filing, source: Path, dest: Path, *, resume: bool, leave: frozenset[Path] = frozenset()
+) -> _CopyReader | None:
     """Say the copy begins, and open what reads its progress.
 
     Args:
@@ -571,12 +574,15 @@ def _reader_for(filing: _Filing, source: Path, dest: Path, *, resume: bool) -> _
         source: What is copied.
         dest: Where; read only for what an interrupted copy left there.
         resume: Whether an interrupted copy is taken up again.
+        leave: What is not copied, by path below *source*.
 
     Returns:
         The reader; ``None`` when the rsync in use cannot say its progress, or no pipe could be opened: the
         copy then runs as if nobody followed it, and its report says the bytes copied are not known.
     """
-    wanted = _sizes(source)
+    # Both spelled as :func:`_sizes` spells them.
+    skipped = {Path(unicodedata.normalize("NFC", str(path))) for path in leave}
+    wanted = {path: size for path, size in _sizes(source).items() if not is_unplaced(Path(path), skipped)}
     total = sum(wanted.values())
     try:
         if _rsync_says_progress():
@@ -600,7 +606,9 @@ def _reader_for(filing: _Filing, source: Path, dest: Path, *, resume: bool) -> _
 
 
 @contextmanager
-def reading_copy(cmd: list[str], source: Path, dest: Path, *, resume: bool = False) -> Iterator[tuple[list[str], int]]:
+def reading_copy(
+    cmd: list[str], source: Path, dest: Path, *, resume: bool = False, leave: frozenset[Path] = frozenset()
+) -> Iterator[tuple[list[str], int]]:
     """Have one rsync's progress read while it runs, when the filing it is of is followed.
 
     Args:
@@ -608,13 +616,14 @@ def reading_copy(cmd: list[str], source: Path, dest: Path, *, resume: bool = Fal
         source: What it copies.
         dest: Where.
         resume: Whether it takes an interrupted copy up again.
+        leave: What it does not copy, by path below *source*.
 
     Yields:
         The command to run and what to give it as ``stdout``: *cmd* itself and ``subprocess.PIPE`` when
         nobody follows, *cmd* asking rsync for its progress and the pipe it is read from otherwise.
     """
     filing = _FILING.get()
-    reader = None if filing is None else _reader_for(filing, source, dest, resume=resume)
+    reader = None if filing is None else _reader_for(filing, source, dest, resume=resume, leave=leave)
     if reader is None:
         yield cmd, subprocess.PIPE
         return
