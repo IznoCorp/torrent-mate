@@ -2,7 +2,7 @@
 
 Uses tmpdir fixtures to build fake media trees (movies and TV shows with/without
 trailers). Library scanning path uses a seeded in-memory SQLite DB that mirrors
-the indexer schema, asserting that find_items_without_trailer drives the result.
+the indexer schema, over the whole library.
 """
 
 from pathlib import Path
@@ -417,12 +417,12 @@ class TestScanStagingFileTypeWhitelist:
 
 
 # ---------------------------------------------------------------------------
-# scan_library — indexer-query-based tests
+# scan_library_all — indexer-query-based tests
 # ---------------------------------------------------------------------------
 
 
-class TestScanLibrary:
-    """Tests for Scanner.scan_library() -- uses seeded in-memory indexer DB."""
+class TestScanLibraryAll:
+    """Tests for Scanner.scan_library_all() — the FS-probe audit universe, over a seeded in-memory index."""
 
     def _seed_movie(
         self,
@@ -482,54 +482,19 @@ class TestScanLibrary:
         conn.commit()
         return movie_dir
 
-    def test_scan_library_returns_items_missing_trailers(self, tmp_path: Path) -> None:
-        """scan_library returns ScanItems for library entries without trailer_found attribute."""
-        conn = _open_seeded_db()
-        self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club", tmdb_id=550)
-
-        scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn)
-
-        assert len(items) == 1
-        assert items[0].title == "Fight Club"
-        assert items[0].tmdb_id == "550"
-        assert items[0].media_type == "movie"
-
-    def test_scan_library_skips_item_with_trailer_found_attribute(self, tmp_path: Path) -> None:
-        """scan_library skips items that have a trailer_found attribute in the DB."""
-        conn = _open_seeded_db()
-        self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club", with_trailer_attr=True)
-
-        scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn)
-
-        assert items == []
-
-    def test_scan_library_skips_item_with_existing_trailer_on_disk(self, tmp_path: Path) -> None:
-        """scan_library skips items whose trailer file exists on disk even when DB has no trailer_found."""
-        conn = _open_seeded_db()
-        movie_dir = self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
-        # Place a real trailer file — scan_library checks filesystem existence.
-        (movie_dir / "Fight Club (1999)-trailer.mp4").write_bytes(b"x" * 200000)
-
-        scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn)
-
-        assert items == []
-
-    def test_scan_library_skips_item_without_dispatch_path(self, tmp_path: Path) -> None:
-        """scan_library silently skips items that have no dispatch_path attribute."""
+    def test_scan_library_all_skips_item_without_dispatch_path(self, tmp_path: Path) -> None:
+        """scan_library_all silently skips items that have no dispatch_path attribute."""
         conn = _open_seeded_db()
         # Seed without dispatch_path so scanner cannot locate the directory.
         self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club", with_dispatch_path=False)
 
         scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn)
+        items = scanner.scan_library_all(conn)
 
         assert items == []
 
-    def test_scan_library_disk_filter_excludes_other_disks(self, tmp_path: Path) -> None:
-        """scan_library respects disk_filter by checking dispatch_disk attribute."""
+    def test_scan_library_all_disk_filter_excludes_other_disks(self, tmp_path: Path) -> None:
+        """scan_library_all respects disk_filter by checking dispatch_disk attribute."""
         conn = _open_seeded_db()
         self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
         # Add dispatch_disk attribute pointing to a different disk.
@@ -540,11 +505,11 @@ class TestScanLibrary:
 
         scanner = Scanner(min_file_size_bytes=102400)
         # Filtering to "drive_a" should return empty because our item is on "drive_b".
-        items = scanner.scan_library(conn, disk_filter="drive_a")
+        items = scanner.scan_library_all(conn, disk_filter="drive_a")
         assert items == []
 
-    def test_scan_library_disk_filter_includes_matching_disk(self, tmp_path: Path) -> None:
-        """scan_library returns items when disk_filter matches dispatch_disk."""
+    def test_scan_library_all_disk_filter_includes_matching_disk(self, tmp_path: Path) -> None:
+        """scan_library_all returns items when disk_filter matches dispatch_disk."""
         conn = _open_seeded_db()
         self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
         conn.execute(
@@ -553,57 +518,26 @@ class TestScanLibrary:
         conn.commit()
 
         scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn, disk_filter="drive_a")
+        items = scanner.scan_library_all(conn, disk_filter="drive_a")
         assert len(items) == 1
         assert items[0].title == "Fight Club"
 
-    def test_scan_library_category_filter(self, tmp_path: Path) -> None:
-        """scan_library respects category_filter by checking media_item.category_id."""
+    def test_scan_library_all_category_filter(self, tmp_path: Path) -> None:
+        """scan_library_all respects category_filter by checking media_item.category_id."""
         conn = _open_seeded_db()
         self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
         # Fight Club has category_id='movies'; filtering on 'animation' returns nothing.
         scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn, category_filter="animation")
-        assert items == []
-
-    def test_scan_library_multiple_items_partial_trailer_found(self, tmp_path: Path) -> None:
-        """scan_library returns only items missing trailer_found when multiple are seeded."""
-        conn = _open_seeded_db()
-        # Item 1: no trailer → should appear
-        self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
-        # Item 2: has trailer_found → should be excluded
-        self._seed_movie(conn, tmp_path, item_id=2, title="Inception", with_trailer_attr=True)
-
-        scanner = Scanner(min_file_size_bytes=102400)
-        items = scanner.scan_library(conn)
-
-        titles = [i.title for i in items]
-        assert "Fight Club" in titles
-        assert "Inception" not in titles
-        assert len(items) == 1
-
-
-class TestScanLibraryAll:
-    """Tests for Scanner.scan_library_all() -- the FS-probe audit universe."""
-
-    _seed_movie = TestScanLibrary._seed_movie
+        assert scanner.scan_library_all(conn, category_filter="animation") == []
+        assert len(scanner.scan_library_all(conn, category_filter="movies")) == 1
 
     def test_scan_library_all_includes_item_with_existing_trailer_on_disk(self, tmp_path: Path) -> None:
-        """scan_library_all keeps an item whose trailer already exists on disk.
-
-        This is the F6 seam: unlike ``scan_library`` (which drops items with a
-        trailer so only download candidates remain), the audit enumeration must
-        surface existing trailers too.
-        """
+        """scan_library_all keeps an item whose trailer already exists on disk (F6)."""
         conn = _open_seeded_db()
         movie_dir = self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
         (movie_dir / "Fight Club (1999)-trailer.mp4").write_bytes(b"x" * 200000)
 
-        scanner = Scanner(min_file_size_bytes=102400)
-        # scan_library drops it (download candidate view)...
-        assert scanner.scan_library(conn) == []
-        # ...but scan_library_all keeps it (audit view).
-        all_items = scanner.scan_library_all(conn)
+        all_items = Scanner(min_file_size_bytes=102400).scan_library_all(conn)
         assert [i.title for i in all_items] == ["Fight Club"]
 
     def test_scan_library_all_includes_item_with_trailer_found_attribute(self, tmp_path: Path) -> None:
@@ -612,15 +546,5 @@ class TestScanLibraryAll:
         self._seed_movie(conn, tmp_path, item_id=1, title="Inception", with_trailer_attr=True)
 
         scanner = Scanner(min_file_size_bytes=102400)
-        assert scanner.scan_library(conn) == []  # excluded by the -trailer_found query
         all_items = scanner.scan_library_all(conn)
         assert [i.title for i in all_items] == ["Inception"]
-
-    def test_scan_library_all_category_filter(self, tmp_path: Path) -> None:
-        """scan_library_all honours the category filter like scan_library does."""
-        conn = _open_seeded_db()
-        self._seed_movie(conn, tmp_path, item_id=1, title="Fight Club")
-
-        scanner = Scanner(min_file_size_bytes=102400)
-        assert scanner.scan_library_all(conn, category_filter="animation") == []
-        assert len(scanner.scan_library_all(conn, category_filter="movies")) == 1

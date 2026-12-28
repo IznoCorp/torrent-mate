@@ -12,9 +12,7 @@ merges two rows that hold the same id; this module names them:
 
 Nothing here writes. :func:`find_provider_id_duplicates` is the report the CLI action
 ``library-duplicates-by-id`` prints; :func:`item_copies` reads, for one row of such a
-group, each media folder's files and their streams (``library-keep-best-copy``);
-:func:`rows_holding` lists the rows that hold a given medium's canonical id, for a caller
-that must know whether an id is held more than once.
+group, each media folder's files and their streams (``library-keep-best-copy``).
 """
 
 from __future__ import annotations
@@ -23,7 +21,6 @@ import sqlite3
 import unicodedata
 from dataclasses import dataclass, field
 
-from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.repos import item_repo
 
 # The id a row is identified by, as ``(provider, series id text)``; NULL when the row
@@ -291,36 +288,3 @@ def find_provider_id_duplicates(conn: sqlite3.Connection) -> list[DuplicateGroup
         if len(rows) > 1 or len(rows[0].folders) > 1:
             groups.append(DuplicateGroup(provider=provider, provider_id=provider_id, kind=kind, rows=tuple(rows)))
     return groups
-
-
-def rows_holding(conn: sqlite3.Connection, ref: MediaRef, kind: str | None = None) -> list[int]:
-    """List the ``media_item`` ids holding *ref*'s canonical id, live or not.
-
-    A row holds the id when its own canonical id (TVDB for a show unless its
-    ``canonical_provider`` says TMDB, TMDB for a movie) equals the matching id of
-    *ref*. A placeholder id (``0``) names nothing.
-
-    Args:
-        conn: Open connection on the indexer database.
-        ref: The medium's provider ids.
-        kind: ``"movie"`` or ``"show"`` to restrict the rows; ``None`` for both.
-
-    Returns:
-        The holding ``media_item.id`` values, ascending; empty when none holds it.
-    """
-    wanted = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id}
-    clauses: list[str] = []
-    params: list[object] = []
-    for provider, value in wanted.items():
-        if value is None or str(value).strip().lower() in _PLACEHOLDER_IDS:
-            continue
-        clauses.append(f"({_PROVIDER_SQL} = ? AND {_PROVIDER_ID_SQL} = ?)")
-        params.extend([provider, str(value)])
-    if not clauses:
-        return []
-    sql = f"SELECT id FROM media_item WHERE ({' OR '.join(clauses)})"
-    if kind is not None:
-        sql += " AND kind = ?"
-        params.append(kind)
-    sql += " ORDER BY id"
-    return [row[0] for row in conn.execute(sql, params)]

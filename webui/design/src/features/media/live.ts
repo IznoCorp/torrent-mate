@@ -6,7 +6,7 @@
 // A key one element short (`["/api/v1/media"]`) would refresh every sheet the
 // cache holds: it compiles, its types agree, and only a measurement against the
 // cache tells the difference.
-import type { LiveExemptions, LiveRule } from "../../lib/live-rule";
+import type { LiveRule } from "../../lib/live-rule";
 
 /**
  * The sheets. THE PREFIX IS THE ADDRESS, and the reason first written here was
@@ -57,16 +57,3 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "when the run settles, not when it was asked",
   },
 ];
-
-/** The events that reach a media sheet and deliberately refresh nothing. */
-export const mediaLiveExemptions: LiveExemptions = {
-  types: ["SeriesFollowed", "SeriesUnfollowed", "TrailerDownloaded"],
-  keys: ["/api/v1/media"],
-  /* the seasons read shares its address with the sheet, so the sheet's rule covers it */
-  because:
-    "following is acquisition's state, not the sheet's, and it is refreshed "
-    + "there. A trailer arriving changes a file on disk and nothing the sheet "
-    + "reads — the day the sheet shows a trailer's presence, this line is the "
-    + "one that has to change, which is why it names the event rather than "
-    + "leaving it unlisted",
-};

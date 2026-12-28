@@ -41,7 +41,7 @@ safety net they all need and the method they all follow.
 
 **L10-ter — the application template** (operator, 2026-08-28, ran 2026-08-29). A design phase, not
 a lot — it writes no code, nothing schedules it, § 0's selection rule must not reach it, and it may
-amend this file's lots and their order. Its products: `docs/reference/frame-survey.md`
+amend this file's lots and their order. Its products: `docs/reference/frame-survey.md@b657c5957`
 (the inventory of every surface the engine still draws — chrome, entry, the ladder's handler, all
 ten bottom-panel producers, the Découvrir feed, 71 delegation verbs), `docs/reference/frame-model.md`
 (the frame modelled in thirteen parts under invariant 10), and `docs/reference/product-intent-map.md`
@@ -554,7 +554,7 @@ second slot after L18**, per the operator's own separation of that function from
 and plan, written 2026-09-27, name it L23: the order is now L14 · L19 · L21 · L13 · L20 · L22 · L16 ·
 L17 · L18 · L23**, and no dependency already written moved. **L24 (the orphans), drawn 2026-09-29, follows L23;
 after it, the desktop milestone** (operator, 2026-09-29, L24's OPEN 6) — the final entry of this section, not a lot.
-**L16-bis (the Trackers page's correction and Découvrir's header, on the operator's feedback of 2026-09-29), drawn 2026-09-29, is inserted between L16 and L17, which draws on its torrent rows: the order is now L14 · L19 · L21 · L13 · L20 · L22 · L16 · L16-bis · L17 · L18 · L23 · L24** — `docs/features/maquette-l16bis/DESIGN.md`, `docs/features/maquette-l16bis/plan/INDEX.md`. **Amended 2026-09-29 (the operator's nine rulings, PR #637): L16-bis *depends on the conformity train*** — the train builds the app's one tab component first, on the existing validated tab bars (Acquisition first), then arms the guard; L16-bis's own code waits for the train and then uses the component for Trackers, never building it — the phase that once built it here is removed (DESIGN § 5, DECIDED 7). **Amended 2026-09-29: the conformity train (its entry after L16's) runs before the case catalogue, L16-bis's code and L17.**
+**L16-bis (the Trackers page's correction and Découvrir's header, on the operator's feedback of 2026-09-29), drawn 2026-09-29, is inserted between L16 and L17, which draws on its torrent rows: the order is now L14 · L19 · L21 · L13 · L20 · L22 · L16 · L16-bis · L17 · L18 · L23 · L24** — `docs/features/maquette-l16bis/DESIGN.md@b657c5957`, `docs/features/maquette-l16bis/plan/INDEX.md@b657c5957`. **Amended 2026-09-29 (the operator's nine rulings, PR #637): L16-bis *depends on the conformity train*** — the train builds the app's one tab component first, on the existing validated tab bars (Acquisition first), then arms the guard; L16-bis's own code waits for the train and then uses the component for Trackers, never building it — the phase that once built it here is removed (DESIGN § 5, DECIDED 7). **Amended 2026-09-29: the conformity train (its entry after L16's) runs before the case catalogue, L16-bis's code and L17.**
 
 **The navigation lot (`maquette-navigation`, B-577 and every edge read against the amended § 16), drawn 2026-09-30 in PR #651, is inserted directly after the conformity train: its code opens only once the train has merged**, because the train's phases 5 and 10 touch Système and the drawer, the surfaces its first phase rewires (its DESIGN § 0.3, its plan's INDEX). It changes behaviour, so it is not a conversion. **The order is now L14 · L19 · L21 · L13 · L20 · L22 · L16 · the conformity train · maquette-navigation · L16-bis · L17 · L18 · L23 · L24**, and no dependency already written moved.
 
@@ -765,7 +765,7 @@ as « one need, N modules » to the one component. Its first move is the **respo
 320, 360, 369, 390, 412, 768 and 1280 px, no horizontal overflow and no cut — which replaces order 60; every red it
 finds and the train does not repair is declared by name, with its owner. A conversion proves nothing observable
 changed except the one visible change its item names. Design: the conformity reading
-(`review-archive/conformity-80/REPORT.md` § B, § D); plan `docs/features/maquette-conformity/plan/INDEX.md` (13
+(`review-archive/conformity-80/REPORT.md` § B, § D); plan `docs/features/maquette-conformity/plan/INDEX.md@b657c5957` (13
 phases, one per surface, a harness consolidation before the close). Four conversions (report D.1 #2, #7, #14, #15) wait for the operator's round and are not in it.
 
 #### L17 — §19, cross-seed · *depends on L16*
@@ -809,14 +809,14 @@ future upload lot.
 
 **Design and plan AMENDED 2026-09-27** on the operator's rulings of round 8 (L17 OPEN 1–8, Q18),
 round 9 (Q5, Q7 in part, Q8, Q9, Q10, Q11) and round 10 (Q3, Q5), and the auditor's
-rulings-coherence round (M4, M5, M6) —
-`docs/features/maquette-l17/DESIGN.md` and `plan/INDEX.md` (18 phases, mean ≈ 11.2). All eight OPEN
+coherence round (M4, M5, M6, `docs/reference/rulings/coherence-2026-09-27.md`) —
+`docs/features/maquette-l17/DESIGN.md@b657c5957` and `plan/INDEX.md@b657c5957` (18 phases, mean ≈ 11.2). All eight OPEN
 questions the first drawing carried are ruled; the media sheet's block and its route move to L18
 entirely (above); the plan drops the feed's two phases and the media block's two phases, and adds
 three — cutting one tracker's cross-seed, the exclusion memory, and the virtual window the mark's
 own growth costs.
 
-**Design and plan written 2026-09-27, PR #617** — `docs/features/maquette-l17/DESIGN.md`, `plan/INDEX.md` (19 phases, mean ≈ 10.9); eight open questions.
+**Design and plan written 2026-09-27, PR #617** — `docs/features/maquette-l17/DESIGN.md@b657c5957`, `plan/INDEX.md@b657c5957` (19 phases, mean ≈ 10.9); eight open questions.
 
 #### L18 — §17, accounts, rights and Plex identity · *depends on L15, L19, L22, L16, L17*
 
@@ -840,7 +840,7 @@ rights-less Plex user is a Default-only account, admitted read-only on the libra
 construction, not a distinct mechanism; the Acquisition section absent for an account holding
 neither `acquisition.request` nor `.see.others`; the staging ceiling generalised to a per-instance
 list of forbidden writes (preprod; empty in every environment since 2026-12-12). **No blocking note remains; all seven of the first drawing's
-open questions, plus L17's OPEN 1, are ruled** (`docs/features/maquette-l18/DESIGN.md` § 7.2). The
+open questions, plus L17's OPEN 1, are ruled** (`docs/features/maquette-l18/DESIGN.md@b657c5957` § 7.2). The
 backend's share is `docs/reference/backend-demands-architecture.md` § 2–3.
 
 **Where it lives (invariant 10).** `features/account/` for the model and the surfaces. **The gate
@@ -859,7 +859,7 @@ role has no path of its own left; the media sheet's cross-seed block (§19, take
 own held design) is gated on the same model.
 
 **Design and plan written 2026-09-27, PR #618; amended 2026-09-27, same PR** —
-`docs/features/maquette-l18/DESIGN.md`, `plan/INDEX.md` (36 phases, mean ≈ 12.47, cut in two at
+`docs/features/maquette-l18/DESIGN.md@b657c5957`, `plan/INDEX.md@b657c5957` (36 phases, mean ≈ 12.47, cut in two at
 phase 20); no open question remains.
 
 #### L23 — §19 point 5, upload to a tracker · *depends on L17, L18*
@@ -891,7 +891,7 @@ codes with no new summed component (L17's own `R-L17-g`, re-aimed, not re-derive
 events already claimed by `features/trackers/live.ts` also move on an upload's own outcome, never a
 third event; the five open questions are ruled, each amended into the design in one line.
 
-**Design and plan written 2026-09-27** — `docs/features/maquette-l23/DESIGN.md`, `plan/INDEX.md` (9
+**Design and plan written 2026-09-27** — `docs/features/maquette-l23/DESIGN.md@b657c5957`, `plan/INDEX.md@b657c5957` (9
 phases, mean ≈ 7.8); five open questions, none chosen — the design states each one's two readings and
 their cost, and no phase depending on one opens before the operator rules it.
 
@@ -927,8 +927,8 @@ state holds at a desktop width, the galleries widening; the three questions the 
 each amended into the design in one line.
 
 **Design and plan written 2026-09-29, on `e65130ab1`; re-cut the same day on the six rulings, on `77e7b8436`; amended
-a second time, same day, on the operator's second round** (`docs/features/maquette-l24/rulings-2026-09-29.md`) —
-`docs/features/maquette-l24/DESIGN.md`, `plan/INDEX.md` (20 phases, 151 points, mean ≈ 7.6); the three open questions
+a second time, same day, on the operator's second round** (`docs/reference/rulings/l24-2026-09-29.md`) —
+`docs/features/maquette-l24/DESIGN.md@b657c5957`, `plan/INDEX.md@b657c5957` (20 phases, 151 points, mean ≈ 7.6); the three open questions
 the rulings raised (OPEN 7–9) are now ALL RULED = A, plus the no-backward-compatibility PRINCIPLE (OPEN 9), which
 kills S4's redirect table and its five states. The version before the rulings is
 `docs/features/maquette-l24/DESIGN.md@e6d63bffe`.
@@ -1033,7 +1033,7 @@ temps et en heure quand la maquette sera prête ». It follows every drawn lot, 
 
 **« Contour à décider par l'opérateur quand la maquette sera prête. »**
 
-**Contours decided by the operator on 2026-10-01** (DECIDED 1–7, `docs/features/maquette-desktop/DESIGN.md` § 3; dated in `operator-method.md` § 3). **Delivered** by the desktop milestone, `feat/maquette-desktop`, phases 1–10, rules R480–R488 and R413 re-aimed: the menu pinned beside a 760 px reading column and foldable to its icons, the confirmation 480 px, the panel a 440 px side sheet on the right, galleries by the tile's width and the deck a 2:3 poster, « + » and the bottom bars bounded to the column, the declared keys and the hover ground; the phone untouched below 64 rem.
+**Contours decided by the operator on 2026-10-01** (DECIDED 1–7, `docs/features/maquette-desktop/DESIGN.md@b657c5957` § 3; dated in `operator-method.md` § 3). **Delivered** by the desktop milestone, `feat/maquette-desktop`, phases 1–10, rules R480–R488 and R413 re-aimed: the menu pinned beside a 760 px reading column and foldable to its icons, the confirmation 480 px, the panel a 440 px side sheet on the right, galleries by the tile's width and the deck a 2:3 poster, « + » and the bottom bars bounded to the column, the declared keys and the hover ground; the phone untouched below 64 rem.
 
 ---
 

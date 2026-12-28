@@ -12,7 +12,6 @@ Functions:
     verify_transfer: Verify file sizes match after transfer.
     has_ntfs_illegal_names: Check for NTFS-illegal characters in filenames.
     dir_size_gb: Calculate total size of a directory in GB.
-    dir_stats: Return (size_bytes, max_mtime_ns) for all files.
 """
 
 from __future__ import annotations
@@ -421,26 +420,3 @@ def dir_size_gb(directory: Path) -> float:
         except OSError:
             pass  # Broken symlinks, NTFS metadata permission errors
     return total / (1024**3)
-
-
-def dir_stats(directory: Path) -> tuple[int, int]:
-    """Return ``(size_bytes, max_mtime_ns)`` for all files in *directory*.
-
-    Args:
-        directory: Directory to scan.
-
-    Returns:
-        Tuple of total size in bytes and the highest ``st_mtime_ns`` found.
-    """
-    total_size = 0
-    max_mtime = 0
-    for f in directory.rglob("*"):
-        try:
-            if f.is_file():
-                st = f.stat()
-                total_size += st.st_size
-                if st.st_mtime_ns > max_mtime:
-                    max_mtime = st.st_mtime_ns
-        except OSError:
-            pass
-    return total_size, max_mtime

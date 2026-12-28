@@ -32,7 +32,6 @@ import {
 } from "./queries";
 import { crossReference, crossReferenceLink, factList, section, sectionHeading } from "../../ui/variants";
 import { guidance } from "../../ui/variants/layout";
-import { Markup } from "../../ui/markup";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { QueuedActs } from "../../ui/queued-acts";
 import { TopicRow } from "../../ui/topic-row";

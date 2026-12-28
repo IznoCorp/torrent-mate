@@ -364,28 +364,6 @@ def air_date_of(raw: str | None) -> date | None:
         return None
 
 
-def aired_by_season(episodes: Sequence[CatalogueEpisode], today: date) -> dict[int, int]:
-    """Count the aired episodes of each season.
-
-    Args:
-        episodes: A show's catalogue.
-        today: The reference date; an episode airing today counts as aired.
-
-    Returns:
-        ``{season: aired count}`` for every catalogued season from 1, a season
-        with nothing aired yet reading 0. Specials (season 0) are excluded and an
-        undated episode never counts.
-    """
-    counts: dict[int, int] = {}
-    for ep in episodes:
-        if ep.season < 1:
-            continue
-        counts.setdefault(ep.season, 0)
-        if ep.air_date is not None and ep.air_date <= today:
-            counts[ep.season] += 1
-    return counts
-
-
 class TvCatalogueClient(Protocol):
     """The two calls a provider client must answer to be catalogued."""
 

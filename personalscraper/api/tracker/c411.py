@@ -114,12 +114,7 @@ class C411Client(TorznabClient, AccountStatsReadable):
     :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`,
     :class:`~personalscraper.api.tracker._contracts.CategoryListable`
     (sub-phase 11.3 — DESIGN §4) and
-    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`, and
-    deliberately not
-    :class:`~personalscraper.api.tracker._contracts.FreeleechAware` nor
-    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider`
-    (Torznab exposes neither a freeleech re-check nor a per-torrent detail
-    endpoint).
+    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`.
     """
 
     DESCRIPTOR: ClassVar[TorznabDescriptor] = C411_DESCRIPTOR

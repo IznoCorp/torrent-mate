@@ -948,15 +948,17 @@ class TestStalledTorrentBesideCompletedOne:
     def test_a_zero_speed_stalled_torrent_does_not_hold_back_the_debounce(self) -> None:
         """A completed, un-ingested torrent beside a 0 B/s stalledDL one: START_DEBOUNCE, not IDLE."""
         from personalscraper.api.torrent._base import TorrentItem
-        from personalscraper.app.supervisor.watching import _poll_active_downloads
+        from personalscraper.app.supervisor.watching import _count_active_downloads, _poll_pending
 
         stalled = TorrentItem(hash="stalled", name="n", size_bytes=1, progress=0.0, state="stalledDL", download_speed=0)
-        count = _poll_active_downloads(self._client([stalled]), frozenset({"done"}))  # type: ignore[arg-type]
+        pending = _poll_pending(self._client([stalled]), frozenset({"done"}))  # type: ignore[arg-type]
+        assert pending is not None
+        count = _count_active_downloads(pending)
         assert count == 0
 
         svc = WatcherService(WatchConfig(enabled=True, poll_interval_s=60, debounce_s=60, safety_net_hours=24))
         out = svc.evaluate(
-            _inp(completed={"done"}, ingested=set(), now=1000.0, downloading=count or 0),
+            _inp(completed={"done"}, ingested=set(), now=1000.0, downloading=count),
             WatcherState(cross_seed_dispatched=frozenset({"done"})),
         )
         assert out.decision is WatcherDecision.START_DEBOUNCE

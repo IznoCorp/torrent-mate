@@ -2,7 +2,7 @@
 
 The registry accepts an optional ``priority_by_media_type`` map that
 overrides the global ``priority`` order based on the ``media_type``
-passed to :meth:`TrackerRegistry.search_all`. Unmapped media types fall
+passed to :meth:`TrackerRegistry.search_candidates`. Unmapped media types fall
 back to the global order.
 """
 
@@ -61,7 +61,7 @@ def test_registry_uses_per_media_type_priority_when_match() -> None:
         ranking=_make_ranking(),
         priority_by_media_type={"movie": ["c411", "draupnirr"]},
     )
-    registry.search_all("query", media_type=MediaType.MOVIE)
+    registry.search_candidates("query", media_type=MediaType.MOVIE)
     assert call_log == ["c411", "draupnirr"]
 
 
@@ -80,7 +80,7 @@ def test_registry_falls_back_to_global_when_media_type_unmapped() -> None:
         priority_by_media_type={"tv": ["c411"]},
     )
     # MediaType.MOVIE has no override → fall back to global order.
-    registry.search_all("query", media_type=MediaType.MOVIE)
+    registry.search_candidates("query", media_type=MediaType.MOVIE)
     assert call_log == ["draupnirr", "c411"]
 
 
@@ -98,7 +98,7 @@ def test_registry_default_priority_when_map_is_none() -> None:
         ranking=_make_ranking(),
         # ``priority_by_media_type`` defaults to ``None`` ; no kwarg passed.
     )
-    registry.search_all("query", media_type=MediaType.MOVIE)
+    registry.search_candidates("query", media_type=MediaType.MOVIE)
     assert call_log == ["draupnirr", "c411"]
 
 

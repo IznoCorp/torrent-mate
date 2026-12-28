@@ -65,16 +65,6 @@ class TestFreshState:
         assert s.exhausted is False
         assert s.remaining_before_margin == _DEFAULT_LIMIT - _SAFETY_MARGIN - 10
 
-    def test_status_to_json_dict(self, tmp_path: Path) -> None:
-        """QuotaStatus.to_json_dict() produces a JSON-serializable dict."""
-        tracker = _fresh_tracker(tmp_path)
-        tracker.reserve_call()
-        d = tracker.status().to_json_dict()
-        assert isinstance(d, dict)
-        assert d["count"] == 1
-        assert d["exhausted"] is False
-        json.dumps(d)  # does not raise
-
 
 class TestDateReset:
     """Day-change (UTC midnight) resets the counter."""

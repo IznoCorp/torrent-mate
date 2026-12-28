@@ -1,8 +1,7 @@
 """Directory naming check: ``Title (Year)`` format (DISPATCH stage).
 
-Ported verbatim from ``verify/checker.py`` (the inline ``dir_naming`` blocks
-in ``check_movie`` and ``check_tvshow``). The two media types emit different
-message strings, replicated here. ``fixable=True``; the real ``fix()`` is
+The two media types emit different
+message strings. ``fixable=True``; the real ``fix()`` is
 added in Phase 3 — for now it is a stub.
 """
 
@@ -18,7 +17,7 @@ from personalscraper.verify.checks.registry import register_check
 if TYPE_CHECKING:
     from personalscraper.verify.checks.base import CheckContext, FixAction
 
-# Regex for "Title (Year)" directory format (copied from checker.py _DIR_PATTERN).
+# Regex for "Title (Year)" directory format.
 _DIR_PATTERN = re.compile(r"^.+ \(\d{4}\)$")
 
 

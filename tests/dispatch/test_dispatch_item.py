@@ -24,11 +24,6 @@ Coverage:
   a raising permit is fail-open (no breach, transfer proceeds).
 - **Acquired-events emit** — events returned by ``record_dispatch`` flow onto
   the bus once the transfer succeeds.
-- **Merge-impact classifier** — the ``_classify_merge_impact`` helper separates a
-  genuine episode supersede (``"overwrite"``) from a pure metadata/artwork
-  regeneration (``"metadata-refresh"``) and from a pure add (``"add-only"``),
-  including on the PRODUCTION folder shape where show-level sidecars
-  (``tvshow.nfo``, ``poster.jpg``, …) are always shared with the destination.
 """
 
 from __future__ import annotations
@@ -54,7 +49,6 @@ from personalscraper.dispatch import _item
 from personalscraper.dispatch._item import (
     DispatchSpec,
     TransferOutcome,
-    _classify_merge_impact,
     _dispatch_item,
     _dispatch_item_holding,
     _merge_impact,
@@ -1116,44 +1110,8 @@ def test_acquired_events_from_recorder_flow_onto_the_bus(
 
 
 # ---------------------------------------------------------------------------
-# Merge-impact classifier (_classify_merge_impact)
+# What a merge destroys (_merge_impact)
 # ---------------------------------------------------------------------------
-
-#: Show-level sidecars the scraper regenerates on EVERY pass. A destination that
-#: has already been scraped always carries them, so every real merge shares
-#: these paths with its source — the shape the bare fixtures below omit.
-_SHOW_SIDECARS = {
-    "tvshow.nfo": b"<tvshow/>",
-    "poster.jpg": b"poster-bytes",
-    "landscape.jpg": b"landscape-bytes",
-    "season01-poster.jpg": b"season-poster-bytes",
-}
-
-
-def _make_scraped_show(parent: Path, name: str, files: dict[str, bytes]) -> Path:
-    """Create a show dir in the PRODUCTION shape: ``files`` plus the sidecars."""
-    return _make_media_dir(parent, name, {**_SHOW_SIDECARS, **files})
-
-
-def test_merge_impact_same_filename_overwrite_is_destruction(tmp_path: Path) -> None:
-    """Same relative path present on disk → the merge overwrites it (destruction)."""
-    source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S01E01 - Pilot.mkv": b"y" * 8})
-    dest = _make_media_dir(tmp_path / "dst", "Show", {"Saison 01/S01E01 - Pilot.mkv": b"x" * 8})
-    assert _classify_merge_impact(source, dest) == "overwrite"
-
-
-def test_merge_impact_rescrape_rename_is_destruction(tmp_path: Path) -> None:
-    """Same (season, episode) key under a different filename → purge destroys it."""
-    source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S04E06 - NEW.mkv": b"y" * 8})
-    dest = _make_media_dir(tmp_path / "dst", "Show", {"Saison 01/S04E06 - OLD.mkv": b"x" * 8})
-    assert _classify_merge_impact(source, dest) == "overwrite"
-
-
-def test_merge_impact_add_only_is_not_destruction(tmp_path: Path) -> None:
-    """Distinct episodes, no shared path or key → add-only, nothing to journal."""
-    source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S04E07 - NEW.mkv": b"y" * 8})
-    dest = _make_media_dir(tmp_path / "dst", "Show", {"Saison 01/S04E06 - OLD.mkv": b"x" * 8})
-    assert _classify_merge_impact(source, dest) == "add-only"
 
 
 def test_merge_impact_lists_exactly_the_files_the_merge_destroys(tmp_path: Path) -> None:
@@ -1187,136 +1145,12 @@ def test_a_merge_reports_the_sidecars_it_wrote_over_and_no_other(tmp_path: Path)
     assert _merge_impact(source, dest) == ([], frozenset({"nfo", "trailer"}))
 
 
-def test_merge_impact_missing_dest_is_not_destruction(tmp_path: Path) -> None:
-    """A destination that does not exist yet cannot be superseded."""
-    source = _make_media_dir(tmp_path / "src", "Show", {"Saison 01/S01E01 - Pilot.mkv": b"y" * 8})
-    dest = tmp_path / "dst" / "Show"  # never created
-    assert _classify_merge_impact(source, dest) == "add-only"
-
-
 # --- Regression: the weekly-episode merge must NOT read as an overwrite ------
 #
 # Journal rows observed 2026-07-24 → 2026-08-05 (President Curtis, Furious,
 # Ted Lasso, …) claimed « épisode(s) écrasé(s) » on merges that only ADDED a new
 # weekly episode. The predicate walked EVERY source file and fired on the first
 # shared path — always a regenerated show-level sidecar, never an episode.
-
-
-def test_merge_impact_add_only_with_shared_sidecars_is_metadata_refresh(tmp_path: Path) -> None:
-    """Production shape: new episode + regenerated sidecars → metadata-refresh, NOT overwrite.
-
-    Mirrors the President Curtis (2026) dispatch of 2026-08-04 03:44: S01E01
-    already on disk and untouched, S01E02 added, ``tvshow.nfo`` / posters
-    rewritten. No episode was superseded, so no ``overwrite`` may be journaled.
-    """
-    source = _make_scraped_show(
-        tmp_path / "src",
-        "President Curtis (2026)",
-        {"Saison 01/S01E02 - Triangle.mkv": b"b" * 8, "Saison 01/S01E02 - Triangle.nfo": b"b"},
-    )
-    dest = _make_scraped_show(
-        tmp_path / "dst",
-        "President Curtis (2026)",
-        {"Saison 01/S01E01 - Pilot.mkv": b"a" * 8, "Saison 01/S01E01 - Pilot.nfo": b"a"},
-    )
-    assert _classify_merge_impact(source, dest) == "metadata-refresh"
-
-
-def test_merge_impact_episode_overwrite_wins_over_shared_sidecars(tmp_path: Path) -> None:
-    """A genuine episode supersede still classifies as overwrite despite the sidecars.
-
-    The sidecars are shared here too — the metadata signal must never mask a
-    real episode destruction.
-    """
-    source = _make_scraped_show(tmp_path / "src", "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": b"y" * 8})
-    dest = _make_scraped_show(tmp_path / "dst", "Show (2020)", {"Saison 01/S01E01 - Pilot.mkv": b"x" * 8})
-    assert _classify_merge_impact(source, dest) == "overwrite"
-
-
-def test_merge_impact_episode_sidecar_rewrite_alone_is_metadata_refresh(tmp_path: Path) -> None:
-    """Rewriting an episode's own .nfo/-thumb while keeping the video is a refresh."""
-    source = _make_scraped_show(
-        tmp_path / "src",
-        "Show (2020)",
-        {"Saison 01/S01E01 - Pilot.nfo": b"new", "Saison 01/S01E01 - Pilot-thumb.jpg": b"new"},
-    )
-    dest = _make_scraped_show(
-        tmp_path / "dst",
-        "Show (2020)",
-        {
-            "Saison 01/S01E01 - Pilot.mkv": b"x" * 8,
-            "Saison 01/S01E01 - Pilot.nfo": b"old",
-            "Saison 01/S01E01 - Pilot-thumb.jpg": b"old",
-        },
-    )
-    assert _classify_merge_impact(source, dest) == "metadata-refresh"
-
-
-def test_merge_impact_trailer_rewrite_is_metadata_refresh(tmp_path: Path) -> None:
-    """A re-downloaded trailer is an auxiliary asset, not a superseded episode.
-
-    Found in prod on « Top Chef Le Concours Parallèle (2026) » (2026-08-06): the
-    staging folder carried `Trailers/<show>.mp4` alongside a genuinely NEW
-    episode, and the destination already had that trailer. A trailer is a video
-    by extension, so the first fix still called the merge an ``overwrite`` — the
-    journal would have claimed « épisode(s) écrasé(s) » with no episode touched.
-    """
-    source = _make_scraped_show(
-        tmp_path / "src",
-        "Top Chef (2026)",
-        {
-            "Saison 17/S17E10 - Episode 10.mkv": b"new" * 8,
-            "Trailers/Top Chef (2026).mp4": b"trailer-new",
-        },
-    )
-    dest = _make_scraped_show(
-        tmp_path / "dst",
-        "Top Chef (2026)",
-        {
-            "Saison 17/S17E09 - Episode 9.mkv": b"old" * 8,
-            "Trailers/Top Chef (2026).mp4": b"trailer-old",
-        },
-    )
-    assert _classify_merge_impact(source, dest) == "metadata-refresh"
-
-
-def test_merge_impact_season_trailer_rewrite_is_metadata_refresh(tmp_path: Path) -> None:
-    """The per-season trailer folder (``Saison NN/Trailers/``) counts the same."""
-    source = _make_scraped_show(
-        tmp_path / "src",
-        "Show (2020)",
-        {"Saison 01/Trailers/Show (2020) - Saison 01.mp4": b"new"},
-    )
-    dest = _make_scraped_show(
-        tmp_path / "dst",
-        "Show (2020)",
-        {
-            "Saison 01/S01E01 - Pilot.mkv": b"x" * 8,
-            "Saison 01/Trailers/Show (2020) - Saison 01.mp4": b"old",
-        },
-    )
-    assert _classify_merge_impact(source, dest) == "metadata-refresh"
-
-
-def test_merge_impact_episode_overwrite_wins_over_shared_trailer(tmp_path: Path) -> None:
-    """A shared trailer must never mask a genuine episode supersede."""
-    source = _make_scraped_show(
-        tmp_path / "src",
-        "Show (2020)",
-        {
-            "Saison 01/S01E01 - Pilot.mkv": b"y" * 8,
-            "Trailers/Show (2020).mp4": b"trailer-new",
-        },
-    )
-    dest = _make_scraped_show(
-        tmp_path / "dst",
-        "Show (2020)",
-        {
-            "Saison 01/S01E01 - Pilot.mkv": b"x" * 8,
-            "Trailers/Show (2020).mp4": b"trailer-old",
-        },
-    )
-    assert _classify_merge_impact(source, dest) == "overwrite"
 
 
 def test_tv_spec_wires_the_metadata_refresh_detail() -> None:

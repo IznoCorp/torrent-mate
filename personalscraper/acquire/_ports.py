@@ -368,15 +368,6 @@ class WantedSubStore(Protocol):
         """
         ...
 
-    def mark_done_by_hash(self, info_hash: str) -> list[WantedItem]:
-        """Close every OPEN row carrying *info_hash* (§5 dispatch closure).
-
-        The open-status filter derives from ``OPEN_WANTED_STATUSES``, so a row
-        left 'searching' or 'available' while holding the hash of a torrent the
-        pipeline already dispatched still closes.
-        """
-        ...
-
     def mark_done(self, wanted_id: int) -> bool:
         """Close ONE ``grabbed`` row confirmed in the library (reconciliation)."""
         ...
@@ -520,10 +511,6 @@ class SeedSubStore(Protocol):
         """Insert a cross-seed's row, or set path and origin on the bare open row of (hash, tracker)."""
         ...
 
-    def find_by_dispatched_path(self, path: Path) -> SeedObligation | None:
-        """Return the active obligation for *dispatched_path*, or ``None``."""
-        ...
-
     def find_active_by_hash(self, info_hash: str) -> SeedObligation | None:
         """Return the first active obligation carrying *info_hash*, or ``None``."""
         ...
@@ -581,10 +568,6 @@ class SeedSubStore(Protocol):
         """Forget an absence (the torrent was seen again); return the row count."""
         ...
 
-    def mark_released(self, obligation_id: int, released_at: int) -> int:
-        """Set ``released_at`` (the torrent is gone); return the row count."""
-        ...
-
     def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
         """Set ``released_at`` and why (``removedHere`` / ``goneFromClient``); return the row count."""
         ...
@@ -603,30 +586,6 @@ class SeedSubStore(Protocol):
 
     def mark_breached(self, obligation_id: int, breached_at: int) -> None:
         """Set ``breached_at`` on an obligation row."""
-        ...
-
-    def mark_breached_under(self, path: Path, breached_at: int) -> int:
-        """Breach every active obligation under *path*; return the row count.
-
-        Matches obligations whose ``dispatched_path`` is exactly *path* OR a
-        descendant (boundary-safe LIKE with ESCAPE). Only touches rows with
-        ``released_at IS NULL`` that are not already breached.
-        """
-        ...
-
-    def mark_breached_rows_under(
-        self,
-        path: Path,
-        breached_at: int,
-        *,
-        owed: Callable[[SeedObligation], bool] | None = None,
-    ) -> list[SeedObligation]:
-        """Breach every active obligation under *path*; return the rows this call marked.
-
-        Same match and guards as :meth:`mark_breached_under`; a row already
-        breached is not marked, so not returned, nor is a row *owed* answers
-        ``False`` for (met, or its torrent's files not broken, row 1013).
-        """
         ...
 
     def unrecorded_dispatches(self) -> list[tuple[str, str, int | None]]:
@@ -1466,16 +1425,8 @@ class ProvenanceSubStore(Protocol):
         """Return provenance rows most-recent first (F1 journey view; fail-soft)."""
         ...
 
-    def list_journeys_for_run(self, run_uid: str, limit: int = 500) -> list[ProvenanceRow]:
-        """Return acquisitions a run advanced at any stage (F3 converse view; fail-soft)."""
-        ...
-
     def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:
         """Return in-flight items stuck past *older_than* whose folder still exists (F4; fail-soft)."""
-        ...
-
-    def stage_counts(self) -> dict[str, int]:
-        """Return ``{status: count}`` over the registry (F5 overview, uncapped; fail-soft)."""
         ...
 
     def prune_stale(self, exists_fn: Callable[[str], bool]) -> int:

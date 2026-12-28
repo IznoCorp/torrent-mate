@@ -19,7 +19,6 @@ from personalscraper.acquire.catalogue import (
     CatalogueReadOnlyError,
     CatalogueStore,
     ProviderClients,
-    aired_by_season,
     fill_missing_catalogue,
     refresh_catalogue,
 )
@@ -156,23 +155,6 @@ class TestDue:
         store.replace_show("tvdb", "1", "Continuing", [], NOW - 10 * DAY)
         store.replace_show("tvdb", "2", "Continuing", [], NOW - 30 * DAY)
         assert store.due(NOW, known=[("tvdb", "9")]) == [("tvdb", "9"), ("tvdb", "2"), ("tvdb", "1")]
-
-
-class TestAiredBySeason:
-    """aired_by_season counts the episodes whose date has come."""
-
-    def test_counts_dates_up_to_today_inclusive(self) -> None:
-        """air_date <= today counts; later and undated do not."""
-        eps = [_ep(1, 1, "2020-01-01"), _ep(1, 2, "2020-06-01"), _ep(1, 3, "2020-06-02"), _ep(1, 4, None)]
-        assert aired_by_season(eps, date(2020, 6, 1)) == {1: 2}
-
-    def test_specials_are_excluded(self) -> None:
-        """Season 0 is stored but never counted."""
-        assert aired_by_season([_ep(0, 1), _ep(1, 1)], date(2021, 1, 1)) == {1: 1}
-
-    def test_a_season_with_nothing_aired_reads_zero(self) -> None:
-        """A catalogued season not yet started is present with 0."""
-        assert aired_by_season([_ep(2, 1, "2030-01-01")], date(2021, 1, 1)) == {2: 0}
 
 
 @dataclass

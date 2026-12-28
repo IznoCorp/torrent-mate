@@ -117,11 +117,7 @@ class DraupnirrClient(TorznabClient, AccountStatsReadable):
     Composes
     :class:`~personalscraper.api.tracker._contracts.TorrentSearchable`,
     :class:`~personalscraper.api.tracker._contracts.CategoryListable` and
-    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`, and
-    deliberately not
-    :class:`~personalscraper.api.tracker._contracts.FreeleechAware` nor
-    :class:`~personalscraper.api.tracker._contracts.TorrentDetailsProvider` (Torznab
-    exposes no freeleech re-check nor detail endpoint).
+    :class:`~personalscraper.api.tracker._contracts.AccountStatsReadable`.
 
     ``REQUIRED_CREDS`` lists ``DRAUPNIRR_API_KEY`` — the announce key the
     transport sends as the ``apikey=`` query param.

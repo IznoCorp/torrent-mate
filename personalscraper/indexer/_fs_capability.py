@@ -58,9 +58,7 @@ class FilesystemCapability:
             policy, name regex, drift tunables), not the cosmetic key.
         rsync_flags: Complete rsync flag prefix tuple (excluding source/dest
             paths).  Single source of truth replacing the two hardcoded literal
-            lists in ``_transfer.py``.  The :attr:`forbids_unix_perms` and
-            :attr:`forbids_apple_metadata` flags are *derived* from this tuple
-            (see the read-only properties below) so they can never desync.
+            lists in ``_transfer.py``.
         illegal_name_regex: Compiled pattern for filesystem-illegal filename
             characters, or ``None`` when the FS imposes no name restrictions.
         tier1_uses_ctime: When ``False``, ctime is dropped from the tier-1
@@ -79,35 +77,6 @@ class FilesystemCapability:
     tier1_uses_ctime: bool
     mtime_granularity_ns: int
     dir_mtime_reliable_default: bool | None
-
-    @property
-    def forbids_unix_perms(self) -> bool:
-        """Whether Unix permissions are suppressed on transfers to this FS.
-
-        Derived from :attr:`rsync_flags` (single source of truth) so it can
-        never desync from the flags actually passed to rsync.  ``True`` when
-        ``--no-perms`` is present (NTFS-via-macFUSE / ``unknown`` superset),
-        which also implies ``--no-owner --no-group`` to suppress EPERM on FUSE
-        volumes.
-
-        Returns:
-            ``True`` when ``--no-perms`` is in :attr:`rsync_flags`.
-        """
-        return "--no-perms" in self.rsync_flags
-
-    @property
-    def forbids_apple_metadata(self) -> bool:
-        """Whether AppleDouble / .DS_Store files are excluded on this FS.
-
-        Derived from :attr:`rsync_flags` (single source of truth) so it can
-        never desync from the flags actually passed to rsync.  ``True`` when
-        ``--exclude=.DS_Store`` is present (NTFS and exFAT, which reject or junk
-        AppleDouble files), implying the companion ``--exclude=._*``.
-
-        Returns:
-            ``True`` when ``--exclude=.DS_Store`` is in :attr:`rsync_flags`.
-        """
-        return "--exclude=.DS_Store" in self.rsync_flags
 
 
 # ---------------------------------------------------------------------------

@@ -181,19 +181,3 @@ class TrailersCache:
         """
         key = _yt_key(title, year)
         return self._cache.get(key) is not None
-
-    def has_cached_search(self, title: str, year: int | None) -> bool:
-        """Deprecated alias for ``contains_search``.
-
-        Originally TTL-unaware, now delegates to the TTL-aware variant; new
-        code should use ``contains_search``.  The legacy TTL-bypassing behavior
-        is gone.
-
-        Args:
-            title: Media title.
-            year: Release year, or None.
-
-        Returns:
-            True when the key is present and the entry has not yet expired.
-        """
-        return self.contains_search(title, year)

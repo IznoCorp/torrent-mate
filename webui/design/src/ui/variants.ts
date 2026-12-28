@@ -11,7 +11,6 @@
 // style. The engine selects several of these by CSS class, and a name removed
 // here would break a reader while the styling moved cleanly. It is an identity
 // anchor now, which is what D4 wants an anchor to be.
-import { cva } from "./cva";
 
 // A BARREL, and it earns the exception. `ui/` is exempt from the module-hub
 // rule (invariant 8) precisely because a shared vocabulary is meant to be

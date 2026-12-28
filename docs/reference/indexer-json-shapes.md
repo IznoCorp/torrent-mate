@@ -1,21 +1,18 @@
 # Indexer JSON Column Shapes
 
-Every JSON column in the indexer schema (DESIGN §6.5) has a Pydantic
-shape model in `personalscraper/indexer/schema.py`. This document provides
-the canonical shape and a concrete example for each column.
+The canonical shape and a concrete example of each JSON column of the indexer
+schema (DESIGN §6.5).
 
-> **Validation status:** `ArtworkInventory` is the only model
-> that is genuinely instantiated at write time. The write sites are
+> **Validation:** `ArtworkInventory` (`personalscraper/indexer/schema.py`) is
+> the only Pydantic model, instantiated at write time by
 > `personalscraper/indexer/scanner/_modes/_item_stage.py`
 > (`_artwork_inventory_movie` / `_artwork_inventory_tvshow`, used during the
 > item stage of `--mode full`) and
 > `personalscraper/indexer/scanner/_modes/enrich.py` (`_inventory_artwork`,
-> used during the enrich pass). The other models — `OutboxPayload`,
-> `RepairPayload`, `ScanStats`, `ScanEventPayload`, `DeletedSnapshot`
-> — currently serve as **documentation only**: production writers do
-> `json.dumps` directly from a raw `dict` and readers parse with
-> `json.loads` + `payload.get(key)`. The shapes below remain the
-> contract; they are simply not enforced by the runtime today.
+> used during the enrich pass). For every other column the writers do
+> `json.dumps` directly from a raw `dict` and the readers parse with
+> `json.loads` + `payload.get(key)`: the shapes below are the contract, and
+> the runtime does not enforce them.
 
 ---
 
@@ -60,13 +57,9 @@ from this JSON via `json_extract()` and indexed for fast WHERE queries.
 
 ## `index_outbox.payload_json`
 
-**Pydantic shape model (documentation only)**: `OutboxPayload`
-(`personalscraper/indexer/schema.py`). The runtime apply functions in
-`personalscraper/indexer/outbox/_apply.py` parse the dict directly — they do
-not instantiate `OutboxPayload` — so the _real_ payload contract is
-the set of `payload[...]` accesses inside each `_apply_*` function, not
-the envelope fields on the Pydantic class. The shapes below mirror
-those accesses verbatim.
+The apply functions in `personalscraper/indexer/outbox/_apply.py` parse the dict
+directly: the contract is the set of `payload[...]` accesses inside each
+`_apply_*` function, which the shapes below mirror.
 
 ### `op: "move"`
 
@@ -168,10 +161,6 @@ stores directories, not individual files.
 
 ## `pending_op.payload_json`
 
-**Shape model (documentation only)**: `OutboxPayload` — same shape model
-as `index_outbox.payload_json`, same caveat that the runtime parses the
-dict directly without instantiating the model.
-
 `pending_op` rows are created when a write-through event targets an
 **unmounted disk**. The payload is identical in shape to
 `index_outbox.payload_json` (matching the apply-function dict accessors
@@ -191,14 +180,7 @@ listed above) — it is replayed into the outbox when the disk remounts.
 
 ## `repair_queue.payload_json`
 
-**Shape model (documentation only)**: `RepairPayload`
-(`personalscraper/indexer/schema.py`). Not instantiated by the
-runtime; each producer dumps its own dict (or `NULL`) into the
-column.
-
-The `RepairPayload` Pydantic model defines a `{context, discovered_at,
-evidence}` envelope, but it is **documentation-only** — the runtime
-never instantiates it. Each producer dumps its own dict (or `NULL`)
+Each producer dumps its own dict (or `NULL`)
 directly. The trigger reason is in the sibling `reason` text column on
 the same `repair_queue` row; the discovery time is in the `enqueued_at`
 column. `payload_json` carries detector-specific evidence only.
@@ -237,19 +219,9 @@ forward-compatible.
 
 ## `scan_run.stats_json`
 
-**Shape model (documentation only)**: `ScanStats`
-(`personalscraper/indexer/schema.py`). The runtime serialises a raw
-`dict[str, int]` directly via `json.dumps` in
+The runtime serialises a raw `dict[str, int]` directly via `json.dumps` in
 `personalscraper/indexer/scanner/_scan_orchestrator.py` (the
-`UPDATE scan_run SET stats_json` writes); the `ScanStats` Pydantic
-class is documentation, not enforcement.
-
-**Runtime keys differ from model fields.** The `ScanStats` Pydantic
-class declares `files_walked`, `items_added`, `items_updated`,
-`items_deleted`, `bytes_read`, `budget_exhausted` — but the runtime
-writes different keys (`files_visited`, `dirs_visited`,
-`disks_skipped`). The JSON and table below document the **runtime
-shape**; the model fields are listed in the Notes section.
+`UPDATE scan_run SET stats_json` writes).
 
 Written at scan completion (or on budget-exhaustion checkpoint). The
 two write sites differ slightly in which counters are populated:
@@ -272,11 +244,6 @@ two write sites differ slightly in which counters are populated:
 
 Notes:
 
-- The `ScanStats` Pydantic class declares fields
-  (`files_walked`, `items_added`, `items_updated`, `items_deleted`,
-  `bytes_read`, `budget_exhausted`). Those are reserved for future
-  runtime bookkeeping; today's writers do not populate them. Reader
-  code treats missing keys as `0`/`False`.
 - The budget-exhausted path writes `files_visited` + `dirs_visited`
   only (no `disks_skipped`); the post-mortem viewer should default
   the missing key.
@@ -284,10 +251,6 @@ Notes:
 ---
 
 ## `scan_event.payload_json`
-
-**Shape model (documentation only)**: `ScanEventPayload`
-(`personalscraper/indexer/schema.py`). Permissive (`extra="allow"`),
-not instantiated by the runtime.
 
 **Current writers:** two call sites insert a `scan_event`. The scan orchestrator
 (`indexer/scanner/_scan_orchestrator.py`) writes one row per scanned disk with
@@ -318,10 +281,7 @@ post-mortem.
 
 ## `deleted_item.payload_json`
 
-**Shape model (documentation only)**: `DeletedSnapshot`
-(`personalscraper/indexer/schema.py`). **Warning**: the Pydantic model declares
-`kind: str` and `snapshot: dict`, which do NOT match most runtime payloads, so `model_validate_json()` on a real row
-fails. Each writer builds its own dict with `json.dumps`; the `kind` and the `reason` are separate columns of the row.
+Each writer builds its own dict with `json.dumps`; the `kind` and the `reason` are separate columns of the row.
 
 **Writers**, by `kind`:
 

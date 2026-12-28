@@ -1,6 +1,6 @@
 """Unit tests for ``personalscraper.api.plex_account`` and ``PlexClient.machine_identifier``.
 
-The plex-sso brick (``docs/features/backend-bricks/plex-sso/DESIGN.md`` § 4): every answer is
+The plex-sso brick (``docs/features/backend-bricks/plex-sso/DESIGN.md@b657c5957`` § 4): every answer is
 one the operator recorded with ``scripts/plex-signin-probe.py --record``
 (``docs/reference/_samples/plex-account/``), replayed by a fake session — no test reaches
 plex.tv or the Plex server. Two answers are NOT recorded and are said so where they are built:

@@ -67,19 +67,13 @@ class TestYoutubeSearchCache:
         assert cache.get_youtube_search("Fight Club", 1999) == url
 
     def test_none_url_is_stored(self, cache: TrailersCache) -> None:
-        """A None result (no trailer found) should also be cacheable.
-
-        Uses the public ``has_cached_search()`` API to distinguish a true
-        cache miss from a stored "no trailer found" sentinel — no
-        implementation-private helpers (`_make_yt_key`, `_has_key`) are
-        imported from the test.
-        """
+        """A None result (no trailer found) should also be cacheable."""
         # Miss before set
-        assert cache.has_cached_search("Obscure Movie", 2020) is False
+        assert cache.contains_search("Obscure Movie", 2020) is False
         # Store a None result (the implementation records a sentinel internally)
         cache.set_youtube_search("Obscure Movie", 2020, None)
         # Hit after set, even though the cached "value" is None
-        assert cache.has_cached_search("Obscure Movie", 2020) is True
+        assert cache.contains_search("Obscure Movie", 2020) is True
         # get_youtube_search returns the sentinel marker (implementation-defined;
         # see TrailersCache docstring for the exact sentinel value).
         result = cache.get_youtube_search("Obscure Movie", 2020)

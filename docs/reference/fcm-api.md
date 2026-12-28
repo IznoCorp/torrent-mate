@@ -2,7 +2,7 @@
 
 The push channel of the ratio alert (Q10, 2026-10-01): one data-only web-push message to one
 browser of one device, Android and iOS (the installed PWA). Client:
-`personalscraper/api/notify/fcm.py` (`FcmSender`). Design: `docs/features/backend-bricks/fcm-push/DESIGN.md`.
+`personalscraper/api/notify/fcm.py` (`FcmSender`). Design: `docs/features/backend-bricks/fcm-push/DESIGN.md@b657c5957`.
 Nothing here was read from a live call: every fact is Firebase's or WebKit's public documentation,
 cited per section; the operator's probe confirms the credential path once the project exists.
 

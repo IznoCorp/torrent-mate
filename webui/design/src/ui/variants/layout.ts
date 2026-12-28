@@ -239,7 +239,7 @@ export const bottomSheet = cva(
 /**
  * The grab handle.
  *
- * `touch-none` is COMPOSITOR-FACING and held by `check-compositor-css.py`: a
+ * `touch-none` is COMPOSITOR-FACING: a
  * drag on the handle is never a scroll.
  */
 export const sheetGrab = cva(

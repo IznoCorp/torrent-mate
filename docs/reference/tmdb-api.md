@@ -1165,7 +1165,6 @@ GET /3/tv/{series_id}/season/{season_number}/videos
 | `language` | string | No       | Filter by ISO 639-1 |
 
 Same structure as movie videos. Returns empty `results` for many older shows.
-The provider exposes this via `fetch_tv_season_videos`.
 
 ---
 
@@ -1687,7 +1686,6 @@ Within the same language, sort by `vote_average` descending.
 | `get_videos()`                                | `/{type}/{id}/videos`                         | `list[Video]`          |
 | `get_tv_season()` / `get_season()`            | `/tv/{id}/season/{n}`                         | `SeasonDetails`        |
 | `get_episodes()`                              | `/tv/{id}/season/{n}` (episodes unwrapped)    | `list[EpisodeInfo]`    |
-| `fetch_tv_season_videos()`                    | `/tv/{id}/season/{n}/videos`                  | `list[Video]`          |
 | `get_recommendations()`                       | `/{type}/{id}/recommendations` (page 1)       | `list[Recommendation]` |
 | `get_external_ids()`                          | `/tv/{id}/external_ids`                       | `dict[str, str]`       |
 | `get_title_card()`                            | `/{type}/{id}` (tv: + `external_ids`)         | `TitleCard`            |
@@ -1769,7 +1767,7 @@ errors) and stays open for 5 minutes (`cooldown_seconds=300.0`).
 
 ### Fail-soft video fetch
 
-`_fetch_videos` (used by `get_videos` / `fetch_tv_season_videos`) is best-effort:
+`_fetch_videos` (used by `get_videos`) is best-effort:
 any transport, circuit, parser, or unexpected error is logged at WARNING level on
 the `api.tmdb` channel and converted to an empty list, so callers cannot
 distinguish "TMDB down" from "no videos" without consulting the log.

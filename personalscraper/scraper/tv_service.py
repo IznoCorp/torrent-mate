@@ -7,7 +7,6 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from personalscraper.api.metadata._base import Notations
 from personalscraper.api.metadata._contracts import TvDetailsProvider
 from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
@@ -185,18 +184,6 @@ def _recover_title_from_episodes(show_dir: Path) -> str | None:
     # Strip trailing SxxEyy and everything after it (episode number, title)
     recovered = _SEASON_TOKEN_RE.sub("", raw_title).strip(" -").strip()
     return recovered if recovered else None
-
-
-def _safe_get_rating(client: Any, provider_id: str) -> list[Notations]:
-    """Backward-compat alias for :func:`personalscraper.scraper._xref.safe_get_rating`.
-
-    Kept so the legacy import path (``from .tv_service import
-    _safe_get_rating``) keeps working ; new code should import the
-    function directly from ``personalscraper.scraper._xref``.
-    """
-    from personalscraper.scraper._xref import safe_get_rating  # noqa: PLC0415
-
-    return safe_get_rating(client, provider_id)
 
 
 def _provider_season_numbers(show_data: dict[str, Any]) -> set[int]:

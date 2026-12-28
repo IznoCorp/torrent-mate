@@ -5,16 +5,12 @@ narrow locks of the parallel work (item, disk, library folder). No code takes, r
 with one exception: v0's own readers, which look at *v0's* data folder, not this version's, and leave with
 the reprise (``app/reprise/plan.py``) and the release preflight (``scripts/release_preflight.py``).
 
-Two readings hold it:
-
-- the literal ``pipeline.lock`` and the names of the file's machinery appear in no tracked Python file but
-  those two readers and their tests;
-- the detached-runner queue (``app/run_queue.py``) is gone, and no module imports it.
+The literal ``pipeline.lock`` and the names of the file's machinery appear in no tracked Python file but
+those two readers and their tests.
 """
 
 from __future__ import annotations
 
-import ast
 import subprocess
 from pathlib import Path
 
@@ -36,8 +32,6 @@ _V0_READERS = frozenset(
         "tests/architecture/test_no_pipeline_lock.py",
     }
 )
-
-_QUEUE_MODULE = "personalscraper.app.run_queue"
 
 
 def _tracked_python() -> list[str]:
@@ -61,21 +55,3 @@ def test_no_python_file_names_the_global_lock_but_v0_readers() -> None:
         if found:
             offenders.append(f"{path}: {', '.join(found)}")
     assert not offenders, "the global lock is gone, these files still name it:\n" + "\n".join(offenders)
-
-
-def test_run_queue_is_gone_and_imported_by_no_module() -> None:
-    """``app/run_queue.py`` no longer exists and no tracked module imports it."""
-    assert not (_ROOT / "personalscraper/app/run_queue.py").exists()
-    importers = []
-    for path in _tracked_python():
-        tree = ast.parse((_ROOT / path).read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            names: list[str] = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module is not None and node.level == 0:
-                names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
-            if any(name == _QUEUE_MODULE or name.startswith(_QUEUE_MODULE + ".") for name in names):
-                importers.append(path)
-                break
-    assert not importers, f"modules still import the run queue: {importers}"

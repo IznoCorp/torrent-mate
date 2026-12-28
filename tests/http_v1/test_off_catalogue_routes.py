@@ -98,7 +98,7 @@ def orbit(test_config: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(os.path, "ismount", lambda path: Path(path) in mounts)
     store = build_acquire_store(test_config.acquire)
     try:
-        store.seed.list_open()
+        store.seed.list_unreleased()
     finally:
         store.close()
     catalogue = CatalogueStore(Path(test_config.acquire.db_path))

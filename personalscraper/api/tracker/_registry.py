@@ -1,8 +1,8 @@
-"""TrackerRegistry — query trackers in priority order and rank merged results.
+"""TrackerRegistry — query trackers in priority order and merge their results.
 
 Implements DESIGN §6.4: a multi-tracker orchestrator that calls each
 configured TorrentSearchable in priority order, collects all TrackerResult
-instances, and returns them ranked via ``rank()``. Failures of individual
+instances, and returns them un-ranked. Failures of individual
 trackers are logged and do not abort the search.
 """
 
@@ -18,7 +18,7 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError, MediaType
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._contracts import TorrentSearchable
 from personalscraper.api.tracker._errors import TrackerAuthError
-from personalscraper.api.tracker._ranking import RankingConfig, rank
+from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -71,8 +71,7 @@ class TrackerRegistry:
     Trackers are queried in the order given by ``priority``. Trackers not
     present in ``trackers`` are silently skipped. Exceptions raised by a
     tracker's ``search()`` are logged at warning level and do not
-    propagate — partial results from healthy trackers are still ranked
-    and returned.
+    propagate — partial results from healthy trackers are still returned.
 
     Attributes:
         _trackers: Map of tracker name → TorrentSearchable instance.
@@ -100,7 +99,7 @@ class TrackerRegistry:
             ranking: Ranking configuration applied to merged results.
             priority_by_media_type: Optional ``{media_type: [tracker, …]}``
                 overrides keyed by the value passed to
-                :meth:`search_all`. Provider-ids feature, sub-phase 12.1
+                :meth:`search_candidates`. Provider-ids feature, sub-phase 12.1
                 — DESIGN §6.7. ``None`` or ``{}`` falls back to
                 ``priority`` for every call.
             on_outcome: Called by :meth:`search_candidates` once per tracker queried, with the tracker's name
@@ -212,58 +211,6 @@ class TrackerRegistry:
         priority = self._priority_for(media_type)
         return {name for name in priority if self._trackers.get(name) is not None and not self._held_off(name)}
 
-    def search_all(
-        self,
-        query: str,
-        media_type: MediaType = MediaType.MOVIE,
-        year: int | None = None,
-    ) -> list[tuple[TrackerResult, int]]:
-        """Search all configured trackers and return ranked merged results.
-
-        Args:
-            query: Search query string.
-            media_type: Either "movie" or "tv" (provider-specific dialects honored downstream).
-                Also used as the lookup key for the optional
-                ``priority_by_media_type`` override map — when present
-                with a matching key, that order replaces the global
-                ``priority`` for this call.
-            year: Optional release year to scope the search.
-
-        Returns:
-            Ranked list of ``(result, score)`` pairs, highest score first.
-        """
-        results: list[TrackerResult] = []
-        for name in self._priority_for(str(media_type)):
-            client = self._trackers.get(name)
-            if client is None or self._held_off(name):
-                continue
-            try:
-                results.extend(client.search(query, media_type, year))
-            except (
-                ApiError,
-                CircuitOpenError,  # OPEN breaker on ONE tracker — see below
-                requests.RequestException,
-                ValueError,  # JSON decode, payload validation
-                TypeError,  # response-shape drift (wrong type returned)
-                xml.parsers.expat.ExpatError,  # malformed XML from c411 / Torznab
-            ):
-                # Operational failures (network, malformed payload, schema drift)
-                # are logged and the surviving trackers' results are still ranked.
-                # ``CircuitOpenError`` is NOT an ``ApiError`` (it is a plain
-                # ``Exception``), so it has to be named explicitly: without it an
-                # open breaker on a LOW-priority tracker escaped this loop and
-                # discarded the results already collected from the healthy
-                # HIGH-priority ones — the exact opposite of this method's
-                # fail-soft contract, and the reason a since-removed tracker
-                # once had to be disabled outright ("disabled to stop
-                # CircuitOpenError crashing grab" in tracker.json5).
-                # Programming errors (KeyError, AttributeError, …) are *not*
-                # caught here — they indicate a code bug that must surface.
-                # See ``TorrentSearchable`` Protocol docstring for the parse-drift
-                # wrapping contract that tracker authors must satisfy.
-                log.warning("tracker_search_failed", tracker=name, exc_info=True)
-        return rank(results, self._ranking)
-
     def search_candidates(
         self,
         query: str,
@@ -274,7 +221,7 @@ class TrackerRegistry:
     ) -> SearchOutcome:
         """Search every tracker, or the named ones, and return a raw, un-ranked :class:`SearchOutcome`.
 
-        Unlike :meth:`search_all`, this method:
+        This method:
 
         - returns the merged result list **un-ranked** (no ``rank()`` call) —
           the grab orchestrator applies hard-filters + dedup + ranking itself;
@@ -282,11 +229,8 @@ class TrackerRegistry:
           caller can tell a transient outage (``all_errored`` → retryable) from
           a clean zero-hit search (→ terminal ``no_candidates``). See DESIGN §6.2.
 
-        The per-tracker loop mirrors :meth:`search_all` — same priority order,
-        same narrowed set of swallowed exceptions (operational failures logged;
-        programming errors propagate). It splits them into ordered clauses that
-        ``search_all`` does not need, because only this method reports the
-        failure TAXON per tracker.
+        Trackers are asked in priority order. Operational failures are logged and
+        swallowed, each under its failure TAXON; programming errors propagate.
 
         Args:
             query: Search query string.
@@ -317,8 +261,7 @@ class TrackerRegistry:
         def _record_failure(tracker: str, taxon: str) -> None:
             """Log + book one swallowed per-tracker failure under its taxon.
 
-            Same fail-soft contract as ``search_all``: operational failures are
-            logged and counted; the surviving trackers' results stand. The taxon
+            Operational failures are logged and counted; the surviving trackers' results stand. The taxon
             is what lets the caller tell a permanent breakage (``auth``) from an
             outage (``circuit`` / ``api``) instead of reading every all-errored
             search as ``trackers_unavailable`` (D4).

@@ -13,13 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.duplicates import (
     DuplicateGroup,
     DuplicateRow,
     find_provider_id_duplicates,
-    rows_holding,
 )
 
 _MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
@@ -214,27 +212,3 @@ def test_placeholder_ids_never_group(conn: sqlite3.Connection) -> None:
     _item(conn, "P4", kind="movie", year=2, tmdb="none")
 
     assert find_provider_id_duplicates(conn) == []
-
-
-def test_rows_holding_returns_every_holder_live_or_not(conn: sqlite3.Connection) -> None:
-    """``rows_holding`` lists the rows holding the ref's canonical id, files or none."""
-    a = _item(conn, "A (2020)", tvdb="11")
-    b = _item(conn, "A", tvdb="11")
-    _item(conn, "Other", tvdb="12")
-    movie = _item(conn, "Film", kind="movie", year=2020, tmdb="11")
-    _file(conn, a, "series/A (2020)/Saison 01", "a.mkv")
-
-    assert rows_holding(conn, MediaRef(tvdb_id=11), "show") == [a, b]
-    assert rows_holding(conn, MediaRef(tmdb_id=11), "movie") == [movie]
-    assert rows_holding(conn, MediaRef(tvdb_id=11)) == [a, b]
-    assert rows_holding(conn, MediaRef(tvdb_id=999), "show") == []
-
-
-def test_rows_holding_kind_filter_separates_a_show_from_a_movie(conn: sqlite3.Connection) -> None:
-    """A tmdb-canonical show and a movie sharing tmdb 11: ``kind`` picks one, ``None`` both."""
-    show = _item(conn, "Show", kind="show", tmdb="11", canonical="tmdb")
-    movie = _item(conn, "Film", kind="movie", year=2020, tmdb="11")
-
-    assert rows_holding(conn, MediaRef(tmdb_id=11), "show") == [show]
-    assert rows_holding(conn, MediaRef(tmdb_id=11), "movie") == [movie]
-    assert rows_holding(conn, MediaRef(tmdb_id=11)) == [show, movie]

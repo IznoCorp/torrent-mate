@@ -245,11 +245,12 @@ one » (`library.folder_unreadable`).
 
 `GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape` for the six operations) lists
 the episode files whose number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show whose
-catalogue was never read is not listed: nothing is known of it. Maintenance draws the list under « Épisodes hors
+catalogue was never read is not listed, and is counted (`uncompared`). Maintenance draws the list under « Épisodes hors
 catalogue », as a fact and never as an error (B-475), with the day the catalogue was last read. A person answers each file:
 
 - **it is right**: the numbers, by the show's provider id, enter `off_catalogue_accepted` (`app.db`) and the queue never
-  asks them again, whatever file bears them later. No file is touched. It can be taken back;
+  asks them again, whatever file bears them later. No file is touched. It is listed apart (`accepted`),
+  and can be taken back there;
 - **it is another episode** (another number, season, special or show): `app/library/episode_correction.py` shows every
   new name, then renames the video and its companions (subtitles, NFO, thumbnail: `app/library/episode_moves.py`), rewrites
   the episode NFO, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow.
@@ -262,6 +263,8 @@ it. Where the disk supports it (APFS), the rename itself refuses a name somebody
 before. The act is the index's one writer while it renames: a scan holds it back in the queue. A show's folder whose NFO names
 another show is refused, and so is a name longer than 255 bytes. A file of the episode under another name (`S01E12.srt`) goes
 with the video when no other video can claim it, else the preview names it as left. It deletes no video. A season folder it empties is removed, and only when it is empty.
+
+Names are compared in one Unicode form: HFS+ lists them decomposed, and the index records them as the disk lists them.
 
 A correction is undone from the same page for thirty days (`episode_correction`, `app.db`): the names and the former NFO come
 back, with the companions that came since. One that cannot be undone says why (the old number has a file again, the file was

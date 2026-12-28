@@ -62,7 +62,6 @@ log = get_logger("cli")
 
 _ROOT_CLOSE_RE = _re.compile(rb"</(tvshow|movie)>", _re.IGNORECASE)
 _SAFE_TRAILING_DOMAINS = frozenset({"thetvdb.com", "themoviedb.org", "imdb.com", "omdbapi.com", "trakt.tv"})
-_URL_RE = _re.compile(rb"https?://[^\s]+")
 
 _Outcome = Literal[
     "nfo_missing",

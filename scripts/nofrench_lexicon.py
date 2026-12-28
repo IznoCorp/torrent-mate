@@ -20,6 +20,7 @@ import fnmatch
 import re
 import subprocess
 import unicodedata
+from functools import cache
 from pathlib import Path
 from _repo_paths import MAQUETTE
 
@@ -468,13 +469,21 @@ def has_accent(text: str) -> bool:
     return any(previous.isalpha() and unicodedata.combining(char) for previous, char in zip(decomposed, decomposed[1:]))
 
 
-def split_identifier(name: str) -> list[str]:
+@cache
+def split_identifier(name: str) -> tuple[str, ...]:
     """Returns an identifier's words: camelCase, snake_case and flat alike."""
     parts = re.split(r"[^A-Za-zÀ-ɏ]+", name)
     words: list[str] = []
     for part in parts:
         words.extend(re.findall(r"[A-Z]+(?![a-z])|[A-Z][a-zÀ-ɏ]*|[a-zÀ-ɏ]+", part))
-    return [w for w in words if w]
+    return tuple(w for w in words if w)
+
+
+@cache
+def _lexicon_tokens(name: str) -> tuple[str, ...]:
+    """Returns the lexicon tokens a name is built out of, wherever it is written."""
+    tokens = (deaccent(word).lower() for word in split_identifier(name))
+    return tuple(token for token in tokens if token in FRENCH_TOKENS)
 
 
 def french_tokens_in(name: str, path: str = "") -> list[str]:
@@ -489,10 +498,7 @@ def french_tokens_in(name: str, path: str = "") -> list[str]:
         The matching lexicon tokens, lowercased and de-accented.
     """
     found = []
-    for word in split_identifier(name):
-        token = deaccent(word).lower()
-        if token not in FRENCH_TOKENS:
-            continue
+    for token in _lexicon_tokens(name):
         scoped = TOKENS_BY_SCOPE.get(token)
         if scoped and path.startswith(scoped[0]):
             continue
@@ -573,9 +579,13 @@ def french_tokens_in_flat(name: str) -> list[str]:
     )
 
 
+_ROOT_PREFIX = f"{ROOT}/"
+
+
 def relative(path: Path) -> str:
     """Returns the path as the repository writes it."""
-    return str(path.relative_to(ROOT))
+    text = str(path)
+    return text[len(_ROOT_PREFIX) :] if text.startswith(_ROOT_PREFIX) else str(path.relative_to(ROOT))
 
 
 def read(path: Path) -> str:
@@ -620,9 +630,7 @@ examined: dict[str, int] = {
     "data-* names / markup": 0,
     "lines / shell scripts": 0,
     "name words / dictionary": 0,
-    "string literals / tests": 0,
     "custom-property names / css": 0,
-    "arms / self-description": 0,
     "string literals / backend": 0,
     "sink candidates / backend": 0,
     "structured candidates / backend": 0,
@@ -734,6 +742,18 @@ def offending_string(body: str, quoting_allowed: bool = False) -> str:
     if labels:
         return f"French interface words {labels}"
     return ""
+
+
+def ask_together(sources: list[Path]) -> None:
+    """Asks the dictionary every word of some files at once, for `french_only` to answer from its cache.
+
+    One `aspell` start costs more than the words it reads, and an arm asks file by file.
+
+    Args:
+        sources: The files whose names an arm is about to judge.
+    """
+    names = {name for path in sources for name in re.findall(r"[\w-]+", read(path))}
+    french_only({word.lower() for name in names for word in split_identifier(name)})
 
 
 def french_only(words: set[str]) -> set[str]:

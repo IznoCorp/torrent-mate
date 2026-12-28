@@ -177,51 +177,6 @@ class Scanner:
             specs.append((staging_dir / folder_name(entry), media_type))  # type: ignore[arg-type]
         return specs
 
-    def scan_library(
-        self,
-        conn: sqlite3.Connection,
-        disk_filter: str | None = None,
-        category_filter: str | None = None,
-    ) -> list[ScanItem]:
-        """Scan the permanent library for media missing trailers using the indexer DB.
-
-        Queries the indexer database for media items that have no
-        ``item_attribute(key='trailer_found')`` row.  The filesystem path for
-        each item is recovered from the ``dispatch_path`` flex attribute,
-        which is written both by the dispatch layer (on move into permanent
-        storage) and by ``library/scanner.scan_library`` (on direct disk
-        indexing).  Items reach the indexer through either entry point and
-        are therefore visible regardless of how they were first registered.
-
-        Items whose ``dispatch_path`` attribute is absent or whose path does
-        not exist on disk are skipped with a debug-level log — they may belong
-        to an unmounted disk or to a stale row that has not yet been
-        reconciled.
-
-        Args:
-            conn: Open, readable SQLite connection to the indexer database.
-            disk_filter: When provided, restrict to items on this disk ID
-                (matches the ``dispatch_disk`` attribute value).  None = all disks.
-            category_filter: When provided, restrict to items with this
-                ``category_id`` value.  None = all categories.
-
-        Returns:
-            List of ScanItem objects for library entries missing a valid trailer.
-        """
-        log.info("scanner_library_scan_start", disk_filter=disk_filter, category_filter=category_filter)
-
-        # Query the indexer for every item that has not yet received a trailer.
-        candidate_items = indexer_query.find_items_without_trailer(conn)
-        items = self._build_library_items(
-            conn,
-            candidate_items,
-            disk_filter=disk_filter,
-            category_filter=category_filter,
-            skip_existing_trailer=True,
-        )
-        log.debug("scanner_library_scan_complete", items_found=len(items))
-        return items
-
     def scan_library_all(
         self,
         conn: sqlite3.Connection,
@@ -230,14 +185,12 @@ class Scanner:
     ) -> list[ScanItem]:
         """Enumerate ALL dispatched library items — the FS-probe audit universe.
 
-        Unlike :meth:`scan_library`, this applies no trailer predicate: neither
-        the DB ``trailer_found`` attribute (via ``find_items_without_trailer``)
-        nor the on-disk existing-trailer skip. The filesystem is the single truth
+        No trailer predicate applies, neither the DB ``trailer_found`` attribute nor
+        the on-disk existing-trailer skip. The filesystem is the single truth
         for trailer existence (constitution P26), so the audit enumerates every
         library item and probes the disk itself, reporting existing trailers as
         well as missing ones (F6). Items whose ``dispatch_path`` attribute is
-        absent or whose path is not on disk are skipped, exactly as in
-        :meth:`scan_library`.
+        absent or whose path is not on disk are skipped.
 
         Args:
             conn: Open, readable SQLite connection to the indexer database.
@@ -252,13 +205,11 @@ class Scanner:
             all season-level entries — existing and missing alike).
         """
         log.info("scanner_library_all_scan_start", disk_filter=disk_filter, category_filter=category_filter)
-        candidate_items = indexer_query.find_all_items(conn)
         items = self._build_library_items(
             conn,
-            candidate_items,
+            indexer_query.find_all_items(conn),
             disk_filter=disk_filter,
             category_filter=category_filter,
-            skip_existing_trailer=False,
         )
         log.debug("scanner_library_all_scan_complete", items_found=len(items))
         return items
@@ -270,9 +221,8 @@ class Scanner:
         *,
         disk_filter: str | None,
         category_filter: str | None,
-        skip_existing_trailer: bool,
     ) -> list[ScanItem]:
-        """Build ScanItems for library ``candidate_items`` (shared by both scans).
+        """Build ScanItems for library ``candidate_items``.
 
         Recovers each item's on-disk directory from the ``dispatch_path``
         attribute, applies the optional disk/category filters, narrows the DB
@@ -282,15 +232,9 @@ class Scanner:
         Args:
             conn: Open indexer connection (used for ``dispatch_path`` /
                 ``dispatch_disk`` attribute lookups).
-            candidate_items: Pre-selected ``MediaItemRow`` list — the
-                without-trailer set (``scan_library``) or the full set
-                (``scan_library_all``).
+            candidate_items: The ``MediaItemRow`` list to build from.
             disk_filter: Optional disk-ID filter (matches ``dispatch_disk``).
             category_filter: Optional ``category_id`` filter.
-            skip_existing_trailer: When True (``scan_library``), items whose
-                trailer file already exists on disk are dropped — the caller
-                only wants download candidates. When False (``scan_library_all``),
-                every item is kept so the audit can report existing trailers.
 
         Returns:
             The composed ScanItem list (show/movie-level + season-level entries).
@@ -344,12 +288,6 @@ class Scanner:
                 continue
 
             nfo_path: Path | None = self._nfo_path_for(media_dir, db_item.title, media_type)
-            media_name = media_dir.name
-            expected = trailer_path_for(media_dir, media_name, media_type=media_type)
-            if skip_existing_trailer and trailer_exists(expected, self._min_size):
-                # Trailer file already present (DB not yet updated); the caller
-                # only wants missing-trailer candidates, so drop it.
-                continue
 
             # Migration 005 stores IDs in ``external_ids_json`` ; pull
             # tmdb / imdb out of the JSON column rather than the
@@ -376,7 +314,7 @@ class Scanner:
             items.append(scan_item)
 
             if self._seasons_enabled and media_type == "tvshow":
-                items.extend(self._scan_seasons(media_dir, scan_item, skip_existing_trailer=skip_existing_trailer))
+                items.extend(self._scan_seasons(media_dir, scan_item, skip_existing_trailer=False))
 
         return items
 

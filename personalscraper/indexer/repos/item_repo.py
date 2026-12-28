@@ -231,31 +231,6 @@ def get_by_id(conn: sqlite3.Connection, id: int) -> MediaItemRow | None:
     return _row_to_item(row)
 
 
-def find_by_tmdb_id(conn: sqlite3.Connection, tmdb_id: int) -> MediaItemRow | None:
-    """Fetch the first media item matching a TMDB numeric ID.
-
-    Args:
-        conn: Open SQLite connection.
-        tmdb_id: TMDB numeric ID to search for.
-
-    Returns:
-        :class:`MediaItemRow` if found, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute(
-        "SELECT id, kind, title, title_sort, original_title, year, category_id, "
-        "external_ids_json, ratings_json, canonical_provider, nfo_status, artwork_json, "
-        "date_created, date_modified, date_metadata_refreshed, is_locked, preferred_lang, "
-        "overview, poster_url, date_provider_read "
-        "FROM media_item "
-        "WHERE CAST(json_extract(external_ids_json, '$.tmdb.series_id') AS TEXT) = CAST(? AS TEXT)",
-        (tmdb_id,),
-    ).fetchone()
-    if row is None:
-        return None
-    return _row_to_item(row)
-
-
 def find_by_external_id(
     conn: sqlite3.Connection,
     provider: str,
@@ -451,30 +426,6 @@ def _get_holder_at_dispatch_path(
     if len(holders) != 1:
         return None
     return _row_to_item(holders[0])
-
-
-def delete(conn: sqlite3.Connection, id: int) -> bool:
-    """Hard-delete a media item row (cascades to child tables via ON DELETE CASCADE).
-
-    Hard-delete is intentional here: this function is **test-only** and is used
-    exclusively by test fixtures to clean up rows they inserted.  ``media_item``
-    has no ``deleted_at`` column, so soft-delete is not available at the schema
-    level.  Production callers must never use this function — use
-    :func:`remove_by_id` for dispatch-cache eviction (also a hard-delete, but
-    justified separately; see its docstring).
-
-    Args:
-        conn: Open SQLite connection.
-        id: PK of the media item to delete.
-
-    Returns:
-        ``True`` if a row was deleted, ``False`` if no row matched ``id``.
-    """
-    cursor = conn.execute("DELETE FROM media_item WHERE id = ?", (id,))
-    deleted = cursor.rowcount > 0
-    if deleted:
-        log.info("indexer.item.delete", id=id)
-    return deleted
 
 
 # ---------------------------------------------------------------------------
@@ -1247,54 +1198,6 @@ def find_by_normalized_name(
     return (item, dispatch_disk, dispatch_path)
 
 
-def find_on_disk(
-    conn: sqlite3.Connection,
-    disk_id: int,
-) -> list[tuple[MediaItemRow, str, str]]:
-    """List all media items whose files reside on a specific disk.
-
-    Joins ``media_item`` → ``media_release`` → ``media_file`` → ``path`` to
-    find every item that has at least one file on ``disk_id``.  Returns unique
-    ``(MediaItemRow, mount_path, rel_path)`` triples where ``rel_path`` is the
-    deepest ``path`` row matching the item (i.e. the directory containing the
-    item's primary video file).
-
-    Args:
-        conn: Open SQLite connection.
-        disk_id: PK of the ``disk`` row to query.
-
-    Returns:
-        List of ``(MediaItemRow, mount_path, rel_path)`` triples.
-        ``mount_path`` is the disk's ``mount_path`` column value (may be ``None``
-        if the disk is not currently mounted, in which case an empty string is
-        returned).  ``rel_path`` is the relative directory path from ``path``.
-    """
-    _set_row_factory(conn)
-    rows = conn.execute(
-        "SELECT DISTINCT "
-        "m.id, m.kind, m.title, m.title_sort, m.original_title, m.year, m.category_id, "
-        "m.external_ids_json, m.ratings_json, m.canonical_provider, m.nfo_status, m.artwork_json, "
-        "m.date_created, m.date_modified, m.date_metadata_refreshed, m.is_locked, m.preferred_lang, "
-        "m.overview, m.poster_url, m.date_provider_read, "
-        "d.mount_path AS disk_mount, p.rel_path AS item_rel_path "
-        "FROM media_item m "
-        "INNER JOIN media_release mr ON mr.item_id = m.id "
-        "INNER JOIN media_file mf ON mf.release_id = mr.id "
-        "INNER JOIN path p ON p.id = mf.path_id "
-        "INNER JOIN disk d ON d.id = p.disk_id "
-        "WHERE p.disk_id = ? "
-        "ORDER BY m.id",
-        (disk_id,),
-    ).fetchall()
-    result: list[tuple[MediaItemRow, str, str]] = []
-    for row in rows:
-        item = _row_to_item(row)
-        mount_path: str = row["disk_mount"] or ""
-        rel_path: str = row["item_rel_path"] or ""
-        result.append((item, mount_path, rel_path))
-    return result
-
-
 def find_items_needing_rescrape(conn: sqlite3.Connection) -> list[tuple[MediaItemRow, str, str]]:
     """Return items with invalid/missing NFO or no metadata refresh, with their filesystem paths.
 
@@ -1338,8 +1241,7 @@ def find_items_needing_rescrape(conn: sqlite3.Connection) -> list[tuple[MediaIte
 def remove_by_id(conn: sqlite3.Connection, item_id: int) -> bool:
     """Hard-delete a dispatch-cache media item by primary key.
 
-    Hard-delete is intentional here: callers (``MediaIndex.rebuild`` and
-    ``MediaIndex.remove_stale``) operate on **dispatch-attributed** rows
+    Hard-delete is intentional here: its caller (``MediaIndex.rebuild``) operates on **dispatch-attributed** rows
     that act as a transient filesystem cache — they store no independently
     scraped metadata (no seasons, no episodes, no NFO data).  The entire
     purpose of ``rebuild()`` is a clean-slate re-walk from disk, so stale

@@ -118,10 +118,3 @@ def test_app_context_module_factories_take_app_context() -> None:
     for py_file in sorted(_PACKAGE_ROOT.rglob("*.py")):
         qualified.update((m, q) for m, q, _ in _scan_module(py_file).app_context_sites)
     assert ("personalscraper/pipeline.py", "Pipeline.__init__") in qualified
-
-
-def test_boundary_test_module_size() -> None:
-    """DESIGN §Testing strategy budget (≤ 100 non-blank LOC, rot-guards included)."""
-    here = Path(__file__)
-    non_blank = [line for line in here.read_text().splitlines() if line.strip()]
-    assert len(non_blank) <= 100, f"Test grew to {len(non_blank)} non-blank lines"
