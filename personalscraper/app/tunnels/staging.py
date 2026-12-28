@@ -35,7 +35,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -54,6 +54,7 @@ from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.blocks import block_for_removal
 from personalscraper.app.tunnels.decisions import DecisionRecords, DecisionRow
 from personalscraper.app.tunnels.events import StagingChanged
+from personalscraper.app.tunnels.folder_mark import interrupted_marks
 from personalscraper.app.tunnels.model import (
     IllegalMove,
     MediumFiled,
@@ -849,7 +850,7 @@ class StagedMedia:
             Where it was put, and whether the journal holds the move.
 
         Raises:
-            StagedMediumNotFound: No staged folder has that id.
+            StagedMediumNotFound: No staged folder has that id: the journeys it leaves nothing to are ended.
             StagedMediumChanged: Its videos are not those confirmed: nothing moved.
             OutsideSandbox: In a sandbox, the folder or the quarantine is outside its roots: nothing moved.
             JournalUnavailable: The journal does not answer: nothing moved.
@@ -859,7 +860,7 @@ class StagedMedia:
                 is in the quarantine and its source could not be removed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        folder = self._find(media_id).folder
+        folder = self._find_to_remove(actor, media_id)
         self._refuse_others(actor, folder)
         quarantine = self._quarantine_path(media_id)
         self._guard(folder, quarantine)
@@ -897,7 +898,7 @@ class StagedMedia:
             Whether the journal holds the deletion.
 
         Raises:
-            StagedMediumNotFound: No staged folder has that id.
+            StagedMediumNotFound: No staged folder has that id: the journeys it leaves nothing to are ended.
             StagedMediumChanged: Its videos are not those confirmed, or cannot be read: nothing removed.
             OutsideSandbox: In a sandbox (preprod), the folder is outside its roots: nothing removed.
             JournalUnavailable: The journal does not answer: nothing removed.
@@ -908,7 +909,7 @@ class StagedMedia:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` (the staging clone's
                 ceiling) or ``instance.read_only``.
         """
-        folder = self._find(media_id).folder
+        folder = self._find_to_remove(actor, media_id)
         self._refuse_others(actor, folder)
         self._guard(folder)
         self._require_journal()
@@ -930,6 +931,49 @@ class StagedMedia:
             self._settle_removed(actor, folder, media_id, claim)
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
+
+    def _find_to_remove(self, actor: Actor, media_id: str) -> Path:
+        """Find the folder a removal is asked of, and end its journeys when it is gone already.
+
+        GONE BY ANOTHER HAND, the card that offered the removal waited on nothing: refused and left, it offered it
+        again until the supervisor looked. A folder a step was cut short over may stand under another name, and a
+        directory that cannot be read says nothing: those journeys are left.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+
+        Returns:
+            Its folder.
+
+        Raises:
+            StagedMediumNotFound: No staged folder has that id.
+        """
+        try:
+            return self._find(media_id).folder
+        except StagedMediumNotFound:
+            root = self._config.paths.staging_dir
+            named = next(
+                (
+                    Path(one.staging_path)
+                    for one in self._store.tunnels.listed()
+                    if one.staging_path is not None
+                    and one.carries_staged_folder
+                    and staging_media_id(one.staging_path, root) == media_id
+                ),
+                None,
+            )
+            if (
+                named is not None
+                and named.parent.is_dir()
+                and not os.path.lexists(named)
+                and not interrupted_marks(self._store.tunnels.on_staging_path(str(named)))
+                and self._sees_all(actor, named)
+            ):
+                with suppress(JourneyRunning):
+                    self._settle_removed(actor, named, media_id, self._claim(named))
+                    log.info("app.tunnels.staging.gone_already", media_id=media_id, account_id=actor.account_id)
+            raise
 
     def _settle_removed(self, actor: Actor, folder: Path, media_id: str, claim: _Claim) -> None:
         """Write everywhere that a folder left the staging, once the journal holds it.
