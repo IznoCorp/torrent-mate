@@ -42,6 +42,8 @@ from personalscraper.app.tunnels.staging import (
     NotReclassified,
     OutsideSandbox,
     PlaceTaken,
+    StagedFolderGone,
+    StagedFolderUnread,
     StagedMediumChanged,
     StagedMediumNotFound,
     StagingMoveFailed,
@@ -52,8 +54,8 @@ from personalscraper.logger import get_logger
 log = get_logger("app.tunnels.refusals")
 
 #: Each domain refusal of the staged verbs, in the order they are matched (a subclass before its base),
-#: and the refusal answering it: ``NotEnqueueable`` is a ``StagedMediumNotFound``; ``InTunnel`` and ``MediumFiled`` are
-#: ``IllegalMove`` that are not a lock (row 119).
+#: and the refusal answering it: ``NotEnqueueable`` and the two ``StagedFolder…`` are ``StagedMediumNotFound``;
+#: ``InTunnel`` and ``MediumFiled`` are ``IllegalMove`` that are not a lock (row 119).
 _STAGED_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], ...]] = (
     (
         NotEnqueueable,
@@ -61,6 +63,8 @@ _STAGED_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]], 
             "The staged medium is not one a decision resolves.", code=RefusalCode.STAGING_NOT_ENQUEUEABLE
         ),
     ),
+    (StagedFolderGone, lambda: AppNotFound("The folder left the staging.", code=RefusalCode.STAGING_FOLDER_GONE)),
+    (StagedFolderUnread, lambda: AppUnavailable("The staging cannot be read.", code=RefusalCode.STAGING_UNREADABLE)),
     (StagedMediumNotFound, lambda: AppNotFound("No staged folder has this id.", code=RefusalCode.MEDIA_NOT_FOUND)),
     (
         NotInTunnel,

@@ -49,6 +49,7 @@
 //
 // IT IS INSTALLED ON THE WINDOW, in the capture phase: before the press, the swipe and the tap registry, which all
 // listen on the document, and before React's own root.
+import { createAimedPress } from "./aimed-press";
 import { PRESS_TOLERANCE_PIXELS } from "./press-arbitration";
 
 /** How long a control must have been under the last tap's place before a tap there is taken. */
@@ -342,6 +343,19 @@ function controlOf(target: Element | null): Control | null {
 }
 
 /**
+ * The one control on the page that acts on the same thing as another, drawn again since.
+ *
+ * @param control The control that left.
+ * @returns It; null where none does, several do, or the control does not say what it acts on.
+ */
+function twinOf(control: Control): Control | null {
+  if (control.subject === "") return null;
+  const same = Array.from(document.querySelectorAll((control.element as HTMLElement).tagName), controlOf)
+    .filter((other, at, all) => other?.subject === control.subject && all.findIndex((one) => one?.element === other.element) === at);
+  return same.length === 1 ? same[0] : null;
+}
+
+/**
  * Whether a pointer event is an assistive technology's activation rather than a finger or a mouse.
  *
  * TalkBack and VoiceOver send a pointer that touches nothing: it has no size, or a mouse's without its pressure.
@@ -401,6 +415,19 @@ export function installTapGuard(
 
   followMessages(guard.messageAppears);
 
+  // WHAT THE FINGER LANDED ON GETS THE CLICK, though the page is drawn again before it lifts (`aimed-press.ts`).
+  const aimed = createAimedPress({
+    placeOf: ({ element, owner }) => {
+      if (!(element as HTMLElement).isConnected || controlOf(element as HTMLElement)?.owner !== owner) return null;
+      const { x, y } = (element as HTMLElement).getBoundingClientRect();
+      return { x, y };
+    },
+    twinOf,
+    click: ({ element }) => (element as HTMLElement).click(),
+    later: (run, milliseconds) => void setTimeout(run, milliseconds),
+    now,
+  });
+
   let watch = 0;
   let landing: Point | null = null;
   let refused = false;
@@ -412,6 +439,7 @@ export function installTapGuard(
     refused = false;
     showRefused(false);
     guard.letGo();
+    aimed.letGo();
   };
   const refuse = (event: Event) => {
     event.preventDefault();
@@ -421,11 +449,13 @@ export function installTapGuard(
     refused = false;
     landing = null;
     showRefused(false);
+    aimed.landed(null);
     if (!event.isPrimary || event.button !== 0 || isVirtual(event)) return;
     landing = { x: event.clientX, y: event.clientY };
     refused = !guard.landed(landing);
     // UNTIL THE NEXT FINGER OR KEY, not until this one lifts: a tap's `:active` is drawn for a while after it.
     showRefused(refused);
+    if (!refused) aimed.landed(controlOf((event.target as Element | undefined) ?? null));
     stopRepeating(watch);
     watch = repeat(() => {
       if (!guard.look()) stopRepeating(watch);
@@ -436,7 +466,10 @@ export function installTapGuard(
     if (landing !== null && Math.hypot(event.clientX - landing.x, event.clientY - landing.y) > PRESS_TOLERANCE_PIXELS) notATap();
   }, { capture: true, passive: true });
   window.addEventListener("pointercancel", notATap, { capture: true });
-  window.addEventListener("pointerup", () => void (landing = null), { capture: true });
+  window.addEventListener("pointerup", () => {
+    landing = null;
+    aimed.lifted();
+  }, { capture: true });
   window.addEventListener("popstate", guard.wentBack, { capture: true });
   window.addEventListener("wheel", guard.letGo, { capture: true, passive: true });
   window.addEventListener("keydown", () => {
@@ -449,8 +482,8 @@ export function installTapGuard(
   }, { capture: true });
   window.addEventListener("click", (event) => {
     // A KEY'S CLICK HAS NO COUNT, and it is never the finger's.
-    if (!refused || event.detail === 0) return;
+    if (event.detail === 0) return;
+    if (refused || !aimed.clicked(controlOf((event.target as Element | undefined) ?? null))) refuse(event);
     refused = false;
-    refuse(event);
   }, { capture: true });
 }

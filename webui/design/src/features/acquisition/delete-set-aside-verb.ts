@@ -21,7 +21,7 @@ import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
+import { absentWords, heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };
@@ -29,6 +29,11 @@ const UNKNOWN_WORDS = "caseUnknown";
 
 /** The two reads a deleted folder leaves: the queue, and the staging area. */
 const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
+
+/** Reads again what a folder that left the staging moves. */
+async function readAgain(): Promise<void> {
+  for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+}
 
 /**
  * Deletes one folder, then says it is gone — or says it is held, refused, or failed.
@@ -47,7 +52,9 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
   // HELD: the outbox keeps the deletion, the folder is still on the disk, and nothing is read again.
   if (outcome.kind === "held") return void toast?.show({ message: say("held") });
   if (outcome.kind === "refused") {
-    return void toast?.show({ message: refusalWords(outcome.failure, "verbs.acquisition.deleteStaged.refused") });
+    const absent = absentWords(outcome.failure, title);
+    if (absent !== undefined) await readAgain();
+    return void toast?.show({ message: absent ?? refusalWords(outcome.failure, "verbs.acquisition.deleteStaged.refused") });
   }
   if (outcome.kind === "failed") {
     // NEVER HELD, AND NO ANSWER: the request may still have reached the server, so what the reader
@@ -55,7 +62,7 @@ async function deleteStaged(mediaId: string, { label: title, videos }: StagedFol
     for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "none" });
     return void toast?.show({ message: say("failed") });
   }
-  for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+  await readAgain();
   const queued = queuedAct(outcome.answer);
   if (queued !== null) return sayQueued("delete_staged", title, queued);
   toast?.show({ message: say("done") });
@@ -88,7 +95,7 @@ async function openDeleteConfirm(title: string, mediaId: string | null, control?
   const sayAlone = (text: string) => nothing([{ type: "paragraph", runs: [{ text }] }]);
   const answer = mediaId === null ? null : await readStagedFolder(mediaId);
   if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
-  if ("refusal" in answer) return sayAlone(refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
+  if ("refusal" in answer) return sayAlone(absentWords(answer.refusal, title) ?? refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
   const { folder } = answer;
   if (folder.holdsOthers) return nothing([heldForOthers()]);
   if (folder.videos === null) return sayAlone(say("unread"));

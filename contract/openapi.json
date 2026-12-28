@@ -4431,7 +4431,7 @@
             "$ref": "#/components/responses/Problem"
           },
           "404": {
-            "description": "`media.not_found`: no folder the staging holds has that id",
+            "description": "`staging.folder_gone`: the folder a journey waited on has left the staging, and a removal asked of it ends that journey; `media.not_found`: no folder the staging holds has that id",
             "content": {
               "application/json": {
                 "schema": {
@@ -4531,7 +4531,7 @@
             "$ref": "#/components/responses/Problem"
           },
           "404": {
-            "description": "`media.not_found`: no folder the staging holds has that id",
+            "description": "`staging.folder_gone`: the folder a journey waited on has left the staging, and a removal asked of it ends that journey; `media.not_found`: no folder the staging holds has that id",
             "content": {
               "application/json": {
                 "schema": {
@@ -4714,7 +4714,7 @@
             "$ref": "#/components/responses/Problem"
           },
           "404": {
-            "description": "`media.not_found`: no folder the staging holds has that id",
+            "description": "`staging.folder_gone`: the folder a journey waited on has left the staging, and a removal asked of it ends that journey; `media.not_found`: no folder the staging holds has that id",
             "content": {
               "application/json": {
                 "schema": {
@@ -18485,6 +18485,8 @@
           "staging.not_enqueueable",
           "staging.in_tunnel",
           "staging.quarantine_unreadable",
+          "staging.folder_gone",
+          "staging.unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",

@@ -26,6 +26,7 @@ _OTHERS: dict[str, str] = {
     "ingest/ingest.py::copy_verified": "a copy, from beside its place onto it, before the ingest records it",
     "ingest/ingest.py::transfer_torrent": "a download into the staging, which the ingest records",
     "process/extract.py::_place_landed_members": "the files taken out of an archive",
+    "scraper/_film_subtitles.py::_move_together": "a film's subtitle",
     "scraper/_root_videos.py::rename_video": "a video",
     "scraper/episode_manager.py::_cleanup_orphan_episode_siblings": "a file beside an episode",
     "scraper/episode_manager.py::_rename_subtitles": "a subtitle",

@@ -55,6 +55,15 @@ one a person edited, or one written before the record existed. A video or a subt
 A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
 written is not recorded. The sheets an episode correction writes are recorded too.
 
+A staged film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, then the language and the
+forced or SDH mark, an idx/sub pair together, two of one language kept apart. Nothing is renamed over a file, and a
+subtitle of another cut, year, title or video keeps its name. A film already in the library is not touched.
+
+The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
+the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
+The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each
+start of the supervisor (`docs/reference/indexer.md` « Ghost items »).
+
 Which medium a folder holds has one answer, `ProvenanceRow.folder_ref`: the medium a correction or a chosen candidate
 recorded (`dispatch.record_folder_medium`), else the one its download was grabbed for. The full run, `scrape-resolve` and
 `acquisition-rescrape` all take it. The deletion permit alone reads both: a download that names no torrent holds back

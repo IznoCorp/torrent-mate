@@ -51,6 +51,7 @@ from personalscraper.app.system.components import (
 )
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
+from personalscraper.app.tunnels.corrected_index import OwedIndex
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -585,6 +586,7 @@ def supervise(ctx: typer.Context) -> None:
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
 
         supervisor.attach_left_asks(end_what_was_left)
+        supervisor.attach_owed_index(OwedIndex(config, app_context.event_bus).tell)
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

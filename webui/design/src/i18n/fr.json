@@ -4566,6 +4566,12 @@
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
+      "decisionsUnread": "« {{target}} » reprend sans identification : les décisions en attente n'ont pas pu être lues, « {{title}} » n'a pas été appliqué.",
+      "keptNotIdentified": "Le réseau est revenu et le dossier a repris, mais « {{title}} » n'a pas pu lui être appliqué : choisissez-le de nouveau dans « À traiter ».",
+      "folderHoldsShow": "« {{title}} » est un film, et ce dossier contient une série : rien n'a été associé, le dossier reste à traiter. Choisissez une série.",
+      "folderHoldsFilm": "« {{title}} » est une série, et ce dossier contient un film : rien n'a été associé, le dossier reste à traiter. Choisissez un film.",
+      "filmWithoutTmdb": "« {{title}} » n'a pas d'identifiant TMDB, et un film ne s'associe que par lui : rien n'a été associé, le dossier reste à traiter.",
+      "resultWithoutId": "« {{title}} » n'a pas d'identifiant : il ne peut pas être associé. Choisissez un autre résultat.",
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
@@ -4636,6 +4642,8 @@
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
+        "gone": "Le dossier de « {{title}} » n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
+        "notThere": "Le dossier de « {{title}} » n'est plus à la place indiquée : il a pu être renommé ou rangé entre-temps. Rien n'a été retiré.",
         "others": "Voir les {{count}} autres vidéos",
         "othersFold": "Replier la liste",
         "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."
@@ -5356,7 +5364,9 @@
       "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
       "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
-      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
+      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché.",
+      "folder_gone": "Le dossier n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
+      "unreadable": "La zone de tri n'a pas pu être lue : rien n'a changé. Vérifiez que son disque est branché."
     },
     "device": {
       "unknown": "Cet appareil n'est plus inscrit à votre compte.",

@@ -37,7 +37,7 @@ const written = (text: string) => text.replaceAll("'", "&#x27;");
 
 const { accept, correct, dismiss, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
-const { CorrectionForm, PreviewLines, targetOf } = await import("./off-catalogue-form");
+const { CorrectionForm, isReading, PreviewLines, targetOf } = await import("./off-catalogue-form");
 const { refusalWords } = await import("../../lib/refusal");
 
 const say = (key: string, options?: Record<string, string | number>) =>
@@ -399,4 +399,13 @@ describe("the correction of an episode", () => {
     expect(html).toContain(say("moreCorrections", { count: 25 }));
     expect(drawn([], { corrections: [{ ...CORRECTION, ref: null }] })).not.toContain("data-mediasheet");
   });
+});
+
+// « Renommer » tapped just after the last key did nothing, and nothing said why (dev, 2026-12-28).
+it("says the new names are being read from the last key typed until they are held", () => {
+  const target = { season: 1, episode: 3, lastEpisode: 3 };
+  expect(isReading(target, false, false)).toBe(true);
+  expect(isReading(target, true, true)).toBe(true);
+  expect(isReading(target, true, false)).toBe(false);
+  expect(isReading(null, false, false)).toBe(false);
 });

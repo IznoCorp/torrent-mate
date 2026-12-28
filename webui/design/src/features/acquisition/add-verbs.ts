@@ -40,20 +40,26 @@ import type { SearchResult } from "./types";
 function identify(result: SearchResult): void {
   const title = result.title;
   const target = (store.read().state.resolveTarget as string | null) ?? "";
+  // A PLEX MATCH IS CORRECTED by the identity found here, sent with it.
+  const medium = carriedMedium();
+  const match = heldMatch(target, medium);
+  // THE IDENTITY RIDES WITH THE TITLE: a title applies nothing, the decision's resolve applies the ids. A result
+  // without any names no medium: the search stays open for another.
+  const identity = identityOf(result);
+  if (match === null && identity === undefined) {
+    panel.close();
+    return void toast?.show({ message: i18next.t("verbs.acquisition.resultWithoutId", { title }) });
+  }
   markAdded(result);
   store.touch();
   const entries = entriesAbovePage(addressSeam.homePage, String(store.read().state.page));
   panel.close(true);
   bridge.rewind(entries);
-  // A PLEX MATCH IS CORRECTED by the identity found here, sent with it.
-  const medium = carriedMedium();
-  if (heldMatch(target, medium) !== null) {
+  if (match !== null) {
     void answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(target, medium));
     return;
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
-  // THE IDENTITY RIDES WITH THE TITLE: a title applies nothing, the decision's resolve applies the ids.
-  const identity = identityOf(result);
   const answered = queueActions?.resolve(target, title, resolveSubject(), ...(identity ? [identity] : []));
   redraw();
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
@@ -64,8 +70,9 @@ function identify(result: SearchResult): void {
 /**
  * The identity a search result names, as a decision's resolve takes it.
  *
- * A film is TMDB's; a show is TVDB's first, TMDB's where TVDB gives none. It is a result a search found,
- * so its route is `search_override`.
+ * A film is TMDB's; a show is TVDB's first, TMDB's where TVDB gives none. A film only TVDB names is carried all the
+ * same: what the folder holds is compared to it before anything is sent, and says why it cannot be associated. It is
+ * a result a search found, so its route is `search_override`.
  *
  * Args:
  *     result: The search result tapped.
@@ -74,10 +81,10 @@ function identify(result: SearchResult): void {
  *     The provider and its id; undefined where the result carries no usable id.
  */
 function identityOf(result: SearchResult): Identity | undefined {
-  const order = result.kind === "movie" ? ["tmdb"] : ["tvdb", "tmdb"];
+  const order = result.kind === "movie" ? ["tmdb", "tvdb"] : ["tvdb", "tmdb"];
   for (const provider of order) {
     const providerId = Number(result.ids?.[provider]);
-    if (Number.isInteger(providerId) && providerId > 0) return { provider, providerId, via: "search_override", title: result.title };
+    if (Number.isInteger(providerId) && providerId > 0) return { provider, providerId, via: "search_override", title: result.title, kind: result.kind };
   }
   return undefined;
 }

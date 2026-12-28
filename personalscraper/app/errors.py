@@ -127,6 +127,8 @@ class RefusalCode(StrEnum):
     STAGING_NOT_ENQUEUEABLE = "staging.not_enqueueable"
     STAGING_IN_TUNNEL = "staging.in_tunnel"
     STAGING_QUARANTINE_UNREADABLE = "staging.quarantine_unreadable"
+    STAGING_FOLDER_GONE = "staging.folder_gone"
+    STAGING_UNREADABLE = "staging.unreadable"
     PLEX_CORRECTION_NO_MATCH = "plex_correction.no_match"
     PLEX_CORRECTION_PLEX_UNREACHABLE = "plex_correction.plex_unreachable"
     PLEX_CORRECTION_IDENTITY_NOT_HELD = "plex_correction.identity_not_held"

@@ -797,7 +797,7 @@ def test_a_root_video_whose_time_cannot_be_read_removes_none(tmp_path: Path) -> 
     _video(movie / "A.mkv", b"OLD", 1_000_000)
     _video(movie / "B.mkv", b"NEW", 2_000_000)
     result = ScrapeResult(media_path=movie, media_type="movie", action="scraped", merged=True)
-    listed = _root_videos._root_feature_videos
+    listed = _root_videos.root_feature_videos
     real_stat = Path.stat
     failing = {"on": False}
 
@@ -811,7 +811,7 @@ def test_a_root_video_whose_time_cannot_be_read_removes_none(tmp_path: Path) -> 
             raise OSError(errno.EIO, "Input/output error")
         return real_stat(self, *args, **kwargs)  # type: ignore[arg-type]
 
-    with patch.object(_root_videos, "_root_feature_videos", _list_then_fail), patch.object(Path, "stat", _stat):
+    with patch.object(_root_videos, "root_feature_videos", _list_then_fail), patch.object(Path, "stat", _stat):
         single = _root_videos.settle_root_videos(movie, result, staged=True, journal=RecordingJournal(), dry_run=False)
 
     assert single is False

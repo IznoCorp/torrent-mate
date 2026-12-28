@@ -9,6 +9,7 @@ import type { Schemas } from "./contract-schemas";
 import { sizeOf } from "./byte-size";
 import { isRequestFailure, read, type RequestFailure } from "./query-client";
 import { stagedMediaAddress } from "./queue";
+import { refusalCode } from "./refusal";
 import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 
 /** What a staged folder holds, as the server reads it. */
@@ -18,6 +19,34 @@ export type StagedFolder = {
 
 /** The videos listed before the rest folds: one hidden alone would cost the line that hides it. */
 const LISTED = 5;
+
+/** The codes of a staged medium that is not where its card says, and what each is said in. */
+const ABSENT: Record<string, string> = {
+  // READ AS ABSENT, from a directory that was read: nothing is left of it there.
+  "staging.folder_gone": "gone",
+  // UNDER ANOTHER NAME MAYBE, its journey having renamed or filed it: never said gone.
+  "media.not_found": "notThere",
+};
+
+/**
+ * Whether a removal was refused because nothing is left of the folder.
+ *
+ * @param failure The server's refusal.
+ * @returns True for a folder gone; false where it may only have changed its name, or could not be read.
+ */
+export const isGone = (failure: RequestFailure): boolean => refusalCode(failure) === "staging.folder_gone";
+
+/**
+ * What a removal says of a folder that is not where its card says: gone, or somewhere else.
+ *
+ * @param failure The server's refusal, of the read or of the removal.
+ * @param title The medium.
+ * @returns The sentence; undefined for any other refusal.
+ */
+export function absentWords(failure: RequestFailure, title: string): string | undefined {
+  const said = ABSENT[refusalCode(failure) ?? ""];
+  return said === undefined ? undefined : i18next.t(`verbs.acquisition.stagedRemoval.${said}`, { title });
+}
 
 /** What reading a staged folder answered: it, the server's refusal, or nothing at all. */
 export type FolderRead = { folder: StagedFolder } | { refusal: RequestFailure } | { failed: true };

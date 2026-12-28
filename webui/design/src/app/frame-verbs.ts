@@ -293,7 +293,7 @@ const ADDRESSED_PRODUCERS: Readonly<Record<string, string | undefined>> = {
   media: "media",
 };
 
-function openAddressedPanel(address: string): void {
+function openAddressedPanel(address: string): Promise<void> | undefined | void {
   const separator = address.indexOf(":");
   const kind = separator > 0 ? address.slice(0, separator) : "";
   const reference = address.slice(separator + 1);
@@ -303,12 +303,11 @@ function openAddressedPanel(address: string): void {
     console.warn("data-panel: no producer answers this kind, and nothing opens:", address);
     return;
   }
-  panel?.produce(producer, reference);
+  return panel?.produce(producer, reference);
 }
 
-registerVerb("panel", (address) => {
-  openAddressedPanel(address);
-});
+// A PANEL WHOSE READ IS OUT HOLDS WHAT WAS TAPPED until it opens.
+registerVerb("panel", (address) => openAddressedPanel(address) ?? undefined);
 
 /* THE PRESS READS THE SAME OPENER THROUGH A DOOR, because the gesture is still
    the engine's: it decides WHICH element a press addresses — the walk widens
@@ -316,5 +315,5 @@ registerVerb("panel", (address) => {
    module's. The door goes when the gesture does. */
 fillAddressedPanelDoor((element) => {
   const address = (element as HTMLElement).dataset.panel;
-  if (address !== undefined) openAddressedPanel(address);
+  if (address !== undefined) void openAddressedPanel(address);
 });

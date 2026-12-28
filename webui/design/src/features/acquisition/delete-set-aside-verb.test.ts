@@ -236,11 +236,16 @@ describe("deleting a folder set aside", () => {
     expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
   });
 
-  it("says the server's own refusal of the read, never « try again »", async () => {
-    copies = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+  it.each([
+    ["the folder left the staging", "staging.folder_gone", "verbs.acquisition.stagedRemoval.gone"],
+    ["it is not where its card says, renamed maybe", "media.not_found", "verbs.acquisition.stagedRemoval.notThere"],
+    ["its directory cannot be read", "staging.unreadable", "refusals.staging.unreadable"],
+  ])("says what the read met, never « try again »: %s", async (_what, code, sentence) => {
+    copies = { status: 404, title: "no staged medium", code, params: {} };
     tap("Lucky", "staged-Lucky");
     await vi.waitFor(() => expect(opened).toHaveLength(1));
-    expect(caseSaid()).toBe(i18next.t("refusals.media.not_found"));
+    expect(caseSaid()).toBe(i18next.t(sentence, { title: "Lucky" }));
+    expect(i18next.exists(sentence)).toBe(true);
     expect(opened[0]?.actions.map((action) => action.tone)).toEqual(["ghost"]);
   });
 

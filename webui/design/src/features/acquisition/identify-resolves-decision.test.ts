@@ -14,8 +14,10 @@ const verbs = vi.hoisted(() => new Map<string, (value: string, element?: HTMLEle
 const sent = vi.hoisted(() => [] as { method: string; address: string; body: unknown }[]);
 const answer = vi.hoisted(() => ({ refuse: false as boolean | object }));
 // What the SERVER answers the decisions read with.
-const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[] }));
+const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unknown[], fails: false as boolean | object }));
 const said = vi.hoisted(() => [] as string[]);
+// Whether the network takes no write: the outbox keeps it. And who hears what it kept leave.
+const outbox = vi.hoisted(() => ({ keeps: false, heard: [] as ((left: Record<string, unknown>) => unknown)[] }));
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 // THE SENTENCE IS ITS KEY: what is asserted is which sentence is said, not how fr.json words it.
@@ -26,12 +28,17 @@ vi.mock("../../lib/verbs", () => ({
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
-  read: async () => ({ pending: server.pending, settled: server.settled }),
+  read: async () => {
+    if (server.fails) throw server.fails === true ? new TypeError("network down") : server.fails;
+    return { pending: server.pending, settled: server.settled };
+  },
   send: async (method: string, address: string, body: unknown) => {
     sent.push({ method, address, body });
+    if (outbox.keeps) return Symbol.for("test-held");
     if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
     return { ok: true };
   },
+  onReplayed: (listener: (left: Record<string, unknown>) => unknown) => void outbox.heard.push(listener),
 }));
 vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async () => "tvdb:1", followSegment: encodeURIComponent }));
 vi.mock("../../lib/store-access", () => ({
@@ -45,11 +52,9 @@ vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () =>
 vi.mock("./add-visit", () => ({ identifying: () => true, markAdded: () => undefined }));
 vi.mock("./follow-verbs", () => ({ followVerbs: {} }));
 vi.mock("./queries", () => ({ followActions: undefined }));
-vi.mock("./search-queries", () => ({
-  searchResults: () => ({
-    results: [{ title: "Chernobyl", kind: "show", ids: { tvdb: 360893, tmdb: 87108 } }],
-  }),
-}));
+const SHOW = { title: "Chernobyl", kind: "show", ids: { tvdb: 360893, tmdb: 87108 } };
+const found = vi.hoisted(() => ({ results: [] as unknown[] }));
+vi.mock("./search-queries", () => ({ searchResults: () => found }));
 
 const doors = await import("../../lib/shell-doors");
 doors.fillToastDoor({ show: ({ message }: { message: string }) => void said.push(message) } as unknown as Parameters<
@@ -126,6 +131,9 @@ function arrangeFiled(): QueryClient {
 }
 
 beforeEach(() => {
+  found.results = [SHOW];
+  server.fails = false;
+  outbox.keeps = false;
   sent.length = 0;
   said.length = 0;
   answer.refuse = false;
@@ -189,6 +197,96 @@ describe("an identification from the add screen", () => {
 
     expect(sent.map(({ address }) => address)).toEqual([`/api/v1/decisions/${DECISION}/resolve`]);
     expect(said.some((message) => message.endsWith("acquisition.identified"))).toBe(true);
+  });
+});
+
+// The replay of 2026-12-28: « Associer » on a film over a show's folder said that no decision waited on it. TVDB numbers
+// its films and its shows apart: 348598 names one of each.
+describe("a result of the other kind than the folder's medium", () => {
+  const FILM = { title: "Chernobyl: The Film", kind: "movie", ids: { tvdb: 360893 } };
+
+  it.each([
+    ["a film on a show's folder", "cached", "show", FILM, "folderHoldsShow"],
+    ["a film TMDB names", "cached", "show", { ...FILM, ids: { tmdb: 12 } }, "folderHoldsShow"],
+    ["a film, the decisions not read yet", "unloaded", "show", FILM, "folderHoldsShow"],
+    ["a show on a film's folder", "cached", "movie", SHOW, "folderHoldsFilm"],
+    ["a film TVDB alone names, on a film's folder", "cached", "movie", FILM, "filmWithoutTmdb"],
+  ] as const)("sends nothing and says why: %s", async (_what, decisions, kind, result, sentence) => {
+    const client = arrange(decisions);
+    server.pending = [{ ...WAITING, kind }];
+    if (decisions === "cached") client.setQueryData(["/api/v1/decisions/"], { pending: server.pending, settled: [] });
+    found.results = [result];
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toEqual([]);
+    expect(said).toEqual([`verbs.acquisition.${sentence}`]);
+    expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([CARD]);
+  });
+
+  it("says it of a filed medium in correction too", async () => {
+    const client = arrangeFiled();
+    client.setQueryData(["/api/v1/decisions/"], { pending: [{ ...FILED, kind: "show" }], settled: [] });
+    state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };
+    found.results = [FILM];
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect([sent, said]).toEqual([[], ["verbs.acquisition.folderHoldsShow"]]);
+  });
+
+  it("says that a result with no id cannot be associated, and leaves the folder where it is", async () => {
+    const client = arrange("cached");
+    found.results = [{ ...FILM, ids: {} }];
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect([sent, said]).toEqual([[], ["verbs.acquisition.resultWithoutId"]]);
+    expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([CARD]);
+  });
+
+  // Offline, « Associer » said that the server had refused, and nothing was kept.
+  it.each([
+    ["the network takes no write: it is kept, and said kept", true, "verbs.acquisition.held"],
+    ["the network came back in between", false, "verbs.acquisition.decisionsUnread"],
+  ])("sends the folder on when the decisions could not be read: %s", async (_what, keeps, sentence) => {
+    const client = arrange("unloaded");
+    client.setDefaultOptions({ queries: { retry: false } });
+    server.fails = true;
+    outbox.keeps = keeps;
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toEqual([{
+      method: "POST", address: `/api/v1/staging/media/${MEDIUM}/continue`, body: { outcome: "resolved", choice: "Chernobyl" },
+    }]);
+    expect(said).toEqual([sentence]);
+  });
+
+  it("says, once what was kept has left, that the choice is to be made again", () => {
+    const left = { path: `/api/v1/staging/media/${MEDIUM}/continue`, body: { outcome: "resolved", choice: "Chernobyl" }, answer: { ok: true } };
+    outbox.heard.forEach((hear) => hear(left));
+    expect(said).toEqual(["verbs.acquisition.keptNotIdentified"]);
+    outbox.heard.forEach((hear) => hear({ ...left, body: { outcome: "left" } }));
+    outbox.heard.forEach((hear) => hear({ ...left, path: "/api/v1/decisions/7/resolve" }));
+    outbox.heard.forEach((hear) => hear({ ...left, answer: undefined, failure: { status: 404 } }));
+    expect(said).toHaveLength(1);
+  });
+
+  it("says the server's own refusal of the decisions read, and sends nothing", async () => {
+    const client = arrange("unloaded");
+    client.setDefaultOptions({ queries: { retry: false } });
+    server.fails = { status: 500, title: "x", code: "internal", params: {} };
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(sent).toEqual([]);
+    expect(said).toHaveLength(1);
   });
 });
 
