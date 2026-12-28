@@ -2213,6 +2213,13 @@
         "causeSince": "{{tracker}} has not answered since {{time}}: the acquisitions that go through it wait.",
         "lift": "They resume on their own once it answers, and this card leaves."
       },
+      "lostSeed": {
+        "subtitle": "Seeding owed to {{tracker}}, stopped",
+        "cause": "The files are no longer on the disk while qBittorrent still has the torrent: the seeding owed to {{tracker}} has been in breach since {{time}}.",
+        "lift": "Put the files back, or remove the torrent. Nothing is removed on its own.",
+        "chip": "files missing",
+        "door": "See the torrent"
+      },
       "triggerHold": {
         "title": "Automatic processing off",
         "picture": "Paused",

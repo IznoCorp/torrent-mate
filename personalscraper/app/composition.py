@@ -1010,6 +1010,7 @@ def _build_tunnel_services(
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.lost_seeds import AcquireLostSeeds  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
@@ -1096,6 +1097,7 @@ def _build_tunnel_services(
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
+            lost=AcquireLostSeeds(lambda: build_acquire_store(config.acquire)),
         )
 
     return TunnelServices(

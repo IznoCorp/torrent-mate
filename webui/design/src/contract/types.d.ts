@@ -3474,6 +3474,8 @@ export interface components {
             inFlight: components["schemas"]["QueueCard"][];
             /** @description WHAT ARRIVED THROUGH THE PIPELINE, each an acquisition card: a finished torrent the sort took in, requested by a follow or added directly in the download client. An arrival is a card (ruling 2), at its rung, with its requester. */
             arrivals: components["schemas"]["QueueCard"][];
+            /** @description ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed, in « À traiter »; empty for an account without `trackers.view` */
+            lostSeeds: components["schemas"]["LostSeed"][];
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
         };
@@ -3994,6 +3996,17 @@ export interface components {
             reason: "identifierRefused" | "unreachable" | "other" | null;
             /** @description since when it is off by failure, Unix-epoch seconds, or null when the operator switched it off */
             since: number | null;
+        };
+        /** @description a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the files are back or the torrent leaves the client; the application removes nothing on its own */
+        LostSeed: {
+            /** @description the torrent, lower-case: with `tracker`, what its panel is opened by */
+            infoHash: string;
+            /** @description the tracker the seeding is owed to */
+            tracker: string;
+            /** @description the title the engine composes for it; the hash when it composes none */
+            title: string;
+            /** @description when the obligation was marked broken, epoch seconds */
+            since: number;
         };
         /** @description a tracker that does not answer, said once: its outage's card in « À traiter », whatever the acquisitions it holds (ruling A, 2026-12-10) */
         TrackerOutage: {

@@ -13551,6 +13551,13 @@
               "$ref": "#/components/schemas/QueueCard"
             }
           },
+          "lostSeeds": {
+            "type": "array",
+            "description": "ONE CARD PER TORRENT WHOSE FILES LEFT THE DISK while its seeding was owed, in « À traiter »; empty for an account without `trackers.view`",
+            "items": {
+              "$ref": "#/components/schemas/LostSeed"
+            }
+          },
           "outages": {
             "type": "array",
             "description": "ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer.",
@@ -13563,6 +13570,7 @@
           "arrivals",
           "blocked",
           "inFlight",
+          "lostSeeds",
           "outages",
           "takeable"
         ],
@@ -15186,6 +15194,34 @@
           "by",
           "reason",
           "since"
+        ]
+      },
+      "LostSeed": {
+        "type": "object",
+        "description": "a torrent the download client still holds whose files left the disk while its seeding was owed: its tracker counts the obligation broken. ONE card in « À traiter », until the files are back or the torrent leaves the client; the application removes nothing on its own",
+        "properties": {
+          "infoHash": {
+            "type": "string",
+            "description": "the torrent, lower-case: with `tracker`, what its panel is opened by"
+          },
+          "tracker": {
+            "type": "string",
+            "description": "the tracker the seeding is owed to"
+          },
+          "title": {
+            "type": "string",
+            "description": "the title the engine composes for it; the hash when it composes none"
+          },
+          "since": {
+            "type": "number",
+            "description": "when the obligation was marked broken, epoch seconds"
+          }
+        },
+        "required": [
+          "infoHash",
+          "since",
+          "title",
+          "tracker"
         ]
       },
       "TrackerOutage": {
