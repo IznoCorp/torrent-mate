@@ -358,7 +358,8 @@ def _soft_delete_file_row(conn: sqlite3.Connection, row: sqlite3.Row, now_second
         now_seconds: Epoch seconds stamped on ``deleted_at`` and the tombstone.
         reason: Why the file is retired (``'n_strikes'`` from the scanner, ``'dispatch_mark'`` for what a
             dispatch keeps on a disk while it copies,
-            ``'refresh_path'`` from a targeted refresh of a deleted folder).
+            ``'refresh_path'`` from a targeted refresh of a deleted folder, ``'dispatch_replaced'`` for a file a
+            filing took the place of).
     """
     file_id: int = row["id"]
 

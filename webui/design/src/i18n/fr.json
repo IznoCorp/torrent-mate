@@ -1788,6 +1788,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -2482,6 +2483,7 @@
         "origin": "venait de {{origin}}",
         "originUnknown": "origine inconnue",
         "since": "mis de côté : {{when}}",
+        "queued": "Sa suppression est en file : elle partira à son tour.",
         "choose": "Choisissez ce qui part",
         "act_one": "Supprimer {{count}} dossier · {{size}}",
         "act_other": "Supprimer {{count}} dossiers · {{size}}",
@@ -4290,6 +4292,7 @@
       "metaAlone": "Parcours de l'acquisition",
       "yearLabel": "Année de sortie du film",
       "yearSend": "Valider l'année",
+      "yearCorrect": "Corriger l'année",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -4558,6 +4561,16 @@
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
       "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
+      "lostAbandon": {
+        "bodyBefore": "Le parcours de ",
+        "bodyAfter": " est clos et sa carte quitte « À traiter ». Aucun fichier n'est touché : son dossier, s'il est encore dans la zone de tri, y reste.",
+        "confirm": "Abandonner",
+        "done": "Parcours de « {{title}} » abandonné : aucun fichier n'a été touché.",
+        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
+        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
+        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
+        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
+      },
       "plexAbandon": {
         "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
         "confirm": "Abandonner",
@@ -5296,6 +5309,7 @@
       "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
       "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
+      "correction_gone": "Cette correction n'est plus en place : elle a été annulée, fermée, ou elle a quitté la liste. Rien n'a changé.",
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."
     },
     "acquisition": {
@@ -5736,6 +5750,7 @@
       "crashed": "L'étape a planté ({{errorClass}})",
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
+      "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -5906,6 +5921,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "dossier introuvable depuis une étape coupée"
+        },
         "verify": {
           "blocked": {
             "undated": "l'année du film est inconnue",

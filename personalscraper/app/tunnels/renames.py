@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from personalscraper.app.tunnels.folder_mark import mark_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.acquire import AcquireConfig
     from personalscraper.core.provenance_port import StagingProvenanceWriter
 
-__all__ = ["Following", "JourneysOnFolder", "RecordsOfTheProcess", "follow_part", "follow_rename"]
+__all__ = ["Following", "JourneysOnFolder", "RecordsOfTheProcess", "follow_part", "follow_rename", "mark_before_rename"]
 
 log = get_logger(__name__)
 
@@ -73,13 +74,34 @@ def follow_rename(
     if journeys is None:
         return
     try:
-        for one in journeys.on_staging_path(str(old)):
+        # THE ONE THAT KEEPS THE FOLDER'S MARK LAST: killed before it, the others are still found by it.
+        for one in sorted(journeys.on_staging_path(str(old)), key=lambda each: each.folder_mark is not None):
             # A filed journey keeps the path its medium left, which a new release may take since.
             if one.carries_staged_folder or one.holds_set_aside:
-                one.staging_path = str(new)
+                one.staging_path, one.folder_mark = str(new), None
                 journeys.save(one)
     except Exception as exc:  # noqa: BLE001 — idem
         log.error("tunnel.rename_journeys_not_moved", old=str(old), new=str(new), error=str(exc))
+
+
+def mark_before_rename(tunnel: Tunnel, folder: Path, *, journeys: JourneysOnFolder | None) -> None:
+    """Keep on a journey what proves its folder, saved before the folder leaves its name.
+
+    READ AT THE RENAME ITSELF, never when its step began: the step may have extracted, deleted or written files since.
+    Never raises: without the mark, a process killed at once is what it was before there was one.
+
+    Args:
+        tunnel: The journey whose step renames the folder.
+        folder: The folder, still at its name.
+        journeys: Where the journey is saved; ``None`` when nothing keeps it.
+    """
+    if journeys is None or not tunnel.carries_staged_folder:
+        return
+    tunnel.folder_mark = mark_of(folder)
+    try:
+        journeys.save(tunnel)
+    except Exception as exc:  # noqa: BLE001 — the step goes on: only a kill at this instant would miss the mark
+        log.error("tunnel.folder_mark_not_saved", folder=str(folder), error=str(exc))
 
 
 def follow_part(old: Path, new: Path, *, provenance: StagingProvenanceWriter | None) -> None:
@@ -103,15 +125,25 @@ def follow_part(old: Path, new: Path, *, provenance: StagingProvenanceWriter | N
 
 @dataclass(frozen=True)
 class Following:
-    """A listener of the staged folders' renames (``core.folder_renames.RenameListener``) made of two calls.
+    """A listener of the staged folders' renames (``core.folder_renames.RenameListener``) made of its calls.
 
     Attributes:
         on_renamed: Called with a folder before and after its rename.
         on_parted: Called with a folder a merge left something in, and the one that took the rest.
+        on_renaming: Called with a folder about to leave its name.
     """
 
     on_renamed: Callable[[Path, Path], None]
     on_parted: Callable[[Path, Path], None]
+    on_renaming: Callable[[Path], None] = lambda _folder: None
+
+    def renaming(self, old: Path) -> None:
+        """Hear that a folder is about to leave its name.
+
+        Args:
+            old: The folder.
+        """
+        self.on_renaming(old)
 
     def renamed(self, old: Path, new: Path) -> None:
         """Hear a rename.
@@ -146,6 +178,13 @@ class RecordsOfTheProcess:
 
     app_db: Path
     acquire: AcquireConfig
+
+    def renaming(self, old: Path) -> None:
+        """Nothing is kept before a rename no journey makes: no journey's step would be cut short.
+
+        Args:
+            old: The folder.
+        """
 
     def renamed(self, old: Path, new: Path) -> None:
         """Move the provenance, then the journeys.

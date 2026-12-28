@@ -10,7 +10,7 @@ import { filmYearField, filmYearForm } from "./variants";
 
 declare module "../../ui/panel/contract" {
   interface PanelBlockMap {
-    filmYear: { journeyId: string };
+    filmYear: { journeyId: string; typed?: number };
   }
 }
 
@@ -20,7 +20,7 @@ const YEAR_DIGITS = 4;
 /**
  * The field the year is typed in.
  *
- * @param props The block: the journey the year is for.
+ * @param props The block: the journey the year is for, and the year typed before when it is being corrected.
  * @returns The labelled field.
  */
 function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap["filmYear"] }) {
@@ -37,6 +37,7 @@ function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap[
         data-film-year={block.journeyId}
         inputMode="numeric"
         maxLength={YEAR_DIGITS}
+        defaultValue={block.typed}
         placeholder={`${FIRST_FILM_YEAR} – ${lastFilmYear()}`}
         autoComplete="off"
       />

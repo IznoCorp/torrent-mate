@@ -65,6 +65,7 @@ from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, scoped, triage_s
 from personalscraper.app.errors import AppForbidden
 from personalscraper.app.supervisor.model import Lane, RunTrigger
 from personalscraper.app.tunnels.blocks import volume_of
+from personalscraper.app.tunnels.folder_mark import bears, interrupted_marks
 from personalscraper.app.tunnels.model import (
     ClosureReason,
     Reclassification,
@@ -557,7 +558,7 @@ class ArrivalWatch:
             arrived.append(torrent)
         return arrived
 
-    def _holders(self) -> tuple[set[str], dict[str, Tunnel], list[Tunnel]]:
+    def _holders(self) -> tuple[set[str], dict[str, Tunnel], list[Tunnel], list[Tunnel]]:
         """The tunnels that carry a folder: the open ones not yet filed, and a folder's latest that ended holding it.
 
         A tunnel open on its Plex check has filed its medium: its folder left the staging, so a folder
@@ -566,7 +567,8 @@ class ArrivalWatch:
         Returns:
             The ``mediaId`` an open tunnel carries; and, by ``mediaId``, the latest tunnel of each
             folder it still holds, closed ``superseded`` or left as it is by a person (not seen gone since);
-            and every tunnel a person left on its folder, the latest there or not.
+            every tunnel a person left on its folder, the latest there or not; and the open ones whose last step
+            was cut short, which may have renamed their folder.
         """
         tunnels = self._tunnels.listed()
         open_on = {
@@ -574,7 +576,9 @@ class ArrivalWatch:
             for tunnel in tunnels
             if tunnel.staging_path is not None and tunnel.carries_staged_folder
         }
-        return open_on, ended_holds(tunnels, self._staging_root), [one for one in tunnels if one.holds_set_aside]
+        left = [one for one in tunnels if one.holds_set_aside]
+        cut_short = [one for one in tunnels if one.folder_mark is not None and one.carries_staged_folder]
+        return open_on, ended_holds(tunnels, self._staging_root), left, cut_short
 
     def _release_gone(self, held: dict[str, Tunnel], left: list[Tunnel], listed: set[str], now: float) -> None:
         """Record each held folder now gone from the staging: its tunnel holds that name no longer.
@@ -631,9 +635,14 @@ class ArrivalWatch:
             Them; none while a worker, a pipeline-lane writer or a resolve may be moving a folder.
         """
         folders = self._folders.staged_folders()
-        open_on, held, left = self._holders()
+        open_on, held, left, cut_short = self._holders()
         if not self._quiet():
             return []
+        # A step cut short may have renamed the folder others were left on: it is not known to be gone.
+        renamed = {one.staging_path for one in cut_short}
+        held = {media_id: one for media_id, one in held.items() if one.staging_path not in renamed}
+        left = [one for one in left if one.staging_path not in renamed]
+        marks = interrupted_marks(cut_short)
         media_ids = [staging_media_id(folder.path, self._staging_root) for folder in folders]
         self._release_gone(held, left, set(media_ids), now)
         # Read after the folders: a reclassification records before it moves.
@@ -644,6 +653,8 @@ class ArrivalWatch:
         for folder, media_id in zip(folders, media_ids, strict=True):
             if media_id in skipped:
                 continue
+            if any(bears(Path(self._staging_root) / folder.path, mark) for mark in marks):
+                continue  # the medium of a journey cut short, under the name its step gave it: not a new one
             current = self._footprint_of(folder.path)
             last = self._footprints.get(media_id)
             if last is None or last[0] != current:

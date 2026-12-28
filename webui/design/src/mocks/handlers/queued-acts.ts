@@ -77,6 +77,17 @@ export function queueAct(asked: Asked): string {
 }
 
 /**
+ * Whether an act waits on a subject.
+ *
+ * @param verb The act.
+ * @param subject What it is about.
+ * @returns True until it runs.
+ */
+export function waits(verb: QueuedAct["verb"], subject: string): boolean {
+  return queue().some(({ act, asked }) => act.state === "queued" && act.verb === verb && asked?.subject === subject);
+}
+
+/**
  * The 202 of an act that waits its turn.
  *
  * @param asked The act.

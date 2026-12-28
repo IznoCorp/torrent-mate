@@ -1788,6 +1788,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
@@ -2482,6 +2483,7 @@
         "origin": "came from {{origin}}",
         "originUnknown": "unknown origin",
         "since": "set aside: {{when}}",
+        "queued": "Its deletion is queued: it will go at its turn.",
         "choose": "Choose what goes",
         "act_one": "Delete {{count}} folder · {{size}}",
         "act_other": "Delete {{count}} folders · {{size}}",
@@ -4290,6 +4292,7 @@
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",
       "yearSend": "Save the year",
+      "yearCorrect": "Correct the year",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -4558,6 +4561,16 @@
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",
       "plexCorrectionRefused": "The correction was not made: the server refused it without saying why.",
+      "lostAbandon": {
+        "bodyBefore": "The journey of ",
+        "bodyAfter": " is closed and its card leaves “To handle”. No file is touched: its folder, if it is still in the sorting area, stays there.",
+        "confirm": "Abandon",
+        "done": "Journey of “{{title}}” abandoned: no file was touched.",
+        "refused": "The abandon was refused: the card stays in “To handle”.",
+        "held": "Offline: the abandon of “{{title}}” will go out when the network is back, its card stays in “To handle”.",
+        "failed": "The network did not answer: “{{title}}” was not abandoned.",
+        "gone": "The folder of “{{title}}” is no longer looked for: nothing was abandoned."
+      },
       "plexAbandon": {
         "bodyAfter": " stays filed: nothing is moved or deleted. Its journey is closed and its card leaves “To handle”.",
         "confirm": "Abandon",
@@ -5296,6 +5309,7 @@
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
       "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+      "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
       "correction_refused": "This file cannot be renamed so: nothing changed."
     },
     "acquisition": {
@@ -5736,6 +5750,7 @@
       "crashed": "The step crashed ({{errorClass}})",
       "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
       "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
+      "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
       "skipped": "Step skipped: nothing to work on",
       "ingest": {
         "copied": "{{name}}: copied",
@@ -5906,6 +5921,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "folder not found since a step was cut short"
+        },
         "verify": {
           "blocked": {
             "undated": "the film's year is unknown",

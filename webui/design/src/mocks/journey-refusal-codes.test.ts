@@ -89,6 +89,15 @@ describe("abandonJourney's refusals", () => {
     expect(refusal(ask(unfiledCard().journeyId, "abandon"))).toEqual([409, "journey.not_filed"]);
   });
 
+  it("is taken for a journey whose folder is not found, which leaves the queue", () => {
+    const { journeyId } = unfiledCard();
+    const card = () => mockState().blocked.find((one) => acquisitionKey(one) === keyOfJourney(journeyId));
+    card()!.failedReason = { code: "step.folder_lost", params: { name: "Drift" } };
+
+    expect(ask(journeyId, "abandon").status).toBe(200);
+    expect(card()).toBeUndefined();
+  });
+
   it("answers journey.not_filed for a journey running again whose medium is still in the staging", () => {
     const journey = unfiledCard().journeyId;
     expect(ask(journey, "rescrape").status).toBe(200);
@@ -123,11 +132,14 @@ describe("dismissClosure's refusals", () => {
 });
 
 describe("the year of a film no source dates", () => {
-  it("is taken once, and the card no longer asks it", () => {
+  it("is taken, and corrected as long as the film is here", () => {
     const { journeyId } = undatedCard();
+    const typed = () => mockState().blocked.find((one) => acquisitionKey(one) === keyOfJourney(journeyId))?.typedYear;
 
+    expect(ask(journeyId, "year", { year: 1991 }).status).toBe(200);
+    expect(typed()).toBe(1991);
     expect(ask(journeyId, "year", { year: 2019 }).status).toBe(200);
-    expect(refusal(ask(journeyId, "year", { year: 2019 }))).toEqual([409, "journey.year_not_awaited"]);
+    expect(typed()).toBe(2019);
   });
 
   it.each([1887, 0, new Date().getUTCFullYear() + 2, "abcd", undefined])("is refused outside what a film can have: %s", (year) => {

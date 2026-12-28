@@ -1,12 +1,13 @@
 // The staging's quarantine: what « Abandonner » set aside, and its deletion for good.
 import QUARANTINE from "../seeds/quarantine.json";
 import { DELETE, GET, route } from "./shared";
-import { queueAct } from "./queued-acts";
+import { queueAct, waits } from "./queued-acts";
 import { mockState } from "../state";
 import type { MockRoute } from "../router";
 import type { components } from "../../contract/types";
 
-type Entry = components["schemas"]["QuarantinedEntry"];
+/** What the layer keeps of an entry: whether its deletion waits is read off the queue. */
+type Entry = Omit<components["schemas"]["QuarantinedEntry"], "deletionQueued">;
 type Deletion = components["schemas"]["QuarantinedDeletion"];
 
 const held = new WeakMap<ReturnType<typeof mockState>, Entry[]>();
@@ -50,7 +51,8 @@ function deleteOne(asked: { id: string; state: string }): Deletion {
 export function quarantineRoutes(): MockRoute[] {
   return [
     route("readQuarantine", GET, "/staging/quarantine", () => ({
-      entries: [...entries()].sort((one, other) => other.sizeBytes - one.sizeBytes),
+      entries: [...entries()].sort((one, other) => other.sizeBytes - one.sizeBytes)
+        .map((one) => ({ ...one, deletionQueued: waits("delete_quarantined", one.id) })),
     })),
     route("deleteQuarantined", DELETE, "/staging/quarantine", (request) => {
       const asked = (request.body as { entries: { id: string; state: string }[] }).entries;

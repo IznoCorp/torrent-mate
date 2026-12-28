@@ -3,6 +3,7 @@
     "more_one": "et {{count}} autre raison",
     "more_other": "et {{count}} autres raisons",
     "crashed": "L'étape a planté ({{errorClass}})",
+    "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
     "skipped": "Étape sautée : rien à traiter",
     "ingest": {
       "copied": "{{name}} : copié",
@@ -187,6 +188,9 @@
   },
   "short": {
     "step": {
+      "folder_lost": {
+        "unknown": "dossier introuvable depuis une étape coupée"
+      },
       "verify": {
         "blocked": {
           "undated": "l'année du film est inconnue",
