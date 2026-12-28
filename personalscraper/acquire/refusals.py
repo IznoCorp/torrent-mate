@@ -12,7 +12,8 @@ Every filter that can refuse every release of a search names its cause: the hard
 (``acquire/_filters.py``: the tracker's own identifier, its category, the resolution floor, the 3D
 exclusion, the language, the two cost limits of ``acquire/cost_limits.py``), the film-identity filter
 (``title``, row 970), the ranking's seeders minimum (``seeders``) and a replacement's floor (``not_better``,
-row 1012: no release the ranking scores strictly above the copy in place). Every cause has its words in the
+row 1012: no release the ranking scores strictly above the copy in place), and a film whose title another film
+bears, when no release states a year (``year``). Every cause has its words in the
 catalogue (a test walks the enum). The two cost causes are worded with a figure the client cannot guess:
 the ceiling in force and the trackers that refused, kept beside the counts as the accepted audio is.
 """
@@ -21,7 +22,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 
 from personalscraper.logger import get_logger
@@ -70,6 +71,10 @@ class RefusalCause(StrEnum):
     #: strictly above the copy in place. A worse release, or an identical one, never replaces a film.
     NOT_BETTER = "not_better"
 
+    #: Nothing left states a year, and the catalogue knows another film of the wanted film's very title: which of
+    #: the two a release is, its name does not tell. The search keeps them for a person to pick from.
+    YEAR = "year"
+
 
 @dataclass(frozen=True)
 class SearchRefusals:
@@ -93,6 +98,27 @@ class SearchRefusals:
     accepted_audio: tuple[str, ...] = ()
     max_release_size_gb: float | None = None
     freeleech_only_trackers: tuple[str, ...] = ()
+
+    @property
+    def leaves_a_pick(self) -> bool:
+        """Whether releases are kept for a person to pick from (:attr:`RefusalCause.YEAR`).
+
+        Returns:
+            ``True`` from the search that found the doubt until the next one that concludes.
+        """
+        return RefusalCause.YEAR in self.causes
+
+    def of_unconcluded_search(self) -> SearchRefusals | None:
+        """What the search that did not conclude refused by itself, without the doubt an earlier one left.
+
+        Returns:
+            The refusals without :attr:`RefusalCause.YEAR`; ``None`` when nothing else is left of them.
+        """
+        if not self.leaves_a_pick:
+            return self
+        causes = dict(self.causes)
+        del causes[RefusalCause.YEAR]
+        return replace(self, causes=causes) if causes else None
 
     def to_json(self) -> str:
         """Encode the refusals for ``wanted.last_search_refusals_json``.
@@ -146,4 +172,24 @@ class SearchRefusals:
             return None
 
 
-__all__ = ["RefusalCause", "SearchRefusals"]
+def with_kept_pick(refusals: SearchRefusals | None, before: SearchRefusals | None) -> SearchRefusals | None:
+    """Carry over a search that did not conclude the doubt its row's kept releases were left for.
+
+    Such a search leaves the stored releases as they were: why they wait for a person stays true of them.
+
+    Args:
+        refusals: What this search refused; ``None`` when it read nothing.
+        before: What the row held.
+
+    Returns:
+        *refusals*, with *before*'s count of :attr:`RefusalCause.YEAR` when it held one.
+    """
+    if before is None or not before.leaves_a_pick:
+        return refusals
+    doubt = {RefusalCause.YEAR: before.causes[RefusalCause.YEAR]}
+    if refusals is None:
+        return SearchRefusals(raw=before.raw, causes=doubt, accepted_audio=before.accepted_audio)
+    return replace(refusals, causes={**refusals.causes, **doubt})
+
+
+__all__ = ["RefusalCause", "SearchRefusals", "with_kept_pick"]

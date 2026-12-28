@@ -194,6 +194,8 @@ class Download:
         ratio_cost: What taking it added to the account's counted download, fixed at the grab; its factor is
             ``None``, the cost unknown, when the tracker did not say or the grab precedes the recording
             (migration 054). ``None`` when no grab of this instance took this entry, a cross-seed's included.
+        asked_for: The film it was grabbed for, when it holds another one (``title`` names what it holds);
+            ``None`` when its name contradicts nothing.
     """
 
     info_hash: str
@@ -229,6 +231,7 @@ class Download:
     freeleech: bool | None = None
     ratio_cost: RatioCost | None = None
     held_poster: HeldPoster | None = None
+    asked_for: str | None = None
 
 
 @dataclass(frozen=True)
@@ -285,6 +288,7 @@ class _Medium:
         poster: The follow card's poster, if any.
         folder: The staging folder held for it, if any.
         held_poster: What the library holds to draw it with, read when the follow card has no poster.
+        asked_for: The film it was grabbed for, when it holds another one.
     """
 
     title: str
@@ -295,6 +299,7 @@ class _Medium:
     poster: str | None
     folder: str | None
     held_poster: HeldPoster | None = None
+    asked_for: str | None = None
 
 
 @dataclass(frozen=True)
@@ -498,6 +503,7 @@ class DownloadsRead:
             download_rate=item.download_speed,
             upload_rate=item.upload_speed,
             poster=medium.poster,
+            asked_for=medium.asked_for,
             held_poster=medium.held_poster,
             folder=medium.folder,
             cross_seed=cross_seed.get(info_hash),
@@ -607,6 +613,7 @@ class DownloadsRead:
                 ids=None,
                 poster=None,
                 folder=_folder_of(store, item.hash.lower(), tunnel),
+                asked_for=follow_title(store, wanted.followed_id if wanted is not None else None),
             )
         followed_id = wanted.followed_id if wanted is not None else tunnel.followed_id if tunnel else None
         title = follow_title(store, followed_id) or item.name

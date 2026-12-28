@@ -2005,7 +2005,7 @@
       },
       "DownloadModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.\n    freeleech: What its tracker stated of the release when the grab that took it searched again;\n        ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.",
+        "description": "The contract's ``Download``: one entry of the download client.\n\nAttributes:\n    info_hash: The entry's hash.\n    name: The torrent's name in the client.\n    title: The medium's title.\n    kind: Film, episode or season pack.\n    season: The season, ``None`` for a film.\n    episode: The episode, ``None`` for a film or a pack.\n    state: The client's state.\n    progress: ``0.0`` to ``1.0``.\n    size_bytes: The size.\n    eta_seconds: Time left, ``None`` when none runs.\n    error_code: Why the client refuses it, as a closed code the interface words.\n    ids: The medium's provider ids, ``None`` when unidentified.\n    tracker: The tracker it runs on, ``None`` when it runs on none of the configured ones.\n    provenance: Where the entry comes from; ``seedOnly``, grabbed here then kept for seeding only: never filed.\n    ratio: The entry's own ratio.\n    deadline: When its obligation is met by seed time (epoch seconds).\n    deadline_state: What the deadline is: dated (``deadline`` is the whole of what is owed),\n        owed with no obligation recorded yet, a tracker's seeding rules not written or not\n        known, met, broken, released, or owed with no seed time reported. Only ``met`` and\n        ``released`` read as nothing owed.\n    rules_tracker: For ``rulesUnwritten``, the tracker whose seeding rules are not written\n        (not always the entry's own ``tracker``); ``None`` for every other state.\n    deferral: Why the finished torrent is not taken in.\n    added_at: When the client added it (epoch seconds).\n    swarm_seeds: Complete sources.\n    swarm_leechers: Incomplete peers.\n    downloaded_bytes: Received.\n    uploaded_bytes: Sent.\n    download_rate: Bytes per second.\n    upload_rate: Bytes per second.\n    poster: The medium's poster.\n    folder: The staging folder held for it.\n    cross_seed: The origin's cross-seed: ``None`` on a cross-seed's own entry.\n    replacement_withheld: Why the replacement of this dead download is held back, and since when (row 954);\n        ``None`` unless it still downloads and the last reswitch pass held it back.\n    freeleech: What its tracker stated of the release when the grab that took it searched again;\n        ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.\n    asked_for: The film it was grabbed for, when it holds another one; ``None`` otherwise.",
         "properties": {
           "addedAt": {
             "anyOf": [
@@ -2017,6 +2017,17 @@
               }
             ],
             "title": "Addedat"
+          },
+          "askedFor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Askedfor"
           },
           "crossSeed": {
             "anyOf": [
@@ -3318,7 +3329,7 @@
       },
       "JournalRow": {
         "additionalProperties": false,
-        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.",
+        "description": "One entry of the journal of deletions (the contract's ``JournalRow``).\n\nAttributes:\n    at: When, epoch seconds.\n    op: What was done, as a code.\n    path: To what.\n    title: The medium's title, when the index knows it.\n    kind: ``movie`` or ``show`` when the index knows the medium; the interface words a film's row and a\n        show's differently.\n    actor: What did it, as a code.\n    run_uid: The run it belongs to.\n    rewritten: What a ``metadata-refresh`` wrote over its previous copy, as codes; ``None`` when the row does\n        not say, and for another operation.\n    removed: What a ``delete`` removed, as a code; ``None`` for another operation.\n    partial: Whether the act stopped part-way: some of it was done, the rest stayed.\n    unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,\n        or its process stopped in the middle of it), or its call raised after it was made.",
         "properties": {
           "actor": {
             "enum": [
@@ -3359,6 +3370,11 @@
             ],
             "title": "Op",
             "type": "string"
+          },
+          "partial": {
+            "default": false,
+            "title": "Partial",
+            "type": "boolean"
           },
           "path": {
             "title": "Path",
@@ -3418,6 +3434,11 @@
               }
             ],
             "title": "Title"
+          },
+          "unconfirmed": {
+            "default": false,
+            "title": "Unconfirmed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7419,7 +7440,8 @@
           "identity",
           "over_size",
           "not_freeleech",
-          "not_better"
+          "not_better",
+          "year"
         ],
         "title": "RefusalCause",
         "type": "string"
@@ -7645,7 +7667,7 @@
       },
       "ReleaseModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.",
+        "description": "The contract's ``Release``: one candidate the picker offers.\n\nAttributes:\n    id: The candidate's handle, which a grab chooses it by.\n    name: The release name, as the tracker publishes it.\n    resolution: Its resolution, ``\"\"`` when unknown.\n    source: Its source, ``\"\"`` when unknown.\n    language: Its language tag, ``\"\"`` when unknown.\n    seeders: Its seeders when searched.\n    size_gigabytes: Its size in binary gigabytes (2**30 bytes), rounded to the hundredth.\n    score: The ranking score.\n    tracker: The tracker that offers it: a criterion of the score, and whose ratio a grab spends.\n    freeleech: What its tracker said when searched: ``True`` free, ``False`` counted, ``None``\n        when the tracker did not say (unknown is never free).\n    ratio_cost: What taking it would add to the account's counted download, as its search read it.\n    season: The season it numbers, ``None`` for a film.\n    episode: The episode it numbers, ``None`` for a season and for a film.\n    year_unsaid: Whether it is a film's and its name states no year.",
         "properties": {
           "episode": {
             "anyOf": [
@@ -7718,6 +7740,10 @@
           "tracker": {
             "title": "Tracker",
             "type": "string"
+          },
+          "yearUnsaid": {
+            "title": "Yearunsaid",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7733,7 +7759,8 @@
           "freeleech",
           "ratioCost",
           "season",
-          "episode"
+          "episode",
+          "yearUnsaid"
         ],
         "title": "ReleaseModel",
         "type": "object"

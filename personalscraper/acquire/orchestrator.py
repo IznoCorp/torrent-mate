@@ -77,6 +77,7 @@ from personalscraper.acquire._filters import (
     refusal_of,
     screen,
     season_year_window,
+    states_a_year,
 )
 from personalscraper.acquire._query import build_search_query, build_spaced_search_query
 from personalscraper.acquire._resolve_walk import resolve_first_available
@@ -155,6 +156,40 @@ INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
 )
 
 
+def _tells_the_film(result: TrackerResult, item: WantedItem, titles: tuple[str | None, ...]) -> bool:
+    """Tell whether a film's release says which film it is, beyond its title.
+
+    Args:
+        result: The release.
+        item: The wanted film.
+        titles: Its known titles.
+
+    Returns:
+        ``True`` when its name states a year, or its tracker files it under the film's TMDB id.
+    """
+    by_id = result.tmdb_id is not None and result.tmdb_id == item.media_ref.tmdb_id
+    return by_id or states_a_year(result.title, titles)
+
+
+def sure_first(
+    ranked: list[tuple[TrackerResult, int]], item: WantedItem, titles: tuple[str | None, ...]
+) -> tuple[list[tuple[TrackerResult, int]], int]:
+    """Put a film's releases that say which film they are before those that do not, each group in its rank order.
+
+    Args:
+        ranked: The ranked ``(release, score)`` pairs.
+        item: The wanted item; another kind than a film is left as it is, every release sure.
+        titles: The film's known titles.
+
+    Returns:
+        ``(pairs, how many are sure)``: the sure ones are the first.
+    """
+    if item.kind != "movie":
+        return ranked, len(ranked)
+    sure = [pair for pair in ranked if _tells_the_film(pair[0], item, titles)]
+    return [*sure, *(pair for pair in ranked if pair not in sure)], len(sure)
+
+
 def _all_errored_exit_path(outcome: SearchOutcome) -> str:
     """Name the verdict of a search where EVERY queried tracker failed (D4).
 
@@ -204,7 +239,8 @@ class _SearchChainResult:
         exit_path: Named outcome — one of the :data:`SEARCH_OUTCOMES` values.
         ranked: Ranked ``(result, score)`` pairs as returned by
             :func:`personalscraper.api.tracker._ranking.rank` (integer scores).
-            Empty on every path except ``"available"``.
+            Empty on every path except ``"available"``, and ``"all_filtered"`` when the releases left are
+            kept for a person's pick alone (``RefusalCause.YEAR``).
         top: Top-ranked ``(result, score)`` pair, or ``None`` when no candidate
             survived.
         offered: What the trackers offered of the wanted item, before the hard filters and the dedup.
@@ -216,6 +252,7 @@ class _SearchChainResult:
         accepted_audio: The audio the hard filters accepted (the profile's, else the overlay's).
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
+        sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
     """
 
     exit_path: str
@@ -228,6 +265,7 @@ class _SearchChainResult:
     accepted_audio: frozenset[str] = frozenset()
     max_release_size_gb: float | None = None
     not_freeleech_on: tuple[str, ...] = ()
+    sure: int = 0
 
 
 @dataclass(frozen=True)
@@ -552,6 +590,8 @@ class GrabOutcome:
     tags: tuple[str, ...] = ()
     found: int | None = None
     already_held: bool | None = None
+    searched: SearchVerdict | None = None
+    """What the grab's own re-search concluded, on a ``not_found`` path: recorded as a search pass's verdict is."""
 
 
 def _already_held(client: TorrentAdder, source: TorrentSource) -> bool | None:
@@ -803,6 +843,7 @@ class GrabOrchestrator:
         accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
         cost_limits: CostLimits = NO_COST_LIMITS,
         other_series_resolver: Callable[[WantedItem, str], bool | None] | None = None,
+        other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
     ) -> None:
         """Initialise the orchestrator with injected narrow deps.
 
@@ -878,7 +919,11 @@ class GrabOrchestrator:
                 release's title, whether that title is the exact title of ANOTHER series the
                 provider knows (row 798): ``True`` refuses the release, ``False`` and ``None``
                 (the catalogue could not be read) keep it. ``None`` asks nothing.
+            other_film_resolver: Tells, for a claimed FILM ``WantedItem``, whether another film bears its title.
+                Asked when no release left states a year: ``True`` leaves them to a person's pick, ``None`` (the
+                catalogue could not be read) concludes nothing. No resolver asks nothing.
         """
+        self._other_film_resolver = other_film_resolver
         self._other_series_resolver = other_series_resolver
         self._cost_limits = cost_limits
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
@@ -1131,6 +1176,7 @@ class GrabOrchestrator:
         profile: QualityProfile,
         *,
         exclude_hashes: frozenset[str] = frozenset(),
+        picked: bool = False,
     ) -> _SearchChainResult:
         """Run the chain, and never conclude « nothing » from a search read in part (row 709).
 
@@ -1144,12 +1190,13 @@ class GrabOrchestrator:
             item: The claimed ``WantedItem`` to search for.
             profile: The effective :class:`QualityProfile`.
             exclude_hashes: Lowercase info-hashes to drop from ranking.
+            picked: Whether a person named the release: a name that states no year is then theirs to judge.
 
         Returns:
             The chain's result, or the inconclusive verdict of what could not be read.
         """
         unread: list[_SearchChainResult] = []
-        result = self._search_chain_read(item, profile, exclude_hashes=exclude_hashes, unread=unread)
+        result = self._search_chain_read(item, profile, exclude_hashes=exclude_hashes, unread=unread, picked=picked)
         if result.top is not None or result.exit_path in INCONCLUSIVE_OUTCOMES or not unread:
             return result
         log.info(
@@ -1168,6 +1215,7 @@ class GrabOrchestrator:
         *,
         exclude_hashes: frozenset[str] = frozenset(),
         unread: list[_SearchChainResult],
+        picked: bool = False,
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
 
@@ -1249,6 +1297,7 @@ class GrabOrchestrator:
                 by default, so the search path is unchanged.
             unread: Receives the inconclusive verdict of each query read in part (a tracker
                 in error or held off beside a healthy one) or not at all (a retry's outage).
+            picked: Whether a person named the release (:meth:`grab`).
 
         Returns:
             A :class:`_SearchChainResult` whose ``exit_path`` is one of the
@@ -1453,6 +1502,17 @@ class GrabOrchestrator:
                 **self._cost_context(screened),
             )
 
+        # A FILM'S NAME THAT STATES NO YEAR MAY BE ANOTHER FILM'S (« Mulan », 1998 or 2020). One that does state it goes
+        # first. Where none does, the catalogue is asked whether another film bears the title: the engine then takes
+        # none, and keeps them for a person to pick from. Its outage is no answer: the row is searched again.
+        ranked, sure = sure_first(ranked, item, (title, original_title))
+        doubtful = 0
+        if not sure and not picked and self._other_film_resolver is not None:
+            namesake = self._other_film_resolver(item)
+            if namesake is None:
+                return _SearchChainResult(exit_path="search_api_error", ranked=[], top=None)
+            doubtful = len(ranked) if namesake else 0
+
         # WHAT THE SEARCH LEFT BESIDE THE RELEASES IT KEPT, counted as on every other exit: a search that took
         # the one release under the size ceiling said nothing of the others, on no screen (film journey).
         screened = screen(
@@ -1469,12 +1529,16 @@ class GrabOrchestrator:
             refusals[RefusalCause.SEEDERS] = starved
         if not_better:
             refusals[RefusalCause.NOT_BETTER] = not_better
+        if doubtful:
+            log.info("acquire.search.no_year_stated", title=title, kept_for_a_pick=doubtful)
+            refusals[RefusalCause.YEAR] = doubtful
         if chosen.identity_dropped:
             refusals = {RefusalCause.TITLE: chosen.identity_dropped, **refusals}
         return _SearchChainResult(
-            exit_path="available",
+            exit_path="all_filtered" if doubtful else "available",
             ranked=ranked,
-            top=ranked[0],
+            top=None if doubtful else ranked[0],
+            sure=sure,
             offered=tuple(results),
             raw_count=chosen.raw_hits,
             refusals=refusals,
@@ -1621,8 +1685,19 @@ class GrabOrchestrator:
         Returns:
             A :class:`SearchVerdict` describing availability.
         """
-        result = self._search_chain(item, profile, exclude_hashes=exclude_hashes)
+        return self._verdict_of(item, self._search_chain(item, profile, exclude_hashes=exclude_hashes))
 
+    @staticmethod
+    def _verdict_of(item: WantedItem, result: _SearchChainResult) -> SearchVerdict:
+        """State what a run of the shared chain concluded, by the table of :meth:`search`.
+
+        Args:
+            item: The wanted item searched.
+            result: The chain's result.
+
+        Returns:
+            The verdict.
+        """
         mapping: dict[str, tuple[SearchDisposition, str, int | None]] = {
             "circuit_open": ("retryable", "circuit_open", None),
             "tracker_auth": ("terminal", "tracker_auth", None),
@@ -1745,7 +1820,7 @@ class GrabOrchestrator:
         # --- Shared search→filter→rank chain ---
         # reswitch #342: exclude releases already grabbed-and-failed for this item
         # so a re-grab after a dead-swarm stall never re-picks the same release.
-        result = self._search_chain(item, profile, exclude_hashes=exclude_hashes)
+        result = self._search_chain(item, profile, exclude_hashes=exclude_hashes, picked=release is not None)
 
         # Map each exit path to the same disposition + event the inline chain
         # produced before the extraction (outcome.reason strings unchanged).
@@ -1763,12 +1838,8 @@ class GrabOrchestrator:
         if result.exit_path == "trackers_degraded":
             # A partial outage: the search did not conclude, so it is retried like the unanimous one.
             return self._retryable(media_ref, "trackers_degraded")
-        if result.exit_path == "no_candidates":
-            return self._not_found(media_ref, "no_candidates")
-        if result.exit_path == "no_matching_episode":
-            return self._not_found(media_ref, "no_matching_episode")
-        if result.exit_path == "no_matching_season":
-            return self._not_found(media_ref, "no_matching_season")
+        if result.exit_path in ("no_candidates", "no_matching_episode", "no_matching_season"):
+            return self._not_found(media_ref, result.exit_path, self._verdict_of(item, result))
         if result.exit_path == "all_filtered":
             if release is not None:
                 # The release a person picked is still offered and a cost limit is what refuses it: the search
@@ -1781,7 +1852,7 @@ class GrabOrchestrator:
                 refused_by = self._cost_refusal_of_pick(item, profile, picked)
                 if refused_by is not None:
                     return self._retryable(media_ref, refused_by)
-            return self._not_found(media_ref, "all_filtered")
+            return self._not_found(media_ref, "all_filtered", self._verdict_of(item, result))
         if result.exit_path == "no_seeders":
             return self._retryable(media_ref, "no_seeders")
 
@@ -1793,6 +1864,8 @@ class GrabOrchestrator:
         ranked = result.ranked
         if release is None:
             top, _score = result.top
+            # The walk below tries the next ones: never a film's release that says no year behind one that does.
+            ranked = ranked[: result.sure] or ranked
         else:
             if release_id is not None:
                 assert item.id is not None  # a handle names the claimed row
@@ -2018,6 +2091,7 @@ class GrabOrchestrator:
         self,
         media_ref: MediaRef | None,
         reason: str,
+        searched: SearchVerdict | None = None,
     ) -> GrabOutcome:
         """Emit ``GrabFailed`` and return a NOT-FOUND outcome (B.4).
 
@@ -2031,13 +2105,14 @@ class GrabOrchestrator:
             media_ref: The item's provider-ID key (carried into the event).
             reason: Machine-readable reason (``no_candidates`` /
                 ``no_matching_episode`` / ``all_filtered``).
+            searched: What the re-search concluded, when it is what found nothing.
 
         Returns:
             A :class:`GrabOutcome` with ``disposition="not_found"``.
         """
         self._event_bus.emit(GrabFailed(media_ref=media_ref, source_tracker=None, reason=reason, code=reason))
         log.info("acquire.grab.not_found", reason=reason)
-        return GrabOutcome(disposition="not_found", reason=reason, found=0)
+        return GrabOutcome(disposition="not_found", reason=reason, found=0, searched=searched)
 
     def _terminal(
         self,
@@ -2081,4 +2156,6 @@ __all__ = [
     "filter_to_season",
     "rank_candidates",
     "season_year_window",
+    "states_a_year",
+    "sure_first",
 ]

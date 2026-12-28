@@ -20,6 +20,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import replace
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import requests
@@ -52,6 +53,7 @@ from personalscraper.api.metadata._tvdb_parsers import (
     parse_videos,
     unwrap,
 )
+from personalscraper.api.metadata._tvdb_translated import TranslatedLists
 from personalscraper.api.metadata.title_mode import TitleMode, current_title_mode
 from personalscraper.api.transport._auth import BearerAuth, NoAuth
 from personalscraper.api.transport._http import HttpTransport
@@ -75,7 +77,8 @@ _DEFAULT_RATE = RateLimitPolicy(requests_per_second=20.0)
 _DEFAULT_RETRY = RetryPolicy(max_attempts=4)
 
 #: How many pages (500 episodes each) are read of a whole show's list: a longer one is refused at its first page.
-_WHOLE_SHOW_PAGES = 6
+#: The longest dailies run to about 16,000 episodes: no show meets it, only a list that would never end.
+_WHOLE_SHOW_PAGES = 60
 
 # Minimum rapidfuzz WRatio (0-100) between the expected title and a title TVDB holds for the series
 # for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
@@ -822,6 +825,30 @@ class TVDBClient(
             ).episodes
         ]
 
+    @cached_property
+    def _translated_lists(self) -> TranslatedLists:
+        """The shows' lists in the client's language read lately."""
+        return TranslatedLists()
+
+    def _translated_episodes(self, series_id: int) -> list[dict[str, Any]]:
+        """Read every episode of a show in the client's language, once per pass whatever its number of seasons.
+
+        Args:
+            series_id: TVDB series ID.
+
+        Returns:
+            The episodes placed in a season, not to be changed.
+
+        Raises:
+            ApiError: When the list does not answer; nothing is kept of it.
+        """
+        kept = self._translated_lists.get(series_id)
+        if kept is None:
+            _, kept = self._season_episode_pages(f"/series/{series_id}/episodes/default/{self._tvdb_lang}", None)
+            if kept:
+                self._translated_lists.put(series_id, kept)
+        return kept
+
     def _titled_episodes(
         self, series_id: int, season: int | None
     ) -> tuple[dict[str, Any], list[dict[str, Any]], set[object]]:
@@ -840,9 +867,9 @@ class TVDBClient(
         translated: list[dict[str, Any]] = []
         unavailable: str | None = None
         try:
-            _, translated = self._season_episode_pages(
-                f"/series/{series_id}/episodes/default/{self._tvdb_lang}", season
-            )
+            translated = [
+                ep for ep in self._translated_episodes(series_id) if season is None or ep["seasonNumber"] == season
+            ]
         except (ApiError, CircuitOpenError, requests.RequestException) as exc:
             unavailable = str(exc)
         else:
@@ -897,7 +924,7 @@ class TVDBClient(
         a list that answers other seasons too (or the specials) must not hand their episodes,
         whose numbers collide, to the asked season. An episode carrying no ``seasonNumber``
         cannot be placed and is dropped: it is given to no season, so no file is named after it.
-        A translated list ignores ``season``: the asked season may stand on any of its pages.
+        A translated list ignores ``season``: it is read whole (:meth:`_translated_episodes`).
 
         Args:
             path: The episodes endpoint (default language or a translated one).

@@ -15,18 +15,16 @@ moved bodies keep resolving ``self._store`` / ``self._orchestrator`` /
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._pass_gates import PassGatesMixin
+from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
-    WantedCandidate,
     WantedItem,
-    aired_of_season,
 )
 from personalscraper.acquire.events import (
     SeasonAbsorbedEpisodes,
@@ -34,9 +32,7 @@ from personalscraper.acquire.events import (
     TrackerAuthFailed,
     WantedEnqueued,
 )
-from personalscraper.acquire.numbering import ReleaseNumbering
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
-from personalscraper.acquire.refusals import SearchRefusals
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
@@ -102,16 +98,8 @@ _STARVATION_OUTCOMES: frozenset[str] = frozenset({"no_candidates", "no_matching_
 #: it really does mean « twice, the trackers answered and had nothing ».
 _STARVATION_THRESHOLD = 2
 
-#: How many ranked survivors a concluded search keeps as the row's candidates (K3 P9b). The
-#: release picker shows the head of the ranking, and a row's set is bounded.
-MAX_CANDIDATES = 20
 
-#: ``sqlite3.IntegrityError.sqlite_errorname`` of a foreign-key refusal: the one integrity error
-#: ``_store_candidates`` swallows, because it means the wanted row is gone.
-_FOREIGN_KEY_ERROR = "SQLITE_CONSTRAINT_FOREIGNKEY"
-
-
-class SearchPassMixin(PassGatesMixin):
+class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     """The search pass: one item in, one persisted verdict out."""
 
     _store: AcquireStore
@@ -205,8 +193,8 @@ class SearchPassMixin(PassGatesMixin):
                 # Verdict BEFORE status (the #320 order): an absorbed episode must still state WHY its own
                 # search concluded (review F12). ``found`` is 0 — both outcomes are concluded not_found,
                 # never an outage.
-                self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0, refusals=_refusals_of(verdict))
-                self._store_candidates(current, verdict)
+                self._store.wanted.record_search_outcome(wanted_id, verdict.outcome, 0, refusals=refusals_of(verdict))
+                self._store_candidates(current, verdict.ranked)
                 season_wid = self._enqueue_season_from_conversion(current, now)
                 # ``None``: terminal season row (post-R6 fallback) — the conversion is refused and the
                 # episode falls through to the ordinary verdict path, staying live.
@@ -366,7 +354,7 @@ class SearchPassMixin(PassGatesMixin):
             # A search that read releases says why it left those it left (row 857): one that concluded with
             # nothing takeable, a dead swarm, and one that kept a release while a filter refused others, so a
             # screen can say the size ceiling refused them. An outage read nothing.
-            refusals=_refusals_of(verdict)
+            refusals=refusals_of(verdict)
             if verdict.disposition == "not_found"
             or verdict.outcome == "no_seeders"
             or (verdict.disposition == "available" and verdict.refusals)
@@ -375,7 +363,7 @@ class SearchPassMixin(PassGatesMixin):
         # Right after the verdict, before the status (the #320 order): a crash in between
         # leaves a 'searching' row the stale sweep re-searches, never a status over old candidates.
         if found is not None:
-            self._store_candidates(item, verdict)
+            self._store_candidates(item, verdict.ranked)
 
         # Only over the claim: another writer may have closed the row during the tracker I/O (the
         # pipeline's reconciliation, a season ask absorbing it or abandoning a removed follow's rows),
@@ -407,69 +395,6 @@ class SearchPassMixin(PassGatesMixin):
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.
         return "waiting" if verdict.disposition == "not_found" else "unverified"
-
-    def _store_candidates(self, item: WantedItem, verdict: SearchVerdict) -> None:
-        """Replace the row's candidates with what a CONCLUDED search ranked (K3 P9b, DESIGN O-7).
-
-        Called only where the search concluded (``found`` is not ``None``): an outage is not
-        knowledge, so its caller leaves the previous set as it was. A concluded search that
-        ranked nothing (``not_found``) stores an empty set, which clears the old one — « I
-        looked, there is nothing ».
-
-        Each survivor is numbered once, here, by :meth:`ReleaseNumbering.parse`, so no reader
-        of the candidates parses a name. A SEASON row hands the parser the season's aired
-        episode count — the one :func:`~personalscraper.acquire.orchestrator.filter_to_season`
-        proves a pack by — so a span covering the whole season is stored as a pack; an
-        episode row passes none (DESIGN § 2.9).
-
-        Args:
-            item: The claimed item (``item.id`` non-None).
-            verdict: The orchestrator's verdict; its ``ranked`` is cut at
-                :data:`MAX_CANDIDATES`.
-
-        Raises:
-            sqlite3.OperationalError: On a DB lock (isolated by :meth:`run_search`). A row deleted
-                meanwhile (a foreign-key refusal) is logged and skipped, not raised.
-            sqlite3.IntegrityError: Any other integrity failure (NOT NULL, a duplicate rank).
-        """
-        assert item.id is not None  # caller claimed it by id
-        expected_count: int | None = None
-        if item.kind == "season" and item.season is not None:
-            expected_count = len(self._aired_episodes_for_season(item.followed_id, item.season)) or None
-        searched_at = int(time.time())
-        rows: list[WantedCandidate] = []
-        for rank, (result, score) in enumerate(verdict.ranked[:MAX_CANDIDATES], start=1):
-            season, episode = ReleaseNumbering.parse(result.title, expected_count=expected_count)
-            rows.append(
-                WantedCandidate(
-                    rank=rank,
-                    provider=result.provider,
-                    title=result.title,
-                    info_hash=result.info_hash,
-                    size_bytes=result.size.bytes,
-                    seeders=result.seeders,
-                    resolution=result.resolution,
-                    source=result.source,
-                    language=result.language,
-                    score=score,
-                    season=season,
-                    episode=episode,
-                    searched_at=searched_at,
-                    freeleech=result.freeleech,
-                    download_factor=result.download_factor,
-                )
-            )
-        try:
-            self._store.candidates.replace(item.id, rows)
-        except sqlite3.IntegrityError as exc:
-            if exc.sqlite_errorname != _FOREIGN_KEY_ERROR:
-                # A NOT NULL or a duplicate rank is a bug, not a vanished row: swallowing it would
-                # leave the old set under a fresh verdict with nothing saying so.
-                raise
-            # The row was deleted (its follow removed) between the re-fetch and this write: the
-            # foreign key refuses the set. There is nothing left to attach candidates to, and
-            # one vanished row must not abort the pass for every row behind it.
-            log.warning("acquire.service.candidates_row_gone", wanted_id=item.id, error=str(exc))
 
     # ------------------------------------------------------------------
     # R2: Episode→Season Conversion
@@ -649,23 +574,6 @@ class SearchPassMixin(PassGatesMixin):
 
         return season_wid
 
-    def _aired_episodes_for_season(self, followed_id: int, season: int) -> list[int]:
-        """Return episode numbers of aired episodes for the given follow+season.
-
-        Reads the ``aired_episode`` catalog cache via :attr:`_store.aired`,
-        filtering the full series catalog to the requested season.
-
-        Args:
-            followed_id: FK to the ``followed_series`` row.
-            season: Season number to filter for.
-
-        Returns:
-            Episode numbers of aired episodes in that season (may be empty).
-        """
-        aired_rows = self._store.aired.list_for_followed(followed_id)
-        # Aired by today (row 706): the cache holds the announced episodes too.
-        return [int(r.episode) for r in aired_of_season(aired_rows, season)]
-
     def _follow_titles(self, followed_id: int) -> list[str | None]:
         """Resolve a follow's known titles (display + original) for the season identity guard.
 
@@ -766,26 +674,6 @@ class SearchPassMixin(PassGatesMixin):
 
 
 __all__ = ["SEARCH_OUTCOME_STATUS", "SearchPassMixin"]
-
-
-def _refusals_of(verdict: SearchVerdict) -> SearchRefusals | None:
-    """What a concluded search found and which profile demand refused it, for the wanted row (row 857).
-
-    Args:
-        verdict: The orchestrator's verdict.
-
-    Returns:
-        The refusals; ``None`` when the search did not conclude (no raw count).
-    """
-    if verdict.raw_count is None:
-        return None
-    return SearchRefusals(
-        raw=verdict.raw_count,
-        causes=dict(verdict.refusals),
-        accepted_audio=tuple(sorted(verdict.accepted_audio)),
-        max_release_size_gb=verdict.max_release_size_gb,
-        freeleech_only_trackers=verdict.not_freeleech_on,
-    )
 
 
 def _chosen_summary(chosen: TrackerResult | None) -> dict[str, object] | None:

@@ -831,6 +831,7 @@
       "sourcesUnknown": "Sources unknown",
       "added": "Added on {{date}}",
       "addedUnknown": "Date added unknown",
+      "notAsked": "This is not the film asked for ({{asked}}).",
       "swipeRemove": "Remove",
       "panel": {
         "name": "Name",
@@ -969,7 +970,10 @@
       "subject": "the releases",
       "notReleased": "Not searched yet: the release is due on {{date}}, and nothing is searched automatically before then.",
       "notReleasedUndated": "Not searched yet: the film is announced with no release date, and nothing is searched automatically before it is out.",
-      "neverSearched": "Not searched yet: no search has run for this title."
+      "neverSearched": "Not searched yet: no search has run for this title.",
+      "yearUnsaid": "the name does not state the year",
+      "yearUnsaidAll": "None is taken automatically: another film has this title, and none of these names states the year. The choice is yours.",
+      "pickThis": "Take this one"
     },
     "error": {
       "message": "This screen failed to render. Details in the console."
@@ -2090,7 +2094,11 @@
           "onTrackers_other": "{{count}} releases not freeleech on {{trackers}}"
         },
         "offProfile_one": "{{count}} release off profile",
-        "offProfile_other": "{{count}} releases off profile"
+        "offProfile_other": "{{count}} releases off profile",
+        "year": {
+          "notStated_one": "{{count}} passes the profile, but its name does not state the year and another film has this title",
+          "notStated_other": "{{count}} pass the profile, but no name states the year and another film has this title"
+        }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
       "notSearchedYet": "Not searched yet.",
@@ -2280,7 +2288,8 @@
         "door": "See in System"
       },
       "emptyFilterBody_one": " Your only follow does not have this name. The filter ignores case and accents.",
-      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents."
+      "emptyFilterBody_other": " None of your {{count}} follows has this name. The filter ignores case and accents.",
+      "pickDoor": "Choose a release"
     },
     "accountPage": {
       "install": {
@@ -2676,6 +2685,14 @@
         "index": "record removed from the index, its folder was already gone",
         "index-duplicate": "duplicate record removed from the index, no file deleted",
         "work": "working file deleted, outside the library"
+      },
+      "partial": {
+        "library-folder": "the folder's deletion stopped before the end: part of it is gone, the rest is still on the disk",
+        "other": "{{sentence}}, in part only: the operation stopped before the end"
+      },
+      "unconfirmed": {
+        "library-folder": "the folder's deletion started and its end is not known: it is still running, or it stopped on the way",
+        "other": "{{sentence}}, unconfirmed: how the operation ended is not known"
       }
     },
     "settings": {
@@ -3291,7 +3308,8 @@
         "superseded": "release replaced by another",
         "not_own": "torrent outside this instance"
       },
-      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it."
+      "liftWithoutThreshold": "It resumes on its own once this ratio reaches it.",
+      "yearUnsaid": "year not stated"
     },
     "withheld": {
       "chip": "Replacement suspended",
@@ -4116,6 +4134,7 @@
       "forbidden": "“{{title}}”: your role does not give you this right on this follow.",
       "actRefused": "“{{title}}”: the change did not go through.",
       "already": "“{{title}}” is already in your follows: nothing was added.",
+      "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
       "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone."
     },

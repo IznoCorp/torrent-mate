@@ -41,9 +41,9 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 const SIZE = "7,6 Gio"; // french-ok: the entry's size, as the interface writes it
 const KEPT_RULE = "le serveur garde les fichiers rangés dans la médiathèque"; // french-ok: what the server keeps
 
-/** Opens the confirmation over the entry and hands it back. */
-async function confirmation(): Promise<DialogDescriptor> {
-  shown.downloads = [entry];
+/** Opens the confirmation over an entry and hands it back. */
+async function confirmation(over: Partial<Download> = {}): Promise<DialogDescriptor> {
+  shown.downloads = [{ ...entry, ...over }];
   openRemoveConfirm(entry.infoHash, entry.tracker ?? "");
   await new Promise((done) => setTimeout(done, 0));
   return shown.dialogs[0] as DialogDescriptor;
@@ -69,6 +69,14 @@ describe("the removal's files box", () => {
 
     expect(sentences).toContain(`${entry.name} — ${SIZE}`);
     expect(JSON.stringify(dialog.body)).toContain(KEPT_RULE);
+  });
+
+  it("says that the torrent is not the film asked for, and nothing of it otherwise", async () => {
+    const other = i18next.t("screens.torrents.notAsked", { asked: "Avatar 5" });
+
+    expect(JSON.stringify((await confirmation({ askedFor: "Avatar 5" })).body)).toContain(other);
+    shown.dialogs = [];
+    expect(JSON.stringify((await confirmation()).body)).not.toContain(i18next.t("screens.torrents.notAsked", { asked: "" }).slice(0, 20));
   });
 
   it("names it in a paragraph, which wraps, never in a manifest row", async () => {

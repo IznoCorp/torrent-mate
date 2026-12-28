@@ -148,6 +148,16 @@ export function errorOf(entry: Download): string | null {
 }
 
 /**
+ * That the entry holds another film than the one it was taken for, as Acquisition says it of the request.
+ *
+ * @param entry The download client's entry.
+ * @returns The sentence, naming the film asked for; null when its release contradicts nothing.
+ */
+export function notAskedOf(entry: Download): string | null {
+  return entry.askedFor == null ? null : i18next.t("screens.torrents.notAsked", { asked: entry.askedFor });
+}
+
+/**
  * The day the client added the entry, or « unknown ».
  *
  * @param entry The download client's entry.
@@ -360,6 +370,7 @@ export function torrentItemMarkup(
   const panelAddress = torrentPanelAddress(entry);
   const transfer = transferOf(entry);
   const linked = providerAddress(entry.ids) !== null;
+  const notAsked = notAskedOf(entry);
   const card = cardMarkup({
     title: entry.name,
     // A TORRENT'S LINES ARE FEW AND ITS CARD HAS NO FOOT: they stand in the middle, never over a band.
@@ -391,6 +402,8 @@ export function torrentItemMarkup(
     notes: [
       // WHY THE CLIENT REFUSES IT, in the reader's language (the code's words), before anything else.
       ...(entry.errorCode === null ? [] : [{ label: errorOf(entry)!, attributes: { "data-part": "torrents/error" } }]),
+      // THE FILM TAKEN IN PLACE OF ANOTHER says so where its removal is offered, not on the request's card alone.
+      ...(notAsked === null ? [] : [{ label: notAsked, attributes: { "data-part": "torrents/not-asked" } }]),
       { label: transfer.text, attributes: { "data-part": "torrents/transfer", "data-transfer": transfer.mode } },
       { label: sourcesOf(entry), attributes: { "data-part": "torrents/sources" } },
       { label: addedOf(entry), attributes: { "data-part": "torrents/added" } },

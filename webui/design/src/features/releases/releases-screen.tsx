@@ -39,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingSought, refusalSentence, unconcludedSentence } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingSought, refusalSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -147,6 +147,9 @@ export function ReleasesScreen() {
   // another account's follow for an account that does not see the others', while their cards are in the queue.
   const followsRead = useFollowsRead();
   const cards = queue === undefined ? [] : liveCards(queue).filter((card) => ofMedium(card, baseTitle(title), followKey));
+  // KEPT FOR A PERSON'S PICK: no name says which film of the title it is, so none is « retenue » and the engine takes none.
+  const undecided = RELEASES.length > 0 && RELEASES.every((release) => release.yearUnsaid)
+    && waitsForAPick(follow?.searchRefusals ?? cards.find((card) => card.searchRefusals !== undefined)?.searchRefusals);
   const sought = follow !== undefined && !nothingSought(follow.status);
   const held = heldPickSentence(follow?.pickHeld ?? cards.find((card) => card.pickHeld != null)?.pickHeld, t);
   // A RELEASE ALREADY TAKEN, NOTHING STILL SOUGHT: every card of the title is past « attrapé » and no standing follow
@@ -228,6 +231,9 @@ export function ReleasesScreen() {
             {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
           </p>
           )}
+          {undecided ? (
+            <p className={resultCount({ flush: true })} data-part="result/undecided">{t("screens.releases.yearUnsaidAll")}</p>
+          ) : null}
           {RELEASES.map((release, index) => (
             <Fragment key={release.id}>
             {/* EACH SEASON HEADS ITS CANDIDATES, where a series is asked by season (row 836, L11). */}
@@ -237,7 +243,7 @@ export function ReleasesScreen() {
               </p>
             ) : null}
             <article
-              className={releaseRow({ best: index === 0 })}
+              className={releaseRow({ best: index === 0 && !undecided })}
               data-part="release"
             >
               <span className={releaseName()}>{release.name}</span>{" "}
@@ -255,6 +261,14 @@ export function ReleasesScreen() {
                   {release.resolution}
                 </span>{" "}
                 <span className={chip()} data-part="chip">{release.source}</span>{" "}
+                {/* WHICH FILM OF THE TITLE IT IS, the name does not tell: said before it is picked. */}
+                {release.yearUnsaid ? (
+                  <>
+                    <span className={chip({ tone: "warning" })} data-part="chip" data-chip="year-unsaid">
+                      {t("screens.releases.yearUnsaid")}
+                    </span>{" "}
+                  </>
+                ) : null}
                 {/* WHERE IT COMES FROM: the tracker weighs in the score, and it is the account a grab spends. */}
                 <span className={chip()} data-part="chip" data-chip="tracker">{release.tracker}</span>{" "}
                 {/* WHAT IT COSTS: free, in the tracker's own word; else its size counted, or unknown — never free for
@@ -285,7 +299,7 @@ export function ReleasesScreen() {
                 </span>
               </span>{" "}
               {/* « Retenue » is never said of a release the recovery covers. */}
-              {index === 0 && covered[index] === null ? (
+              {index === 0 && covered[index] === null && !undecided ? (
                 <p className={qualityHint()}>{t("screens.releases.qhint")}</p>
               ) : (
                 ""
@@ -307,12 +321,14 @@ export function ReleasesScreen() {
                   </button>
                 </>
               ) : <button
-                className={actionButton({ kind: "cardFoot", tone: index === 0 ? "solid" : "plain" })}
-                data-solid={index === 0 || undefined}
+                className={actionButton({ kind: "cardFoot", tone: index === 0 && !undecided ? "solid" : "plain" })}
+                data-solid={(index === 0 && !undecided) || undefined}
                 data-part="card/foot"
                 data-pick-release={index}
               >
-                {index === 0
+                {undecided
+                  ? t("screens.releases.pickThis")
+                  : index === 0
                   ? t("screens.releases.pickCurrent")
                   : t("screens.releases.pickAlternative")}
               </button>}

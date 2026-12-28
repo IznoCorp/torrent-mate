@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, get_args
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
-from personalscraper.acquire.orchestrator import filter_to_movie
+from personalscraper.acquire.orchestrator import filter_to_movie, states_a_year
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -28,7 +28,7 @@ from personalscraper.app.errors import AppBadRequest, RefusalCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
-    from personalscraper.acquire.domain import WantedCandidate, WantedItem
+    from personalscraper.acquire.domain import FollowedSeries, WantedCandidate, WantedItem
     from personalscraper.app.accounts.actor import Actor
     from personalscraper.app.accounts.ids import AccountId
     from personalscraper.app.acquisition.model import AcquisitionKey
@@ -70,10 +70,13 @@ class ReleaseOffer:
     Attributes:
         wanted_id: The wanted row.
         candidate: The candidate.
+        year_unsaid: Whether it is a film's and its name states no year: which film of the title it is, the name
+            does not tell.
     """
 
     wanted_id: int
     candidate: WantedCandidate
+    year_unsaid: bool = False
 
     @property
     def handle(self) -> str:
@@ -235,24 +238,29 @@ class ReleaseReads:
             return ()
         wanted_id = row.id
         candidates = self._store.candidates.list_for(wanted_id)
-        if row.kind == "movie":
-            candidates = self._of_the_film(row.followed_id, candidates)
-        return tuple(ReleaseOffer(wanted_id, candidate) for candidate in candidates)
+        if row.kind != "movie":
+            return tuple(ReleaseOffer(wanted_id, candidate) for candidate in candidates)
+        film = self._store.follow.get(row.followed_id)
+        titles = () if film is None else (film.title, film.original_title)
+        return tuple(
+            ReleaseOffer(wanted_id, candidate, year_unsaid=not states_a_year(candidate.title, titles))
+            for candidate in self._of_the_film(film, candidates)
+        )
 
-    def _of_the_film(self, followed_id: int, candidates: list[WantedCandidate]) -> list[WantedCandidate]:
+    @staticmethod
+    def _of_the_film(film: FollowedSeries | None, candidates: list[WantedCandidate]) -> list[WantedCandidate]:
         """Drop from a film's stored set the releases that name another film.
 
         A set an older search kept is not searched again until the row is: it could still offer « Avatar »
         of 2009 for « Avatar 5 ». The grab refuses them (``filter_to_movie``), so the list does too.
 
         Args:
-            followed_id: The film's follow.
+            film: The film's follow, or ``None`` when it is gone.
             candidates: The stored set, the best rank first.
 
         Returns:
             The candidates the film's identity does not refute, in the same order.
         """
-        film = self._store.follow.get(followed_id)
         if film is None:
             return candidates
         kept = {one.title for one in filter_to_movie(candidates, [film.title, film.original_title], film.year)}

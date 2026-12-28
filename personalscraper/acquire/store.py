@@ -1040,8 +1040,8 @@ class _FollowSubStore:
         The exception is the ``required_audio`` of the follow's own quality profile, which the search, the
         automatic grab and the release picker already read in place of the overlay's accepted audio. When it
         changes, the last verdict of the follow's rows still waiting on a search is cleared with its clock: it
-        described the other filter, and the next pass searches them again. A row holding a release, taken or
-        picked by hand, keeps its own.
+        described the other filter, and the next pass searches them again. The releases kept for a person's
+        pick go with it, for the same reason. A row holding a release, taken or picked by hand, keeps its own.
 
         Args:
             followed_id: Rowid of the ``followed_series`` row.
@@ -1063,6 +1063,11 @@ class _FollowSubStore:
             self._conn.execute(
                 "UPDATE followed_series SET quality_profile_json = ? WHERE id = ?",
                 (quality_profile_to_json(replace(before, required_audio=audio)), followed_id),
+            )
+            self._conn.execute(
+                "DELETE FROM wanted_candidate WHERE wanted_id IN "
+                "(SELECT id FROM wanted WHERE followed_id = ? AND status = 'pending' AND grabbed_hash IS NULL)",
+                (followed_id,),
             )
             self._conn.execute(
                 "UPDATE wanted SET last_search_at = NULL, last_search_outcome = NULL, last_search_found = NULL, "

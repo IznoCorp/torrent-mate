@@ -21,6 +21,9 @@ const TITLE_CAUSE = "title";
 /** The cause a replacement's search names for a release the ranking does not score above the copy in place (row 1012). */
 const NOT_BETTER_CAUSE = "not_better";
 
+/** The cause a film's search names when no release left states a year and another film bears its title. */
+const YEAR_CAUSE = "year";
+
 /**
  * The sentence of each cause that says one thing whatever the profile accepts, by its cause as the server names it.
  * The language is worded apart (its sentence names the accepted set), and so is the title (it is set aside first).
@@ -167,6 +170,17 @@ export function costDoorBesideProfile(
   return doorOf(costBesideProfile(refusals), t);
 }
 
+/**
+ * Whether a search kept releases for a person alone: none of their names states the year, and another film bears the
+ * title. The release picker lists them, and the engine takes none.
+ *
+ * @param refusals What the search stored, if it stored anything.
+ * @returns True when the way out is the release picker.
+ */
+export function waitsForAPick(refusals: SearchRefusals | null | undefined): boolean {
+  return refusals != null && countOf(refusals, YEAR_CAUSE) > 0;
+}
+
 /** The door of a cost limit: its words and its setting, null without one. */
 function doorOf(cause: string | null, t: TFunction): { label: string; setting: string } | null {
   return cause === null ? null : { label: t(`screens.acquisition.costDoor.${cause}`), setting: COST_SETTINGS[cause] };
@@ -198,6 +212,7 @@ export function costDoor(
  * @returns The word.
  */
 export function filteredWord(refusals: SearchRefusals | null | undefined, t: TFunction): string {
+  if (waitsForAPick(refusals)) return t("surfaces.ladder.yearUnsaid");
   const alone = limitWord(costCause(refusals), refusals, t);
   if (alone !== null) return alone;
   const beside = limitWord(costBesideProfile(refusals), refusals, t);
@@ -292,7 +307,8 @@ function rowCode(season: number, episode: number | undefined): string {
  *
  * A REPLACEMENT'S SEARCH THAT FOUND NOTHING BETTER SAYS SO FIRST (row 1012): the releases it counts under
  * `not_better` passed every demand of the profile, and none is scored above the copy in place. That is why nothing
- * was taken, whatever the profile refused beside them, so it is said with its own count.
+ * was taken, whatever the profile refused beside them, so it is said with its own count. So are the releases kept for
+ * a person's pick because no name states the year (`year`).
  *
  * @param refusals What the search stored.
  * @param t The translation function.
@@ -302,6 +318,8 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   if (refusals.rawCount === 0) return t("screens.acquisition.noReleaseOnTrackers");
   const notBetter = countOf(refusals, NOT_BETTER_CAUSE);
   if (notBetter > 0) return t("screens.acquisition.refused.not_better.none", { count: notBetter });
+  const yearUnsaid = countOf(refusals, YEAR_CAUSE);
+  if (yearUnsaid > 0) return t("screens.acquisition.refused.year.notStated", { count: yearUnsaid });
   const ofAnotherFilm = countOf(refusals, TITLE_CAUSE);
   if (ofAnotherFilm === refusals.rawCount) {
     return t("screens.acquisition.refused.title.anotherFilm", { count: ofAnotherFilm });
@@ -324,13 +342,20 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
  * A show has many rows, and the follow serves the refusal of the one searched last: the sentence names that row and
  * when it ran, so it never passes for the search of the row a screen shows. A film has one row: nothing to name.
  *
+ * THE RELEASES KEPT FOR A PICK OUTLIVE A SEARCH THAT CONCLUDED NOTHING, and the server goes on serving their cause:
+ * it opens the way to them (`waitsForAPick`), and is no word of what that search met.
+ *
  * @param follow The follow.
  * @param t The translation function.
  * @returns The sentence, or null when the follow serves no refusal one cause accounts for.
  */
-export function refusalSentence(follow: Pick<Follow, "searchRefusals">, t: TFunction): string | null {
-  const refusals = follow.searchRefusals;
-  if (refusals === undefined) return null;
+export function refusalSentence(
+  follow: Pick<Follow, "searchRefusals" | "searchInconclusive">, t: TFunction,
+): string | null {
+  const served = follow.searchRefusals;
+  if (served === undefined) return null;
+  const refusals = follow.searchInconclusive === true
+    ? { ...served, causes: served.causes.filter((one) => one.cause !== YEAR_CAUSE) } : served;
   const verdict = refusalVerdict(refusals, t);
   if (verdict === null || refusals.season === undefined) return verdict;
   const row = rowCode(refusals.season, refusals.episode);
