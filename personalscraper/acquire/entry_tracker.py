@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
 from personalscraper.api.tracker.c411 import C411_DESCRIPTOR, C411_RESERVE_ANNOUNCE_HOST
-from personalscraper.api.tracker.digitalcore import DIGITALCORE_BASE_URL, DigitalCoreClient
+from personalscraper.api.tracker.digitalcore import DIGITALCORE_ANNOUNCE_HOST, DIGITALCORE_BASE_URL, DigitalCoreClient
 from personalscraper.api.tracker.draupnirr import DRAUPNIRR_DESCRIPTOR
-from personalscraper.api.tracker.v3x import V3X_BASE_URL, V3xClient
+from personalscraper.api.tracker.v3x import V3X_ANNOUNCE_HOSTS, V3X_BASE_URL, V3xClient
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
@@ -32,9 +32,12 @@ TRACKER_BASE_URLS: Final[Mapping[str, str]] = {
 }
 
 
-#: The announce hosts a tracker has besides its base URL's.
-_RESERVE_ANNOUNCE_HOSTS: Final[Mapping[str, tuple[str, ...]]] = {
+#: The announce hosts a tracker has besides its base URL's: a torrent added by hand carries no tag, and only its
+#: announce host names its tracker.
+_ANNOUNCE_HOSTS: Final[Mapping[str, tuple[str, ...]]] = {
     C411_DESCRIPTOR.provider_name: (C411_RESERVE_ANNOUNCE_HOST,),
+    V3xClient.provider_name: V3X_ANNOUNCE_HOSTS,
+    DigitalCoreClient.provider_name: (DIGITALCORE_ANNOUNCE_HOST,),
 }
 
 
@@ -82,7 +85,7 @@ class EntryTracker:
             host = _host_of(base_url) if base_url else None
             if host is not None:
                 hosts.setdefault(host, name)
-            for reserve in _RESERVE_ANNOUNCE_HOSTS.get(name, ()):
+            for reserve in _ANNOUNCE_HOSTS.get(name, ()):
                 hosts.setdefault(reserve, name)
         self._hosts = hosts
 
