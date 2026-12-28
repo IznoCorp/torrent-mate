@@ -193,6 +193,11 @@ function drawnBlock(): string {
   return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious" } }));
 }
 
+/** The block a medium's sheet draws, the medium addressed by its number. */
+function drawnOn(kind: "movie" | "show" | null, ids: Record<string, number>): string {
+  return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "King Kong", ids, kind } }));
+}
+
 /** The candidates screen of the decision's folder, drawn in French. */
 const drawnScreen = (): string => renderToStaticMarkup(createElement(ResolutionScreen));
 
@@ -368,5 +373,31 @@ describe("« Ce n'est pas un média » on a decision's candidates screen", () =>
     expect(held.produced).toEqual([]);
     expect(held.addressed).toEqual([]);
     expect(held.shown).toEqual([i18next.t("verbs.acquisition.failed"), i18next.t("verbs.acquisition.failed")]);
+  });
+});
+
+describe("the decision a sheet draws", () => {
+  /** A film's decision, chosen as TMDB 244. */
+  const chosen = { ...settledDecision("operator", null), kind: "movie",
+    choice: { title: "King Kong", provider: "tmdb", id: 244, via: "pick", poster: null } };
+
+  // TMDB NUMBERS FILMS AND SHOWS APART: 244 is one of each, and the show's sheet drew the film's.
+  it("is of the sheet's own kind, and none while the kind is unknown", () => {
+    held.settled = [chosen];
+    expect(drawnOn("movie", { tmdb: 244 })).toContain('data-decision-id="decision-7"');
+    expect(drawnOn("show", { tmdb: 244 })).toBe("");
+    expect(drawnOn(null, { tmdb: 244 })).toBe("");
+  });
+
+  // REFUSED, the library's folder keeps its identity: its own sheet keeps « Corriger », and the sheet of the
+  // medium chosen in vain does not open another medium's folder.
+  it("stays on the medium the folder is held as where the choice was not applied", () => {
+    held.settled = [{ ...chosen, heldAs: { provider: "tmdb", id: 949 } }];
+    const own = drawnOn("movie", { tmdb: 949 });
+    expect(own).toContain('data-decision-correct="decision-7"');
+    expect(own).toContain('data-decision-part="not-applied"');
+    expect(drawnOn("movie", { tmdb: 244 })).toBe("");
+    held.settled = [{ ...chosen, heldAs: null }];
+    expect(drawnOn("movie", { tmdb: 244 })).toBe("");
   });
 });

@@ -21,15 +21,28 @@ call for the whole list, so the tunnels and the staging are read once per answer
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import PurePosixPath
 
-from personalscraper.app.tunnels.model import Tunnel
+from personalscraper.app.tunnels.model import Rung, RungState, Tunnel
 from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
 from personalscraper.app.tunnels.repository import TunnelRepository
 
-__all__ = ["DecisionMedia", "DecisionPlaces"]
+__all__ = ["DecisionMedia", "DecisionPlaces", "HeldIdentity"]
+
+
+@dataclass(frozen=True, slots=True)
+class HeldIdentity:
+    """A medium by its provider's number.
+
+    Attributes:
+        provider: ``tmdb`` or ``tvdb``.
+        id: The number there.
+    """
+
+    provider: str
+    id: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,10 +52,13 @@ class DecisionPlaces:
     Attributes:
         media_ids: The ``mediaId`` the folder's staging card names, or ``None`` where no card does.
         journey_ids: The latest tunnel opened on the folder's path, or ``None`` where none was.
+        held_as: For a library folder whose correction its scrape has not applied, the medium it is still held as
+            (``None`` where nothing says which); a folder absent from it is what its decision says.
     """
 
     media_ids: dict[str, str | None]
     journey_ids: dict[str, str | None]
+    held_as: dict[str, HeldIdentity | None] = field(default_factory=dict)
 
 
 class DecisionMedia:
@@ -94,6 +110,7 @@ class DecisionMedia:
         staged = {staging_media_id(folder.path, self._staging_root) for folder in self._folders.staged_folders()}
         named = staged_card_journeys(tunnels, staged, self._tunnels.reclassifications(), self._staging_root)
         latest = self._latest_on_path(tunnels)
+        held_as: dict[str, HeldIdentity | None] = {}
         media_ids: dict[str, str | None] = {}
         journey_ids: dict[str, str | None] = {}
         for path in staging_paths:
@@ -104,10 +121,13 @@ class DecisionMedia:
             if media_id in staged:
                 journey_ids[path] = named.get(media_id)
             else:
-                journey_ids[path] = latest.get(media_id)
-        return DecisionPlaces(media_ids=media_ids, journey_ids=journey_ids)
+                last = latest.get(media_id)
+                journey_ids[path] = None if last is None else last.id
+                if last is not None and _unapplied(last):
+                    held_as[path] = _held_identity(last)
+        return DecisionPlaces(media_ids=media_ids, journey_ids=journey_ids, held_as=held_as)
 
-    def _latest_on_path(self, tunnels: Sequence[Tunnel]) -> dict[str, str]:
+    def _latest_on_path(self, tunnels: Sequence[Tunnel]) -> dict[str, Tunnel]:
         """The latest tunnel opened on each path, filed or not: the journey of a decision whose folder left.
 
         The path is keyed as a ``mediaId`` is, so an absolute or relative, NFC or NFD path names one
@@ -118,10 +138,39 @@ class DecisionMedia:
             tunnels: Every tunnel, the oldest opened first.
 
         Returns:
-            By the path's ``mediaId``, the id of the latest tunnel opened on it.
+            By the path's ``mediaId``, the latest tunnel opened on it.
         """
         return {
-            staging_media_id(tunnel.staging_path, self._staging_root): tunnel.id
+            staging_media_id(tunnel.staging_path, self._staging_root): tunnel
             for tunnel in tunnels
             if tunnel.staging_path is not None
         }
+
+
+def _unapplied(tunnel: Tunnel) -> bool:
+    """Say whether a tunnel corrects a filed medium in place and its scrape never gave the folder the choice.
+
+    Args:
+        tunnel: The latest tunnel on the folder.
+
+    Returns:
+        Whether it does: refused, given up, or not run yet.
+    """
+    if not tunnel.filed or tunnel.filed_path != tunnel.staging_path:
+        return False
+    scrapes = [stay for stay in tunnel.rungs if stay.rung is Rung.SCRAPE]
+    return bool(scrapes) and scrapes[-1].state is not RungState.DONE
+
+
+def _held_identity(tunnel: Tunnel) -> HeldIdentity | None:
+    """The medium a correction's folder is held as: the key of the journey that filed it, which it carries.
+
+    Args:
+        tunnel: The correction.
+
+    Returns:
+        The medium; ``None`` where it carries no key that reads.
+    """
+    _kind, _, named = (tunnel.media_key or "").partition(":")
+    provider, _, number = named.partition(":")
+    return HeldIdentity(provider, int(number)) if provider and number.isdecimal() else None

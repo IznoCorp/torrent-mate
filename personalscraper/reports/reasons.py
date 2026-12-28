@@ -101,6 +101,7 @@ class StepReasonCode(StrEnum):
     SCRAPE_ROOT_VIDEOS_KEPT = "step.scrape.root_videos_kept"  # name, count: no proven merge, none removed
     SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
     SCRAPE_JOIN_NAME_TAKEN = "step.scrape.join_name_taken"  # name, newName, files: list, nothing moved
+    SCRAPE_LIBRARY_FOLDER_TAKEN = "step.scrape.library_folder_taken"  # folder: another library folder, nothing moved
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
     SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, season, episode, errorClass
@@ -219,6 +220,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT,
         StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.SCRAPE_JOIN_NAME_TAKEN,
+        StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN,
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,

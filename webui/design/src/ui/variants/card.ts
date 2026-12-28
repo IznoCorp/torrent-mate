@@ -45,8 +45,11 @@ export const cardContent = cva("ccol flex min-w-0 flex-1 flex-col p-4", {
  *
  * IT KEEPS THE STRIP AT A DISTANCE ITSELF: the strip's own top margin is `auto` (below), so the gap
  * above it is this one when the column is full and the card's spare height when it is not.
+ *
+ * DRAWN STRAIGHT IN THE CARD, it takes both of the card's columns: in the first alone, it was as wide as its
+ * words, and « Choisir » stood in the middle of a candidate with no synopsis. In a column it is no grid item.
  */
-export const cardTop = cva("ctop flex min-w-0 items-center gap-5 [&:has(+_.strip)]:mb-4 [&:has(+_.striprow)]:mb-4");
+export const cardTop = cva("ctop flex min-w-0 col-[1/-1] items-center gap-5 [&:has(+_.strip)]:mb-4 [&:has(+_.striprow)]:mb-4");
 
 /**
  * The card's body — the control that opens the panel, or a plain block where

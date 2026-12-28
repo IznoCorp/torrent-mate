@@ -33,7 +33,7 @@ import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
-import { isStop, shortReasonInWords, stopInWords } from "../../lib/reasons";
+import { isStop, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -574,7 +574,8 @@ function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acqui
 /**
  * What a card stopped on a failed step says: the step, and the step's own reason where it said one.
  *
- * THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (row 949). The short cause comes from the `reasons`
+ * THE CARD SAYS THE STEP AND A SHORT CAUSE, NEVER A WHOLE SENTENCE (row 949), but for a name another library folder
+ * bears: the folder to settle is what the person needs, and no short form names it. The short cause comes from the `reasons`
  * catalogue by the reason's code, never from a list of codes here. A reason the catalogue holds no short form for (or
  * none served) leaves the step's own sentence alone: the whole sentence with its way out is said on the panels the card
  * opens and on the run page, where the room is.
@@ -584,6 +585,7 @@ function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acqui
  * @returns The sentence.
  */
 function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | undefined): string {
+  if (reason && namesFolderTaken(reason)) return reasonInWords(reason);
   const named = i18next.t(`screens.run.step.${step}`);
   const short = reason ? shortReasonInWords(reason) : null;
   if (short !== null) return i18next.t("surfaces.card.failedStepShort", { step: named, reason: short });

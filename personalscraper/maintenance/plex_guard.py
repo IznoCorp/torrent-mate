@@ -44,6 +44,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Final
 
 from personalscraper.api.plex import PlexClient, PlexItem
 from personalscraper.conf.sandbox_guard import under_own_root
@@ -122,6 +123,10 @@ def norm_path(path: str) -> str:
         The folded form, for equality/prefix comparison only.
     """
     return unicodedata.normalize("NFC", path).casefold()
+
+
+#: The year Plex appends to a title it displays: « Vina (2025) ».
+_TITLE_YEAR: Final = re.compile(r"\s*\((?:18|19|20)\d{2}\)\s*$")
 
 
 def _norm_title(title: str) -> str:
@@ -590,7 +595,9 @@ def _check_target(
             stored = {_norm_title(target.title)}
             if target.original_title:
                 stored.add(_norm_title(target.original_title))
-            if _norm_title(full_item.title) not in stored:
+            # OUR TITLE AND A YEAR IS OUR TITLE: Plex adds the year where several media bear one name.
+            shown = {_norm_title(full_item.title), _norm_title(_TITLE_YEAR.sub("", full_item.title))}
+            if stored.isdisjoint(shown):
                 base.title_suspect = True
         return base
 

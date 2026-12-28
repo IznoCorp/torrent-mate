@@ -124,6 +124,7 @@ __all__ = [
     "TunnelNotFound",
     "TunnelService",
     "YearNotAwaited",
+    "climbs",
     "is_filing",
     "runs",
     "scrape_begun",
@@ -173,6 +174,24 @@ def runs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
         Whether a worker is on it.
     """
     return tunnel.state is TunnelState.RUNNING or any(request.state is RequestState.RUNNING for request in requests)
+
+
+def climbs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
+    """Say whether a worker is on a tunnel now.
+
+    A journey the pause stopped before its next rung keeps the state of a run, its request back in the queue:
+    :func:`runs` says it runs, and nothing of it moves until the request is admitted again.
+
+    Args:
+        tunnel: The tunnel.
+        requests: Its open requests.
+
+    Returns:
+        Whether one is; a run with no request to tell is taken for one.
+    """
+    if any(request.state is RequestState.RUNNING for request in requests):
+        return True
+    return tunnel.state is TunnelState.RUNNING and not requests
 
 
 def is_filing(tunnel: Tunnel) -> bool:
@@ -939,16 +958,16 @@ class TunnelService:
     def hold_for_correction(self, actor: Actor, tunnel_id: TunnelId) -> bool:
         """Hold a tunnel whose staged medium's decision is re-opened, so nothing files the identity corrected (O-11 A).
 
-        Past its scrape, its queued requests are given up and it waits on its scrape again
-        (``identity_pending``), which the resolve resumes with the new choice. At or before its scrape,
-        it is left as it is: its scrape reads the decision pending and blocks on it.
+        On its scrape or past it, its queued requests are given up and it waits on its scrape again
+        (``identity_pending``), which the resolve resumes with the new choice; one the pause stopped does
+        too. Before its scrape, or blocked on it, it is left as it is.
 
         Args:
             actor: Who corrects.
             tunnel_id: The tunnel carrying the decision's staged folder.
 
         Returns:
-            ``True`` when it is held (or needs no holding); ``False`` when it runs (nothing moved).
+            ``True`` when it is held (or needs no holding); ``False`` when a worker is on it (nothing moved).
 
         Raises:
             TunnelNotFound: No such tunnel.
@@ -958,9 +977,10 @@ class TunnelService:
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             requests = self._store.runs.open_for_tunnel(tunnel_id)
-            if runs(tunnel, requests):
+            if climbs(tunnel, requests):
                 return False
-            rewound = tunnel.state not in _ENDED and not tunnel.filed and _past_scrape(tunnel)
+            on_scrape = tunnel.rung is Rung.SCRAPE and tunnel.state is not TunnelState.BLOCKED
+            rewound = tunnel.state not in _ENDED and not tunnel.filed and (on_scrape or _past_scrape(tunnel))
             if rewound:
                 for request in requests:
                     request.abandon(now)
@@ -1073,8 +1093,8 @@ class TunnelService:
                 those still on their rungs end too, the correction carrying their check.
 
         Returns:
-            The new tunnel, blocked on its scrape; ``None`` when one of the filing tunnels runs (nothing
-            moved).
+            The new tunnel, blocked on its scrape; ``None`` when a worker is on one of the filing tunnels
+            (nothing moved).
 
         Raises:
             TunnelNotFound: No such tunnel.
@@ -1088,13 +1108,15 @@ class TunnelService:
                 raise IllegalMove(f"correction of tunnel {filed_id} refused: it filed no medium")
             filing = [filed, *(self._read(other) for other in also_ending if other != filed_id)]
             open_requests = {tunnel.id: self._store.runs.open_for_tunnel(tunnel.id) for tunnel in filing}
-            if any(runs(tunnel, open_requests[tunnel.id]) for tunnel in filing):
+            if any(climbs(tunnel, open_requests[tunnel.id]) for tunnel in filing):
                 return None
             ended = [tunnel for tunnel in filing if tunnel.state not in _ENDED]
             for tunnel in ended:
                 for request in open_requests[tunnel.id]:
                     request.abandon(now)
                     self._store.runs.save(request)
+                if tunnel.state is TunnelState.RUNNING:  # a wait in Plex's check is not a check passed
+                    tunnel.leave_unfinished(int(now))
                 tunnel.done(int(now))
                 self._store.tunnels.save(tunnel)
             correction = Tunnel(
