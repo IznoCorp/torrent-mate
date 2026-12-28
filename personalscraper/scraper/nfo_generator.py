@@ -228,6 +228,8 @@ class NFOGenerator:
         movie_data: dict[str, Any],
         stream_info: dict[str, Any] | None = None,
         category_id: str | None = None,
+        *,
+        known_year: int | None = None,
     ) -> str:
         """Generate a <movie> NFO XML string.
 
@@ -244,6 +246,8 @@ class NFOGenerator:
             movie_data: TMDB movie details dict (from get_movie()).
             stream_info: Stream details dict from extract_stream_info(), or None.
             category_id: Category ID to embed in NFO, or None to omit.
+            known_year: The year the film's folder carries, written when the provider gives no release
+                date: without one the verification refuses the film.
 
         Returns:
             UTF-8 XML string with <?xml?> declaration.
@@ -323,7 +327,7 @@ class NFOGenerator:
         # --- Dates ---
         premiered = movie_data.get("release_date", "")
         _sub(root, "premiered", premiered)
-        year = premiered[:4] if premiered and len(premiered) >= 4 else ""
+        year = premiered[:4] if premiered and len(premiered) >= 4 else str(known_year or "")
         _sub(root, "year", year)
 
         # --- Studios ---

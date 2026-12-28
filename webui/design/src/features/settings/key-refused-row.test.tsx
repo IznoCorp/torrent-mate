@@ -1,6 +1,6 @@
-// The note under a provider's switch whose source refuses our key says it in the danger tone (row 916).
+// The note under a recommendation source that refuses our key says it in the danger tone (row 916).
 //
-// Système and the secret's chip say the refusal in red; the switch's note wore the amber of « cannot run », which a
+// Système and the secret's chip say the refusal in red; the row's note wore the amber of « cannot run », which a
 // reader took for a lesser thing. WHAT THIS HOLDS: the page's wiring of the tone, over the rows the page draws.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,7 +11,7 @@ import { SETTINGS_STATE } from "./state";
 const TOPICS = [{
   id: "identite",
   files: [],
-  settings: [{ file: "metadata", key: "metadata.providers.trakt.enabled", type: "boolean", raw: true, label: "trakt" }],
+  settings: [{ file: "providers", key: "providers.RecommendationProvider.trakt", type: "number", raw: 1, label: "trakt" }],
 }];
 
 vi.mock("./queries", () => ({
@@ -38,7 +38,7 @@ beforeEach(() => {
   SETTINGS_STATE.modifs.clear();
 });
 
-describe("Trakt's switch over a refused key", () => {
+describe("Trakt's row over a refused key", () => {
   it("says the refusal in the danger tone, not the warning's", async () => {
     await i18next.changeLanguage("fr");
     const { SettingsPage } = await import("./page");

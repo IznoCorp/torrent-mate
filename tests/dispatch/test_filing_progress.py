@@ -453,15 +453,30 @@ def test_a_merge_says_its_bytes_and_still_keeps_what_it_replaces(tmp_path: Path)
 def test_a_copy_that_only_moves_on_is_reported_at_a_bounded_rate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With the shipped interval, a copy of two seconds says its start and its end, not each of rsync's lines."""
+    """Inside one interval, a copy of two seconds says its start and its end, not each of rsync's lines."""
     _slowed(monkeypatch)
     monkeypatch.setattr(filing_progress, "MIN_INTERVAL_S", 10.0)
+    monkeypatch.setattr(filing_progress, "FIRST_INTERVAL_S", 10.0)
     source = _tree(tmp_path / "src", {"film.mkv": 8 * _MIB})
     board = _Board()
 
     assert _filed(board, lambda: _transfer.rsync(source, tmp_path / "dst"), total=8 * _MIB)
 
     assert [one.state for one in board.written] == [FilingState.COPYING, FilingState.FINISHING]
+
+
+@pytest.mark.usefixtures("needs_rsync")
+def test_a_short_copy_says_how_far_it_is_before_it_ends(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A copy that has just begun is reported more often: one under ten seconds stood at 0 % until it was whole."""
+    _slowed(monkeypatch)
+    monkeypatch.setattr(filing_progress, "MIN_INTERVAL_S", 10.0)
+    monkeypatch.setattr(filing_progress, "FIRST_INTERVAL_S", 0.3)
+    source = _tree(tmp_path / "src", {"film.mkv": 8 * _MIB})
+    board = _Board()
+
+    assert _filed(board, lambda: _transfer.rsync(source, tmp_path / "dst"), total=8 * _MIB)
+
+    assert any(0 < one.bytes_done < 8 * _MIB for one in board.written if one.state is FilingState.COPYING)
 
 
 @pytest.mark.usefixtures("needs_rsync")

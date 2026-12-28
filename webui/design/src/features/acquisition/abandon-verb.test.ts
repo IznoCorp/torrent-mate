@@ -21,6 +21,8 @@ let answer: unknown;
 /** What the server's answer waits for: at once unless a test holds it. */
 let network: Promise<void> = Promise.resolve();
 const addressed: string[] = [];
+/** The queue as the cache holds it. */
+const queues: [unknown, unknown][] = [];
 const VIDEOS = [{ name: "Lucky.mkv", sizeBytes: 2_000_000_000 }];
 /** What the folder's read answers, or the failure it throws; its title is the medium's id less its prefix. */
 let folder: unknown = null;
@@ -42,7 +44,7 @@ vi.mock("../../lib/query-client", () => ({
   },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
-    getQueriesData: () => [],
+    getQueriesData: () => queues,
     invalidateQueries: async (filters: unknown) => void invalidated.push(filters),
   },
 }));
@@ -88,6 +90,28 @@ async function confirm(title: string, carried: string | undefined = `staged-${ti
   opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
   await new Promise((settle) => setTimeout(settle, 20));
 }
+
+describe("abandoning a medium on its way to a disk", () => {
+  /** What the confirmation says over a card of « En cours » whose filing stands there. */
+  const saidOver = async (state: string): Promise<string> => {
+    await i18next.changeLanguage("fr");
+    queues.splice(0, 1, [["/api/v1/acquisition/to-handle"], {
+      arrivals: [], blocked: [],
+      inFlight: [{ title: "Heat", mediaId: "staged-Heat", ladder: [{ rung: "shelved", state: "now", filing: { state } }] }],
+    }]);
+    opened.length = 0;
+    tap("Heat", "staged-Heat");
+    await new Promise((settle) => setTimeout(settle, 5));
+    const said = JSON.stringify(opened[0].body);
+    queues.length = opened.length = 0;
+    return said;
+  };
+
+  it("says that one waiting for its disk is taken out in time, and that a copy begun goes to its end", async () => {
+    expect(await saidOver("waiting")).toContain("Il attend son disque");
+    expect(await saidOver("copying")).toContain("ira à son terme"); // french-ok: the words of the catalogue
+  });
+});
 
 describe("abandoning a tunnel error", () => {
   const escaped: unknown[] = [];
@@ -173,10 +197,10 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual(["POST /api/v1/staging/media/bbbbbbbbbbbbbbbb/discard"]);
   });
 
-  it("sends nothing and says it failed for a card that served no staged medium", async () => {
+  it("sends nothing and says there is no folder, never that the network failed, for a card that served no staged medium", async () => {
     await confirm("Lucky", "");
     expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.noFolder", { title: "Lucky" })]);
     expect(invalidated).toEqual([]);
   });
 
@@ -234,11 +258,11 @@ describe("abandoning a tunnel error", () => {
     expect(said).toEqual([i18next.t("refusals.media.not_found")]);
   });
 
-  it("sends nothing and says it failed for an act no card drew", async () => {
+  it("sends nothing and says there is no folder for an act no card drew", async () => {
     tap("Lucky");
     opened[0]?.actions.find((action) => action.tone === "danger")?.run?.();
     await new Promise((settle) => setTimeout(settle, 20));
     expect(addressed).toEqual([]);
-    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.abandon.noFolder", { title: "Lucky" })]);
   });
 });

@@ -184,7 +184,7 @@ class _SeasonOwnership:
     missing: tuple[int, ...] | None
 
 
-def _season_ownership(
+def season_ownership(
     store: AcquireStore,
     ownership: OwnershipChecker,
     row: WantedItem,
@@ -479,8 +479,8 @@ def _ownership_of(store: AcquireStore, ownership: OwnershipChecker, row: WantedI
             the library gave no answer, and the caller must leave the row as it is.
     """
     if row.kind == "season":
-        season_ownership = _season_ownership(store, ownership, row)
-        return season_ownership.missing == (), season_ownership
+        of_season = season_ownership(store, ownership, row)
+        return of_season.missing == (), of_season
     owned = ownership.owns(row.media_ref, kind=row.kind, season=row.season, episode=row.episode)
     if owned and row.kind == "movie" and replacing(store, row.followed_id):
         # A replacement asked (row 1012): the copy held is the one to replace, so the film reads owned only once

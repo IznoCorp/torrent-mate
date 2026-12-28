@@ -231,7 +231,6 @@ The scan modes, the drift policy and the budgets are in [`indexer.md`](indexer.m
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `metadata.providers.<name>.enabled` | bool | true | Switches a metadata provider (`tmdb`, `tvdb`, `omdb`, `imdb`, `rotten_tomatoes`, `trakt`). The template enables TMDB and TVDB only. |
 | `metadata.priorities.episode_scraping` | map name → int | `{}` | The order of the providers an episode is fetched from; lower wins. |
 | `metadata.episode_scraping_policy.lock_to_series_provider` | bool | true | An episode is scraped from the provider that owns the series. |
 | `metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched` | bool | false | Rename an episode no provider matched to a synthetic title. Read by the staging scrape only: the library rescrape never invents a name. |

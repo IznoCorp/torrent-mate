@@ -21,7 +21,7 @@ import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { DialogBlock } from "../../ui/dialog/contract";
-import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "./staged-removal";
+import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 
 /** The words each case the read answers is said in; any other answer is unknown. */
 const CASE_WORDS: Record<string, string> = { keeps_files: "caseKeepsFiles", only_copy: "caseOnlyCopy" };

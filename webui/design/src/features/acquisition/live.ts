@@ -164,7 +164,7 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
     because:
       "a copy onto a disk moved on, stalled or ended: the card and the journey "
       + "say its bytes and its time left on « rangé ». The engine sends it at most "
-      + "every ten seconds for a copy that only moves on",
+      + "every ten seconds for a copy that only moves on (every two while it has just begun)",
   },
   {
     types: ["FilmAcquired"],

@@ -6,6 +6,7 @@ import i18next from "i18next";
 import { RULES_ADDRESS, followRulesQuery, type FollowRule } from "../../lib/follow-rules";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import type { Schemas } from "../../lib/contract-schemas";
+import { refusalCode } from "../../lib/refusal";
 import { bridge, dialog, screens, toast } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerVerb } from "../../lib/verbs";
@@ -96,6 +97,28 @@ function isRefusal(failure: unknown): boolean {
 async function forget(ruleId: number): Promise<void> {
   await Promise.all([ruleMatchesQuery(ruleId).queryKey, followRulesQuery.queryKey].map(
     (queryKey) => sharedQueryClient?.resetQueries({ queryKey, exact: true })));
+}
+
+/** Forgets the account's rules and every preview, and reads them again: whether a rule stands is not known. */
+async function forgetWhichStand(): Promise<void> {
+  await Promise.all([
+    sharedQueryClient?.resetQueries({ queryKey: followRulesQuery.queryKey, exact: true }),
+    sharedQueryClient?.resetQueries({ queryKey: [PREVIEWS_KEY] }),
+  ]);
+}
+
+/**
+ * Says why a rule was not created, or that it is not known whether it was.
+ *
+ * THE FORM'S BUTTON CLOSES UNTIL ITS PREVIEW IS READ AGAIN, which says whether the account now has the rule.
+ *
+ * @param failure What `send()` threw.
+ * @returns The words for the form, and whether it is known that nothing was created.
+ */
+export async function creationFailure(failure: unknown): Promise<{ words: string; known: boolean }> {
+  if (isRefusal(failure)) return { words: neverHeldWords(failure, "verbs.rules.refused"), known: true };
+  await forgetWhichStand();
+  return { words: say("createUnknown"), known: false };
 }
 
 /** Reads again what an answer to a proposal changed: the rules, the follows, the queue and the suggestions. */
@@ -216,7 +239,8 @@ function askBeforeAll(ruleId: number): void {
 }
 
 /**
- * Refuses a proposal, or proposes a refused title again: moved at the tap, put back when the server refuses.
+ * Refuses a proposal, or proposes a refused title again: moved at the tap, put back when the server refuses, read
+ * again when its answer was lost.
  *
  * @param ruleId The rule.
  * @param matchId The title.
@@ -231,8 +255,13 @@ async function answer(ruleId: number, matchId: string, refused: boolean): Promis
       ? { message: say("refusedOne", { title }), undo: () => void answer(ruleId, matchId, false) }
       : { message: say("proposedAgain", { title }) });
   } catch (failure) {
-    move(ruleId, [matchId], refused ? "proposed" : "refused");
-    toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    if (isRefusal(failure)) {
+      move(ruleId, [matchId], refused ? "proposed" : "refused");
+      toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+    } else {
+      toast?.show({ message: say(refused ? "refuseUnknown" : "proposeUnknown", { title }) });
+      await forget(ruleId);
+    }
   }
   void readAgain();
 }
@@ -275,13 +304,88 @@ export async function changeRule(
   }
 }
 
+/** The deletions left without an answer: the rule's name, and whether it was since said deleted. */
+const unanswered = new Map<number, { label: string; said: boolean }>();
+
+/**
+ * Whether a failure tells that a deletion left without an answer had gone through.
+ *
+ * @param ruleId The rule.
+ * @param failure What the rule's read, or its deletion asked again, answered.
+ * @returns True when the rule is no more and this page asked for it.
+ */
+export const foundDeleted = (ruleId: number, failure: unknown): boolean =>
+  unanswered.has(ruleId) && refusalCode(failure) === "rule.not_found";
+
+/**
+ * Whether a rule whose deletion went unanswered was already said deleted.
+ *
+ * @param ruleId The rule.
+ * @returns True once it was said.
+ */
+export const wasSaidDeleted = (ruleId: number): boolean => unanswered.get(ruleId)?.said === true;
+
+/**
+ * Says a rule deleted, and leaves nothing of it drawn.
+ *
+ * @param ruleId The rule.
+ * @param label Its name.
+ */
+function closeDeleted(ruleId: number, label: string): void {
+  // OFF THE LIST FIRST: the way back would otherwise draw it for the time of a read.
+  sharedQueryClient?.setQueryData(followRulesQuery.queryKey,
+    (held: FollowRule[] | undefined) => held?.filter((one) => one.id !== ruleId));
+  // THE FORM MAY STATE IT AGAIN: a preview read before says that the account has it.
+  sharedQueryClient?.removeQueries({ queryKey: [PREVIEWS_KEY] });
+  if (location.pathname === `/acquisition/rules/${ruleId}`) bridge.back();
+  toast?.show({ message: say("deleted", { label }) });
+  sharedQueryClient?.removeQueries({ queryKey: ruleMatchesQuery(ruleId).queryKey, type: "inactive" });
+}
+
+/**
+ * Says deleted, once, a rule whose deletion went unanswered and which is found to be no more.
+ *
+ * « Rien n'a été changé », the server's words for a rule it does not find, would be false: the deletion went through.
+ *
+ * @param ruleId The rule.
+ * @param failure What the rule's read, or its deletion asked again, answered.
+ * @returns Whether it was said now.
+ */
+export function settleDeletion(ruleId: number, failure: unknown): boolean {
+  const lost = unanswered.get(ruleId);
+  if (lost === undefined || lost.said || !foundDeleted(ruleId, failure)) return false;
+  lost.said = true;
+  closeDeleted(ruleId, lost.label);
+  return true;
+}
+
+/**
+ * Forgets a rule whose deletion went unanswered, and reads whether it still stands.
+ *
+ * @param ruleId The rule.
+ * @param label Its name.
+ */
+async function readWhetherDeleted(ruleId: number, label: string): Promise<void> {
+  unanswered.set(ruleId, { label, said: false });
+  const query = ruleMatchesQuery(ruleId);
+  const others = forgetWhichStand();
+  void sharedQueryClient?.resetQueries({ queryKey: query.queryKey, exact: true });
+  // READ EVEN WHEN ITS SCREEN WAS LEFT; when it is open, this joins the read the reset started.
+  try {
+    await sharedQueryClient?.fetchQuery(query);
+  } catch (failure) {
+    settleDeletion(ruleId, failure);
+  }
+  await others;
+}
+
 /**
  * Asks before a rule is deleted: what it asked for stays.
  *
  * @param ruleId The rule.
  */
 function askBeforeDelete(ruleId: number): void {
-  const label = heldMatches(ruleId)?.rule.label ?? "";
+  const label = heldMatches(ruleId)?.rule.label ?? unanswered.get(ruleId)?.label ?? "";
   dialog?.open({
     heading: say("confirmDelete.heading", { label }),
     body: [{ type: "paragraph", runs: [{ text: say("confirmDelete.body") }] }],
@@ -294,17 +398,13 @@ function askBeforeDelete(ruleId: number): void {
           try {
             await send("DELETE", `${RULES_ADDRESS}/${ruleId}`);
           } catch (failure) {
-            toast?.show({ message: neverHeldWords(failure, "verbs.rules.refused") });
+            if (settleDeletion(ruleId, failure)) return;
+            const known = isRefusal(failure);
+            toast?.show({ message: known ? neverHeldWords(failure, "verbs.rules.refused") : say("deleteUnknown", { label }) });
+            if (!known) await readWhetherDeleted(ruleId, label);
             return;
           }
-          // OFF THE LIST FIRST: the way back would otherwise draw it for the time of a read.
-          sharedQueryClient?.setQueryData(followRulesQuery.queryKey,
-            (held: FollowRule[] | undefined) => held?.filter((one) => one.id !== ruleId));
-          // THE FORM MAY STATE IT AGAIN: a preview read before says that the account has it.
-          sharedQueryClient?.removeQueries({ queryKey: [PREVIEWS_KEY] });
-          if (location.pathname === `/acquisition/rules/${ruleId}`) bridge.back();
-          toast?.show({ message: say("deleted", { label }) });
-          sharedQueryClient?.removeQueries({ queryKey: ruleMatchesQuery(ruleId).queryKey, type: "inactive" });
+          closeDeleted(ruleId, label);
         },
       },
       { text: say("cancel"), tone: "ghost", dismiss: true },

@@ -31,6 +31,8 @@ from personalscraper.acquire.desired import (
     source_criteria_from_json,
 )
 from personalscraper.acquire.domain import WantedItem
+from personalscraper.acquire.reconcile import season_ownership
+from personalscraper.core.ownership import OwnershipUnknown, reason_of
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire.service import _GateVerdict
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.ownership import OwnershipChecker
 
 log = get_logger("acquire.service")
 
@@ -66,6 +69,8 @@ class PassGatesMixin:
     _store: AcquireStore
     _event_bus: EventBus
     _config: Config
+    #: What the library holds; ``None`` when the caller has no reader of it.
+    _ownership: OwnershipChecker | None
 
     def _apply_cutoff_gate(self, item: WantedItem, now: int, *, cadence: Cadence) -> _GateVerdict:
         """Recover a stale claim, then fall a season past the cutoff back (BOTH passes).
@@ -149,8 +154,9 @@ class PassGatesMixin:
     def _fallback_season(self, item: WantedItem, now: int) -> _GateVerdict:
         """R6: season cutoff → re-enqueue missing episodes, set ``fallback_episodes``.
 
-        Reads the aired catalog to know which episodes exist, re-enqueues
-        each one that has no OPEN wanted row yet (a live row is reused as-is
+        Reads the aired catalog to know which episodes exist and the library
+        to know which are held, re-enqueues each missing one that has no OPEN
+        wanted row yet (a live row is reused as-is
         — never duplicated), transitions the season row to
         ``fallback_episodes``, and emits :class:`SeasonFellBackToEpisodes`
         whose ``reenqueued_count`` is the number of rows actually created.
@@ -159,10 +165,9 @@ class PassGatesMixin:
         — shared with the landed-but-incomplete trigger in ``reconcile``, which
         is the same transition reached by a different route.
 
-        Ownership is NOT checked here (Option B from the plan): the detect
-        pass already skips owned episodes, so re-enqueuing all aired
-        episodes is safe — the cost of creating-then-skipping rows is
-        acceptable for a cutoff that fires rarely.
+        An episode the library holds is left out: its row would be searched in
+        the same pass, before any sweep could close it. A library that cannot
+        answer leaves the whole aired season re-enqueued, as « not held » would.
 
         The season row is terminal (``fallback_episodes``) while the request
         goes on through its episodes, so no ``WantedAbandoned`` is emitted.
@@ -178,9 +183,9 @@ class PassGatesMixin:
         """
         assert item.id is not None
         assert item.season is not None
-        # Episodes left implicit: the cutoff path re-enqueues the WHOLE aired
-        # season, ownership unchecked (Option B above).
-        fallback = fall_back_to_episodes(self._store, item, now=now, event_bus=self._event_bus)
+        fallback = fall_back_to_episodes(
+            self._store, item, now=now, event_bus=self._event_bus, episodes=self._missing_of(item)
+        )
         if fallback.kept:
             # No episode to hand the request to: the season row lives on and is searched as a season, at
             # the coldest tier like any other row past the cutoff.
@@ -192,6 +197,24 @@ class PassGatesMixin:
             reenqueued=fallback.reenqueued,
         )
         return "abandoned"
+
+    def _missing_of(self, item: WantedItem) -> tuple[int, ...] | None:
+        """Name the aired episodes of a season row the library does not hold.
+
+        Args:
+            item: The season ``wanted`` row.
+
+        Returns:
+            Their numbers; ``None`` when the library or the aired catalogue has no answer, which
+            stands for the whole aired season.
+        """
+        if self._ownership is None:
+            return None
+        try:
+            return season_ownership(self._store, self._ownership, item).missing
+        except OwnershipUnknown as exc:
+            log.warning("acquire.service.season_fallback_library_unread", wanted_id=item.id, reason=reason_of(exc))
+            return None
 
     def _apply_cadence_gates(
         self, item: WantedItem, now: int, *, cadence: Cadence, at_once: bool = False

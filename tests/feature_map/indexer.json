@@ -43,6 +43,12 @@
         "tests/integration/test_design_indexer.py::TestIndexerSchemaContract::test_each_migration_registers_in_schema_version_table"
       ]
     },
+    "the-dispatchs-own-folders": {
+      "tests": [
+        "tests/indexer/test_dispatch_marks.py::test_a_scan_beside_a_copy_indexes_the_media_alone",
+        "tests/indexer/test_dispatch_marks.py::test_the_rows_an_earlier_scan_wrote_for_a_copy_go_at_the_next"
+      ]
+    },
     "two-folders-holding-one-id": {
       "tests": [
         "tests/indexer/test_second_folder.py::test_a_copy_sorted_before_the_original_changes_nothing",

@@ -287,7 +287,7 @@ def test_the_loss_is_confirmed_by_a_reading_a_whole_delay_later(store: ConcreteA
 
     (said,) = _pass(store, client, NOW + CONFIRM_S)[1]
     assert isinstance(said, SeedObligationBreached)
-    assert (said.info_hash, said.source_tracker, said.files_gone) == (HASH, "c411", True)
+    assert (said.info_hash, said.source_tracker, said.cause) == (HASH, "c411", "filesGone")
     assert _row(store).breached_at == NOW + CONFIRM_S
 
 

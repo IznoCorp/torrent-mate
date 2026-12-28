@@ -32,6 +32,11 @@ describe("the short form of a reason", () => {
     expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause } })).toBe(words);
   });
 
+  it("names the checks a verification refused for", () => {
+    const said = shortReasonInWords({ code: "step.verify.blocked", params: { name: NAME, checks: ["nfo_valid"] } });
+    expect(said).toBe("points non remplis, fiche complète (titre, et année pour un film)"); // french-ok: the words of the catalogue
+  });
+
   it("falls back to the plain short fact for a reason with no cause, or a cause this build does not know", () => {
     const plain = "identité du dossier en place non vérifiée"; // french-ok: the auditor's wording, typed to pin the catalogue
     expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME } })).toBe(plain);

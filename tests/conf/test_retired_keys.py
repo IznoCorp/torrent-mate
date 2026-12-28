@@ -20,6 +20,7 @@ _RETIRED: list[tuple[str, dict[str, Any]]] = [
     ("metadata", {"metadata": {"priorities": {"movie_scraping": {"tmdb": 1}, "series_scraping": {"tvdb": 1}}}}),
     ("metadata", {"metadata": {"priorities": {"recommendations": {"trakt": 1}, "notations": {"omdb": 1}}}}),
     ("metadata", {"metadata": {"defaults": {"language": "fr-FR", "fallback_language": "en-US"}}}),
+    ("metadata", {"metadata": {"providers": {"trakt": {"enabled": False}, "tmdb": {"enabled": True}}}}),
     ("web", {"web": {"session_ttl_hours": 720, "dev_mode": False}}),
     ("indexer", {"indexer": {"spotlight": {"use_when_available": True}}}),
     ("trailers", {"trailers": {"circuit_breakers": {"tmdb_videos": {"errors_threshold": 5}}}}),

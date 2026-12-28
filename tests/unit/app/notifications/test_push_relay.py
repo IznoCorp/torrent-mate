@@ -189,13 +189,21 @@ _TITLED = {"title": f"title of {_HASH[:4].lower()}", "tracker": "c411"}
             _OBLIGATION_LINK,
         ),
         (
-            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None),
-            "obligation.breached",
+            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None, cause="removedHere"),
+            "obligation.breached.removed_here",
             _TITLED,
             _OBLIGATION_LINK,
         ),
         (
-            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None, files_gone=True),
+            SeedObligationBreached(
+                info_hash=_HASH, source_tracker="c411", dispatched_path=None, cause="goneFromClient"
+            ),
+            "obligation.breached.gone_from_client",
+            _TITLED,
+            _OBLIGATION_LINK,
+        ),
+        (
+            SeedObligationBreached(info_hash=_HASH, source_tracker="c411", dispatched_path=None, cause="filesGone"),
             "obligation.breached.files_gone",
             _TITLED,
             _OBLIGATION_LINK,

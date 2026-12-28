@@ -19,7 +19,7 @@ import { refusalWords } from "../../lib/refusal";
 import { queuedAct, sendVerb } from "./verb-outcome";
 import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
-import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "./staged-removal";
+import { heldForOthers, listed, readStagedFolder, type StagedFolder } from "../../lib/staged-removal";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The reads a quarantined folder moves: the queue, the staging area and a follow's releases. */
@@ -28,6 +28,27 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/a
 // The requester token of a card a follow asked for.
 const ASKED_BY_FOLLOW = "follow";
 
+/** The cards on their way and those that wait for a hand, in the queue as read. */
+function heldCards(): Schemas["QueueCard"][] {
+  const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
+    queryKey: ["/api/v1/acquisition/to-handle"],
+  }) ?? [];
+  return held.flatMap(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.inFlight ?? []), ...(queue?.blocked ?? [])]);
+}
+
+/**
+ * What the confirmation says of a medium being filed: one that waits for its disk is taken out in time, one whose
+ * copy has begun may be filed before the act's turn, since a copy is never cut.
+ *
+ * @param mediaId The staged medium.
+ * @returns The sentence's key, or null for a medium no filing holds.
+ */
+function filingSaid(mediaId: string | null): "bodyWaiting" | "bodyCopying" | null {
+  if (mediaId === null) return null;
+  const filing = heldCards().find((card) => card.mediaId === mediaId)?.ladder?.find((rung) => rung.filing != null)?.filing;
+  return filing == null ? null : filing.state === "waiting" ? "bodyWaiting" : "bodyCopying";
+}
+
 /**
  * Whether the card a title names was asked for by a follow, in the queue as read.
  *
@@ -35,11 +56,7 @@ const ASKED_BY_FOLLOW = "follow";
  * @returns True when a follow asked for it.
  */
 function askedByFollow(title: string): boolean {
-  const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
-    queryKey: ["/api/v1/acquisition/to-handle"],
-  }) ?? [];
-  return held.some(([, queue]) => [...(queue?.arrivals ?? []), ...(queue?.blocked ?? [])]
-    .some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW));
+  return heldCards().some((card) => card.title === title && card.requester?.via === ASKED_BY_FOLLOW);
 }
 
 /**
@@ -75,8 +92,8 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
 /**
  * Opens the confirmation that lists what moves; nothing is sent before it is confirmed.
  *
- * A CARD NO STAGED FOLDER BACKS, or a folder whose read failed, has nothing that can be listed: it says so, and
- * nothing is offered.
+ * A CARD NO STAGED FOLDER BACKS, or a folder whose read failed, has nothing that can be listed: each says its own
+ * cause, and nothing is offered.
  *
  * SENT ONCE: while the server has not answered, the act tapped again asks nothing and says it is under way.
  *
@@ -87,12 +104,14 @@ async function quarantine(mediaId: string, { label: title, videos }: StagedFolde
 async function openAbandonConfirm(title: string, mediaId: string | null, control?: HTMLElement): Promise<void> {
   const tappedIn = currentPanel();
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.abandon.${key}`, { title: name });
+  const filing = filingSaid(mediaId);
   const act = `abandon:${mediaId ?? title}`;
   if (actIsTaken(act)) {
     return void toast?.show({ message: i18next.t("message.underWay", { act: say("confirm") }), standing: true });
   }
-  const answer = mediaId === null ? null : await readStagedFolder(mediaId);
-  if (mediaId === null || answer === null || "failed" in answer) return void toast?.show({ message: say("failed") });
+  if (mediaId === null) return void toast?.show({ message: say("noFolder") });
+  const answer = await readStagedFolder(mediaId);
+  if ("failed" in answer) return void toast?.show({ message: say("failed") });
   if ("refusal" in answer) {
     return void toast?.show({ message: refusalWords(answer.refusal, "verbs.acquisition.abandon.refused") });
   }
@@ -108,6 +127,7 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
           { text: say("bodyBefore") },
           { text: folder.label, strong: true },
           { text: say("bodyAfter") },
+          ...(filing === null ? [] : [{ text: say(filing) }]),
           ...(folder.videos === null ? [{ text: say("unreadable") }] : []),
           ...(askedByFollow(title) ? [{ text: say("bodyFollow") }] : []),
         ],
@@ -122,5 +142,5 @@ async function openAbandonConfirm(title: string, mediaId: string | null, control
 }
 
 // THE CARD'S OWN MEDIUM rides on the tapped act (`data-staged-medium`); an act drawn from no card
-// names none, and the act says it failed rather than guess a folder.
+// names none, and the act says there is no folder rather than guess one.
 registerVerb("journey-abandon", (title, element) => void openAbandonConfirm(title, stagedMediumOf(element) ?? null, element));

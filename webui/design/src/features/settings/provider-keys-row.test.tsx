@@ -1,7 +1,7 @@
-// The rubric's rows over a provider enabled without its key: the row says it cannot run, and which key it lacks.
+// The rubric's rows over a provider listed without its key: the row says it cannot run, and which key it lacks.
 //
 // WHAT THIS HOLDS THAT `provider-keys.test.ts` CANNOT: the wiring. The rule is pure; only the page can hand it the
-// secrets the layer answered, and a page that never asks leaves « Activé · actif » alone over a key that is absent
+// secrets the layer answered, and a page that never asks leaves a provider's place alone over a key that is absent
 // (dev audit D23). The sentences are written out here, not read back from the catalogue.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,8 +15,7 @@ const TOPICS = [{
   id: "identite",
   files: [],
   settings: [
-    setting("metadata.providers.omdb.enabled", true),
-    setting("metadata.providers.tmdb.enabled", true),
+    setting("metadata.priorities.episode_scraping.tmdb", 2, "number"),
     setting("metadata.priorities.episode_scraping.omdb", 1, "number"),
   ],
 }];
@@ -58,15 +57,14 @@ beforeEach(() => {
   SETTINGS_STATE.modifs.clear();
 });
 
-describe("a rubric's rows over a provider enabled without its key", () => {
-  it("says on OMDb's switch and on its priority row that it cannot run, and which key is missing", async () => {
+describe("a rubric's rows over a provider listed without its key", () => {
+  it("says on OMDb's row that it cannot run, and which key is missing", async () => {
     held.secrets = [{ key: "OMDB_API_KEY", defined: false }, { key: "TMDB_API_KEY", defined: true }];
     const text = await rows();
     expect(text.filter((row) => row.text.includes(CANNOT_RUN)).map((row) => row.id)).toEqual([
-      "metadata:metadata.providers.omdb.enabled",
       "metadata:metadata.priorities.episode_scraping.omdb",
     ]);
-    expect(text.find((row) => row.id.endsWith("providers.tmdb.enabled"))?.text).not.toContain("Ne peut pas tourner"); // french-ok: the statement a provider with its key must not carry
+    expect(text.find((row) => row.id.endsWith("episode_scraping.tmdb"))?.text).not.toContain("Ne peut pas tourner"); // french-ok: the statement a provider with its key must not carry
   });
 
   it("says nothing once the key is set", async () => {

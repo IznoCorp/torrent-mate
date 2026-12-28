@@ -81,7 +81,14 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
-from personalscraper.indexer.destructive_journal import DISCARD_DETAIL, OP_DELETE, journal_reachable, list_recent, record_destruction
+from personalscraper.indexer.destructive_journal import (
+    DISCARD_DETAIL,
+    OP_DELETE,
+    journal_reachable,
+    lines_beginning,
+    list_recent,
+    record_destruction,
+)
 from personalscraper.ingest.ingest import copy_verified
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
@@ -110,6 +117,7 @@ __all__ = [
     "PlaceTaken",
     "Reclassified",
     "Restored",
+    "SetAside",
     "StagedMedia",
     "StagedMediumChanged",
     "StagedMediumNotFound",
@@ -337,6 +345,19 @@ class GrabRecords(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class SetAside:
+    """What the journal says of a medium put in the quarantine.
+
+    Attributes:
+        origin: The staging folder it was, absolute.
+        at: When it was put aside, epoch seconds.
+    """
+
+    origin: str
+    at: float
+
+
 class DestructionJournal(Protocol):
     """Where a destruction is traced before anyone may doubt it (``destructive_op`` of ``app.db``)."""
 
@@ -380,24 +401,37 @@ class LibraryJournal:
         """
         return journal_reachable(self._db_path)
 
-    def record(self, path: Path, detail: str) -> bool:
+    def record(self, path: Path, detail: str, *, actor: str = _JOURNAL_ACTOR) -> bool:
         """Trace one deletion and look for it among the latest rows (the write is fail-soft).
 
         Args:
             path: What was destroyed.
             detail: What became of it; unique to the act, so an older row is never taken for it.
+            actor: Who destroyed it, as stored.
 
         Returns:
             Whether the row was read back.
         """
-        record_destruction(self._db_path, op=OP_DELETE, path=str(path), actor=_JOURNAL_ACTOR, detail=detail)
+        record_destruction(self._db_path, op=OP_DELETE, path=str(path), actor=actor, detail=detail)
         return any(
             row.get("op") == OP_DELETE
             and row.get("path") == str(path)
-            and row.get("actor") == _JOURNAL_ACTOR
+            and row.get("actor") == actor
             and row.get("detail") == detail
             for row in list_recent(self._db_path, limit=_JOURNAL_READ_BACK)
         )
+
+    def set_aside(self) -> dict[str, SetAside]:
+        """Read what the journal says was put in the quarantine, the latest line speaking for a path.
+
+        Returns:
+            By the path it was put at; empty when the journal does not answer.
+        """
+        lines = lines_beginning(self._db_path, op=OP_DELETE, actor=_JOURNAL_ACTOR, prefix=DISCARD_DETAIL)
+        # The name may itself hold an arrow: the line ends with the path, which the quarantine names itself.
+        return {
+            detail.rpartition(" -> ")[2]: SetAside(origin=path, at=at) for at, path, detail in lines if " -> " in detail
+        }
 
 
 @dataclass(frozen=True, slots=True)

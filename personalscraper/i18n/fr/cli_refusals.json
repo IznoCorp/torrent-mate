@@ -84,7 +84,8 @@
     "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
     "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
     "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
-    "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser."
+    "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
+    "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
   },
   "provider": {
     "key_refused": "Un fournisseur de métadonnées refuse la clé qui lui est donnée ; corrigez-la dans les réglages.",

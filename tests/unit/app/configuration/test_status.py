@@ -148,6 +148,46 @@ def test_a_changed_schedules_file_asks_for_none(
     assert restart.stale_files() == frozenset()
 
 
+@pytest.mark.parametrize(
+    ("file", "key", "value", "owed"),
+    [
+        ("acquire", "max_release_size_gb", 12.0, False),
+        ("acquire", "freeleech_only_trackers", ["c411"], False),
+        ("acquire", "accepted_audio", ["VOSTFR"], False),
+        ("acquire", "bandwidth", {"global_up": 1}, False),
+        ("acquire", "cadence", {"cutoff_days": 12}, True),
+        ("tracker", "priority", ["c411"], True),
+    ],
+)
+def test_a_restart_is_owed_for_what_a_running_process_holds_alone(
+    config_dir: Path,
+    restart: ConfigurationRestart,
+    boot: Callable[[BootProcess], None],
+    file: str,
+    key: str,
+    value: object,
+    owed: bool,
+) -> None:
+    """The size ceiling asked for a restart, while each search loads the files as it starts.
+
+    Args:
+        config_dir: The configuration directory.
+        restart: The reader.
+        boot: Records a process's start.
+        file: The file saved, and its section.
+        key: The setting changed.
+        value: Its new value.
+        owed: Whether a running process holds the old one.
+    """
+    boot(BootProcess.WEB)
+    boot(BootProcess.SUPERVISOR)
+    path = config_dir / f"{file}.json5"
+    held = json5.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    path.write_text(json.dumps({**held, file: {**held.get(file, {}), key: value}}), encoding="utf-8")
+
+    assert restart.owed() is owed
+
+
 def test_only_the_process_started_before_the_change_owes_a_restart(
     config_dir: Path,
     restart: ConfigurationRestart,

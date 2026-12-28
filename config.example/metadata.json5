@@ -11,18 +11,10 @@
   // imdb / rotten_tomatoes are *façades* over the shared OMDb HTTP
   // backend (DESIGN §4). They contribute ratings and ID re-validation
   // — they never act as the canonical scrape provider for a media
-  // item. Enabling either requires OMDB_API_KEY in .env.
+  // item. Listing either in providers.json5 requires OMDB_API_KEY in .env.
+  //
+  // No switch here: a provider runs because providers.json5 lists it and its key is provisioned.
   metadata: {
-    providers: {
-      tmdb: { enabled: true },
-      tvdb: { enabled: true },
-      omdb: { enabled: false },
-      imdb: { enabled: false },
-      rotten_tomatoes: { enabled: false },
-      // Wired but consumed by nothing — see docs/reference/trakt-api.md § Status.
-      // Enable it only together with a consumer, or deprecate the provider.
-      trakt: { enabled: false },
-    },
     priorities: {
       episode_scraping: { tvdb: 1, tmdb: 2 },
     },

@@ -673,7 +673,7 @@ def _follow_loss(
                 info_hash=obligation.info_hash,
                 source_tracker=obligation.source_tracker,
                 dispatched_path=obligation.dispatched_path,
-                files_gone=True,
+                cause="filesGone",
             )
         )
     elif stage in (Loss.BROKEN, Loss.BACK):
@@ -960,6 +960,7 @@ def sweep_obligations(
                         info_hash=obligation.info_hash,
                         source_tracker=obligation.source_tracker,
                         dispatched_path=obligation.dispatched_path,
+                        cause="goneFromClient",
                     )
                 )
             if store.seed.release(obligation.id, now, "goneFromClient"):

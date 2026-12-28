@@ -5,11 +5,11 @@
 // (`readStagedMediaCopies`), every video that would go is listed with its size, and the ask carries that very
 // list: the server compares it to the disk and refuses one video more or less.
 import i18next from "i18next";
-import type { Schemas } from "../../lib/contract-schemas";
-import { sizeOf } from "../../lib/byte-size";
-import { isRequestFailure, read, type RequestFailure } from "../../lib/query-client";
-import { stagedMediaAddress } from "../../lib/queue";
-import type { DialogBlock, DialogEntry } from "../../ui/dialog/contract";
+import type { Schemas } from "./contract-schemas";
+import { sizeOf } from "./byte-size";
+import { isRequestFailure, read, type RequestFailure } from "./query-client";
+import { stagedMediaAddress } from "./queue";
+import type { DialogBlock, DialogEntry } from "../ui/dialog/contract";
 
 /** What a staged folder holds, as the server reads it. */
 export type StagedFolder = {

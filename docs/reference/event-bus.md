@@ -71,7 +71,7 @@ Producers, by module:
   scrape also from a tunnel's staging).
 - `personalscraper.dispatch.events`: the dispatcher, once per folder moved (`ItemDispatched`, with the action `moved`,
   `merged` or `replaced`), and while it copies (`FilingProgressed`, at
-  most one every ten seconds for a copy that only moves on: [the progress of a copy](pipeline-internals.md#the-progress-of-a-copy)).
+  most one every two seconds while a copy has just begun, then one every ten seconds while it only moves on: [the progress of a copy](pipeline-internals.md#the-progress-of-a-copy)).
 - `personalscraper.verify.events`: `verify.run.run_verify`, once per media item (`VerifyItemDone`, with the error codes).
 - `personalscraper.trailers.events`: the trailers orchestrator, on a download (`TrailerDownloaded`).
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard
@@ -142,7 +142,7 @@ The payload fields of every class, generated from the code:
 | `GrabFailed` | `personalscraper.acquire.events` | `media_ref: MediaRef \| None`, `source_tracker: str \| None`, `reason: str`, `code: str \| None` |
 | `GrabReswitched` | `personalscraper.acquire.events` | `media_ref: MediaRef`, `old_hash: str`, `reason: str` |
 | `SeedObligationRecorded` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `min_seed_time_s: int`, `dispatched_path: str \| None` |
-| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`, `files_gone: bool` |
+| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`, `cause: BreachCause` |
 | `LostSeedMoved` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `files: Literal['gone', 'back', 'seeding']` |
 | `SeedObligationSatisfied` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `satisfied_by: str \| None` |
 | `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None`, `breached: bool` |

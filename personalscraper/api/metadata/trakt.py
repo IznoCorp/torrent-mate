@@ -18,8 +18,7 @@ Status — the suggestions deck's recommender
     ``/shows/<id>/related``). The client is built only when ``trakt`` is listed
     in a ``providers.json5`` section, and the registry then refuses to boot
     without ``TRAKT_CLIENT_ID``. No chain lists it: searches, details and
-    ratings never reach it. ``metadata.providers.trakt.enabled`` has no reader
-    and gates nothing.
+    ratings never reach it.
 """
 
 from __future__ import annotations

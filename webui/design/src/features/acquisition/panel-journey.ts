@@ -31,7 +31,7 @@ import i18next from "i18next";
 import { registerProducer, type Action, type PanelCache, type PanelDescriptor, type PanelNeed } from "../../ui/panel/contract";
 import { askFor, read } from "../../lib/query-client";
 import { ladderIdOf, heldUp, leftByTheTriage, seasonCode, tabHolding, triageWait } from "../../lib/arrival-slots";
-import { currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
+import { STAGED_MEDIUM, carriedMedium, currentQueueQuery, currentStagingQuery, everyCard, heldCardWhere, heldRead, journeyAddress, liveFirst, servedCardWhere, type AcquisitionQueue, type Staging } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { QueueCard } from "../../lib/engine-queue";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -39,7 +39,8 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords } from "../../lib/reasons";
+import { failureInWords, isStop } from "../../lib/reasons";
+import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 
 
@@ -340,6 +341,45 @@ function running(stages: Stage[]): boolean {
   return stages.some((stage) => stage.state === "now" && BEFORE_ARRIVAL.includes(stage.rung));
 }
 
+/** The acts that take a staged medium: one that waits is said in place of « Abandonner ». */
+const TAKES_THE_MEDIUM: readonly string[] = ["discard_staged", "delete_staged", "enqueue_staged"];
+
+/**
+ * The act asked by hand that this journey's medium waits for, if any.
+ *
+ * @param own The sheet's card, if any.
+ * @param acts The acts, as last read.
+ * @returns The open act.
+ */
+function openActOn(own: QueueCard | undefined, acts: readonly QueuedAct[] | undefined): QueuedAct | undefined {
+  if (own === undefined) return undefined;
+  return (acts ?? []).find((act) => isOpenAct(act) && TAKES_THE_MEDIUM.includes(act.verb)
+    && ((act.journeyId !== null && act.journeyId === own.journeyId) || (act.mediaId !== null && act.mediaId === own.mediaId)));
+}
+
+/**
+ * « Abandonner » on the journey's staged medium, or « Annuler » on the act that already waits on it.
+ *
+ * OFFERED WHATEVER THE STEP, a copy and a wait for the disk included: the act waits its turn and is taken back like
+ * any other. Not once the medium left the staging: its card then serves no `mediaId`.
+ *
+ * @param own The sheet's card, if any.
+ * @param waiting The act that waits on its medium.
+ * @returns The acts.
+ */
+function mediumActs(own: QueueCard | undefined, waiting: QueuedAct | undefined): Action[] {
+  if (waiting !== undefined) {
+    return !waiting.cancellable ? [] : [{
+      text: i18next.t("acts.cancel"), icone: icons.close, target: { "queued-act-cancel": waiting.uid },
+    }];
+  }
+  if (own?.mediaId == null || own.closure != null) return [];
+  return [{
+    text: i18next.t("panels.journey.abandon"), icone: icons.trash, ton: "danger",
+    target: { "journey-abandon": own.title, [STAGED_MEDIUM]: carriedMedium(own.mediaId) },
+  }];
+}
+
 /**
  * Builds one journey's descriptor.
  *
@@ -397,6 +437,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   // A CLOSED JOURNEY RUNS NOTHING AGAIN (a closure that reopens opens a new one): what it did not reach will not come.
   const closed = own?.closure != null;
   const removed = removedLine(own, stages);
+  const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
   return {
     address: "ladder:" + subject,
@@ -436,6 +477,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       // ITS CARD'S LADDER ANSWERS where a card serves it: the journey's own read is kept from before the pause.
       ...(held === null ? [] : [{ type: "note" as const, text: translate(`surfaces.ladder.reasons.${held}`) }]),
       ...(pointer === null ? [] : [{ type: "note" as const, text: pointer.note }]),
+      // WHAT WAS ASKED OF THIS MEDIUM AND WAITS ITS TURN, in the words the list of acts says it.
+      ...(waiting === undefined ? [] : [{ type: "note" as const, text: translate("panels.journey.queuedAct", {
+        state: translate(`acts.state.${waiting.state}`), line: lineWords(waiting),
+      }) }]),
       // A JOURNEY NO STAGE IS RECORDED FOR SAYS SO: an empty list drew an empty bar under the title, and the
       // note under it spoke of stages « à venir » the sheet did not show (the rehearsal's reading, finding 7).
       stages.length === 0 ? { type: "note" as const, text: translate("panels.journey.noStage") } : {
@@ -453,7 +498,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // EACH BLOCK THE ENGINE LIFTED ON THIS RUNG, its trace (Q7,
           // maquette-blocked § 1.4): « bloqué — <cause> » and « repris », timed.
           ...(stage.blocks ?? []).flatMap((block) => [
-            { c: translate("surfaces.ladder.blockedLine", { cause: translate(`surfaces.ladder.causeShort.${block.reason}`) }),
+            { c: block.stopped === true ? translate("surfaces.ladder.stoppedLine")
+                : translate("surfaces.ladder.blockedLine", { cause: translate(`surfaces.ladder.causeShort.${block.reason}`) }),
               v: momentOf(block.since), pip: STAGE_PIP.waiting, terne: false },
             { c: translate("surfaces.ladder.resumedLine"), v: momentOf(block.resumedAt), pip: STAGE_PIP.now, terne: false },
           ]),
@@ -485,7 +531,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       stages.length === 0 || closed ? null : { type: "note", text: translate("panels.journey.provenanceNote") },
       // A CARD STOPPED ON A FAILED STEP SAYS WHY IN FULL, once, above the acts that answer it (row 949): its card says the
       // step and a short cause, the whole sentence with its way out is here — the same words the run page says.
-      own?.failedStep == null ? null : { type: "note", text: failureInWords(own.failedStep, own.failedReason) },
+      own?.failedStep == null && !isStop(own?.failedReason) ? null
+        : { type: "note", text: failureInWords(own?.failedStep ?? "", own?.failedReason) },
       {
         type: "actions",
         // OWN TUNNEL (§ 17): the tunnel's verbs are offered on an acquisition
@@ -535,6 +582,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           requestDropAction(own, title, heldRights().id),
           // « NE PLUS ATTENDRE CET ÉPISODE », where the person stands: a followed show's episode never filed.
           episodeSetAsideAction(own, title),
+          // « ABANDONNER » THE MEDIUM ITSELF, copying or waiting for its disk too (product-intent § 6).
+          ...mediumActs(own, waiting),
         ], heldAcquisition(title), heldRights()),
       },
     ],
@@ -546,7 +595,7 @@ registerProducer("ladder", {
   // THE QUEUE FIRST: it lays the acquisition's ladder where its card stands,
   // and the stages are then read off that one ladder; the decisions name the
   // release when the card carries none.
-  needs: (subject) => [currentQueueQuery(), currentStagingQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery],
+  needs: (subject) => [currentQueueQuery(), currentStagingQuery(), journeyQuery(subject), DECISIONS_QUERY, accountQuery, queuedActsQuery],
   // HELD WHEN A CARD — queued or staged — OR A DECISION SERVES THE ID: never decoded, never a title
   // (served-state P2). A cold load starts the three reads and waits for them.
   holds: (subject, cache) => {

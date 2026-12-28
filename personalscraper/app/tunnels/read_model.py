@@ -751,6 +751,9 @@ _ENDED: Final = frozenset({TunnelState.CLOSED, TunnelState.DONE})
 #: The rungs from which a staged medium is filed and waits its Plex check.
 _SETTLED_RUNGS: Final = frozenset({Rung.PLEX})
 
+#: The error the block of a tunnel stopped by hand holds (the worker's ``KILLED_ERROR``).
+_KILLED_ERROR: Final = "killed"
+
 #: The block details a Plex match names (P14 writes them).
 _MATCH_TITLE: Final = "match_title"
 _MATCH_KEY: Final = "match_key"
@@ -1170,6 +1173,18 @@ def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[Fil
     return Stage(token, StageState.PENDING, blocks=lifted, kept_newer=kept_newer, steps=steps)
 
 
+def was_stopped(details: BlockDetails) -> bool:
+    """Whether a block is a stop asked by hand, not a failure.
+
+    Args:
+        details: The block's details.
+
+    Returns:
+        Whether it is.
+    """
+    return details.get("error") == _KILLED_ERROR
+
+
 def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """The failing step's own reason, as the block of its step error kept it (row 949).
 
@@ -1185,7 +1200,11 @@ def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """
     if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.STEP_ERROR:
         return None
-    return step_reason_kept(tunnel.block_details)
+    kept = step_reason_kept(tunnel.block_details)
+    if kept is None and was_stopped(tunnel.block_details):
+        # Stopped before the stop was kept as a reason: nothing failed, and nobody is named.
+        return StepReason(StepReasonCode.STOPPED)
+    return kept
 
 
 def _pending_shelf() -> Stage:

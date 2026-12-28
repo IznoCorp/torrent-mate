@@ -13,7 +13,7 @@
 // DELETES opens with « à blanc » on, and it cannot be turned off until the panel
 // has NAMED what would be destroyed.
 //
-// Like Système, this page writes nothing. It reads `state.phase` (the skeleton
+// The page itself writes nothing (the quarantine is emptied by `quarantine-act.ts`). It reads `state.phase` (the skeleton
 // and error surfaces) and `state.maintTopic` (which rubric is open, `null` for the
 // list) — and the delegation is what writes them.
 import { useTranslation } from "react-i18next";
@@ -39,6 +39,7 @@ const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"
 import { riskLabel } from "./risks";
 import { actionLine, actionWords } from "./compose";
 import { JournalList } from "./journal-list";
+import { QuarantineSection } from "./quarantine";
 import { useRights } from "../../lib/account";
 import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
 import { OFF_CATALOGUE, OffCatalogue, OffCatalogueRow } from "./off-catalogue";
@@ -152,6 +153,8 @@ export function MaintenancePage(): ReactElement | null {
           />
         );
       })}
+
+      <QuarantineSection />
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.maintenance.journal")}</h2>
       {journalRefused ? (
