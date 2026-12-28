@@ -30,15 +30,22 @@ export const REQUEST_DROP = "request-drop";
 /** The mark an act carries when the request it drops holds a complete download that is never filed. */
 const LEFT_DOWNLOAD = "left-download";
 
+/** The mark an act carries when what it drops was asked once: the server is told, and ends no follow for it. */
+const ONE_REQUEST = "one-request";
+
 /**
- * The mark a foot carries when the request it drops holds a complete download that is never filed: the
- * confirmation then says the torrent stays, never « rien n'a été téléchargé ».
+ * The marks an act carries beside its key: that the request it drops holds a complete download that is never
+ * filed (the confirmation then says the torrent stays, never « rien n'a été téléchargé »), and that it was asked
+ * once — the show may have been followed since the card was drawn, and that follow is not what the act names.
  *
  * @param card The card.
- * @returns The attribute, or none.
+ * @returns Them, by name.
  */
-function leftMark(card: RequestCard): Record<string, string> {
-  return leftByTheTriage(card) ? { [`data-${LEFT_DOWNLOAD}`]: "1" } : {};
+function marksOf(card: RequestCard): Record<string, string> {
+  return {
+    ...(leftByTheTriage(card) ? { [LEFT_DOWNLOAD]: "1" } : {}),
+    ...(askedOnce(card) ? { [ONE_REQUEST]: "1" } : {}),
+  };
 }
 
 /** Where a one-off asked: the contract's own `via` token. */
@@ -145,7 +152,10 @@ export function requestDropFoot(card: RequestCard, title: string, accountId: str
   return key === null ? undefined
     : {
       label: requestDropLabel(),
-      attributes: { [`data-${REQUEST_DROP}`]: title, [`data-${FOLLOW_KEY}`]: key, ...leftMark(card) },
+      attributes: {
+        [`data-${REQUEST_DROP}`]: title, [`data-${FOLLOW_KEY}`]: key,
+        ...Object.fromEntries(Object.entries(marksOf(card)).map(([name, value]) => [`data-${name}`, value])),
+      },
     };
 }
 
@@ -162,7 +172,7 @@ export function requestDropAction(card: RequestCard | undefined, title: string, 
   return key === null ? null
     : {
       text: requestDropLabel(), icone: icons.trash, ton: "danger",
-      target: { [REQUEST_DROP]: title, [FOLLOW_KEY]: key, ...(card !== undefined && leftByTheTriage(card) ? { [LEFT_DOWNLOAD]: "1" } : {}) },
+      target: { [REQUEST_DROP]: title, [FOLLOW_KEY]: key, ...(card === undefined ? {} : marksOf(card)) },
     };
 }
 
@@ -171,13 +181,15 @@ export function requestDropAction(card: RequestCard | undefined, title: string, 
  *
  * @param title The request's medium, for the words said of it.
  * @param key The follow key the tapped act carried.
+ * @param left Whether its complete download stays in the client.
+ * @param once Whether it was asked once: a follow taken since is then left standing.
  */
-async function dropRequest(title: string, key: string | null, left = false): Promise<void> {
+async function dropRequest(title: string, key: string | null, left: boolean, once: boolean): Promise<void> {
   const say = (word: string) => i18next.t(`verbs.acquisition.requestDrop.${word}`, { title });
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   if (key === null) return void toast?.show({ message: say("refused") });
   const tappedIn = currentPanel();
-  const sent = await sendVerb("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`);
+  const sent = await sendVerb("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}${once ? "?requestOnly=1" : ""}`);
   // HELD: the outbox keeps the leave, the request goes on until it is sent, and nothing is read again.
   if (sent.kind === "held") return void toast?.show({ message: say("held") });
   if (sent.kind === "refused") {
@@ -206,8 +218,10 @@ async function dropRequest(title: string, key: string | null, left = false): Pro
  *
  * @param title The request's medium.
  * @param key The follow key the tapped act carried.
+ * @param left Whether its complete download stays in the client.
+ * @param once Whether it was asked once: a follow taken since is then left standing.
  */
-export function openRequestDropConfirm(title: string, key: string | null, left = false): void {
+export function openRequestDropConfirm(title: string, key: string | null, left = false, once = false): void {
   const say = (word: string) => i18next.t(`verbs.acquisition.requestDrop.${word}`, { title });
   dialog?.open({
     heading: say("heading"),
@@ -216,11 +230,12 @@ export function openRequestDropConfirm(title: string, key: string | null, left =
       runs: [...titledRuns(say("bodyBefore"), title), { text: say(left ? "bodyAfterLeft" : "bodyAfter") }],
     }],
     actions: [
-      { text: say("confirm"), tone: "danger", run: () => dropRequest(title, key, left) },
+      { text: say("confirm"), tone: "danger", run: () => dropRequest(title, key, left, once) },
       { text: say("cancel"), tone: "ghost", dismiss: true },
     ],
   });
 }
 
 registerVerb(REQUEST_DROP, (title, element) =>
-  openRequestDropConfirm(title, idOn(element, "followKey"), element?.dataset.leftDownload === "1"));
+  openRequestDropConfirm(title, idOn(element, "followKey"), element?.dataset.leftDownload === "1",
+    element?.dataset.oneRequest === "1"));

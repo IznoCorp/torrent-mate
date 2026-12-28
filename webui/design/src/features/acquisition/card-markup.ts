@@ -221,6 +221,19 @@ export function plexTitleSuspect(match: { titleSuspect?: boolean } | null | unde
   return match?.titleSuspect === true;
 }
 
+// What the server joins the names of several silent trackers with, on the one field it serves.
+const TRACKERS_JOINED = ", ";
+
+/**
+ * The trackers a stopped rung names.
+ *
+ * @param rung The rung.
+ * @returns Their names; none where it names none.
+ */
+function trackersOf(rung: Rung): string[] {
+  return rung.tracker ? rung.tracker.split(TRACKERS_JOINED) : [];
+}
+
 /** A door: its words, the right that opens the page it lands on, where it lands. */
 type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<string, string> | undefined };
 
@@ -228,9 +241,13 @@ type Door = { label: string; right: Right; attributes: (rung: Rung) => Record<st
 const TRACKER_DOOR: Door = {
   label: "screens.acquisition.ratioReasonTracker",
   right: "trackers.view",
-  attributes: (rung) => rung.tracker
-    ? { "data-go": TRACKERS_PAGE, "data-dial": `${TRACKERS_TAB}${DIAL_SEPARATOR}${rung.tracker}` }
-    : undefined,
+  attributes: (rung) => {
+    const named = trackersOf(rung);
+    if (named.length === 0) return undefined;
+    // SEVERAL ARE NO ONE TRACKER'S PANEL: the tab lists them all, each saying its outage.
+    const dial = named.length === 1 ? `${TRACKERS_TAB}${DIAL_SEPARATOR}${named[0]}` : TRACKERS_TAB;
+    return { "data-go": TRACKERS_PAGE, "data-dial": dial };
+  },
 };
 // To Système, one of its sections in view.
 const systemDoor = (label: string, section: string): Door => ({
@@ -299,8 +316,11 @@ function causeSentence(rung: Rung): string {
   // A RATIO DEFERRAL NAMING NO FLOOR OR NO TRACKER says the torrent's own ratio is under the filing floor, with no
   // name and no figure (row 821): the ingest may read a floor no tracker carries, and an empty placeholder is no word.
   const unset = reason === RATIO_DEFERRAL && (rung.minimumRatio == null || rung.tracker == null);
+  const trackers = trackersOf(rung);
   const values = {
-    tracker: rung.tracker ?? "",
+    tracker: new Intl.ListFormat(i18next.language, { type: "conjunction" }).format(trackers),
+    // THE VERB AGREES WITH THE TRACKERS NAMED: « c411 ne répond pas », « c411 et v3x ne répondent pas ».
+    count: Math.max(1, trackers.length),
     provider: rung.provider ?? "",
     size: rung.size == null ? "" : sizeOf(rung.size),
     minimum: new Intl.NumberFormat(i18next.language).format(rung.minimumRatio ?? 0),
@@ -311,14 +331,14 @@ function causeSentence(rung: Rung): string {
   const figured = unset && rung.minimumRatio != null && rung.ratio != null;
   // NO FLOOR SERVED is never an invented « 0 ».
   // A SEARCH A TRACKER'S OUTAGE HOLDS says the search waits, not a torrent (ruling A of 2026-12-10).
-  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`);
+  const searched = rung.rung === SEARCHED_RUNG && i18next.exists(`surfaces.ladder.searchReasons.${reason}`, values);
   const cause = unset
     ? i18next.t(figured ? "surfaces.ladder.ratioUnderFilingFloor" : "surfaces.ladder.ratioWithoutThreshold", values)
     : i18next.t(searched ? `surfaces.ladder.searchReasons.${reason}` : `surfaces.ladder.reasons.${reason}`, values);
   if (rung.resumes !== "auto") return cause;
   const liftUnset = figured ? "surfaces.ladder.liftAtFilingFloor" : "surfaces.ladder.liftWithoutThreshold";
   const resume = unset ? liftUnset : `surfaces.ladder.lifts.${reason}`;
-  return i18next.exists(resume) ? `${cause} ${i18next.t(resume, values)}` : cause;
+  return i18next.exists(resume, values) ? `${cause} ${i18next.t(resume, values)}` : cause;
 }
 
 /**

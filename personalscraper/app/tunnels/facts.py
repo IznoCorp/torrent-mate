@@ -32,9 +32,10 @@ from typing import TYPE_CHECKING, Final
 
 from personalscraper.acquire.cadence import Cadence
 from personalscraper.acquire.desired import accepts_subtitles, cadence_from_json, effective_cadence
-from personalscraper.acquire.domain import WantedItem, grab_failure_of
+from personalscraper.acquire.domain import HOLD_REASONS, WantedItem, grab_failure_of
 from personalscraper.acquire.film_release import awaited_of, other_film_taken
 from personalscraper.acquire.reconcile import owned_for
+from personalscraper.acquire.season import without_covered
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS, list_whole, triage_skip_reason
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey, TorrentsReading
@@ -216,7 +217,8 @@ class AcquireFacts:
     def open_acquisitions(self) -> Sequence[Acquisition]:
         """Read the acquisitions a pass is still working on: pending, searching, available or grabbed.
 
-        A removed or paused follow's row holding no torrent is left out: the pause gate never takes it again
+        An episode a season's open ask covers is left out (``without_covered``): one request is one card. A removed
+        or paused follow's row holding no torrent is left out: the pause gate never takes it again
         (``restoreFollow`` or a resume brings it back), and « Suivis » folds a paused follow under « En pause »
         (row 893). One holding a torrent is still on its way. Each row says whether the library holds its film or
         episode (row 891). A season fallen
@@ -241,11 +243,14 @@ class AcquireFacts:
             stopped = {
                 follow.id for follow in store.follow.list_all() if follow.removed_at is not None or not follow.active
             }
-            kept = [
-                item
-                for _, item in sorted(rows.items())
-                if item.grabbed_hash is not None or item.followed_id not in stopped
-            ]
+            kept = without_covered(
+                (
+                    item
+                    for _, item in sorted(rows.items())
+                    if item.grabbed_hash is not None or item.followed_id not in stopped
+                ),
+                store.wanted.ids_with_grab_reason(HOLD_REASONS),
+            )
             owned = self._owned(store, kept)
             queued, searches = self._queued(), self._searched()
             return [replace(self._of(store, item, queued, searches), owned=item.id in owned) for item in kept]

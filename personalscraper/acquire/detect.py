@@ -22,6 +22,7 @@ the injected bus. Never imports triage packages.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol, cast
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
-    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.event_bus import Event, EventBus
     from personalscraper.core.identity import MediaRef
     from personalscraper.core.ownership import OwnershipChecker
 
@@ -451,29 +452,11 @@ class DetectService:
             )
         for mf in movie_follows:
             self._detect_movie(mf, actions, counts, dry_run=dry_run, now=now)
+        by_show: dict[MediaRef, list[AiredEpisode]] = {}
         for ep in known:
-            # THE INVARIANT (episode-states D1): a future episode is cached above
-            # but is NOT searchable on trackers, so it never enters the enqueue
-            # pass — it can never become a ``wanted`` row. The <= today filter
-            # is applied HERE, in memory, over the single ``poll_known`` result
-            # (no re-poll).
-            if ep.air_date > today:
-                continue
-            self._detect_episode(ep, by_ref, actions, counts, dry_run=dry_run, now=now)
-
-        # --- P3: season detection (R1) ---
-        # The UNFILTERED known list on purpose (review F2): the season gate
-        # needs to SEE announced future episodes to refuse a mid-season mint.
-        self._detect_seasons(
-            known,
-            by_ref,
-            actions,
-            counts,
-            dry_run=dry_run,
-            now=now,
-            today=today,
-            undated=undated,
-        )
+            by_show.setdefault(ep.media_ref, []).append(ep)
+        for episodes in by_show.values():
+            self._detect_show(episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated)
 
         summary = DetectSummary(
             enqueued=counts.enqueued,
@@ -490,6 +473,67 @@ class DetectService:
             fresh=() if dry_run else (*counts.opened, *counts.whole_seasons),
         )
         return DetectResult(DetectStatus.OK, actions, summary)
+
+    def _detect_show(
+        self,
+        episodes: list[AiredEpisode],
+        by_ref: dict[MediaRef, FollowedSeries],
+        actions: list[DetectAction],
+        counts: _MutableCounts,
+        *,
+        dry_run: bool,
+        now: int,
+        today: date,
+        undated: Mapping[MediaRef, tuple[int, ...]],
+    ) -> None:
+        """Decide one show's episodes, then its seasons, and write both as ONE unit.
+
+        The season pass absorbs what the episode pass has just opened. Committed row by row, a long show stood
+        in the queue with every episode of its finished seasons, then with its seasons beside them, until the
+        absorption was written: a reader of the queue sees the show as it was, or as the pass leaves it. The
+        library is read before the writer lock is taken, and the events leave after the commit, so a screen
+        that hears one reads what it says.
+
+        Args:
+            episodes: Every known-date episode of the show, futures included.
+            by_ref: Followed-series lookup by MediaRef.
+            actions: Output list (mutated).
+            counts: Running counters (mutated).
+            dry_run: When True, no writes or events happen.
+            now: Unix epoch seconds.
+            today: The reference date.
+            undated: The seasons of each show the provider lists an undated episode of.
+        """
+        # THE INVARIANT (episode-states D1): a future episode is cached but is NOT searchable on trackers, so it
+        # never enters the enqueue pass: it can never become a ``wanted`` row. The <= today filter is applied
+        # HERE, in memory, over the single ``poll_known`` result (no re-poll).
+        aired = [ep for ep in episodes if ep.air_date <= today]
+        counts.held = {(ep.season, ep.episode): self._held_answer(ep) for ep in aired}
+        counts.said = []
+        with nullcontext() if dry_run else self._store.transaction():
+            for ep in aired:
+                self._detect_episode(ep, by_ref, actions, counts, dry_run=dry_run, now=now)
+            # The UNFILTERED list on purpose (review F2): the season gate needs to SEE announced future episodes
+            # to refuse a mid-season mint.
+            self._detect_seasons(
+                episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated
+            )
+        for event in counts.said:
+            self._event_bus.emit(event)
+
+    def _held_answer(self, ep: AiredEpisode) -> bool | Exception:
+        """Read whether the library holds an episode; its failure to answer is an answer too.
+
+        Args:
+            ep: The episode.
+
+        Returns:
+            Whether it is held, or what the ownership port raised.
+        """
+        try:
+            return self._ownership.owns(ep.media_ref, kind="episode", season=ep.season, episode=ep.episode)
+        except Exception as exc:  # noqa: BLE001 — kept, and raised where the answer is asked
+            return exc
 
     def _keep_opened_season(
         self, season_id: int, followed_id: int, season: int, eps: list[AiredEpisode], counts: _MutableCounts
@@ -1219,7 +1263,7 @@ class DetectService:
             return
 
         try:
-            owned = self._ownership.owns(ep.media_ref, kind="episode", season=ep.season, episode=ep.episode)
+            owned = counts.holds(ep)
         except Exception as exc:  # noqa: BLE001 — a library that cannot answer is no « not owned »
             self._record_unknown(
                 DetectAction(
@@ -1347,7 +1391,7 @@ class DetectService:
                 )
             )
             counts.opened.append(opened)
-            self._event_bus.emit(
+            counts.said.append(
                 WantedEnqueued(
                     media_ref=ep.media_ref,
                     kind="episode",
@@ -1469,7 +1513,7 @@ class DetectService:
             owned = 0
             try:
                 for ep in eps:
-                    if self._ownership.owns(ep.media_ref, kind="episode", season=ep.season, episode=ep.episode):
+                    if counts.holds(ep):
                         owned += 1
             except Exception as exc:  # noqa: BLE001 — a blind index counts no episode: it mints and absorbs nothing
                 title = by_ref[eps[0].media_ref].title
@@ -1517,6 +1561,8 @@ class DetectService:
                 )
                 if not dry_run:
                     self._keep_opened_season(reopen.id, followed_id, season_num, eps, counts)
+                    # Reopened, it carries its episodes as a new one does: left live, each was asked beside it.
+                    self._absorb_season(reopen.id, followed_id, season_num, eps, counts)
                 log.info("acquire.detect.resurrected", series=fs_title, season=season_num, kind="season")
                 continue
             if existing is None:
@@ -1566,7 +1612,7 @@ class DetectService:
                 )
             )
             self._keep_opened_season(season_wid, followed_id, season_num, eps, counts)
-            self._event_bus.emit(
+            counts.said.append(
                 WantedEnqueued(
                     media_ref=fs.media_ref,
                     kind="season",
@@ -1584,53 +1630,52 @@ class DetectService:
                 last_air=str(last_air),
             )
 
-            # --- R5: Absorb live episode wanteds for this season ---
-            # A sibling already holding a torrent (grabbed, or live with a hash)
-            # is not absorbed: it runs to its end and only receives the season
-            # pointer (SR2 under Q9).
-            live_ids: list[int] = []
-            pointed_ids: list[int] = []
-            for ep in eps:
-                ep_wanted = self._store.wanted.find(
-                    followed_id=followed_id,
-                    kind="episode",
-                    season=ep.season,
-                    episode=ep.episode,
-                )
-                if ep_wanted is None or ep_wanted.id is None:
-                    continue
-                live = ep_wanted.status in ("pending", "searching", "available")
-                if live and ep_wanted.grabbed_hash is None:
-                    live_ids.append(ep_wanted.id)
-                elif live or ep_wanted.status == "grabbed":
-                    pointed_ids.append(ep_wanted.id)
+            self._absorb_season(season_wid, followed_id, season_num, eps, counts)
 
-            # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
-            absorbed_ids = (
-                self._store.wanted.absorb_episodes(season_wid, (*live_ids, *pointed_ids))
-                if live_ids or pointed_ids
-                else ()
+    def _absorb_season(
+        self, season_id: int, followed_id: int, season: int, eps: list[AiredEpisode], counts: _MutableCounts
+    ) -> None:
+        """Absorb a season's live episode rows into the season row just written or reopened (R5).
+
+        A sibling already holding a torrent (grabbed, or live with a hash) is not absorbed: it runs to its end
+        and only receives the season pointer (SR2 under Q9).
+
+        Args:
+            season_id: The season's row.
+            followed_id: Its follow.
+            season: Its number.
+            eps: Every episode of the season, all aired.
+            counts: Running counters (mutated): the event is said once the show is written.
+        """
+        live_ids: list[int] = []
+        pointed_ids: list[int] = []
+        aired = {ep.episode for ep in eps}
+        for row in self._store.wanted.list_for_followed(followed_id, kind="episode"):
+            if row.id is None or row.season != season or row.episode not in aired:
+                continue
+            live = row.status in ("pending", "searching", "available")
+            if live and row.grabbed_hash is None:
+                live_ids.append(row.id)
+            elif live or row.status == "grabbed":
+                pointed_ids.append(row.id)
+        if not live_ids and not pointed_ids:
+            return
+        # The event names what the STORE absorbed: a sibling held for a person's choice is left live by it.
+        absorbed_ids = self._store.wanted.absorb_episodes(season_id, (*live_ids, *pointed_ids))
+        if pointed_ids:
+            log.info(
+                "acquire.detect.season_pointed_grabbed", season_wanted_id=season_id, pointed_count=len(pointed_ids)
             )
-            if pointed_ids:
-                log.info(
-                    "acquire.detect.season_pointed_grabbed",
-                    season_wanted_id=season_wid,
-                    pointed_count=len(pointed_ids),
+        if absorbed_ids:
+            counts.said.append(
+                SeasonAbsorbedEpisodes(
+                    season_wanted_id=season_id,
+                    media_ref=eps[0].media_ref,
+                    season=season,
+                    absorbed_ids=absorbed_ids,
                 )
-            if absorbed_ids:
-                self._event_bus.emit(
-                    SeasonAbsorbedEpisodes(
-                        season_wanted_id=season_wid,
-                        media_ref=fs.media_ref,
-                        season=season_num,
-                        absorbed_ids=absorbed_ids,
-                    )
-                )
-                log.info(
-                    "acquire.detect.season_absorbed",
-                    season_wanted_id=season_wid,
-                    absorbed_count=len(absorbed_ids),
-                )
+            )
+            log.info("acquire.detect.season_absorbed", season_wanted_id=season_id, absorbed_count=len(absorbed_ids))
 
 
 @dataclass
@@ -1647,6 +1692,26 @@ class _MutableCounts:
     skipped_set_aside: int = 0
     opened: list[int] = field(default_factory=list)
     whole_seasons: list[int] = field(default_factory=list)
+    #: What the library answered of the show under decision, by season and episode, and what is to be said of it.
+    held: dict[tuple[int, int], bool | Exception] = field(default_factory=dict)
+    said: list[Event] = field(default_factory=list)
+
+    def holds(self, ep: AiredEpisode) -> bool:
+        """Say whether the library holds an episode of the show under decision.
+
+        Args:
+            ep: The episode, aired.
+
+        Returns:
+            Whether it does.
+
+        Raises:
+            Exception: What the ownership port raised when it was asked.
+        """
+        answer = self.held[ep.season, ep.episode]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 __all__ = [

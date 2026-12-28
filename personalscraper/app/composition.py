@@ -1398,14 +1398,16 @@ def _build_acquisition_services(
         ProviderSearch,
         scoped_provider_clients,
     )
-    from personalscraper.app.acquisition.search_schedule import SearchFires  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.search_schedule import SearchFires, scheduled_cron  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.torrent_session import shared_torrent_client  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415 — idem
+    from personalscraper.conf.environment import current_environment  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
+    from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
@@ -1558,6 +1560,7 @@ def _build_acquisition_services(
             bus=event_bus,
             sources_missing=partial(recommendation_sources_missing, config),
             titles=titles,
+            refresh_cron=lambda: scheduled_cron(JobId.SUGGESTIONS_REFRESH, current_environment(), schedules()),
         ),
         sources=RecommendationSources(config=config, open_store=open_store),
         triggers=AcquisitionRuns(

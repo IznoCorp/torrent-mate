@@ -227,7 +227,7 @@ environment `PERSONALSCRAPER_CONFIG` names, take `--json`, and exit with the num
 
 | Script | What it checks |
 | --- | --- |
-| `python scripts/check-acquisition-coherence.py` | The follows and their requests (`acquire.db`). |
+| `python scripts/check-acquisition-coherence.py` | The follows and their requests (`acquire.db`) against the library, the download client and the journeys: a want whose work is owned, a request left open or waiting for ever under a removed follow, a torrent gone from the client, a follow stored as a one-off request, a season asked for beside its own episodes. |
 | `python scripts/check-library-coherence.py` | The staging area, the journeys and the library: a file gone from its disk, a sheet with no file or no identity, an identity held twice, a journey or a question whose folder left, a staged folder no journey carries. |
 
 ## Make targets

@@ -105,6 +105,7 @@ class RefusalCode(StrEnum):
     ACQUISITION_NOTHING_SOUGHT = "acquisition.nothing_sought"
     ACQUISITION_CLIENT_SILENT = "acquisition.client_silent"
     ACQUISITION_STILL_ARRIVING = "acquisition.still_arriving"
+    ACQUISITION_NOW_FOLLOWED = "acquisition.now_followed"
     ACQUISITION_STORE_QUARANTINED = "acquisition.store_quarantined"
     ACQUISITION_STORE_UNREADABLE = "acquisition.store_unreadable"
     FOLLOW_NOT_RESTORABLE = "follow.not_restorable"

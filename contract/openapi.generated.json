@@ -9617,6 +9617,7 @@
           "acquisition.nothing_sought",
           "acquisition.client_silent",
           "acquisition.still_arriving",
+          "acquisition.now_followed",
           "acquisition.store_quarantined",
           "acquisition.store_unreadable",
           "follow.not_restorable",
@@ -13224,7 +13225,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.\n    refresh: How the deck is rebuilt, on the first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -13236,6 +13237,16 @@
               }
             ],
             "title": "Nextcursor"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionsRefreshModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
             "anyOf": [
@@ -13341,6 +13352,28 @@
           "shows"
         ],
         "title": "SuggestionTotalsModel",
+        "type": "object"
+      },
+      "SuggestionsRefreshModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsRefresh``: how the deck is rebuilt.\n\nAttributes:\n    cron: The schedule it is rebuilt on, a 5-field cron expression; ``None`` when nothing rebuilds it by itself.",
+        "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          }
+        },
+        "required": [
+          "cron"
+        ],
+        "title": "SuggestionsRefreshModel",
         "type": "object"
       },
       "SuggestionsUnavailableModel": {
@@ -15739,7 +15772,7 @@
     },
     "/acquisition/followed/{followedId}": {
       "delete": {
-        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
         "operationId": "deleteFollow",
         "parameters": [
           {
@@ -15751,6 +15784,25 @@
               "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
               "title": "Followedid",
               "type": "string"
+            }
+          },
+          {
+            "description": "the caller drops a one-off request: refused `acquisition.now_followed` where a follow stands",
+            "in": "query",
+            "name": "requestOnly",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "1",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the caller drops a one-off request: refused `acquisition.now_followed` where a follow stands",
+              "title": "Requestonly"
             }
           },
           {

@@ -27,6 +27,7 @@ __all__ = [
     "refuse_nothing_sought",
     "refuse_paused",
     "refuse_not_requester",
+    "refuse_now_followed",
     "refuse_ownership_unknown",
     "refuse_not_restorable",
     "refuse_release_unavailable",
@@ -220,6 +221,20 @@ def refuse_client_silent(key: AcquisitionKey) -> AppUnavailable:
         "The torrent client did not answer.",
         code=RefusalCode.ACQUISITION_CLIENT_SILENT,
         params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_now_followed(key: AcquisitionKey) -> AppConflict:
+    """A one-off request dropped where the medium is followed now: the leave would end the follow.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 acquisition.now_followed`` refusal.
+    """
+    return AppConflict(
+        "The medium is followed now.", code=RefusalCode.ACQUISITION_NOW_FOLLOWED, params={_KEY_PARAM: key.wire}
     )
 
 

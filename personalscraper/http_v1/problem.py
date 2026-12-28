@@ -103,6 +103,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.ACQUISITION_NOTHING_SOUGHT: "No ask of this follow waits on a search.",
     RefusalCode.ACQUISITION_CLIENT_SILENT: "The torrent client says nothing of the removed follow's download.",
     RefusalCode.ACQUISITION_STILL_ARRIVING: "The removed follow's download is still awaited.",
+    RefusalCode.ACQUISITION_NOW_FOLLOWED: "The medium is followed now: dropping its request would end the follow.",
     RefusalCode.ACQUISITION_STORE_QUARANTINED: "The acquisition store was set aside as damaged.",
     RefusalCode.ACQUISITION_STORE_UNREADABLE: "The acquisition store cannot be read.",
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",

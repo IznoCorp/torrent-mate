@@ -37,7 +37,22 @@ def search_crons(environment: Environment, schedules: SchedulesConfig) -> tuple[
         it here, else ``None``.
     """
     search = cadence(JobId.SEARCH, environment, schedules)
-    return search.cron, search.cron if schedules.enabled and search.enabled else None
+    return search.cron, scheduled_cron(JobId.SEARCH, environment, schedules)
+
+
+def scheduled_cron(job: JobId, environment: Environment, schedules: SchedulesConfig) -> str | None:
+    """The cron the scheduler fires a job by here.
+
+    Args:
+        job: The job.
+        environment: The environment whose schedule is read.
+        schedules: Its ``schedules`` configuration.
+
+    Returns:
+        The expression; ``None`` when nothing fires the job here.
+    """
+    asked = cadence(job, environment, schedules)
+    return asked.cron if schedules.enabled and asked.enabled else None
 
 
 class SearchFires:

@@ -51,6 +51,7 @@ from personalscraper.acquire.desired import (
 )
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_OFF_PROFILE,
+    HOLD_REASONS,
     OPEN_WANTED_STATUSES,
     FollowedSeries,
     FollowKind,
@@ -70,6 +71,7 @@ from personalscraper.acquire.metadata_enrich import FollowMetadata, enrich_follo
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.reconcile import ABSENT_SINCE, owned_for, release_landed
 from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
+from personalscraper.acquire.season import without_covered
 from personalscraper.app.accounts.authorise import authorise, requires
 from personalscraper.app.accounts.events import AccountRightsChanged
 from personalscraper.app.accounts.ids import AccountId
@@ -101,6 +103,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_not_held,
     refuse_not_requester,
     refuse_not_restorable,
+    refuse_now_followed,
     refuse_ownership_unknown,
     refuse_shared,
     refuse_show_only,
@@ -977,7 +980,7 @@ class FollowService:
         return follow, row
 
     @requires("deleteFollow")
-    def remove(self, actor: Actor, key: AcquisitionKey) -> None:
+    def remove(self, actor: Actor, key: AcquisitionKey, *, request_only: bool = False) -> None:
         """The actor leaves the follow; the last one leaving removes it, softly (§ 2.5).
 
         A removed follow keeps its row and its history. Its asks that hold no torrent are closed
@@ -999,13 +1002,16 @@ class FollowService:
         Args:
             actor: Who leaves; needs ``acquisition.follow``.
             key: The medium's key.
+            request_only: The actor drops a one-off request (« Abandonner la demande »): a follow is never ended
+                by it, whatever the card it was tapped on still said.
 
         Raises:
             AppNotFound: ``acquisition.not_found`` when no follow holds the key, or a removed one holds
                 nothing left to end.
             AppForbidden: ``acquisition.not_requester`` when the actor did not ask for it.
             AppConflict: ``follow.ambiguous`` when two rows hold the key; ``acquisition.still_arriving`` when a
-                removed follow's download is still awaited.
+                removed follow's download is still awaited; ``acquisition.now_followed`` when a request is dropped where
+                a follow stands.
             AppUnavailable: ``acquisition.client_silent`` when the client says nothing of that download.
         """
         now = int(self._clock())
@@ -1018,6 +1024,8 @@ class FollowService:
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             follow = self._standing(repository, key)
+            if request_only and follow.scope is Scope.FOLLOW:
+                raise refuse_now_followed(key)
             leaver = follow.ask_of(actor.account_id, owner=self._owner())
             left = follow.without_requester(actor.account_id, now, owner=self._owner())
             # The last leaver's ask stays on the removed row: its floor and its date are what « Annuler »
@@ -1104,7 +1112,12 @@ class FollowService:
         }
 
     def end_left_asks(self) -> int:
-        """Close the grabbed asks of removed follows whose complete download will never be filed.
+        """Close what removed follows still ask: what waits on no torrent, and what will never be filed.
+
+        A removed follow's asks holding no torrent are closed at its removal; one left waiting since before that
+        rule, or put back in the queue after it (its torrent gone from the client), was skipped by every pass and
+        shown on no screen, and a season asked again was said « already asked ». The episodes such a season had
+        absorbed are closed with it.
 
         A follow removed while its download ran keeps its ask, so that a right download is still filed. One
         that ends kept for seeding only (another medium's release) had no journey to end it, and no follow to
@@ -1118,10 +1131,12 @@ class FollowService:
         Returns:
             How many asks were closed.
         """
-        if self._never_taken is None:
-            return 0
         try:
-            closed = self._closed_left_asks(self._never_taken)
+            with closing(self._open_store()) as store:
+                store.requesters.align_vias()
+                closed = store.wanted.abandon_untaken_of_removed()
+            if self._never_taken is not None:
+                closed += self._closed_left_asks(self._never_taken)
         except Exception:  # a housekeeping look never stops the supervisor's loop; the next one repairs it
             log.exception("app.follows.left_asks_failed")
             return 0
@@ -2358,8 +2373,13 @@ class FollowService:
         Returns:
             The counts, ``None`` when no row waits on a search.
         """
+        asked = [
+            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status in OPEN_WANTED_STATUSES
+        ]
         waiting = [
-            item for kind in _ROW_KINDS for item in self._rows(store, row, kind) if item.status == _WAITING_ON_SEARCH
+            item
+            for item in without_covered(asked, store.wanted.ids_with_grab_reason(HOLD_REASONS))
+            if item.status == _WAITING_ON_SEARCH
         ]
         if not waiting:
             return None

@@ -2990,6 +2990,11 @@ export interface components {
             /** @description the poster at full-screen definition, for the card that shows one poster over the whole screen, or null when none was taken */
             posterHighDefinition: string | null;
         };
+        /** @description how the suggestions deck is rebuilt */
+        SuggestionsRefresh: {
+            /** @description the schedule it is rebuilt on, a 5-field cron expression; the interface words it. Null when nothing rebuilds it by itself in this environment */
+            cron: string | null;
+        };
         /** @description one page of the suggestions deck */
         SuggestionPage: {
             /** @description the page's cards, in deck order; empty when the deck has no more */
@@ -3002,6 +3007,8 @@ export interface components {
             source: string | null;
             /** @description what there is to discover, by kind, counted over the whole deck the reader neither owns, follows nor rejected — not over the page; told on the deck's first page only and absent otherwise (row 939) */
             totals?: components["schemas"]["SuggestionTotals"] | null;
+            /** @description how the deck is rebuilt, told on the deck's first page only and absent otherwise */
+            refresh?: components["schemas"]["SuggestionsRefresh"] | null;
         };
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
@@ -4132,7 +4139,7 @@ export interface components {
             /** @description bytes downloaded; null when nothing measures it, never 0 */
             downloadedBytes: number | null;
             /**
-             * @description how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: the figures are a minimum), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made
+             * @description how much of the day the figures cover: midnight to midnight, today so far, in part (readings missing, or a counter that went down: what moved while nobody read is counted on the day it was read), or nothing: `unmeasured`, the account was read that day and no two readings measure any of it; `unread`, no reading was made
              * @enum {string}
              */
             state: "whole" | "running" | "partial" | "unmeasured" | "unread";
@@ -6735,7 +6742,10 @@ export interface operations {
     };
     deleteFollow: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description present and « 1 » when the caller drops a one-off request, never a follow */
+                requestOnly?: "1";
+            };
             header?: {
                 /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];

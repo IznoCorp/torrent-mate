@@ -244,6 +244,9 @@ class SuggestionPage:
         totals: What there is to discover, by kind: every row of the deck the reader neither owns, follows nor
             rejected, not the page's cards (row 939); on the first page only, ``None`` on a later one, whose
             count would take again the rejections the reader made since.
+        refresh_cron: The schedule the deck is rebuilt on, told on the first page; ``None`` when nothing rebuilds
+            it by itself here, or when this service is not told.
+        refresh_told: Whether this page says how the deck is rebuilt.
     """
 
     items: tuple[SuggestedMedium, ...]
@@ -251,6 +254,8 @@ class SuggestionPage:
     no_source: tuple[MissingSource, ...] = ()
     source: str | None = None
     totals: Mapping[FollowKind, int] | None = None
+    refresh_cron: str | None = None
+    refresh_told: bool = False
 
 
 def media_ref_of(provider: str, provider_id: str, external_ids: Mapping[str, str] | None = None) -> MediaRef | None:
@@ -410,6 +415,7 @@ class Suggestions:
         bus: EventBus,
         sources_missing: Callable[[], tuple[MissingSource, ...]] | None = None,
         titles: OneTitle | None = None,
+        refresh_cron: Callable[[], str | None] | None = None,
     ) -> None:
         """Hold the seams; nothing is opened yet.
 
@@ -426,7 +432,10 @@ class Suggestions:
                 be refilled from; ``None`` says nothing of it.
             titles: The titles the library says (row 811): a followed seed the library holds is named as the
                 library names it.
+            refresh_cron: The schedule the deck is rebuilt on, read at each call; it answers ``None`` when nothing
+                rebuilds it by itself. ``None`` itself says nothing of it.
         """
+        self._refresh_cron = refresh_cron
         self._titles = titles
         self._sources_missing = sources_missing
         self._open_store = open_store
@@ -491,6 +500,8 @@ class Suggestions:
             no_source=() if after is not None or self._sources_missing is None else self._sources_missing(),
             source=source,
             totals=totals,
+            refresh_cron=None if after is not None or self._refresh_cron is None else self._refresh_cron(),
+            refresh_told=after is None and self._refresh_cron is not None,
         )
 
     def _left(

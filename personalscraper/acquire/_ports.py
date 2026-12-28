@@ -432,10 +432,19 @@ class WantedSubStore(Protocol):
         """Close ``abandoned`` every waiting row of a follow that holds no torrent, and return them.
 
         Only ``pending`` and ``available`` rows with no ``grabbed_hash``: a row holding a torrent, or one a
-        pass holds a claim on (``searching``), is left as it is.
+        pass holds a claim on (``searching``), is left as it is. The episodes absorbed by a season no longer
+        open are closed with them, and not returned: their season spoke for them.
 
         Args:
             followed_id: The follow's rowid.
+
+        Returns:
+            The rows closed, as they were before the close.
+        """
+        ...
+
+    def abandon_untaken_of_removed(self) -> list[WantedItem]:
+        """Do :meth:`abandon_untaken` for every removed follow that still holds such a row.
 
         Returns:
             The rows closed, as they were before the close.
@@ -968,7 +977,11 @@ class RequesterSubStore(Protocol):
     """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
 
     def list_for(self, followed_id: int) -> list[FollowRequester]:
-        """Return the requesters of one follow, the oldest ask first."""
+        """Return the requesters of one follow, the oldest ask first; a follow none of them follows is all of theirs."""
+        ...
+
+    def align_vias(self) -> int:
+        """Write what ``list_for`` reads of a follow whose requesters all say « request »; how many were rewritten."""
         ...
 
     def upsert(self, requester: FollowRequester) -> None:

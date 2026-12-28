@@ -55,6 +55,7 @@
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
     "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
     "still_arriving": "Its download is still awaited: nothing has changed.",
+    "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
     "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
     "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
   },

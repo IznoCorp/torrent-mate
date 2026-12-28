@@ -61,6 +61,9 @@ function ownRejections(): string[] {
   return (mockState().rejectedSuggestions[signedInId()] ??= []);
 }
 
+// When the layer's deck is rebuilt: every day at 06:00.
+const DECK_SCHEDULE = "0 6 * * *";
+
 /**
  * One page of the deck as the signed-in account reads it: full while the deck lasts, past what it
  * rejected.
@@ -79,7 +82,8 @@ function deckPage(start: number) {
   // THE FIRST PAGE CARRIES THE DECK'S TOTALS BY KIND, the rejected left out; a later one none (row 939).
   const left = SUGGESTIONS.filter((one) => !rejected.has(one.id));
   const movies = left.filter((one) => one.kind === "movie").length;
-  const totals = start === 0 ? { totals: { movies, shows: left.length - movies } } : {};
+  const totals = start === 0
+    ? { totals: { movies, shows: left.length - movies }, refresh: { cron: DECK_SCHEDULE } } : {};
   // THE SOURCE THAT FED THE DECK, as the server serves it (row 924): the provider its cards bear, null when empty.
   const source = SUGGESTIONS.length === 0 ? null : SUGGESTIONS[0].id.split(":")[1];
   if (next >= SUGGESTIONS.length) return { suggestions: cards, nextCursor: null, source, ...totals };

@@ -98,6 +98,7 @@ function joined(held: Schemas["SuggestionPage"], page: Schemas["SuggestionPage"]
     // THE TOTALS ARE THE FIRST PAGE'S (row 939): a later page carries none, and the header takes this reading's
     // rejections off them.
     ...(held.totals ? { totals: held.totals } : {}),
+    ...(held.refresh ? { refresh: held.refresh } : {}),
   };
 }
 
