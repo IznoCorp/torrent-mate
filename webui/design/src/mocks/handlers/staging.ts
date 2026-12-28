@@ -14,7 +14,6 @@ import { continueMedia } from "./continued";
 import { settleLeft } from "./decisions";
 import { acquisitionKey } from "../../lib/arrival-slots";
 import { epochOfDay } from "../../lib/clock";
-import type { components } from "../../contract/types";
 import { NO_JOURNEY, keyOfJourney, onTheWire, type HeldCard } from "../held-card";
 
 /** Why a removal that does not name what the folder holds is refused. */
@@ -24,8 +23,7 @@ const CHANGED = "the folder does not hold the videos that were shown";
 type QueueCard = HeldCard;
 type HeldState = ReturnType<typeof mockState>;
 
-// The dense body of data, asked for by name. The engine has always carried two
-// and the prototype's own harness switches between them.
+// The dense body of data, asked for by name. The layer carries two.
 const LOADED = "loaded";
 
 // What « continue » was asked to mean. Agreeing with a CANDIDATE puts the
@@ -252,21 +250,6 @@ export function setAside(title: string): boolean {
     return true;
   }
   return false;
-}
-
-/**
- * Queues more stuck folders, each a copy of the dense world's first one under its own title, until
- * the layer is next reset: « À traiter » then holds enough cards asking for « Résoudre » to scroll
- * at a phone's width (B-683 — the last « Résoudre » must be reachable above the « + »).
- *
- * @param titles One title per folder to add.
- */
-export function poseStuckFolders(titles: string[]): void {
-  const state = mockState();
-  const [model] = state.stuckLoaded;
-  if (model === undefined) return;
-  for (const list of ["stuck", "stuckLoaded"] as const)
-    for (const title of titles) state[list].push({ ...model, title });
 }
 
 /** Every route this subject answers. */

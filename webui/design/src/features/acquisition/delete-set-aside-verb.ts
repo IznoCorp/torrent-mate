@@ -36,7 +36,7 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
  * THE REFUSAL IS SAID, NOT THROWN. The confirming action is a promise nothing awaits, and a refusal
  * is a plain problem body: left to escape, it surfaced as an unhandled rejection a browser prints as
  * « Object », with the folder still on the disk and the reader told nothing (an account without the
- * pipeline's right confirming a dialog another account opened, the way a harness walk meets it).
+ * pipeline's right confirming a dialog another account opened).
  *
  * @param mediaId The staged medium the tapped card named, never re-found by its title (row 106).
  * @param removal What was confirmed: what it is named, and the videos it listed.
@@ -74,7 +74,7 @@ async function deleteStaged(mediaId: string, { label: title, ask }: Removal): Pr
  * @param mediaId The staged medium the tapped card named; null where it named none.
  * @param journeyId The journey of the tapped card, whose own videos come first; null where it named none.
  */
-export async function openDeleteConfirm(title: string, mediaId: string | null, journeyId: string | null = null): Promise<void> {
+async function openDeleteConfirm(title: string, mediaId: string | null, journeyId: string | null = null): Promise<void> {
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.deleteStaged.${key}`, { title: name });
   const folder = mediaId === null ? null : await readStagedFolder(mediaId);
   if (mediaId === null || folder === null || folder.videos === null) {

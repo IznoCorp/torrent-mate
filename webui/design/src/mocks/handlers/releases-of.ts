@@ -4,7 +4,6 @@
 import RELEASES from "../seeds/releases.json";
 import { mockState } from "../state";
 import { ratioCostOf } from "../ratio-measures";
-import { isSearchFiltered } from "./posed-search-filtered";
 
 // What a size said in binary gigabytes counts.
 const BYTES_PER_GIGABYTE = 1024 ** 3;
@@ -69,8 +68,6 @@ function yearUnsaidBy(name: string): boolean {
  * @returns Every seeded release whose name carries that title; none for a search posed as all rejected by the profile.
  */
 export function releasesFor(title: string) {
-  // A SEARCH WHOSE RELEASES ALL FAILED THE PROFILE STORES NO CANDIDATE: the card says none passes, so the list is empty.
-  if (isSearchFiltered(title)) return [];
   const wanted = matchingKey(title);
   // A RELEASE ALREADY TRIED AND ABANDONED IS NOT OFFERED AGAIN (§14.1).
   const abandoned = mockState().triedReleases[title] ?? [];

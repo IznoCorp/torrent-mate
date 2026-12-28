@@ -1,40 +1,12 @@
-// A follow's folder stopped on an error: posed for the harness, and abandoned
+// A follow's folder stopped on an error: posed, and abandoned
 // without ending the follow.
 import { mockState } from "../state";
 import { forgetLadder } from "./ladder";
 import { releasesFor } from "./releases-of";
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */
 type QueueCard = HeldCard;
-
-// A strip's cell in motion, and the same cell stopped.
-const RUNNING_NOW = "now";
-const BLOCKED = "blocked";
-
-/**
- * Poses a tunnel error on a follow's folder in flight, until the layer is next
- * reset — a derivation, shown as one (RULINGS 26): no seeded row of a follow
- * carries one; the backend reads the follow's own failed step.
- *
- * @param title The folder, one a follow asked for.
- * @param step The pipeline step it stopped at.
- */
-export function poseTunnelError(title: string, step: NonNullable<QueueCard["failedStep"]>): void {
-  const state = mockState();
-  state.moving = state.moving.map((card) => {
-    if (card.title !== title) return card;
-    const strip = (card.strip ?? []).map((value) => (value === RUNNING_NOW ? BLOCKED : value));
-    const { chip, ...stopped } = card;
-    void chip;
-    return { ...stopped, strip, failedStep: step };
-  });
-  // STOPPED, NOT IN FLIGHT: the medium's card in the queue's flight leaves
-  // while its folder waits on the error.
-  state.inFlight = state.inFlight.filter((card) => card.title !== title);
-  forgetLadder(title);
-}
 
 /**
  * « Abandonner » on a FOLLOW's folder: quarantined, and the follow goes on.

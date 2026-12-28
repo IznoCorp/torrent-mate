@@ -32,8 +32,6 @@ const OFFERED = "tm-install-offered";
 const SIGNED_IN = "tm-signed-in";
 
 let captured: InstallPrompt | null = null;
-// The face a NAMED STATE dials, so the harness can draw each face without a browser that really is one.
-let dialled: InstallFace | null = null;
 let applier: (() => void) | null = null;
 let pending: ((platform: InstallPlatform) => boolean | void) | null = null;
 // Shown during this page's life — the memory of a mark storage refused to keep.
@@ -203,20 +201,9 @@ export function takeSignedIn(): boolean {
  *     update: it reloads itself.
  */
 export function installFace(): InstallFace {
-  if (dialled !== null) return dialled;
   if (alreadyInstalled()) return applier ? "update" : "none";
   if (captured) return "install";
   return onIOSSafari() ? "ios" : "none";
-}
-
-/**
- * Dials the face a named state draws, or lets the browser decide again.
- *
- * @param face The face to draw, or null for the one the browser's own answers give.
- */
-export function dialInstallFace(face: InstallFace | null): void {
-  dialled = face;
-  notify();
 }
 
 /**

@@ -152,7 +152,7 @@ registerProducer("not-media", { produce: choicePanel });
  * @param folder The folder.
  * @param mediaId The staged medium the tapped act named; null where it named none, refused at once.
  */
-export function openNotMediaChoice(folder: string, mediaId: string | null): void {
+function openNotMediaChoice(folder: string, mediaId: string | null): void {
   if (mediaId === null) return refuseUnnamed();
   void sharedQueryClient
     ?.fetchQuery({ queryKey: DESTINATION_READ, queryFn: () => read<Destination[]>(DESTINATION_READ[0]) })

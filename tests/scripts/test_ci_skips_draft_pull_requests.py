@@ -194,17 +194,15 @@ def test_no_trigger_reaches_the_condition_without_a_pull_request() -> None:
 PULL_REQUEST_BASES = ["main", "develop", "prod"]
 
 
-@pytest.mark.parametrize("name", ["ci.yml", "harness-full.yml"])
-def test_pull_requests_into_each_base_run_the_checks(name: str) -> None:
+def test_pull_requests_into_each_base_run_the_checks() -> None:
     """A PR into `develop` or `prod` must dispatch the required checks, or it never merges."""
-    parsed = yaml.safe_load((WORKFLOW.parent / name).read_text(encoding="utf-8"))
+    parsed = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     on = parsed.get("on", parsed.get(True))
     assert on["pull_request"]["branches"] == PULL_REQUEST_BASES
 
 
-@pytest.mark.parametrize("name", ["ci.yml", "harness-full.yml"])
-def test_develop_is_read_after_every_merge(name: str) -> None:
+def test_develop_is_read_after_every_merge() -> None:
     """A PR merges without being up to date with develop, so develop's own push runs the checks."""
-    parsed = yaml.safe_load((WORKFLOW.parent / name).read_text(encoding="utf-8"))
+    parsed = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     on = parsed.get("on", parsed.get(True))
     assert on["push"]["branches"] == ["develop"]

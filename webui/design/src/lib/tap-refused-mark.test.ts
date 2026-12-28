@@ -3,7 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. The guard is installed on a stand-in window and told its events in the order a browser
 // sends them. « Retirer de la liste » dimmed under a tap refused while its panel was sliding, and no request left
 // (BUGS.md, 2026-12-26). The mark the stylesheet reads is asked for each tap, the taken and the refused; what
-// is drawn is read in a browser (`harness/one_tap_one_act.py`).
+// is drawn needs a browser.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({

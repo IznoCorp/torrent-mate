@@ -3,8 +3,7 @@
 // They arrived with L15, when the tab bar, the action button, the selection
 // bar and the message stopped being markup the engine wrote into. Their
 // declarations are the ones `styles/legacy.css` and `index.html` carried, term
-// for term, and the oracle's `shell/bottom-bar`, `shell/action-button` and
-// `shell/toast` regions are what say so.
+// for term.
 //
 // A FILE OF THEIR OWN because `variants/layout.ts` reached invariant 6's
 // ceiling when they landed in it, and because they are one family: everything
@@ -32,12 +31,12 @@ import { CURRENT_PLACE } from "./controls";
      51  the bottom slot's bar   `selectionBar` (ui/variants/frame.ts)
      52  the bottom sheet        `bottomSheet` (ui/variants/layout.ts)
      53  the scrim under the menu `drawerScrim` (ui/variants/layout.ts)
-     54  the drawer `drawer` (ui/variants/frame.ts) · the install proposal `.installbar` (index.html)
+     54  the drawer `drawer` (ui/variants/frame.ts) · the install proposal `.installbar` (index.html) · the offer of notifications `offerBar` (ui/variants/notice.ts)
      55  the scrim under a confirmation `dialogScrim` (ui/variants/layout.ts)
      56  the confirmation        `dialog` (ui/variants/frame.ts)
      57  the message             `messageHost` (ui/variants/frame.ts)
      60  the popover `popover` (ui/variants/frame.ts) · the skip link `.skip-link` (styles/base.css) · the sign-in gate `.loginscreen` (styles/base.css, the entry block)
-     70  the splash `.splash` (styles/base.css, the entry block) · the harness's desktop switch `.desktop-switch` (styles/harness.css)
+     70  the splash `.splash` (styles/base.css, the entry block)
 
    EVERY ENTRY NAMES ITS FILE, which is what makes the claim above readable by something other than a
    person: `scripts/csstokens_ranks.py` parses these lines against every `z-index` and `z-` utility the
@@ -58,11 +57,6 @@ import { CURRENT_PLACE } from "./controls";
    which cover everything by definition. `app/focus.ts` leaves the message out
    of the background it marks `inert`, for the same reason: a message a finger
    cannot close is a control that does nothing.
-
-   THE HARNESS BAR IS 53, and `styles/harness.css` once declared it at 70, the splash's rank. So a
-   message drawn along the top of the frame, exactly where the bar sits, was painted UNDER chrome that is
-   in no production build (B-394). At 53 it is above the surfaces a verb is pressed from, under the
-   drawer, the confirmation and the message.
 
    AND THE MESSAGE HAS TWO POSITIONS FOR ITS ONE RANK. A rank decides what is
    painted where two layers meet; it cannot keep them from meeting. The sheet
@@ -90,7 +84,7 @@ import { CURRENT_PLACE } from "./controls";
    The bottom bar was an empty `<nav>` the engine filled on every render, and
    its styling was seven rules of `styles/legacy.css`. Both moved here with the
    component (L15): the rules are the same declarations written as utilities,
-   term for term, and the oracle's `shell/bottom-bar` region is what says so.
+   term for term.
 
    THE IDENTITY CLASSES STAY AT THE FRONT — `bottombar`, `ic`, `lb`,
    `navbadge`. `app/bar-height.ts` finds the bar by `.bottombar` (R84's one
@@ -153,7 +147,7 @@ export const addActionDrawing = cva("w-[23px] h-[23px]");
 
 /* ── The bottom slot's first occupant: the library's selection bar ───
    Its five rules came from `styles/legacy.css`, where they lived because the
-   engine created the node. It is `position: absolute` against the phone frame
+   engine created the node. It is `position: absolute` against the frame
    and z-51 — ABOVE the tab bar, which is z-50, because it replaces it for the
    duration of a selection. */
 export const selectionBar = cva(
@@ -499,8 +493,7 @@ export const dialogHeading = cva("mt-0 mx-0 mb-4 text-5 font-bold");
 
 /* `color` WAS THE FOURTH DECLARATION and it was dropped in the move: the residue
    read `.dlg p { margin; font-size; line-height; color: var(--color-muted-foreground) }`
-   and three of the four were restated. The oracle measures `color` — but on
-   `#dlg` itself, never on its children — so a confirmation's explanatory
+   and three of the four were restated. So a confirmation's explanatory
    sentence read at full foreground weight, the same weight as its heading, and
    nothing said so.
    A RELEASE NAME IS ONE WORD with no break in it (« Fichiers publiés : … »): it

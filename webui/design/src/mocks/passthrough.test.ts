@@ -99,19 +99,17 @@ describe("the layer, installed", () => {
    * Installs the layer and asks one address through it.
    *
    * @param path The address asked for.
-   * @returns What the layer answered, and what it recorded.
+   * @returns The status answered.
    */
-  async function ask(path: string): Promise<{ status: number; recorded: number | undefined }> {
-    const { installMockNetwork, mockLayer } = await import("./index");
+  async function ask(path: string): Promise<{ status: number }> {
+    const { installMockNetwork } = await import("./index");
     installMockNetwork();
-    const answer = await globalThis.fetch(path);
-    const layer = mockLayer ?? (window as Window).__mocks;
-    return { status: answer.status, recorded: layer?.answered().at(-1)?.status };
+    return { status: (await globalThis.fetch(path)).status };
   }
 
-  it("on the design host, sends a served operation to the network once, and records its real status", async () => {
+  it("on the design host, sends a served operation to the network once, and answers its status", async () => {
     vi.stubGlobal("__DESIGN_HOST__", true);
-    expect(await ask("/api/v1/version")).toEqual({ status: 299, recorded: 299 });
+    expect(await ask("/api/v1/version")).toEqual({ status: 299 });
     expect(network).toHaveBeenCalledTimes(1);
   });
 

@@ -2,7 +2,6 @@
 // The legacy engine (`engine/legacy.js@c0a5062ac`) kept its navigation LOGIC
 // (what to push, when to unwind) and lost only its primitives; what navigates
 // now speaks to the bridge door, implemented on the router's history.
-// `window.__go` drives states without navigation, as it did then.
 //
 // Every name reached from the legacy fragment — the window seams, their
 // member names, the route paths and the `data-*` vocabulary — is the seam
@@ -20,18 +19,11 @@
 // in the emitted stylesheet.
 import "../styles/theme.css";
 import "../styles/base.css";
-// THE HARNESS, LAST, AND THE ONE IMPORT THAT DOES NOT SHIP. Phone frame,
-// harness buttons, the measuring hides. It dies at switchover with the
-// prototype it serves, and removing this line is the whole of its removal.
-import "../styles/harness.css";
 // The i18n bootstrap is the first import that RUNS, for its side effect
 // (initialising `i18next`) — every migrated screen calls `useTranslation()`,
 // and the first of them can render before any other import here settles. The
 // stylesheet above it is emitted, not executed, so it takes no turn.
 import "../i18n";
-// The harness module — the named states, their driver, the notes toggle. Installed
-// below behind the mock layer's constant, so no build without the layer has it.
-import { installHarness } from "../harness";
 import { RouterProvider } from "@tanstack/react-router";
 import React from "react";
 import ReactDOM from "react-dom/client";
@@ -81,7 +73,6 @@ import { followAccountLanguage } from "../lib/account";
 import { installDecisionLookup } from "../features/acquisition/decision-queries";
 import {
   installLibraryDelete,
-  installLibraryPaging,
 } from "../features/library/queries";
 import { installLandingRedraw } from "./landing-redraw";
 import { installNavigationSeam } from "./navigation-seam";
@@ -171,15 +162,13 @@ installPanelHost(store, queryClient);
 // subtraction this lot exists for. It answered « what does this engine
 // compose its page addresses against? », a question that only had to be asked
 // because the engine composed them at all. It does not: a page has a real
-// path, `lib/addresses.ts` holds which, and the harness's own host serves
-// every one of them off `/` like any single-page host.
+// path, and `lib/addresses.ts` holds which.
 // THE MOCK LAYER, INSTALLED BEFORE ANYTHING FETCHES (L08).
 //
 // Synchronously, and before the engine starts: the seam replaces `fetch`, and a
-// replacement that arrived after the first request would be a race no rule
-// could reproduce. This is also why the layer is not a service worker — a
-// worker's registration is asynchronous, and the oracle measures at first
-// paint.
+// replacement that arrived after the first request would be a race no one
+// could reproduce. This is also why the layer is not a service worker: a
+// worker's registration is asynchronous.
 //
 // Behind a build-time constant, so the switchover removes it by editing one
 // value. `__MOCKS_BUILT_IN__` is replaced at build time, so the branch below is dead
@@ -199,22 +188,18 @@ installNavigationSeam();
 installRedraw();
 
 installArrival(store);
-if (__MOCKS_BUILT_IN__) installHarness();
 
-// `#shell` starts, in the markup, as a static sibling of `.stage` —
-// index.html knows nothing about the phone frame the fragment draws. A
-// migrated screen's `.screen{position:absolute;inset:0}` resolves against
-// its nearest POSITIONED ancestor, `.device` (`position:relative`) — so at
-// that sibling position a React screen has no positioned ancestor at all and
-// sizes to the viewport instead of the phone frame, escaping it at any width
-// past the 520px breakpoint where `.device` stops filling the viewport.
+// `#shell` starts, in the markup, as a static sibling of `.stage`. A screen's
+// `.screen{position:absolute;inset:0}` resolves against its nearest POSITIONED
+// ancestor, `.device` (`position:relative`), which at that sibling position it
+// does not have.
 //
 // Moved here, once, before the first render: into `.device`, after every
 // element the markup puts there — the place it has always held among them.
 // `.device` becomes the mount node's positioned ancestor, so a React
-// `.screen.open` resolves its `inset: 0` against the phone frame at every
-// viewport width, and the frame's own markup keeps preceding it in document
-// order, which is the paint order the harness (bridge.py) relies on.
+// `.screen.open` resolves its `inset: 0` against it at every viewport width,
+// and the markup's own elements keep preceding it in document order, which is
+// the paint order.
 // A missing `#device` (a document without the fragment injected) leaves the
 // node where the markup put it rather than throwing — the same fail-soft
 // posture as the rest of this boot sequence.
@@ -251,7 +236,6 @@ installFocusSpacer();
 // (§13: one derivation per question). It is installed here, beside the other
 // seams, and it goes with the engine at L13.
 installDecisionLookup(queryClient);
-installLibraryPaging(queryClient);
 installLibraryDelete(queryClient);
 installQueueActions(queryClient);
 installSuggestionsLookup(queryClient);
@@ -316,8 +300,7 @@ installRelayRecovery();
 installUpdateDiscipline();
 // THE OUTBOX, LAST. It reads what survived the previous run and sends it, so it
 // must come after everything a departure could touch.
-// THE OUTBOX'S FOUR JOINS — the cache, the relay, the harness seam and the mock
-// layer's reset. Each names something the queue is forbidden to know, and the
+// THE OUTBOX'S JOINS — the cache, the relay and the mock layer's reset. Each names something the queue is forbidden to know, and the
 // boot is where facts cross; `outbox-wiring.ts` owns WHAT crosses, this file
 // owns WHEN.
 installOutboxWiring(queryClient);

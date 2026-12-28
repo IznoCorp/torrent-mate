@@ -6,6 +6,8 @@
 // far it has gone, so the filter keeps the series or the films and the sort
 // orders the queue as the engine serves it, by progress, or by title.
 import type { QueueCard } from "../../lib/engine-queue";
+import { letterMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
+import { compareTitles } from "../../lib/title-order";
 import { titleMatches } from "./title-search";
 
 /** The filter's choices, in the order its panel offers them. */
@@ -41,7 +43,7 @@ function progressOf(card: QueueCard): number {
   return (card.ladder ?? []).filter((rung) => rung.state === "done").length;
 }
 
-const byTitle = (left: QueueCard, right: QueueCard) => left.title.localeCompare(right.title, "fr");
+const byTitle = (left: QueueCard, right: QueueCard) => compareTitles(left.title, right.title);
 
 /**
  * The cards a filter keeps among those whose title holds the search, in the
@@ -73,4 +75,15 @@ export function nowCounts(cards: readonly QueueCard[], search: string): Record<N
   const counts = { all: 0, series: 0, movies: 0 } as Record<NowFilter, number>;
   for (const filter of NOW_FILTERS) counts[filter] = orderNow(cards, filter, "queue", search).length;
   return counts;
+}
+
+/**
+ * Where each letter starts in the cards as a sort orders them.
+ *
+ * @param ordered The cards, in the order drawn.
+ * @param sort The sort in force.
+ * @returns The letters for a title; none for the queue's own order or the progress.
+ */
+export function nowMarks(ordered: readonly QueueCard[], sort: NowSort): ScrollMarks {
+  return sort === "az" || sort === "za" ? letterMarks(ordered.map((card) => card.title)) : NO_MARKS;
 }

@@ -2,8 +2,8 @@
 //
 // IT LEFT ACQUISITION'S TABS and kept its surface: what is proposed to follow
 // is not what is being acquired, and a daily place deserves its own button.
-// The surface is the one the tab drew, and its body is the page's own oracle
-// region, as every page's is.
+// The surface is the one the tab drew, and its body is the page's own,
+// as every page's is.
 import type { ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useStoreContent } from "../../lib/store-access";

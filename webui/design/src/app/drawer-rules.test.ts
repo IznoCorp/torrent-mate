@@ -2,8 +2,7 @@
 //
 // WHAT THIS HOLDS, AND WHAT IT CANNOT. The decision, on the geometry the menu measures. Whether one
 // line is PAINTED between the last entry seen and the appearance, and whether every heading seen has
-// its line — the defects themselves — needs a layout: `webui/harness/drawer_dividers.py` reads them in
-// a browser.
+// its line — the defects themselves — needs a layout, which this file has not.
 import { describe, expect, it } from "vitest";
 import { ruled } from "./drawer-rules";
 

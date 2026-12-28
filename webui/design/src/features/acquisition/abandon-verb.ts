@@ -86,7 +86,7 @@ async function quarantine(mediaId: string, { label: title, ask }: Removal, tappe
  * @param mediaId The staged medium the tapped card named; null where it named none.
  * @param control The act tapped, busy until the answer.
  */
-export async function openAbandonConfirm(title: string, mediaId: string | null, control?: HTMLElement): Promise<void> {
+async function openAbandonConfirm(title: string, mediaId: string | null, control?: HTMLElement): Promise<void> {
   const tappedIn = currentPanel();
   const say = (key: string, name = title) => i18next.t(`verbs.acquisition.abandon.${key}`, { title: name });
   const act = `abandon:${mediaId ?? title}`;

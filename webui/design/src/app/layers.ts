@@ -63,7 +63,7 @@ export function registerLayer(
   };
 }
 
-/** The registrations, as the ladder walks them — published by the harness as `window.__layers`. */
+/** The registrations, as the ladder walks them. */
 export const registeredLayers = {
   isOpen: (name: string) => layers.get(name)?.isOpen() === true,
   close: (name: string, pop?: boolean) => layers.get(name)?.close(pop),
@@ -116,8 +116,7 @@ function restoreDials(dials: Record<string, string>): void {
   redraw();
 }
 
-/* Closing WITHOUT touching history — the harness driver uses it to restart from
-   a clean surface. Chaining the « normal » close functions made
+/* Closing WITHOUT touching history. Chaining the « normal » close functions made
    `history.back()` pop past our own entries and leave the page entirely. */
 export function hideLayers(): void {
   registeredLayers.close("drawer", true);
@@ -370,7 +369,7 @@ export function onEngineBack(
   // the router has already re-rendered by the new URL, so a true no-op is the
   // correct handling — reading it as the guard armed the exit warning and
   // rewrote the address over the router's search params.
-  if (!(state && state.tm === "garde")) return; // french-ok: the exit guard's entry marker, written by the boot and matched by the harness
+  if (!(state && state.tm === "garde")) return; // french-ok: the exit guard's entry marker, written by the boot
 
   // The guard was popped: there is nowhere left to go back to.
   const now = Date.now();

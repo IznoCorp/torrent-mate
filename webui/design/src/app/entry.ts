@@ -43,12 +43,10 @@ import { rememberSignedOut, revokeThisDevice } from "../features/account/push-de
 import {
   alreadyInstalled,
   captureInstallEvent,
-  dialInstallFace,
   forgetInstallEvent,
   promptInstall,
   proposeAfterSignIn,
   takeSignedIn,
-  type InstallFace,
   type InstallPlatform,
   type InstallPrompt,
 } from "./install-state";
@@ -67,9 +65,8 @@ function node(selector: string): HTMLElement | null {
 /**
  * Shows the startup screen, restarting its bar from zero.
  *
- * The restart is the whole of why this is not a `hidden = false`: driving to
- * the named state twice would otherwise measure a bar left where the previous
- * visit stopped it. Reflow between the two writes, or the browser coalesces
+ * The restart is the whole of why this is not a `hidden = false`: shown
+ * twice, the bar would otherwise start where the previous visit stopped it. Reflow between the two writes, or the browser coalesces
  * them and the animation never restarts.
  */
 export function showStartup(): void {
@@ -114,7 +111,7 @@ declare global {
   interface Window {
     /** Whatever really knows the interface is ready calls this. */
     __loadingDone?: () => void;
-    /** The entry's verbs, as the dying engine and the harness say them. */
+    /** The entry's verbs. */
     __entry?: {
       showSignIn: (withError: boolean, silent?: boolean, reason?: string) => void;
       hideSignIn: (silent?: boolean) => void;
@@ -125,14 +122,13 @@ declare global {
       showInstall: (platform: InstallPlatform) => void;
       hideInstall: () => void;
       alreadyInstalled: () => boolean;
-      dialInstall: (face: InstallFace | null) => void;
     };
   }
 }
 
 /** Whatever really knows the interface is ready calls this — filled at install. */
 export let loadingDone: Window["__loadingDone"];
-/** The entry's verbs — filled at install, published by the harness as `window.__entry`. */
+/** The entry's verbs — filled at install. */
 export let entry: Window["__entry"];
 
 /**
@@ -151,9 +147,8 @@ export let entry: Window["__entry"];
  *
  * Args:
  *     withError: True to show the refusal state.
- *     silent: True when the harness is driving. `__go` reaches this state
- *         without touching history (R74 holds that), so the address must not
- *         move. It used to be the engine's own `pilotage` latch, read from
+ *     silent: True when the gate is raised without touching history, so the
+ *         address must not move. It used to be the engine's own `pilotage` latch, read from
  *         inside this function; it crosses as an ARGUMENT now, because the flag
  *         is the engine's and the function is not.
  */
@@ -181,7 +176,6 @@ export function showSignIn(withError: boolean, silent = false, reason?: string):
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("sign-in gate: navigation write failed", error);
-    window.__navEchec = true;
   }
 }
 
@@ -189,7 +183,7 @@ export function showSignIn(withError: boolean, silent = false, reason?: string):
 export function hideSignIn(silent = false): void {
   const gate = node("#login");
   const wasShown = gate !== null && !gate.hidden;
-  // A GATE LIFTED WITH NO SIGN-IN (a named state, a rule) finds the reads as a session's end left them: closed.
+  // A GATE LIFTED WITH NO SIGN-IN finds the reads as a session's end left them: closed.
   if (readAgain()) void sharedQueryClient?.resetQueries();
   if (gate) gate.hidden = true;
   const refusal = node("#loginerr");
@@ -205,7 +199,6 @@ export function hideSignIn(silent = false): void {
     );
   } catch (error) {
     console.error("sign-in release: navigation write failed", error);
-    window.__navEchec = true;
   }
 }
 
@@ -389,7 +382,7 @@ function landOnGate(): void {
 
 /**
  * Installs the entry: the gate's submit, the install proposal's two paths, and
- * the seam the engine and the harness say all of it through.
+ * the seam the shell says all of it through.
  *
  * Called once, from the frame, after the document is parsed.
  */
@@ -459,6 +452,5 @@ export function installEntry(): void {
     showInstall,
     hideInstall,
     alreadyInstalled,
-    dialInstall: dialInstallFace,
   };
 }

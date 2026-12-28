@@ -46,7 +46,7 @@ from personalscraper.conf.models.api_config import TrackerEconomyConfig, Tracker
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.library import LibraryRow
-from personalscraper.indexer.library_view import UnidentifiedItem
+from personalscraper.indexer.library_view import ListingIndex, ListingMark, UnidentifiedItem
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = LibraryEntry(
@@ -264,6 +264,61 @@ _SHOW_ITEM = {
     "year": None,
     "kind": "show",
 }
+
+
+class TestReadLibraryIndex:
+    """``GET /library/index``."""
+
+    @pytest.fixture
+    def marked(self, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+        """Answer two marks, none for « missing », recording each question.
+
+        Args:
+            monkeypatch: Pytest's monkeypatch fixture.
+
+        Returns:
+            The arguments of every call, in order.
+        """
+        calls: list[dict[str, Any]] = []
+
+        def read_index(self: LibraryReads, actor: object, **asked: Any) -> ListingIndex | None:
+            """Two marks over forty rows."""
+            calls.append(asked)
+            if asked["sort"] is LibrarySort.MISSING:
+                return None
+            return ListingIndex(matching=40, marks=(ListingMark("A", 0), ListingMark("K", 12)))
+
+        monkeypatch.setattr(LibraryReads, "read_index", read_index)
+        return calls
+
+    def test_the_marks_of_the_question_the_listing_is_asked(
+        self, v1_client: Callable[..., TestClient], marked: list[dict[str, Any]]
+    ) -> None:
+        """The listing's parameters, spelled the same, and its letters."""
+        response = v1_client(rights=_READ).get(
+            "/library/index?category=movies&category=anime&sort=az&reversed=1&query=heat"
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {
+            "by": "letter",
+            "matching": 40,
+            "marks": [{"value": "A", "position": 0}, {"value": "K", "position": 12}],
+        }
+        assert marked == [{"category": ["movies", "anime"], "sort": LibrarySort.AZ, "reversed_": True, "query": "heat"}]
+
+    def test_the_default_order_is_marked_by_month_and_missing_by_nothing(
+        self, v1_client: Callable[..., TestClient], marked: list[dict[str, Any]]
+    ) -> None:
+        """No ``sort`` names the most recent first; « missing » has no landmark."""
+        client = v1_client(rights=_READ)
+
+        assert client.get("/library/index").json()["by"] == "month"
+        assert client.get("/library/index?sort=missing").json() == {"by": None, "matching": None, "marks": []}
+
+    def test_it_takes_the_right_the_listing_takes(self, v1_client: Callable[..., TestClient]) -> None:
+        """Without ``library.read``: 403."""
+        assert v1_client(rights=_DELETE).get("/library/index").status_code == 403
 
 
 class TestReadLibraryItems:

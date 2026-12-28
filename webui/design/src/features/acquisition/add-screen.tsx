@@ -164,8 +164,7 @@ export function AddScreen() {
   }
 
 
-  // FROM THE CACHE (invariant 4). Nothing is drawn before it answers, and the
-  // oracle measures at rest — which is where the answer is.
+  // FROM THE CACHE (invariant 4). Nothing is drawn before it answers.
   // THE ROUTER'S OWN `q`: typing updates the address through `go()`, so any
   // other copy would answer for what the screen was opened with.
   // THE KIND IS THE SERVER'S FILTER: the switch asks for films or for shows, and the total and
@@ -194,23 +193,7 @@ export function AddScreen() {
           <span className={identifyFolder()}>{t("screens.add.identifyFolder")}</span>
         ) : null}
       </div>
-      {/* THE ONLY SCREEN THE ORACLE DID NOT MEASURE. Four of the five overlay
-          screens carry a body region of their own; this one carried none, so
-          its THREE named states — `acq-add-empty`, `acq-add-results` and
-          `acq-identify` — were driven, captured and compared against zero
-          regions (B-222). The anchor rides the scrollport it already has rather
-          than a wrapper of its own: a new block element in a scroll container
-          is a layout change, and this is a measurement being added, not a
-          drawing being altered.
-
-          WHAT THIS DOES NOT DO IS CLOSE B-139. The oracle measures a region's
-          ROOT — this scrollport's box and computed style — not the elements
-          inside it, so a button painted white deeper in the tree is still
-          invisible to it. Writing that the region « is why B-139 survived » was
-          a claim the instrument does not support, in a comment that will be
-          read as current for years. What the region buys is that the screen is
-          measured at all. */}
-      <div className={`${scrollport()} ${addViewport()}`} data-part="viewport" data-region="screen-add/body">
+      <div className={`${scrollport()} ${addViewport()}`} data-part="viewport">
         {identify ? (
           <div className={identifyNotice()} data-part="add/notice">
             <SurfaceError tone="info" part="notice">

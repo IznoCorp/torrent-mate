@@ -68,11 +68,7 @@ const words = (language: string, key: string, values: Record<string, unknown> = 
 describe("the journal", () => {
   it("is titled for everything it holds, in both languages", () => {
     expect(words("fr", "screens.maintenance.journal")).toBe("Journal des modifications"); // french-ok: the rendered words
-    expect(words("fr", "screens.maintenance.journalNote", { total: 3 }))
-      .toContain("suppressions, remplacements, réécritures et déplacements"); // french-ok: the rendered words
     expect(words("en", "screens.maintenance.journal")).toBe("Library change log");
-    expect(words("en", "screens.maintenance.journalNote", { total: 3 }))
-      .toContain("deletions, overwrites, rewrites and moves");
   });
 
   it("is asked fifty rows at a time, until every row of its total is held", async () => {

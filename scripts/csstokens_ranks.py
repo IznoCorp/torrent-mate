@@ -6,14 +6,12 @@ the arm that reads the maquette's stylesheets against a declared record, so this
 is its subject; its two other arms — `csstokens_login.py`, `csstokens_motion.py`
 — live in modules of their own too, one arm per module. Imported by
 `check-css-tokens.py` and by nothing else, so it runs wherever that guard runs:
-`make check`, the repository guards `run.sh` lists, and CI.
+`make check` and CI.
 
 WHAT IT READS. `ui/variants/frame.ts` opens on a ranked list that says « every
 rank the frame paints is named here once ». Nothing counted it, and the sentence
-was false for four ranks a finger meets — the settings save bar at 40, the skip
-link at 60, the harness's desktop switch at 70, and the harness panel at 60,
-whose entry named no file while the prose beside it implied the wrong one. A
-claim with no arm is a sentence in a file, and this repository has watched that
+was false for ranks a finger meets — the settings save bar at 40, the skip
+link at 60. A claim with no arm is a sentence in a file, and this repository has watched that
 happen often enough to stop writing it down and start counting it.
 
 HOW IT COUNTS. Every entry of that list is `<rank> <what it is> `<site>`
@@ -87,6 +85,8 @@ LOCAL_DETAILS = {
         10,
     ): "the ORDER OF TRANSITION GROUPS, a stacking space of its own that exists for the length of a crossing",
     ("::view-transition-group(leaving-panel)", 20): "the same crossing's other group, ranked above the bar's",
+    ("indexBubble", 10): "the landmark said in large, over the list its rail stands beside",
+    ("farLoadError", 10): "the notice stuck at the foot of the list, over the rows that pass under it",
     ("viewTabs", 30): "tabs sticky over the body they scroll with",
     (
         "heroImage",

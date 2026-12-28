@@ -8,8 +8,6 @@
 // belongs in the history exactly as a screen does.
 //
 // Every navigation now pushes where it came FROM, so popping restores it.
-// Driving the prototype from the harness does not: `__go` is not a journey, and
-// a measurement must not depend on how many states ran before it.
 //
 // At the bottom of the stack a GUARD entry sits, so a back at the root has
 // something to pop and the application is never left by surprise. Popping it
@@ -30,7 +28,7 @@
 // when a Back lands, and the boot on arrival. An importer can write a property;
 // it can never write a binding.
 import { addressSeam } from "../lib/addresses";
-import { navigationState, trailOf, TRAIL_KEY, type TrailStop } from "../lib/navigation-entry";
+import { navigationState, TRAIL_KEY, type TrailStop } from "../lib/navigation-entry";
 import { bridge, fillRecordAddressDoor, fillReplaceAddressDoor } from "../lib/shell-doors";
 import { store } from "../lib/store-access";
 import { standingIndex, standingTrail, writeTrail } from "./trail";
@@ -39,8 +37,8 @@ import { standingIndex, standingTrail, writeTrail } from "./trail";
 export const BACK_WINDOW = 5000;
 
 export const walk = {
-  /* A named state is DRIVEN, not walked: every writer of history checks this
-     and writes nothing while it is raised. */
+  /* A page put back or opened by the arrival is DRIVEN, not walked: every writer
+     of history checks this and writes nothing while it is raised. */
   driven: false,
   /* WHETHER A HOME PAGE ENTRY LIES AT OR BENEATH THE CURRENT ONE, and it
      FOLLOWS THE WRITES: every verb that lays a home entry down raises it, and a
@@ -89,39 +87,9 @@ export const walk = {
      `scroll-restoration.ts` fills it at the boot; a field and not an import, so that what asks before leaving does
      not evaluate the browser's history. */
   passOverEntry: (): void => undefined,
-  /* WHETHER A NAMED STATE IS BEING BUILT — the harness's drive, and only it.
-     `driven` says no history is written, and Retour and the arrival raise it
-     too; this one says the closes and pages written are no reader's moves
-     (`panel-moves.ts`). */
-  naming: false,
 };
 
-/**
- * Runs `run` as a DRIVEN state: no writer of history writes while it runs.
- *
- * The harness calls this verb rather than holding the flag itself.
- *
- * Args:
- *     run: What builds the state.
- */
-export function drivenWithoutHistory(run: () => void): void {
-  walk.driven = true;
-  walk.naming = true;
-  try {
-    run();
-  } finally {
-    walk.driven = false;
-    walk.naming = false;
-  }
-}
-
 const currentState = () => store.read().state;
-
-/* B-026: a navigation write that fails must not fail silently — the URL and the
-   interface would then disagree with nothing on record. Every writer here raises
-   `__navEchec`; it is cleared only at load, so a measurement that ran before
-   leaves no residue. It catches a write that DID fail, never a wrong one. */
-window.__navEchec = false;
 
 /**
  * Records where the operator has ARRIVED.
@@ -153,7 +121,6 @@ export function recordPath(trail?: TrailStop[]): boolean {
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("recordPath: writing the navigation failed", error);
-    window.__navEchec = true;
     return false;
   }
 }
@@ -186,7 +153,6 @@ export function replacePath(trail?: TrailStop[]): boolean {
     return true;
   } catch (error) {
     console.error("replacePath: writing the navigation failed", error);
-    window.__navEchec = true;
     return false;
   }
 }
@@ -232,7 +198,6 @@ function layTrail(kept: TrailStop[], pages: string[], from: number): void {
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("layTrail: stepping back down the trail failed", error);
-    window.__navEchec = true;
   }
 }
 
@@ -327,21 +292,6 @@ export function recordArrivalInPage(): boolean {
 }
 
 /**
- * Lays a trail of pages under the one drawn, from the floor up — for a named
- * state that shows WHERE Retour goes, so the path replays on a finger.
- *
- * A named state is driven and writes no history; this is the one write it
- * makes, AFTER the drive (`harness/drive.ts`, `poseTrail`).
- *
- * Args:
- *     pages: The pages from the entry page up, the page drawn last.
- */
-export function layNamedTrail(pages: string[]): void {
-  const floor = trailOf(history.state, addressSeam.homePage, String(currentState().page))[0];
-  layTrail([], pages, Math.max(floor.at, 1));
-}
-
-/**
  * The page switch of a session that arrived at an address nobody serves.
  *
  * NO FLOOR, NO STEP BACK: the entry under the arrival is the exit guard, and
@@ -391,7 +341,6 @@ export function switchPageFromLayer(leaving: string, landing: Landing = "stackOn
       bridge.rewind(1);
     } catch (error) {
       console.error("switchPageFromLayer: closing the layer failed", error);
-      window.__navEchec = true;
     }
     return;
   }

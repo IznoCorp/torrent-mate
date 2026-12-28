@@ -32,8 +32,7 @@
 // Where the mocks answer there is no Firebase project behind the configuration: the stand-in SDK
 // obtains it there, and in no build that reaches a server.
 //
-// A NAMED STATE POSES THE DEVICE — its environment and the answer its permission prompt gives —
-// because a headless browser has one device only, and its supports are as many devices.
+// A TEST POSES THE DEVICE — its environment and the answer its permission prompt gives.
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, read, send, sharedQueryClient } from "../../lib/query-client";
 import {
@@ -71,7 +70,7 @@ export type ServedPushConfiguration = components["schemas"]["PushWebConfiguratio
 export type PushChannel = Pick<PushDeps, "sdk" | "registration">;
 
 /**
- * A device a named state poses: its environment, what its permission prompt answers, and whether it
+ * A device a test poses: its environment, what its permission prompt answers, and whether it
  * is registered — it is unless the pose says otherwise.
  */
 export type PosedDevice = { environment: PushEnvironment; answer: NotificationPermission; registered?: boolean };
@@ -99,7 +98,7 @@ let generation = 0;
 const resending = new Map<string, Promise<void>>();
 
 /**
- * Poses the device a named state shows, until the next state clears it.
+ * Poses the device, for a test, until it is cleared.
  *
  * @param device The device, or null for the browser's own.
  */
@@ -244,7 +243,7 @@ export function platformOf(env: PushEnvironment): Platform {
 
 // THE PROTOTYPE'S STAND-IN for the Firebase SDK, for the mocks alone: a token per device family,
 // the same at every press, as the real SDK returns the token it already holds. Its registration is
-// empty, because the harness's host serves no worker.
+// empty.
 const PROTOTYPE_CHANNEL: PushChannel = {
   sdk: {
     token: async () => `prototype-token-${platformOf(environment())}`,

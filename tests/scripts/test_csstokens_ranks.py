@@ -34,7 +34,7 @@ LIST = """/* ── THE RANKED LIST, AND IT IS ONE LIST ────────
 
      30  the action button          `addAction` (ui/variants/frame.ts)
      40  the shell's top bar        `.topbar` (index.html)
-     50  the tab bar `tabBar` (ui/variants/frame.ts) · the harness's buttons `.hbtn` (styles/harness.css)
+     50  the tab bar `tabBar` (ui/variants/frame.ts) · the buttons `.hbtn` (styles/base.css)
 */
 """
 
@@ -47,7 +47,7 @@ def tree(root: Path, css: str = "", variants: str = "", markup: str = "", ranked
 
     Args:
         root: The directory to write into.
-        css: One stylesheet's contents, written as `styles/harness.css`.
+        css: One stylesheet's contents, written as `styles/base.css`.
         variants: One source's contents, written as `ui/variants/frame.ts`.
         markup: The shell's markup, written as `index.html` beside the sources.
         ranked: The ranked list, written as `ui/variants/ranked.ts`.
@@ -58,7 +58,7 @@ def tree(root: Path, css: str = "", variants: str = "", markup: str = "", ranked
     design = root / "src"
     (design / "styles").mkdir(parents=True)
     (design / "ui" / "variants").mkdir(parents=True)
-    (design / "styles" / "harness.css").write_text(css, encoding="utf-8")
+    (design / "styles" / "base.css").write_text(css, encoding="utf-8")
     (design / "ui" / "variants" / "frame.ts").write_text(variants, encoding="utf-8")
     (design / "ui" / "variants" / "ranked.ts").write_text(ranked, encoding="utf-8")
     (root / "index.html").write_text(markup, encoding="utf-8")
@@ -81,7 +81,7 @@ class TestWhatTheListRecords:
         assert entries[("addAction", 30)] == "ui/variants/frame.ts"
         assert entries[(".topbar", 40)] == "index.html"
         assert entries[("tabBar", 50)] == "ui/variants/frame.ts"
-        assert entries[(".hbtn", 50)] == "styles/harness.css"
+        assert entries[(".hbtn", 50)] == "styles/base.css"
         assert len(entries) == 4
 
     def test_one_site_recorded_at_two_ranks_is_a_finding(self, tmp_path: Path) -> None:
@@ -101,7 +101,7 @@ class TestWhatTheSourcesDeclare:
         css = ".hbtn {\n  position: fixed;\n  z-index: 53;\n}\n"
         found = arm.declared(tree(tmp_path, css=css)[1])
 
-        assert (".hbtn", 53, "styles/harness.css:3") in found
+        assert (".hbtn", 53, "styles/base.css:3") in found
 
     def test_a_rank_written_in_a_comment_is_not_a_declaration(self, tmp_path: Path) -> None:
         """The list's own prose spends ranks that no longer exist."""
@@ -205,7 +205,7 @@ class TestWhatItRefuses:
         because the other half refused the same tree for the other reason.
         """
         entries = {(".newthing", 99): "somewhere"}
-        sites = [(".newthing", 58, "styles/harness.css:2")]
+        sites = [(".newthing", 58, "styles/base.css:2")]
 
         findings = arm.disagreements(entries, sites, NO_EXEMPTION)
 
@@ -214,14 +214,14 @@ class TestWhatItRefuses:
 
     def test_a_rank_nobody_recorded_at_all_is_refused(self, tmp_path: Path) -> None:
         """A site the list has never heard of, so only one half can speak."""
-        findings = arm.disagreements({}, [(".newthing", 58, "styles/harness.css:2")], NO_EXEMPTION)
+        findings = arm.disagreements({}, [(".newthing", 58, "styles/base.css:2")], NO_EXEMPTION)
 
         assert len(findings) == 1
         assert "declares 58 and the ranked list does not name it" in findings[0]
 
     def test_a_recorded_rank_nothing_declares_is_refused(self, tmp_path: Path) -> None:
         """The direction that rots silently: the sources moved, the list did not."""
-        findings = arm.disagreements({(".hbtn", 53): "styles/harness.css"}, [], NO_EXEMPTION)
+        findings = arm.disagreements({(".hbtn", 53): "styles/base.css"}, [], NO_EXEMPTION)
 
         assert len(findings) == 1
         assert "outlived its subject" in findings[0]

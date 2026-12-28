@@ -4,8 +4,7 @@
 // Wrapping these primitives in React components would change the DOM: a
 // `<Section>` adds nothing visible but every element it replaces would be
 // re-created, and this wave's whole claim is that the rendering did not move.
-// A factory returns a class string, so the markup is byte-identical and the
-// oracle can still say so — while the utilities live in ONE place and the
+// A factory returns a class string, so the markup is byte-identical — while the utilities live in ONE place and the
 // variants are checked by the compiler, which is what D2 asks for.
 //
 // THE ORIGINAL CLASS NAME IS KEPT AT THE FRONT of every string, emptied of
@@ -31,3 +30,4 @@ export * from "./variants/day-chart";
 export * from "./variants/card";
 export * from "./variants/tile";
 export * from "./variants/rows";
+export * from "./variants/scroll-index";

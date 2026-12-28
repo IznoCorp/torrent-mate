@@ -5,7 +5,6 @@
 // lists are declared here so the handlers import them, never the reverse.
 import { mockState } from "../state";
 import { trackersState } from "../trackers-state";
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */
@@ -20,18 +19,13 @@ export const FROM_BLOCKED = "blocked";
 
 // The lists a folder is served from, which every verb on a folder walks.
 export const SOURCE_LISTS = [FROM_REAL, FROM_DENSE, FROM_BLOCKED] as const;
-
-// A staged folder's three cases, the contract's own tokens.
-const KEEPS_FILES = "keeps_files";
 const ONLY_COPY = "only_copy";
 const UNKNOWN = "unknown";
 
 /**
  * Whether a staged folder is the only copy of its files.
  *
- * POSED, NOT READ (RULINGS 22): no fixture records a folder's ingest action or
- * its torrent, so « keeps its files » is only ever posed by the harness; a
- * folder dropped by hand has no torrent, so it is the only copy; any other
+ * No fixture records a folder's ingest action or its torrent: a folder dropped by hand has no torrent, so it is the only copy; any other
  * answers unknown — what the backend says when qBittorrent does not answer.
  *
  * @param title The folder.
@@ -39,8 +33,6 @@ const UNKNOWN = "unknown";
  */
 export function copiesOf(title: string): string {
   const state = mockState();
-  const posed = state.stagedCopies[title];
-  if (posed !== undefined) return posed;
   const dropped = SOURCE_LISTS.some((list) => state[list].some((card) => card.title === title && card.droppedByHand));
   return dropped ? ONLY_COPY : UNKNOWN;
 }
@@ -67,15 +59,6 @@ export function contentsOf(title: string): components["schemas"]["RemovalAsk"] &
  */
 export function asShown(title: string, body: unknown): boolean {
   return JSON.stringify((body as { videos?: unknown } | undefined)?.videos) === JSON.stringify(contentsOf(title).videos);
-}
-
-/**
- * Poses a folder's case until the layer is next reset — a derivation, shown as one (RULINGS 22).
- *
- * @param title The folder.
- */
-export function poseKeepsItsFiles(title: string): void {
-  mockState().stagedCopies[title] = KEEPS_FILES;
 }
 
 /**
