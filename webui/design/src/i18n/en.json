@@ -4614,13 +4614,14 @@
       "requestDrop": {
         "act": "Drop the request",
         "bodyAfterLeft": " will be dropped: its download will not be shelved in the library. Its torrent will stay in qBittorrent and keep seeding; nothing will be deleted. To take it up again, ask for it again from its sheet.",
-        "doneLeft": "Request for “{{title}}” dropped: its torrent keeps seeding, nothing is deleted.",
+        "doneLeft": "Request for “{{title}}” dropped: nothing is deleted, its torrent is left as it is.",
         "heading": "Drop the request for “{{title}}”?",
         "bodyBefore": "The request for {{title}}",
         "bodyAfter": " will be dropped: nothing was downloaded and nothing will be deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
         "confirm": "Drop the request",
         "cancel": "Keep the request",
         "done": "Request for “{{title}}” dropped: nothing was downloaded.",
+        "gone": "The request for “{{title}}” had already ended.",
         "refused": "Dropping the request was refused: it goes on.",
         "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
@@ -5319,6 +5320,8 @@
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
       "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+      "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
+      "still_arriving": "Its download is still awaited: nothing has changed.",
       "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
       "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
     },

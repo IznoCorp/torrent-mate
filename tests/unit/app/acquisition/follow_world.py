@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date
@@ -27,6 +27,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.completeness import FollowCompleteness
 from personalscraper.app.acquisition.follows import FollowService
 from personalscraper.app.acquisition.held_films import HeldFilm
+from personalscraper.app.acquisition.model import TorrentsReading
 from personalscraper.app.acquisition.seasons import HeldShow, SeasonAsk
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.store.store import AppStore
@@ -313,7 +314,13 @@ class FollowWorld:
         self.bus = EventBus()
         #: The hashes whose complete download the arrival watch will never take, and each read asked of the client.
         self.never_taken: set[str] = set()
+        #: The torrents the client no longer holds, those of them a journey files, and whether it answers at all.
+        self.gone: set[str] = set()
+        self.carried: set[str] = set()
+        self.client_silent = False
         self.asked_of_client: list[set[str]] = []
+        #: When the torrents of each of those reads were grabbed, where the reader was told.
+        self.asked_since: list[dict[str, int]] = []
         #: The search pass a due time is served by, as the scheduler fires it; the due time itself by default.
         self.search_fire: Callable[[float], int | None] = int
         self.follows = FollowService(
@@ -359,17 +366,26 @@ class FollowWorld:
         with self.app_store.immediate():
             self.app_store.accounts.delete_account(RemovedAccount.of(row, role), now=2.0)
 
-    def _never_taken(self, hashes: Collection[str]) -> set[str]:
-        """Answer, of the hashes asked, those the arrival watch will never take; the ask is recorded.
+    def _never_taken(self, hashes: Collection[str], grabbed_at: Mapping[str, int] | None = None) -> TorrentsReading:
+        """What the arrival watch will never take, and what the client no longer holds (the port's double).
 
         Args:
             hashes: The hashes asked.
+            grabbed_at: When each was grabbed, recorded beside the ask.
 
         Returns:
-            Those among ``never_taken``.
+            Those among ``never_taken`` and ``gone``; no answer while ``client_silent``.
         """
+        self.asked_since.append(dict(grabbed_at or {}))
         self.asked_of_client.append(set(hashes))
-        return set(hashes) & self.never_taken
+        if self.client_silent:
+            return TorrentsReading(answered=False)
+        asked = set(hashes)
+        return TorrentsReading(
+            never_taken=frozenset(asked & self.never_taken),
+            absent=frozenset(asked & self.gone),
+            gone=frozenset((asked & self.gone) - self.carried),
+        )
 
     def grabbed(self, wanted_id: int, info_hash: str) -> None:
         """Write the torrent a wanted row holds.

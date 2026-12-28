@@ -2,10 +2,24 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import re
+import sqlite3
+from collections.abc import Collection
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 
+from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.store import build_acquire_store
+from personalscraper.api.torrent._base import TorrentItem
+from personalscraper.app import torrent_session
+from personalscraper.conf.models.api_config import TorrentClientEntry
+from personalscraper.conf.models.config import Config
+from personalscraper.core.identity import MediaRef
+from personalscraper.core.tags import SEED_PURE
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
@@ -15,6 +29,12 @@ pytestmark = pytest.mark.app_e2e
 
 #: The height under which the empty note's sentence holds on one line: its line is under 20 px.
 _ONE_LINE_PX = 30
+
+#: The hash of the lane's one torrent.
+_TORRENT = "ab" * 20
+
+#: Longer than the interface's double tap window: what a person takes, at the least, to answer a question.
+_READ_MS = 700
 
 
 def test_the_empty_follows_say_how_to_add_one_on_one_line(app_server: AppServer, signed_in_page: Page) -> None:
@@ -101,3 +121,147 @@ def test_suggestions_still_being_read_are_not_called_empty(app_server: AppServer
     page.get_by_text("Reading suggestions…").wait_for()
 
     assert page.locator('#sugitems [data-part="empty-state"]').count() == 0
+
+
+class _SeedingClient:
+    """The lane's download client: one torrent, complete, kept for seeding only."""
+
+    def __init__(self, info_hash: str) -> None:
+        """Hold the torrent.
+
+        Args:
+            info_hash: Its hash.
+        """
+        self.held = True
+        self._torrent = TorrentItem(
+            hash=info_hash,
+            name="Another.Film.2009",
+            size_bytes=1024,
+            progress=1.0,
+            state="uploading",
+            tags=[SEED_PURE],
+            added_on=datetime.fromtimestamp(500, tz=UTC),
+            completion_on=1_000,
+        )
+
+    def get_by_hashes(self, hashes: Collection[str]) -> list[TorrentItem]:
+        """Answer the torrent when it is asked for.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            The torrent, or nothing.
+        """
+        return [self._torrent] if self.held and self._torrent.hash in {one.lower() for one in hashes} else []
+
+    def get_completed(self) -> list[TorrentItem]:
+        """List what is complete.
+
+        Returns:
+            The torrent.
+        """
+        return [self._torrent] if self.held else []
+
+    def get_all_hashes(self) -> set[str]:
+        """List every hash.
+
+        Returns:
+            The torrent's.
+        """
+        return {self._torrent.hash} if self.held else set()
+
+
+def _statuses(db: Path) -> list[str]:
+    """The asks' statuses in ``acquire.db``.
+
+    Args:
+        db: The database.
+
+    Returns:
+        Each ask's status, by id.
+    """
+    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+        return [str(row[0]) for row in conn.execute("SELECT status FROM wanted ORDER BY id")]
+
+
+@pytest.fixture
+def a_seeding_client(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _SeedingClient:
+    """Give the lane a download client holding one torrent kept for seeding only.
+
+    Named by ``usefixtures``, so that the server is built over a configuration that lists it.
+
+    Args:
+        test_config: The synthetic configuration, shared with ``app_server``.
+        monkeypatch: Pytest's monkeypatch fixture.
+
+    Returns:
+        The client.
+    """
+    client = _SeedingClient(_TORRENT)
+    monkeypatch.setattr(test_config.torrent, "active", "qbittorrent")
+    monkeypatch.setitem(test_config.torrent.clients, "qbittorrent", TorrentClientEntry())
+    monkeypatch.setattr(torrent_session, "build_active_torrent_client", lambda _config: client)
+    return client
+
+
+@pytest.mark.usefixtures("a_seeding_client")
+@pytest.mark.parametrize(
+    ("kind", "removed_meanwhile"), [("movie", False), ("show", False), ("movie", True)], ids=["movie", "show", "gone"]
+)
+def test_a_request_whose_follow_was_removed_is_ended_from_its_card(
+    app_server: AppServer,
+    signed_in_page: Page,
+    test_config: Config,
+    a_seeding_client: _SeedingClient,
+    kind: Literal["movie", "show"],
+    removed_meanwhile: bool,
+) -> None:
+    """The preprod's card of 2026-12-28: its act was offered, the server found no standing follow, nothing left.
+
+    A follow removed while its download ran, the download then kept for seeding only. Card, confirmation and
+    server are the real ones: the card leaves, the outcome is said, and the ask is closed in ``acquire.db``.
+    So it is when the torrent left the client between the card and the tap.
+    """
+    ref = MediaRef(tmdb_id=700_001) if kind == "movie" else MediaRef(tvdb_id=700_001)
+    with closing(build_acquire_store(test_config.acquire)) as store:
+        followed = store.follow.add(FollowedSeries(media_ref=ref, title="Glass Harbour", added_at=100, kind=kind))
+        store.wanted.add(
+            WantedItem(
+                media_ref=ref,
+                kind="movie" if kind == "movie" else "episode",
+                status="grabbed",
+                enqueued_at=100,
+                followed_id=followed,
+                season=None if kind == "movie" else 1,
+                episode=None if kind == "movie" else 2,
+                trigger="automatic",
+            )
+        )
+    db = Path(str(test_config.acquire.db_path))
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute("UPDATE wanted SET grabbed_hash = ?", (_TORRENT,))
+        conn.execute("UPDATE followed_series SET active = 0, removed_at = 161")
+    page = signed_in_page
+    page.goto(app_server.origin + "/acquisition")
+    tab = page.get_by_role("tab", name=re.compile("^To handle")).or_(
+        page.get_by_role("button", name=re.compile("^To handle"))
+    )
+    tab.click()
+    act = page.get_by_role("button", name="Drop the request")
+    act.first.wait_for()
+    assert re.sub(r"\D", "", tab.inner_text()) == "1"
+    assert act.count() == 1
+
+    act.click()
+    # The interface refuses the second tap of a double tap (``lib/tap-guard.ts``): a person reads the question first.
+    page.wait_for_timeout(_READ_MS)
+    a_seeding_client.held = not removed_meanwhile
+    with page.expect_response(lambda response: response.request.method == "DELETE") as answer:
+        page.get_by_role("dialog").get_by_role("button", name="Drop the request").click()
+
+    assert answer.value.status == 200
+    page.get_by_text(re.compile("dropped: nothing is deleted, its torrent is left as it is")).wait_for()
+    act.wait_for(state="hidden")
+    assert re.sub(r"\D", "", tab.inner_text()) == "", "the counter left with the card"
+    assert _statuses(db) == ["abandoned"]

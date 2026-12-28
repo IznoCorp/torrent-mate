@@ -575,6 +575,7 @@ def supervise(ctx: typer.Context) -> None:
             lifts=lifts,
             lift_probes=probes,
         )
+        supervisor.attach_left_asks(services.acquisition.follows.end_left_asks)
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

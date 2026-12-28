@@ -73,6 +73,13 @@ describe("« Abandonner la demande » on a download that will never be filed", (
     expect(droppableRequestKey(episode, ME)).toBeNull();
   });
 
+  it.each(["followRemoved", "requestRemoved"])("is offered on a show whose %s: nothing of it stands but this request", (via) => {
+    const episode = { ...left("kept_for_seeding"), ids: { tvdb: 42 }, kind: "show", requesters: [{ id: ME, via }] };
+
+    expect(droppableRequestKey(episode, ME)).toBe("tvdb:42");
+    expect(droppableRequestKey({ ...episode, ladder: [{ rung: "downloading", state: "now" }] }, ME)).toBeNull();
+  });
+
   it("is not offered while the download is on its way", () => {
     const coming = { ...left("kept_for_seeding"), ladder: [{ rung: "grabbed", state: "done" }, { rung: "downloading", state: "now" }] };
 
