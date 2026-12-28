@@ -15,6 +15,7 @@ from personalscraper.dispatch._item import (
     merge_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
@@ -205,6 +206,31 @@ def merge(
         log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
         return False
     if _staged_tree_refusal(source) is not None:
+        return False
+
+    try:
+        with holding_copy(dest, resumes=False):
+            return _merge_held(source, dest, backup_dir, capability)
+    except OSError as e:
+        log.error("merge_not_started", show=dest.name, error=str(e), exc_info=True)
+        return False
+
+
+def _merge_held(source: Path, dest: Path, backup_dir: Path, capability: FilesystemCapability) -> bool:
+    """Merge once no rsync of an earlier merge writes the show (:func:`merge`).
+
+    Args:
+        source: Source TV show directory.
+        dest: Existing destination directory.
+        backup_dir: The merge's ``.merge_backup``.
+        capability: Filesystem capability for the destination volume.
+
+    Returns:
+        True if successful.
+    """
+    if backup_dir.exists() or backup_dir.is_symlink():
+        # Written by the earlier merge while it was waited for.
+        log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
         return False
 
     try:

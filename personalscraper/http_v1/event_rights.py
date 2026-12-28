@@ -74,6 +74,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readDeletionJournal",
             "readDisks",
         ),
+        # A copy onto a disk: the card and the journey for a tunnel's, the runs for both it and a run's.
+        "FilingProgressed": ("readAcquisitionQueue", "readStaging", "readJourney", "readPipelineHistory"),
         # The tunnels.
         "TunnelQueued": ("readAcquisitionQueue", "readStaging", "readJourney"),
         "TunnelAdmitted": ("readAcquisitionQueue", "readStaging", "readJourney"),
@@ -96,8 +98,10 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readSchedulers",
             "readPipelineHistory",
             "readAcquisitionQueue",
+            "readQueuedActs",
         ),
         "RunAdmitted": (
+            "readQueuedActs",
             "readAcquisitionQueue",
             "readMaintenanceActions",
             "readLocks",
@@ -108,6 +112,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         # A check that runs says what it detected, found and took as it goes.
         "RunProgressed": ("readPipelineHistory",),
         "RunSettled": (
+            "readQueuedActs",
             "readMaintenanceActions",
             "readLocks",
             "readSchedulers",

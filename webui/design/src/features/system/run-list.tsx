@@ -24,6 +24,7 @@ import { blockedStep, endedAfterRun, lateFailure, passageOutcome } from "./outco
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "../../lib/command-name";
 import { momentOf } from "../../lib/clock";
+import { filingLine } from "../../lib/filing-progress";
 import { unbroken } from "../../lib/unbroken";
 import "./run-verbs";
 import type { ReactElement } from "react";
@@ -165,6 +166,8 @@ export function whatItDid(run: RunSummary,
       }));
     }
     if (duration !== "") parts.push(duration);
+    // WHAT IT COPIES NOW, and how far it is: a run that files for an hour is not one that hangs.
+    if (run.filing) parts.push(...(run.subject ? [] : [run.filing.item]), filingLine(run.filing, now));
     return [stopped, climbing, ...parts].filter(Boolean).join(" · ");
   }
   const dispatched = steps.find((step) => step.name === DISPATCH)?.successCount ?? 0;

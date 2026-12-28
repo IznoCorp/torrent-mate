@@ -27,6 +27,7 @@ from personalscraper.app.tunnels.read_model import (
     StageWait,
     StagingBuckets,
 )
+from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
 from personalscraper.http_v1.models.cards import QueueCardModel
 from personalscraper.http_v1.models.staging import StagingBucketsModel
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -70,6 +71,37 @@ def test_a_card_of_unknown_kind_has_no_kind_no_ids_and_no_poster() -> None:
         None,
     )
     assert "requester" not in body and "closure" not in body and "secondaryLine" not in body
+
+
+def test_a_copy_under_way_is_on_its_rung_under_the_contract_s_names() -> None:
+    """What is not known goes out ``null``, and its rank only where it has one; when it arrived stays inside."""
+    filing = FilingProgress(
+        item="Film (2024)",
+        disk="disk1",
+        folder="movies/Film (2024)",
+        state=FilingState.COPYING,
+        since=1000.0,
+        arrived_at=990.0,
+        bytes_done=5,
+        bytes_total=12,
+        eta_s=None,
+    )
+    stage = Stage(LadderRung.SHELVED, StageState.NOW, filing=filing)
+
+    body = QueueCardModel.from_card(_card(ladder=(stage,))).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["ladder"][0]["filing"] == {
+        "item": "Film (2024)",
+        "disk": "disk1",
+        "folder": "movies/Film (2024)",
+        "state": "copying",
+        "since": 1000.0,
+        "bytesDone": 5,
+        "bytesTotal": 12,
+        "etaSeconds": None,
+        "position": None,
+        "queueLength": None,
+    }
 
 
 def test_a_film_keyed_by_its_provider_carries_its_ids() -> None:

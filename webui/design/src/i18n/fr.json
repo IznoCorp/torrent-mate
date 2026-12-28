@@ -2795,7 +2795,8 @@
           "tunnel": "Le rangement d'un média",
           "maintenance": "Une commande de maintenance",
           "job": "Une tâche programmée",
-          "cross_seed": "Un cross-seed"
+          "cross_seed": "Un cross-seed",
+          "act": "Une demande en file"
         },
         "fates": {
           "stopped": "est en cours : le redémarrage l'arrête, et l'opération ne reprend pas d'elle-même. Il faudra la relancer.",
@@ -3328,6 +3329,23 @@
       "verifiedEpisode": "épisode vérifié dans Plex",
       "verifiedSeason": "épisodes vérifiés dans Plex",
       "yearUnsaid": "année non dite"
+    },
+    "filing": {
+      "share": "{{percent}} %",
+      "leftAbout": "encore {{length}} environ",
+      "leftUnderAMinute": "encore moins d'une minute",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} h {{minutes}}",
+      "waiting": "Attend que {{disk}} se libère pour être copié",
+      "waitingAt": "Attend que {{disk}} se libère : place {{position}} sur {{queue}} dans la file de ce disque",
+      "resuming": "Reprise de la copie vers {{disk}} : vérification de ce qui est déjà copié",
+      "copying": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), {{left}}",
+      "copyingUnfounded": "Copie vers {{disk}} : {{done}} sur {{total}} ({{share}}), temps restant pas encore estimable",
+      "stalled": "Copie vers {{disk}} à l'arrêt à {{done}} sur {{total}} ({{share}}) : rien de copié depuis {{moment}}",
+      "finishing": "Copie vers {{disk}} terminée ({{total}}), mise en place en cours",
+      "unread": "Copie vers {{disk}} en cours : {{total}} à copier, avancement non mesurable",
+      "turn": "« {{item}} », média {{position}} sur {{queue}} de ce passage",
+      "destination": "Destination : {{disk}}, dossier {{folder}}"
     },
     "withheld": {
       "chip": "Remplacement suspendu",
@@ -4548,6 +4566,60 @@
       "unread": "La version en place n'a pas pu être lue : rien n'a été demandé."
     }
   },
+  "acts": {
+    "heading": "Demandes en file",
+    "guidance": "Une demande qui ne peut pas se faire tout de suite attend ici, puis se fait seule. Elle est vérifiée de nouveau à son tour : si quelque chose a changé, rien n'est touché.",
+    "state": {
+      "queued": "En file",
+      "running": "En cours",
+      "done": "Fait",
+      "kept": "Gardé",
+      "refused": "Refusé",
+      "interrupted": "Interrompu"
+    },
+    "what": {
+      "delete_library": "suppression",
+      "keep_folder": "suppression des autres dossiers",
+      "discard_staged": "mise en quarantaine",
+      "delete_staged": "suppression",
+      "enqueue_staged": "envoi à l'identification",
+      "abandon_journey": "abandon"
+    },
+    "wait": {
+      "behind_run": "attend la fin de l'exécution en cours",
+      "items_held": "attend que le travail en cours sur ce média se termine",
+      "paused": "attend la reprise du pipeline",
+      "worker_start_failed": "n'a pas pu démarrer, un nouvel essai suit",
+      "quota_spent": "attend un quota épuisé",
+      "supervisor_absent": "le moteur est arrêté, elle se fera à son retour",
+      "none": "attend son tour"
+    },
+    "working": "en cours, on ne peut plus l'annuler",
+    "taken": "En file : {{what}} de « {{title}} ». Elle se fera seule dès que ce média sera libre.",
+    "takenMany": "En file : suppression de {{count}} médias. Elle se fera seule dès qu'ils seront libres.",
+    "end": {
+      "delete_library": "« {{title}} » supprimé de la médiathèque.",
+      "keep_folder": "« {{title}} » : les autres dossiers sont supprimés.",
+      "discard_staged": "« {{title}} » mis en quarantaine.",
+      "delete_staged": "« {{title}} » supprimé du disque.",
+      "enqueue_staged": "« {{title}} » envoyé à l'identification : il attend dans « À traiter ».",
+      "abandon_journey": "« {{title}} » abandonné : le média reste rangé.",
+      "nothingLeft": "« {{title}} » : il n'y avait plus rien à faire.",
+      "nothingLeftStaged": "« {{title}} » n'est plus dans la zone de tri : rangé ou retiré entre-temps, il n'y avait plus rien à faire.",
+      "kept": "« {{title}} » est gardé. {{reason}}",
+      "refused": "« {{title}} » : demande refusée, rien n'a été fait. {{reason}}",
+      "refusedSaid": "« {{title}} » : demande refusée. {{reason}}",
+      "refusedPlain": "Le serveur l'a refusée à son tour.",
+      "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
+      "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer."
+    },
+    "cancel": "Annuler",
+    "cancelLabel": "Annuler la demande sur « {{title}} »",
+    "cancelLabelOther": "Annuler la demande d'un autre compte sur « {{title}} »",
+    "byAnother": "Demandé par un autre compte",
+    "cancelled": "« {{title}} » : demande annulée, rien n'a été fait.",
+    "cancelRefused": "L'annulation a été refusée."
+  },
   "discover": {
     "notInterested": "Pas intéressé",
     "skip": "Passer",
@@ -4833,7 +4905,7 @@
       "not_reclassified": "Ce dossier n'a jamais été reclassé à la main : il n'y a nulle part où le remettre.",
       "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
-      "in_tunnel": "Un traitement en attente ou bloqué porte ce dossier : reprenez-le ou abandonnez-le avant de le reclasser."
+      "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser."
     },
     "device": {
       "unknown": "Cet appareil n'est plus inscrit à votre compte.",
@@ -4911,6 +4983,10 @@
       "duplicate": "La même commande attend déjà ou tourne : rien n'a été lancé.",
       "dry_run_first": "Lancez d'abord cette commande à blanc : aucun essai réussi depuis 30 minutes.",
       "journal_unavailable": "Le journal des modifications ne répond pas : rien n'a été lancé."
+    },
+    "act": {
+      "unknown": "Cette demande n'est plus en file : elle a été annulée, ou elle n'est plus gardée.",
+      "started": "Trop tard pour annuler : cette demande a déjà commencé."
     }
   },
   "push": {

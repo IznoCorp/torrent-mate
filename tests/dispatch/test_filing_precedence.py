@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -920,10 +921,10 @@ def test_a_later_choice_filed_while_the_dispatch_waited_for_the_disk_wins(
     real_lock = _item.dispatch_disk_lock
 
     @contextmanager
-    def _lock(disk_id: str, data_dir: Path) -> Iterator[None]:
+    def _lock(disk_id: str, data_dir: Path, **told: Any) -> Iterator[None]:
         if threading.current_thread().name == "tunnel-a":
             a_waits.set()
-        with real_lock(disk_id, data_dir):
+        with real_lock(disk_id, data_dir, **told):
             if threading.current_thread().name == "tunnel-b":
                 b_holds.set()
                 assert a_waits.wait(5)
@@ -998,8 +999,8 @@ def test_a_later_choice_that_filled_the_disk_while_the_dispatch_waited_supersede
     real_lock = _item.dispatch_disk_lock
 
     @contextmanager
-    def _lock(disk_id: str, data_dir: Path) -> Iterator[None]:
-        with real_lock(disk_id, data_dir):
+    def _lock(disk_id: str, data_dir: Path, **told: Any) -> Iterator[None]:
+        with real_lock(disk_id, data_dir, **told):
             # B, chosen later, filed onto this disk and recorded while this dispatch waited.
             records.add(
                 FiledRelease(

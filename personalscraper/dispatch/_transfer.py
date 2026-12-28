@@ -28,6 +28,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from personalscraper.dispatch.copy_hold import run_rsync
+from personalscraper.dispatch.filing_progress import announce_copied, reading_copy
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.logger import get_logger
 from personalscraper.text_utils import _NTFS_ILLEGAL
@@ -193,32 +195,6 @@ def remove_emptied_tree(root: Path) -> bool:
     return True
 
 
-def drop_overlong_files(source: Path, stage: Path) -> int:
-    """Remove from a half-written *stage* every file longer than its counterpart in *source*.
-
-    ``rsync --append-verify`` (:func:`rsync` with ``resume``) leaves a destination file that is
-    longer than its source untouched, so a stage built from another version of the same name
-    would keep a wrong file. Such a file cannot be a prefix of the source: removing it makes
-    rsync send it whole.
-
-    Args:
-        source: The source directory.
-        stage: The staging directory holding the interrupted copy.
-
-    Returns:
-        The number of files removed.
-    """
-    removed = 0
-    for path in stage.rglob("*"):
-        if not path.is_file() or path.is_symlink():
-            continue
-        counterpart = source / path.relative_to(stage)
-        if counterpart.is_file() and path.stat().st_size > counterpart.stat().st_size:
-            path.unlink()
-            removed += 1
-    return removed
-
-
 def rsync(
     source: Path,
     dest: Path,
@@ -249,8 +225,9 @@ def rsync(
             ``--no-times``, so rsync's size-and-mtime check never matches and would send every
             file again whole; ``--append-verify`` skips a file whose size already matches and
             appends only the missing end of a shorter one, after checking the bytes it keeps
-            (a mismatch sends the file whole). A destination file longer than its source is
-            not repaired by it: :func:`drop_overlong_files` removes those first.
+            (a mismatch sends the file whole). It says nothing of a file of the right size that comes
+            from elsewhere, nor of a longer one: *dest* holds only what
+            :meth:`~personalscraper.dispatch.copy_hold.CopyHold.keep_what_is_of` left there.
 
     Returns:
         True if rsync succeeded (returncode 0).
@@ -259,17 +236,13 @@ def rsync(
 
     log.info("rsync_start", source=source.name, dest=str(dest))
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            encoding="utf-8",
-            errors="replace",
-        )
+        # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
+        with reading_copy(cmd, source, dest, resume=resume) as (followed, stdout):
+            proc = run_rsync(followed, stdout=stdout, timeout=3600)
         if proc.returncode != 0:
             log.error("rsync_failed", returncode=proc.returncode, stderr=proc.stderr)
             return False
+        announce_copied()
         return True
     except subprocess.TimeoutExpired:
         log.error("rsync_timeout", source=source.name)
@@ -305,17 +278,13 @@ def rsync_merge(
 
     log.info("rsync_merge_start", source=source.name, dest=str(dest), backup=str(backup_dir))
     try:
-        proc = subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            timeout=3600,
-            encoding="utf-8",
-            errors="replace",
-        )
+        # Read while it runs, when someone follows the filing; the command is *cmd*, untouched, otherwise.
+        with reading_copy(cmd, source, dest) as (followed, stdout):
+            proc = run_rsync(followed, stdout=stdout, timeout=3600)
         if proc.returncode != 0:
             log.error("rsync_merge_failed", returncode=proc.returncode, stderr=proc.stderr)
             return False
+        announce_copied()
         return True
     except subprocess.TimeoutExpired:
         log.error("rsync_merge_timeout", source=source.name)

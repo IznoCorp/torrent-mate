@@ -109,6 +109,15 @@ describe("abandoning a tunnel error", () => {
     expect(invalidated).toHaveLength(3);
   });
 
+  it("says that the act waits its turn when something holds the folder, never where it went", async () => {
+    panelOpened();
+    answer = { act: "act-1" };
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.discard_staged"), title: "Lucky" })]);
+    expect(closed).toBe(1);
+    panelLeft();
+  });
+
   it("closes the panel it was tapped in once the folder is gone, and keeps it on a refusal", async () => {
     panelOpened();
     refusal = { status: 409, title: "held", code: "library.locked" };

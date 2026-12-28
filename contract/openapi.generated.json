@@ -276,6 +276,34 @@
         "title": "AcquisitionStatusModel",
         "type": "object"
       },
+      "ActQueued": {
+        "additionalProperties": false,
+        "description": "The 202 of an act something holds: it waits its turn.\n\nAttributes:\n    act: The act, as ``readQueuedActs`` lists it and ``cancelQueuedAct`` takes it back.",
+        "properties": {
+          "act": {
+            "title": "Act",
+            "type": "string"
+          }
+        },
+        "required": [
+          "act"
+        ],
+        "title": "ActQueued",
+        "type": "object"
+      },
+      "ActVerb": {
+        "description": "What an act asked by hand does once nothing holds what it touches.",
+        "enum": [
+          "delete_library",
+          "keep_folder",
+          "discard_staged",
+          "delete_staged",
+          "enqueue_staged",
+          "abandon_journey"
+        ],
+        "title": "ActVerb",
+        "type": "string"
+      },
       "ActionGroup": {
         "description": "The topic an action belongs to.",
         "enum": [
@@ -1680,7 +1708,7 @@
       },
       "DeleteLibraryItemsResult": {
         "additionalProperties": false,
-        "description": "``deleteLibraryItems``'s answer: what the deletion did, per medium.\n\nAttributes:\n    media: Each medium deleted or kept, in request order.",
+        "description": "``deleteLibraryItems``'s answer: what the deletion did, per medium.\n\nAttributes:\n    media: Each medium deleted, kept or queued, in request order.",
         "properties": {
           "media": {
             "items": {
@@ -2618,6 +2646,103 @@
         "title": "EpisodeModel",
         "type": "object"
       },
+      "FilingProgressModel": {
+        "additionalProperties": false,
+        "description": "Where one filing stands; facts, which the interface words.\n\nAttributes:\n    item: The staged folder's name.\n    disk: The destination disk's id.\n    folder: The destination folder, relative to the disk's root.\n    state: What it is doing.\n    since: Since when, epoch seconds; for a stall, when the last byte was copied.\n    bytes_done: The bytes copied; ``None`` when the copy cannot say it.\n    bytes_total: The bytes to copy.\n    eta_seconds: The time left; ``None`` while nothing founds it.\n    position: Its rank in the queue; ``None`` when it is alone.\n    queue_length: How many that queue holds.",
+        "properties": {
+          "bytesDone": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytesdone"
+          },
+          "bytesTotal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytestotal"
+          },
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "etaSeconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etaseconds"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "queueLength": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queuelength"
+          },
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "resuming",
+              "copying",
+              "stalled",
+              "finishing"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "disk",
+          "folder",
+          "state",
+          "since"
+        ],
+        "title": "FilingProgressModel",
+        "type": "object"
+      },
       "FolderBlock": {
         "description": "Why a folder cannot be acted on: neither deleted, nor kept in place of the others.",
         "enum": [
@@ -3482,7 +3607,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -3519,6 +3644,16 @@
               }
             ],
             "title": "Blocks"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "keptNewer": {
             "anyOf": [
@@ -3838,8 +3973,19 @@
       },
       "LibraryDeletion": {
         "additionalProperties": false,
-        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.\n    folders_of_another_medium: Its media folders left in place because their NFO names another medium,\n        ``<category>/<media folder>``; on ``deleted`` as on ``kept``.",
+        "description": "The contract's ``LibraryDeletion``: what the deletion did to one medium (operator ruling R2).\n\nAttributes:\n    ref: The medium, as the request named it.\n    outcome: ``deleted`` when it went, ``kept`` when it is still in the library, ``queued`` when something\n        holds it: the deletion waits its turn (``act``) and is judged again then.\n    reason: Why a kept medium was kept, ``None`` when it went; ``outside_sandbox`` when, in a\n        sandbox, the guard refused one of its folders and none of them was removed (row 718).\n    owed_until: On ``seed_owed``, when the seeding is met, epoch seconds, ``None`` when\n        the authority does not know it; ``None`` for any other reason.\n    tracker: On ``seed_rules_unwritten``, the tracker whose seeding rules are not written\n        (row 832); ``None`` for any other reason.\n    folders_deleted: How many of its media folders this deletion removed from the disks: 0 on\n        ``deleted`` when none was left to remove (only its rows went), above 0 on ``kept`` when\n        a later folder's removal failed after an earlier one went.\n    folders_partly_deleted: How many of its media folders are still there with part of their files\n        gone, their removal having failed on the way.\n    folders_of_another_medium: Its media folders left in place because their NFO names another medium,\n        ``<category>/<media folder>``; on ``deleted`` as on ``kept``.\n    act: On ``queued``, the act that waits, as ``readQueuedActs`` lists it; ``None`` otherwise.",
         "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
           "foldersDeleted": {
             "title": "Foldersdeleted",
             "type": "integer"
@@ -3858,7 +4004,8 @@
           "outcome": {
             "enum": [
               "deleted",
-              "kept"
+              "kept",
+              "queued"
             ],
             "title": "Outcome",
             "type": "string"
@@ -3913,7 +4060,8 @@
           "tracker",
           "foldersDeleted",
           "foldersPartlyDeleted",
-          "foldersOfAnotherMedium"
+          "foldersOfAnotherMedium",
+          "act"
         ],
         "title": "LibraryDeletion",
         "type": "object"
@@ -6939,6 +7087,206 @@
         "title": "QueueCardModel",
         "type": "object"
       },
+      "QueuedActModel": {
+        "additionalProperties": false,
+        "description": "One act asked by hand that waited its turn.\n\nAttributes:\n    uid: What names it.\n    verb: What was asked.\n    title: The medium.\n    state: ``queued`` while it waits, ``running``, then ``settled``.\n    asked_at: When it was asked.\n    settled_at: When it ended; ``None`` before.\n    wait_reason: Why it still waits; ``None`` once started, and until the supervisor said it.\n    outcome: What became of it: ``done``; ``kept``, the medium was not deleted; ``refused``, it was no longer what\n        was confirmed, nothing was touched; ``interrupted``, it began and its end is not known, or it failed on\n        the way. ``None`` before.\n    reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,\n        ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``\n        otherwise.\n    owed_until: On ``seed_owed``, when the seeding is met.\n    tracker: On ``seed_rules_unwritten``, the tracker.\n    folders_deleted: On ``kept``, how many of its folders went all the same.\n    folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.\n    ref: The library medium it acts on; ``None`` for any other act.\n    media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.\n    journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.\n    decision_id: The decision an ``enqueue_staged`` filed.\n    cancellable: Whether the reader may take it back now.\n    mine: Whether the reader asked it.",
+        "properties": {
+          "askedAt": {
+            "description": "epoch seconds",
+            "title": "Askedat",
+            "type": "number"
+          },
+          "cancellable": {
+            "title": "Cancellable",
+            "type": "boolean"
+          },
+          "decisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionid"
+          },
+          "foldersDeleted": {
+            "title": "Foldersdeleted",
+            "type": "integer"
+          },
+          "foldersPartlyDeleted": {
+            "title": "Folderspartlydeleted",
+            "type": "integer"
+          },
+          "journeyId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journeyid"
+          },
+          "mediaId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediaid"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "kept",
+              "refused",
+              "interrupted",
+              null
+            ],
+            "title": "Outcome",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owedUntil": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oweduntil"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settledAt": {
+            "anyOf": [
+              {
+                "description": "epoch seconds",
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settledat"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RequestState"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tracker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracker"
+          },
+          "uid": {
+            "title": "Uid",
+            "type": "string"
+          },
+          "verb": {
+            "$ref": "#/components/schemas/ActVerb"
+          },
+          "waitReason": {
+            "enum": [
+              "behind_run",
+              "items_held",
+              "paused",
+              "worker_start_failed",
+              "quota_spent",
+              "supervisor_absent",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "uid",
+          "verb",
+          "title",
+          "state",
+          "askedAt",
+          "settledAt",
+          "waitReason",
+          "outcome",
+          "reason",
+          "owedUntil",
+          "tracker",
+          "foldersDeleted",
+          "foldersPartlyDeleted",
+          "ref",
+          "mediaId",
+          "journeyId",
+          "decisionId",
+          "cancellable",
+          "mine"
+        ],
+        "title": "QueuedActModel",
+        "type": "object"
+      },
+      "QueuedActs": {
+        "additionalProperties": false,
+        "description": "``readQueuedActs``'s answer.\n\nAttributes:\n    acts: The acts that wait or run, the oldest ask first, then those ended in the last day, the latest first.",
+        "properties": {
+          "acts": {
+            "items": {
+              "$ref": "#/components/schemas/QueuedActModel"
+            },
+            "title": "Acts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "acts"
+        ],
+        "title": "QueuedActs",
+        "type": "object"
+      },
       "RankingBonusesBody": {
         "additionalProperties": false,
         "description": "The contract's ``RankingBonuses``.\n\nAttributes:\n    freeleech: Added to a freeleech release.\n    silverleech: Added to a silverleech release.",
@@ -7578,6 +7926,8 @@
           "cross_seed.draft_missing",
           "cross_seed.tracker_unavailable",
           "maintenance.action_unknown",
+          "act.unknown",
+          "act.started",
           "maintenance.duplicate",
           "maintenance.dry_run_first",
           "maintenance.journal_unavailable",
@@ -7894,6 +8244,16 @@
         ],
         "title": "ReplacementWithheldModel",
         "type": "object"
+      },
+      "RequestState": {
+        "description": "Where a request stands in its life.",
+        "enum": [
+          "queued",
+          "running",
+          "settled"
+        ],
+        "title": "RequestState",
+        "type": "string"
       },
       "RequesterModel": {
         "additionalProperties": false,
@@ -8246,7 +8606,7 @@
       },
       "RunDetail": {
         "additionalProperties": false,
-        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.",
+        "description": "``readRun``'s answer (the contract's ``RunDetail``): one passage in full.\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: The steps as far as the run got.\n    error: The error as the run recorded it: an exception's text, a child's output, or the\n        English line of the log for a failure the engine composed.\n    error_code: The code of a failure the engine composed (a timeout), which the interface\n        words in the reader's language; ``None`` for an exception.\n    error_params: The facts that code's words name; ``None`` without a code.\n    options_json: What it was asked, as recorded.\n    output_tail: The tail of its raw output.\n    subject: For one medium's passage, its title.\n    failed_reason: The step's own reason for the failure, when the step said one; left out otherwise.\n    journey_id: For one medium's passage, the journey it climbed: the id its card serves in ``journeyId``;\n        ``None`` for any other run, and for a passage whose request is gone.\n    filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.",
         "properties": {
           "command": {
             "anyOf": [
@@ -8337,6 +8697,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
               },
               {
                 "type": "null"
@@ -8506,7 +8876,8 @@
           "tunnel",
           "maintenance",
           "job",
-          "cross_seed"
+          "cross_seed",
+          "act"
         ],
         "title": "RunKind",
         "type": "string"
@@ -8538,7 +8909,7 @@
       },
       "RunSummary": {
         "additionalProperties": false,
-        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.\n    season: For one medium's passage, the season its release carries.\n    release: For one medium's passage, its release's name.",
+        "description": "One passage, as the history lists it (the contract's ``RunSummary``).\n\nAttributes:\n    run_uid: Its uid.\n    trigger: What started it, as a token.\n    dry_run: Whether it only previewed.\n    started_at: When it started.\n    ended_at: When it ended; ``None`` while it runs.\n    outcome: How it ended; ``None`` when the run says nothing known.\n    duration_s: How long it lasted, in seconds.\n    kind: ``pipeline`` or ``maintenance``.\n    command: A maintenance run's command.\n    steps: Each step's name, status and counts.\n    failed_step: The first step in error.\n    blocked_count: How many media the run blocked.\n    subject: For one medium's passage, its title.\n    season: For one medium's passage, the season its release carries.\n    release: For one medium's passage, its release's name.\n    filing: While it runs and files a medium, where the copy stands; ``None`` otherwise.",
         "properties": {
           "blockedCount": {
             "title": "Blockedcount",
@@ -8591,6 +8962,16 @@
               }
             ],
             "title": "Failedstep"
+          },
+          "filing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingProgressModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind": {
             "enum": [
@@ -11757,6 +12138,19 @@
         "title": "VideoFileModel",
         "type": "object"
       },
+      "WaitReason": {
+        "description": "Why a queued request is not running yet; ``supervisor_absent`` is derived at read time, never stored.",
+        "enum": [
+          "behind_run",
+          "items_held",
+          "paused",
+          "worker_start_failed",
+          "quota_spent",
+          "supervisor_absent"
+        ],
+        "title": "WaitReason",
+        "type": "string"
+      },
       "WatcherAnswer": {
         "additionalProperties": false,
         "description": "``setWatcher``'s answer.\n\nAttributes:\n    watcher_enabled: Whether the automatic trigger is now on.",
@@ -14748,7 +15142,7 @@
     },
     "/acquisition/journeys/{journeyId}/abandon": {
       "post": {
-        "description": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended``, ``journey.running`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
+        "description": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while its Plex check runs: the act waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
         "operationId": "abandonJourney",
         "parameters": [
           {
@@ -14794,6 +15188,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "The journey is running: the act waits its turn."
           },
           "400": {
             "content": {
@@ -16786,6 +17190,208 @@
           }
         },
         "summary": "Read Acquisition Queue"
+      }
+    },
+    "/acts": {
+      "get": {
+        "description": "The acts asked by hand that wait, run, or ended in the last day.\n\nAn account reads its own; ``system.view`` reads them all.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acts.",
+        "operationId": "readQueuedActs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueuedActs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Queued Acts"
+      }
+    },
+    "/acts/{uid}": {
+      "delete": {
+        "description": "Take back an act that still waits: it never runs.\n\nArgs:\n    uid: The act.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``act.unknown``, no act of that id is the account's to take back.\n    AppConflict: ``act.started``, it no longer waits.",
+        "operationId": "cancelQueuedAct",
+        "parameters": [
+          {
+            "description": "the act",
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "description": "the act",
+              "title": "Uid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Cancel Queued Act"
       }
     },
     "/auth/language": {
@@ -19568,7 +20174,7 @@
     },
     "/library/duplicates/keep": {
       "post": {
-        "description": "Keep one folder of a medium several hold: the others are deleted, all of them or none.\n\nArgs:\n    body: The medium, the folder that stays and the state the confirmation showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, or why every folder was kept.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``keep``.\n    AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.\n    AppConflict: ``library.folders_changed``, ``library.folder_unreadable`` or ``library.locked``; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.",
+        "description": "Keep one folder of a medium several hold: the others are deleted, all of them or none.\n\nArgs:\n    body: The medium, the folder that stays and the state the confirmation showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, why every folder was kept, or that it waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``keep``.\n    AppNotFound: ``media.not_found`` when the id is not held twice any more; nothing deleted.\n    AppConflict: ``library.folders_changed`` or ``library.folder_unreadable``; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` or ``library.unavailable``; nothing deleted.",
         "operationId": "keepLibraryFolder",
         "parameters": [
           {
@@ -19895,7 +20501,7 @@
     },
     "/library/items": {
       "delete": {
-        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, or kept and why (operator ruling R2).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name, ``library.locked`` while the pipeline\n        holds its lock; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
+        "description": "Delete media from the disks, the index and Plex, each named by its provider identity.\n\nArgs:\n    body: The media to delete.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What the deletion did, per medium: deleted, kept and why (operator ruling R2), or queued while a run, a\n    dispatch or another deletion holds it (product-intent \u00a7 6).\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming the field at fault (``provider`` or\n        ``providerId``), before anything is read.\n    AppNotFound: ``media.not_found`` when no library row holds an id; nothing deleted.\n    AppConflict: ``media.ambiguous`` when an id is held by two rows, or by one row in several\n        folders whose count the request does not name; nothing deleted.\n    AppUnavailable: ``library.obligations_unreadable`` when the seed obligations cannot\n        be read (operator ruling R1), ``library.unavailable`` when ``library.db`` cannot\n        be read; nothing deleted.",
         "operationId": "deleteLibraryItems",
         "parameters": [
           {
@@ -23889,7 +24495,7 @@
     },
     "/staging/media/{mediaId}": {
       "delete": {
-        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.locked`` while its tunnel runs.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
+        "description": "Remove a staged medium from the disk, journaled (\u00ab Supprimer \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the journal holds the deletion; 202 while its tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.\n    AppForbidden: ``instance.forbidden_write`` on the staging clone, from the perimeter.",
         "operationId": "deleteStagedMedia",
         "parameters": [
           {
@@ -23935,6 +24541,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {
@@ -24244,7 +24860,7 @@
     },
     "/staging/media/{mediaId}/discard": {
       "post": {
-        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire).\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``library.locked`` while its tunnel runs.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
+        "description": "Move a staged medium into the quarantine, journaled (\u00ab Abandonner \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was put, and whether the journal holds the move (``quarantine_path`` on the wire); 202 while its\n    tunnel runs, which stops at its next step.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer.",
         "operationId": "discardStagedMedia",
         "parameters": [
           {
@@ -24290,6 +24906,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {
@@ -24367,7 +24993,7 @@
     },
     "/staging/media/{mediaId}/enqueue": {
       "post": {
-        "description": "File a pending decision for a staged medium, seeded with the providers' candidates.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The kind an unsorted item is enqueued under.\n\nReturns:\n    The decision filed, or the one already pending; ``candidatesSeeded`` false when no\n    provider answered.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_enqueueable``, ``staging.place_taken`` or ``library.locked`` (the item's\n        tunnel runs, or a writer of the staging is alive and an unsorted item would be reclassed).\n    AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "File a pending decision for a staged medium, seeded with the providers' candidates.\n\nArgs:\n    media_id: The staged medium.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    ask: The kind an unsorted item is enqueued under.\n\nReturns:\n    The decision filed, or the one already pending; ``candidatesSeeded`` false when no\n    provider answered. 202 while its tunnel runs, or a writer of the staging is alive and an unsorted item\n    would be reclassed.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_enqueueable`` or ``staging.place_taken``.\n    AppBadRequest: ``request.invalid`` naming ``mediaKind`` for an unsorted item with none.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "enqueueForResolution",
         "parameters": [
           {
@@ -24430,6 +25056,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActQueued"
+                }
+              }
+            },
+            "description": "Something holds the medium: the act waits its turn."
           },
           "400": {
             "content": {
@@ -24507,7 +25143,7 @@
     },
     "/staging/media/{mediaId}/reclassify": {
       "delete": {
-        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, ``staging.in_tunnel``\n        while a queued or blocked tunnel carries it where it is, or ``library.locked`` while\n        that tunnel runs.",
+        "description": "Put a reclassified medium back where it came from.\n\nArgs:\n    media_id: The medium, where it was reclassified to.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppConflict: ``staging.not_reclassified``, ``staging.place_taken``, or ``staging.in_tunnel`` while a\n        tunnel on its way carries it where it is.",
         "operationId": "restoreReclassifiedMedia",
         "parameters": [
           {
@@ -24628,7 +25264,7 @@
         "summary": "Restore Reclassified Media"
       },
       "post": {
-        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, ``staging.in_tunnel`` while a queued or blocked tunnel\n        carries it, or ``library.locked`` while that tunnel runs.",
+        "description": "File a staged medium into a non-medium directory (\u00ab Ce n'est pas un m\u00e9dia \u00bb).\n\nArgs:\n    media_id: The staged medium.\n    ask: The destination.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Where it was filed, and the medium's ``mediaId`` there: its restore's address.\n\nRaises:\n    AppNotFound: ``media.not_found``.\n    AppBadRequest: ``request.invalid`` naming ``destination``.\n    AppConflict: ``staging.place_taken``, or ``staging.in_tunnel`` while a tunnel on its way carries it.",
         "operationId": "reclassifyStagedMedia",
         "parameters": [
           {

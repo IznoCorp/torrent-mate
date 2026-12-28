@@ -5,6 +5,7 @@
 // `run` builds the state. The driver resets the interface before every state,
 // so an entry pins only what its state means to show.
 import { applyState, type NamedState } from "../drive";
+import { owedOnceDrawn } from "../owed";
 
 /** Opens a medium's sheet the way a tap on its card does: with what the card knew. */
 const open = (title: string) => window.__screens.mediaSheet(title, window.__carriedFor(title) ?? undefined);
@@ -27,18 +28,16 @@ const CORRECT_WAIT = 3000;
  * the first with no still frame between them.
  */
 function correctWhenDrawn(): void {
-  const started = performance.now();
-  const look = () => {
+  owedOnceDrawn(() => {
     // THE ACT OF THE SHEET ASKED FOR, never the first one in the document: the
     // previous state's sheet is still mounted for a frame or more after the
     // reset, and its « Corriger » is an act on ITS decision.
     const act = document.querySelector<HTMLElement>(
       '[data-part="screen"][data-open][data-key^="mediaSheet:"] [data-part="decision/correct"]',
     );
-    if (act !== null) act.click();
-    else if (performance.now() - started < CORRECT_WAIT) window.requestAnimationFrame(look);
-  };
-  look();
+    act?.click();
+    return act !== null;
+  }, CORRECT_WAIT);
 }
 
 export function mediaStates(): NamedState[] {

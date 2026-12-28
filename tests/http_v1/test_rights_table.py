@@ -42,6 +42,7 @@ _OVERRIDES: dict[str, Requirement] = {
     "revokeOwnSession": SignedIn(write=True),
     "markNoticesRead": SignedIn(write=True),
     "dismissClosure": SignedIn(write=True),
+    "cancelQueuedAct": SignedIn(write=True),
 }
 
 _ENTRY = re.compile(r'^  (\w+): (null|"[^"]+"|\[[^\]]*\]|[A-Z_]+),', re.MULTILINE)

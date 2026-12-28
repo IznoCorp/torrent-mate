@@ -28,7 +28,8 @@ worker starts is held until its request's kind says what it means. The tunnel's 
 bus of their own, streamed to Redis (E4), opened before the kernels so a failure to open them still
 announces the block it leaves. A cross-seed request checks no item and writes no row either: it settles what
 a dead worker left of a publication, then searches, publishes, drafts or follows one torrent as its act says
-(:mod:`.cross_seed_execution`). A heartbeat thread
+(:mod:`.cross_seed_execution`). An act asked by hand runs through the services the web runs it with, judged
+again on what is there now, and records what became of it (:func:`act_body`). A heartbeat thread
 writes the request's ``heartbeat_at`` meanwhile; the body knows nothing of it. The worker only
 exits: settling the request from its exit code is the supervisor's job.
 
@@ -70,6 +71,7 @@ from personalscraper.app.supervisor.acquisition_execution import (
     EngineOpener,
     run_acquisition_job,
 )
+from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.cross_seed_execution import CrossSeedBody, cross_seed_body, open_cross_seed
 from personalscraper.app.supervisor.events import RunProgressed
 from personalscraper.app.supervisor.execution import execute_run, rescrape_item
@@ -109,6 +111,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.reconcile import ReconcileSummary
+    from personalscraper.app.acts.service import HandActs
     from personalscraper.app.tunnels.kernels import FilingRecords
     from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext
     from personalscraper.conf.models.config import Config
@@ -129,6 +132,12 @@ TunnelBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
 
 #: What runs a maintenance write: the body, and the store its child's pid goes to.
 MaintenanceBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
+
+#: What runs an act asked by hand: the body, and the store its outcome goes to.
+ActBody = Callable[["Config", "Settings", RunRequest, AppStore], int]
+
+#: Opens the services an act asked by hand is done with, and closes them after.
+ActsOpener = Callable[["Config", "Settings"], "AbstractContextManager[HandActs]"]
 
 #: Opens the engine's rung kernels for a tunnel's run, and closes what they hold after.
 KernelOpener = Callable[["Config", "Settings"], "AbstractContextManager[RungKernels]"]
@@ -962,6 +971,78 @@ def _block_killed(request: RunRequest, context: TunnelRunContext, stop: WorkerKi
     return KILLED_EXIT
 
 
+@contextmanager
+def _open_acts(config: Config, settings: Settings) -> Iterator[HandActs]:
+    """Open the application services an act is done with, as the web builds them, their events streamed.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+
+    Yields:
+        The acts.
+    """
+    from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — loads the whole application
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415 — only a worker that runs a body builds one
+
+    bus = EventBus()
+    services = build_app_services(config, settings, event_bus=bus)
+    try:
+        with _streaming(bus, config):
+            yield services.acts
+    finally:
+        services.close()
+
+
+def act_body(opener: ActsOpener = _open_acts) -> ActBody:
+    """Build the body that runs an act asked by hand, once its turn came.
+
+    IT FIRES ONCE. ``started`` is recorded before anything may be touched, and what became of it right after: a
+    worker that dies in between leaves an act said interrupted, never one run again.
+
+    Args:
+        opener: Opens what does it.
+
+    Returns:
+        The body: 0 for an act done, :data:`FAILED_EXIT` for one kept or refused, :data:`HELD_EXIT` for one
+        something still holds.
+    """
+
+    def run_act(config: Config, settings: Settings, request: RunRequest, store: AppStore) -> int:
+        """Run one act request.
+
+        Args:
+            config: Loaded configuration.
+            settings: Loaded settings.
+            request: The request.
+            store: The environment's ``app.db``.
+
+        Returns:
+            The exit code.
+
+        Raises:
+            RuntimeError: Its beginning could not be recorded: nothing is touched.
+        """
+        from personalscraper.app.acts.service import ActHeld  # noqa: PLC0415 — the acts load only for an act
+
+        def begin() -> None:
+            """Record that the act begins, before it touches anything."""
+            if not store.runs.record_outcome(request.uid, ActEnd(ActResult.STARTED).to_json()):
+                raise RuntimeError(f"act {request.uid} is no longer running")
+
+        with opener(config, settings) as acts:
+            try:
+                end = acts.perform(request, begin)
+            except ActHeld:
+                store.runs.record_outcome(request.uid, None)
+                return HELD_EXIT
+            store.runs.record_outcome(request.uid, end.to_json())
+        log.info("worker.act_ended", uid=request.uid, result=end.result, reason=end.code)
+        return 0 if end.result is ActResult.DONE else FAILED_EXIT
+
+    return run_act
+
+
 @dataclass(frozen=True)
 class Bodies:
     """What the worker runs for each kind of request; today's bodies by default.
@@ -973,6 +1054,7 @@ class Bodies:
         tunnel: Runs a tunnel request through the rung runner.
         maintenance: Runs a maintenance write's command.
         job: Runs a scheduled job, or a dry or read-only maintenance action.
+        act: Runs an act asked by hand, once its turn came.
         cross_seed: Runs what a cross-seed request's act asks.
     """
 
@@ -982,6 +1064,7 @@ class Bodies:
     tunnel: TunnelBody = field(default_factory=tunnel_body)
     maintenance: MaintenanceBody = field(default=_run_maintenance)
     job: Body = field(default=_run_job)
+    act: ActBody = field(default_factory=lambda: act_body())
     cross_seed: CrossSeedBody = field(
         default_factory=lambda: cross_seed_body(partial(open_cross_seed, streaming=_streaming))
     )
@@ -1334,6 +1417,8 @@ def _run_body(bodies: Bodies, config: Config, settings: Settings, request: RunRe
         return bodies.tunnel(config, settings, request, store)
     if request.kind is RunKind.CROSS_SEED:
         return bodies.cross_seed(config, settings, request, store)
+    if request.kind is RunKind.ACT:
+        return bodies.act(config, settings, request, store)
     if request.kind is RunKind.MAINTENANCE:
         return bodies.maintenance(config, settings, request, store)
     by_kind = {

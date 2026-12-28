@@ -32,7 +32,9 @@ import re
 import shutil
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -41,12 +43,13 @@ from typing import Final, Protocol
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.decisions.search import ProviderSearchError
+from personalscraper.app.library.copies import read_folder
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import StagingChanged
-from personalscraper.app.tunnels.model import IllegalMove, Reclassification, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import IllegalMove, MediumFiled, Reclassification, Tunnel, TunnelId
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.conf.models.config import Config
@@ -86,7 +89,9 @@ __all__ = [
     "Reclassified",
     "Restored",
     "StagedMedia",
+    "StagedMediumChanged",
     "StagedMediumNotFound",
+    "StagedShown",
     "StagingMoveFailed",
     "TorrentHolder",
     "UnknownDestination",
@@ -134,10 +139,9 @@ class NotInTunnel(LookupError):
 
 
 class InTunnel(IllegalMove):
-    """A tunnel that does not run carries the medium (queued or blocked): it is not moved by hand under it.
+    """A tunnel on its way carries the medium (queued, running or blocked): it is not moved by hand under it.
 
-    An ``IllegalMove`` that is not a lock: the route answers it ``staging.in_tunnel``, and a running
-    tunnel's ``IllegalMove`` ``library.locked``.
+    An ``IllegalMove`` that is not a lock: it is answered ``staging.in_tunnel``.
     """
 
 
@@ -146,6 +150,10 @@ class WriterRunning(IllegalMove):
 
     An ``IllegalMove`` the route answers ``library.locked``, as a library deletion a writer refuses.
     """
+
+
+class StagedMediumChanged(IllegalMove):
+    """A medium holds more than when the act that waited on it was confirmed: nothing is touched."""
 
 
 class NotReclassified(LookupError):
@@ -391,6 +399,55 @@ class _Staged:
     entry: StagingDirConfig
 
 
+@dataclass(frozen=True, slots=True)
+class StagedShown:
+    """A staged medium as an act on it was confirmed.
+
+    Attributes:
+        media_id: Its id then.
+        title: Its title, from its folder's name.
+        folder: Its folder then.
+        tunnel_id: The tunnel that carried it, if any.
+        videos: The sizes of its videos, sorted; ``None`` when the folder could not be read whole.
+        folder_id: What the disk knows its folder by, which a move inside the staging keeps; ``None`` when unread.
+    """
+
+    media_id: str
+    title: str
+    folder: Path
+    tunnel_id: TunnelId | None
+    videos: tuple[int, ...] | None
+    folder_id: int | None
+
+
+def _folder_id(folder: Path) -> int | None:
+    """What the disk knows a folder by (its inode), whatever it is called or moved to on that disk.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        It; ``None`` when the folder cannot be read.
+    """
+    try:
+        return folder.stat().st_ino
+    except OSError:
+        return None
+
+
+def _video_sizes(folder: Path) -> tuple[int, ...] | None:
+    """The sizes of a staged folder's videos: what a rename does not change.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Them, sorted; ``None`` when the folder cannot be read whole.
+    """
+    content = read_folder(folder)
+    return None if content is None else tuple(sorted(content.videos.values()))
+
+
 def _title_from_folder(folder: str) -> str:
     """The title of a folder named ``Title (Year)``: v0's ``_title_from_folder``.
 
@@ -460,6 +517,85 @@ class StagedMedia:
         self._grabs = grabs
         self._bus = bus
         self._clock = clock
+
+    def shown(self, media_id: str) -> StagedShown:
+        """What a staged medium is now: what an act on it that must wait is confirmed on.
+
+        Args:
+            media_id: The medium.
+
+        Returns:
+            It.
+
+        Raises:
+            StagedMediumNotFound: No staged folder has that id.
+        """
+        staged = self._find(media_id)
+        tunnel = self._carrying(staged.folder)
+        return StagedShown(
+            media_id=media_id,
+            title=_title_from_folder(staged.folder.name),
+            folder=staged.folder,
+            tunnel_id=None if tunnel is None else tunnel.id,
+            videos=_video_sizes(staged.folder),
+            folder_id=_folder_id(staged.folder),
+        )
+
+    def already_sent(self, folder_id: int | None) -> bool:
+        """Whether an unsorted item is among the films or the shows now: sending it to identification moved it there.
+
+        A film's folder is put in its kind's directory, a show's below the folder of its show.
+
+        Args:
+            folder_id: What the disk knew its folder by when the act was confirmed.
+
+        Returns:
+            Whether it is; ``False`` when its folder was not read then.
+        """
+        if folder_id is None:
+            return False
+        for entry, child in self._folders():
+            if entry.file_type not in _MEDIA_FILE_TYPES:
+                continue
+            try:
+                below = [one for one in child.iterdir() if one.is_dir()]
+            except OSError:
+                below = []
+            if any(_folder_id(folder) == folder_id for folder in (child, *below)):
+                return True
+        return False
+
+    def as_shown(self, media_id: str, tunnel_id: TunnelId | None, videos: Sequence[int] | None) -> str:
+        """Find a medium an act waited on, wherever its tunnel took it, and refuse one that grew since.
+
+        A tunnel cleans, sorts and renames the folder it carries, which changes the medium's ``mediaId``: the
+        folder is the one the tunnel names now. Its videos keep their bytes: one that was not there when the act
+        was confirmed was never shown, so nothing is touched.
+
+        Args:
+            media_id: The medium, as it was confirmed.
+            tunnel_id: The tunnel that carried it then.
+            videos: The sizes of its videos then; ``None`` compares none of them.
+
+        Returns:
+            Its ``mediaId`` now.
+
+        Raises:
+            StagedMediumNotFound: It is not in the staging any more.
+            MediumFiled: Its tunnel filed it into the library meanwhile.
+            StagedMediumChanged: It holds a video that was not shown, or its folder can no longer be read.
+        """
+        tunnel = None if tunnel_id is None else self._store.tunnels.get(tunnel_id)
+        if tunnel is not None and tunnel.filed:
+            raise MediumFiled(f"staged medium {media_id} was filed by its tunnel")
+        if tunnel is not None and tunnel.carries_staged_folder and tunnel.staging_path is not None:
+            media_id = staging_media_id(tunnel.staging_path, self._config.paths.staging_dir)
+        staged = self._find(media_id)
+        if videos is not None:
+            now = _video_sizes(staged.folder)
+            if now is None or Counter(now) - Counter(videos):
+                raise StagedMediumChanged(f"staged medium {media_id} is not what was confirmed")
+        return media_id
 
     @requires("continueStagedMedia")
     def continue_(self, actor: Actor, media_id: str) -> RunAsked:
@@ -532,6 +668,7 @@ class StagedMedia:
             OutsideSandbox: In a sandbox, the folder or the quarantine is outside its roots: nothing moved.
             JournalUnavailable: The journal does not answer: nothing moved.
             IllegalMove: The tunnel carrying it runs: nothing moved.
+            WriterRunning: A run or another writer is at work, or the item is held: nothing moved.
             StagingMoveFailed: The move failed; its tunnel, if any, has ended.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -539,15 +676,16 @@ class StagedMedia:
         quarantine = self._quarantine_path(media_id)
         self._guard(staged.folder, quarantine)
         self._require_journal()
-        self._end_tunnel(actor, staged.folder)
-        try:
-            self._move(staged.folder, quarantine, media_id)
-        except StagingMoveFailed:
-            # A failed removal of the source leaves the whole copy in the quarantine: it left.
-            if quarantine.exists():
-                self._grabs.close_path(str(staged.folder))
-                self._announce_moved(media_id)
-            raise
+        with self._claimed(staged.folder, "discard"):
+            self._end_tunnel(actor, staged.folder)
+            try:
+                self._move(staged.folder, quarantine, media_id)
+            except StagingMoveFailed:
+                # A failed removal of the source leaves the whole copy in the quarantine: it left.
+                if quarantine.exists():
+                    self._grabs.close_path(str(staged.folder))
+                    self._announce_moved(media_id)
+                raise
         self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
         self._release_hold(staged.folder)
@@ -576,6 +714,7 @@ class StagedMedia:
             OutsideSandbox: In a sandbox (preprod), the folder is outside its roots: nothing removed.
             JournalUnavailable: The journal does not answer: nothing removed.
             IllegalMove: The tunnel carrying it runs: nothing removed.
+            WriterRunning: A run or another writer is at work, or the item is held: nothing removed.
             StagingMoveFailed: The removal failed part way, journaled.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` (the staging clone's
                 ceiling) or ``instance.read_only``.
@@ -583,14 +722,19 @@ class StagedMedia:
         staged = self._find(media_id)
         self._guard(staged.folder)
         self._require_journal()
-        self._end_tunnel(actor, staged.folder)
-        try:
-            shutil.rmtree(staged.folder)
-        except OSError as exc:
-            self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
-            self._announce_moved(media_id)
-            log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
-            raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
+        with self._claimed(staged.folder, "deletion"):
+            self._end_tunnel(actor, staged.folder)
+            try:
+                shutil.rmtree(staged.folder)
+            except OSError as exc:
+                self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
+                self._announce_moved(media_id)
+                log.error(
+                    "app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc)
+                )
+                raise StagingMoveFailed(
+                    f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}"
+                ) from exc
         self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
         self._release_hold(staged.folder)
@@ -617,8 +761,7 @@ class StagedMedia:
             StagedMediumNotFound: No staged folder has that id.
             UnknownDestination: No listed directory has that label.
             PlaceTaken: The directory holds a folder of that name, or the medium is already there.
-            IllegalMove: The tunnel carrying it runs.
-            InTunnel: A tunnel queued or blocked carries it.
+            InTunnel: A tunnel on its way carries it.
             OutsideSandbox: In a sandbox, the folder or the destination is outside its roots.
             StagingMoveFailed: The move failed: its record is dropped unless the whole copy reached the target.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -682,8 +825,7 @@ class StagedMedia:
         Raises:
             StagedMediumNotFound: No staged folder has that id.
             NotReclassified: It was never moved by hand.
-            IllegalMove: The tunnel carrying it where it is now runs.
-            InTunnel: A tunnel queued or blocked carries it where it is now.
+            InTunnel: A tunnel on its way carries it where it is now.
             PlaceTaken: A folder now holds its old place: nothing moves, the record stays.
             OutsideSandbox: In a sandbox, the folder or its origin is outside its roots.
             StagingMoveFailed: The move failed.
@@ -928,14 +1070,33 @@ class StagedMedia:
             IllegalMove: The tunnel carrying it runs.
             StagingMoveFailed: The move failed.
         """
+        with self._claimed(folder, "reclass"):
+            return self._reclass_held(actor, folder, file_type)
+
+    @contextmanager
+    def _claimed(self, folder: Path, act: str) -> Iterator[None]:
+        """Hold a staged folder's item lock while an act moves or removes it, no writer running.
+
+        A batch run holds no tunnel on the medium it is copying: only the writer read says it is at work.
+
+        Args:
+            folder: The folder.
+            act: What is done to it, for the error.
+
+        Yields:
+            Once, the lock held.
+
+        Raises:
+            WriterRunning: A writer is alive, or the item is held.
+        """
         read_writer = hold.reader(self._store)
         claim = acquire_tunnel_lock(
             folder, lambda: hold.excludes(read_writer()), tunnel_locks_dir_for(Path(self._config.paths.data_dir))
         )
         if claim is None:
-            raise WriterRunning(f"reclass of {folder.name!r} refused: a writer holds the staging")
+            raise WriterRunning(f"{act} of {folder.name!r} refused: a writer holds the staging")
         try:
-            return self._reclass_held(actor, folder, file_type)
+            yield
         finally:
             release_tunnel_lock(claim)
 
@@ -1085,14 +1246,12 @@ class StagedMedia:
             act: What is refused, for the error.
 
         Raises:
-            IllegalMove: The tunnel runs.
-            InTunnel: The tunnel is queued or blocked.
+            InTunnel: The tunnel is on its way, running or not: waiting for its turn would change nothing, the
+                tunnel would still carry the folder.
         """
         tunnel = self._carrying(folder)
         if tunnel is None:
             return
-        if tunnel.state is TunnelState.RUNNING:
-            raise IllegalMove(f"{act} refused: its tunnel runs")
         raise InTunnel(f"{act} refused: a {tunnel.state} tunnel carries it")
 
     def _end_tunnel(self, actor: Actor, folder: Path) -> None:

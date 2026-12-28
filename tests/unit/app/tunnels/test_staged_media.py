@@ -560,7 +560,7 @@ class TestReclassify:
         with pytest.raises(IllegalMove) as refused:
             media.restore(_OPERATOR, moved.media_id)
 
-        assert isinstance(refused.value, InTunnel) is (state is not TunnelState.RUNNING)
+        assert isinstance(refused.value, InTunnel)
         assert target.is_dir() and not origin.exists()
         assert store.tunnels.reclassification_to(str(target)) is not None
         carrying = store.tunnels.get(TunnelId("tunnel-1"))

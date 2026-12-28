@@ -123,6 +123,20 @@ export function acquisitionStates(): NamedState[] {
           phase: "ready",
         }),
     ],
+    /* A STAGED MEDIUM'S ACT WAITS FOR ITS TUNNEL TO STOP: said above the queue, taken back there. */
+    [
+      "acq-queued-acts",
+      "Acquisition — une mise en quarantaine attend son tour, un abandon a été refusé",
+      () => {
+        applyState({ page: "acq", acqTab: "now", scen: "loaded", phase: "ready" });
+        window.__mocks?.poseQueuedActs([
+          { uid: "act-waits", verb: "discard_staged", title: "Les Grues de Marbre", waitReason: "items_held" },
+          { uid: "act-refused", verb: "abandon_journey", title: "Le Phare des Sables", state: "settled", outcome: "refused",
+            reason: "journey.not_filed" },
+        ]);
+        redraw();
+      },
+    ],
     [
       "acq-now-loading",
       "Acquisition · En cours — chargement",

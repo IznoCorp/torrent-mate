@@ -17,6 +17,7 @@
 // legacy engine still runs is the seam this screen leans on, exactly as the
 // panel does. The trailer is a plain `<a>` WITHOUT `data-navgo` — that same
 // delegation must not preventDefault an external link.
+import { QueuedActs } from "../../ui/queued-acts";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import type { ReactNode } from "react";
 import { useParams } from "@tanstack/react-router";
@@ -295,6 +296,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
               onRetry={() => void sheetRead.refetch()}
             />
           ) : null}
+          <QueuedActs of={{ [provider]: id, ...prov }} />
           <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={failed} />
 
           <div>

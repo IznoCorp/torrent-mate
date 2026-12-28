@@ -1,0 +1,739 @@
+"""``HandActs``: an act asked by hand runs at once, or waits its turn; it is never answered « busy ».
+
+Three families of acts met a conflict while a run, a dispatch or a tunnel held what they touch: deleting from the
+library, acting on a staged medium, abandoning a journey. Each is tried first, as it always was. When the only thing
+in its way is somebody at work, it joins the queue of the supervisor as a request of kind ``act``
+(:class:`~personalscraper.app.supervisor.model.HandAct`) carrying WHAT WAS CONFIRMED, and its turn comes once nothing
+holds it. Any other refusal is answered at once: waiting would change nothing.
+
+AT ITS TURN AN ACT IS JUDGED AGAIN (:meth:`HandActs.perform`), as the account that asked it stands then: its rights,
+the medium, its folders, what they hold, what they owe. Anything that is not what was confirmed refuses it, touches
+nothing and says so. One that fails once begun is said interrupted, never refused: part of it may be done. Several
+asks of one act on one medium by one account are one request; another account's is its own, seen, taken back and ended
+for it: whichever comes second finds nothing left to do.
+
+A STAGED MEDIUM ITS TUNNEL CARRIES: the ask stops that tunnel at its next step, or the medium would be filed into the
+library while its « Abandonner » waited. The tunnel is set going again when the last act that waits on it is taken back
+or refused. Queueing an act with the stop it needs, and letting a tunnel go, are each one transaction of the store: an
+act queued while the last other one is taken back never loses its stop, nor leaves the tunnel stopped for good.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from personalscraper.app.accounts.actor import Actor
+from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.errors import AppConflict, AppRefusal, RefusalCode
+from personalscraper.app.library.deleting import ConfirmedDeletion
+from personalscraper.app.library.deletion import KeptReason, MediaDeletion
+from personalscraper.app.library.identity import parse_media_ref, ref_key
+from personalscraper.app.supervisor.act_end import ActEnd, ActResult
+from personalscraper.app.supervisor.events import RunSettled
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.launcher import kill_mark, mark_killed
+from personalscraper.app.supervisor.model import (
+    ActVerb,
+    HandAct,
+    RequestState,
+    RunKind,
+    RunRequest,
+    RunTrigger,
+    Settlement,
+    WaitReason,
+)
+from personalscraper.app.tunnels.model import BlockReason, TunnelId, TunnelState
+from personalscraper.app.tunnels.refusals import journey_answers, staged_answers
+from personalscraper.app.tunnels.service import JourneyNotFiled, JourneyRunning, TunnelNotFound
+from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.accounts.sessions import SessionService
+    from personalscraper.app.library.deleting import LibraryDeletion
+    from personalscraper.app.library.same_id import SameIdFolders
+    from personalscraper.app.store.store import AppStore
+    from personalscraper.app.supervisor.service import RunService
+    from personalscraper.app.tunnels.service import TunnelService
+    from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, StagedMedia
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.identity import MediaRef
+
+log = get_logger("app.acts")
+
+#: How long a deletion tried at once waits for a folder something holds, before it takes its place in the queue.
+DIRECT_WAIT_S: Final = 2.0
+
+#: How long an ended act stays listed, so whoever asked it finds its outcome.
+SETTLED_SHOWN_S: Final = 24 * 3600.0
+
+#: How many acts a read lists at most: every open one first, then the latest ended.
+MAX_LISTED: Final = 50
+
+#: The refusals that only say somebody is at work: the act waits.
+_HELD: Final = frozenset({RefusalCode.LIBRARY_LOCKED, RefusalCode.JOURNEY_RUNNING})
+
+#: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
+_STOPPED: Final = "killed"
+
+
+class ActHeld(Exception):
+    """Something still holds what the act touches: nothing was done, and it goes back to the queue."""
+
+
+@dataclass(frozen=True)
+class QueuedAct:
+    """An act that waits its turn.
+
+    Attributes:
+        uid: Its request: what is read, or taken back.
+        joined: Whether the account's same act already waited or ran.
+    """
+
+    uid: RunUid
+    joined: bool
+
+
+@dataclass(frozen=True)
+class QueuedDeletion:
+    """One medium whose deletion waits its turn.
+
+    Attributes:
+        ref: The medium, as the request named it.
+        act: The act.
+    """
+
+    ref: MediaRef
+    act: QueuedAct
+
+
+@dataclass(frozen=True)
+class ActView:
+    """One act asked by hand, as a screen reads it.
+
+    Attributes:
+        request: The request.
+        act: What was asked.
+        wait_reason: Why it still waits, ``supervisor_absent`` when nobody is there to start it; ``None`` once started.
+        end: What became of it; ``None`` until its worker says.
+        cancellable: Whether the reader may take it back now.
+        mine: Whether the reader asked it.
+    """
+
+    request: RunRequest
+    act: HandAct
+    wait_reason: WaitReason | None
+    end: ActEnd | None
+    cancellable: bool
+    mine: bool
+
+
+class HandActs:
+    """Runs the acts asked by hand, now or at their turn, and says what became of them."""
+
+    def __init__(
+        self,
+        *,
+        store: AppStore,
+        runs: RunService,
+        deletion: LibraryDeletion,
+        same_id: SameIdFolders,
+        tunnels: TunnelService,
+        staged: StagedMedia,
+        sessions: SessionService,
+        data_dir: Path,
+        bus: EventBus,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        """Bind the acts to the services that do them.
+
+        Args:
+            store: The environment's ``app.db``: the queue and the tunnels.
+            runs: The queue's one enqueue.
+            deletion: The library's deletion.
+            same_id: The folders of a medium held twice.
+            tunnels: The tunnels' verbs.
+            staged: The staged media's verbs.
+            sessions: Reads who asked an act, as the account stands at its turn.
+            data_dir: The pipeline data directory, where a tunnel's stop is marked.
+            bus: The process's bus, where an act taken back is published.
+            clock: The epoch clock.
+        """
+        self._store = store
+        self._runs = runs
+        self._deletion = deletion
+        self._same_id = same_id
+        self._tunnels = tunnels
+        self._staged = staged
+        self._sessions = sessions
+        self._data_dir = data_dir
+        self._bus = bus
+        self._clock = clock
+
+    @requires("deleteLibraryItems")
+    def delete_library(
+        self, actor: Actor, refs: Sequence[MediaRef], *, known_folders: Mapping[tuple[str, str], int]
+    ) -> tuple[MediaDeletion | QueuedDeletion, ...]:
+        """Delete media from the library, now or once nothing holds them.
+
+        A medium that would be kept is answered at once, held or not: it waits for nothing. Each other medium of a
+        request that must wait is an act of its own.
+
+        Args:
+            actor: Who deletes.
+            refs: The media.
+            known_folders: How many folders the request knows for a medium.
+
+        Returns:
+            Per medium, in request order: what was done, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the deletion but ``library.locked``; nothing is deleted nor queued.
+        """
+        try:
+            report = self._deletion.delete_media(actor, refs, known_folders=known_folders, wait_s=DIRECT_WAIT_S)
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        else:
+            return report.media
+        answers: list[MediaDeletion | QueuedDeletion] = []
+        for one in self._deletion.confirm(actor, refs, known_folders=known_folders):
+            if isinstance(one, MediaDeletion):
+                answers.append(one)
+                continue
+            provider, provider_id = ref_key(one.ref)
+            act = HandAct(
+                verb=ActVerb.DELETE_LIBRARY,
+                target=str(one.item_id),
+                title=one.title,
+                confirmed={
+                    "provider": provider,
+                    "provider_id": provider_id,
+                    "item_id": one.item_id,
+                    "folders": list(one.folders),
+                    "fingerprint": one.fingerprint,
+                },
+                paths=one.paths,
+            )
+            answers.append(QueuedDeletion(ref=one.ref, act=self._queue(actor, act)))
+        return tuple(answers)
+
+    @requires("keepLibraryFolder")
+    def keep_folder(
+        self, actor: Actor, provider: str, provider_id: str, kind: str, *, keep: str, seen: str
+    ) -> MediaDeletion | QueuedAct:
+        """Keep one folder of a medium several hold, now or once nothing holds the others.
+
+        Args:
+            actor: Who decides.
+            provider: The medium's provider.
+            provider_id: Its id there.
+            kind: ``"movie"`` or ``"show"``.
+            keep: The folder that stays.
+            seen: The fingerprint the operator decided on, which the act's turn compares again.
+
+        Returns:
+            What was done, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the act but ``library.locked``; nothing is deleted nor queued.
+        """
+        try:
+            return self._same_id.keep(actor, provider, provider_id, kind, keep=keep, seen=seen, wait_s=DIRECT_WAIT_S)
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        going = self._same_id.going(provider, provider_id, kind, keep=keep, seen=seen)
+        act = HandAct(
+            verb=ActVerb.KEEP_FOLDER,
+            target=f"{kind}:{provider}:{provider_id}",
+            title=going.title,
+            confirmed={"provider": provider, "provider_id": provider_id, "kind": kind, "keep": keep, "seen": seen},
+            paths=going.paths,
+        )
+        return self._queue(actor, act)
+
+    @requires("discardStagedMedia")
+    def discard_staged(self, actor: Actor, media_id: str) -> Discarded | QueuedAct:
+        """Move a staged medium into the quarantine, now or once its tunnel stopped.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+
+        Returns:
+            Where it was put, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
+        """
+        return self._staged_act(
+            actor, ActVerb.DISCARD_STAGED, media_id, {}, lambda: self._staged.discard(actor, media_id)
+        )
+
+    @requires("deleteStagedMedia")
+    def delete_staged(self, actor: Actor, media_id: str) -> Deleted | QueuedAct:
+        """Remove a staged medium from the disk, now or once its tunnel stopped.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+
+        Returns:
+            Whether the journal holds the deletion, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing removed nor queued.
+        """
+        return self._staged_act(
+            actor, ActVerb.DELETE_STAGED, media_id, {}, lambda: self._staged.delete(actor, media_id)
+        )
+
+    @requires("enqueueForResolution")
+    def enqueue_staged(self, actor: Actor, media_id: str, media_kind: str | None) -> Enqueued | QueuedAct:
+        """File a decision for a staged medium, now or once nothing holds the staging.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+            media_kind: The kind an unsorted item is filed under.
+
+        Returns:
+            The decision filed, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
+        """
+        return self._staged_act(
+            actor,
+            ActVerb.ENQUEUE_STAGED,
+            media_id,
+            {"media_kind": media_kind},
+            lambda: self._staged.enqueue(actor, media_id, media_kind),
+        )
+
+    @requires("abandonJourney")
+    def abandon_journey(self, actor: Actor, journey_id: str) -> QueuedAct | None:
+        """End a journey whose medium is filed, now or once its check stopped running.
+
+        Args:
+            actor: Who asks.
+            journey_id: The journey: its tunnel's id.
+
+        Returns:
+            ``None`` when it ended, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``journey.running``; nothing is queued. A running journey whose
+                medium is not filed is refused ``journey.not_filed``: its staged folder is what is abandoned.
+        """
+        tunnel_id = TunnelId(journey_id)
+        with journey_answers():
+            try:
+                self._tunnels.abandon_filed(actor, tunnel_id)
+                return None
+            except JourneyRunning:
+                tunnel = self._store.tunnels.get(tunnel_id)
+                if tunnel is None:
+                    raise TunnelNotFound(f"no tunnel {tunnel_id}") from None
+                if tunnel.filed_path is None:
+                    raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed") from None
+        act = HandAct(
+            verb=ActVerb.ABANDON_JOURNEY,
+            target=journey_id,
+            title=Path(tunnel.filed_path).name,
+            confirmed={"journey_id": journey_id},
+            tunnel_id=journey_id,
+        )
+        return self._queue(actor, act)
+
+    @requires("readQueuedActs")
+    def read(self, actor: Actor) -> tuple[ActView, ...]:
+        """The acts that wait, run, or ended lately: the reader's own, or every one with ``system.view``.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            The open ones, the oldest ask first, then the ended ones, the latest first.
+        """
+        sees_all = actor.holds(Right.SYSTEM_VIEW)
+        requests = [
+            one
+            for one in self._store.runs.acts(self._clock() - SETTLED_SHOWN_S)
+            if (sees_all or one.asked_by == actor.account_id) and one.settlement is not Settlement.ABANDONED
+        ]
+        still = [one for one in requests if one.state is not RequestState.SETTLED]
+        ended = [one for one in requests if one.state is RequestState.SETTLED]
+        ended.sort(key=lambda one: one.settled_at or 0.0, reverse=True)
+        lease = self._store.lease.read()
+        supervised = lease is not None and lease.supervised(self._clock())
+        return tuple(self._view(actor, one, supervised=supervised) for one in (*still, *ended)[:MAX_LISTED])
+
+    @requires("cancelQueuedAct")
+    def cancel(self, actor: Actor, uid: str) -> None:
+        """Take back an act that still waits: it never runs, and the tunnel it stopped goes on.
+
+        Args:
+            actor: Who cancels.
+            uid: The act.
+
+        Raises:
+            AppNotFound: ``act.unknown``.
+            AppConflict: ``act.started``.
+        """
+        with self._store.immediate():
+            request = self._runs.cancel_act(actor, RunUid(uid))
+            self._let_go(actor, request)
+        self._bus.emit(RunSettled(uid=request.uid, kind=RunKind.ACT, settlement=Settlement.ABANDONED))
+
+    def perform(self, request: RunRequest, begin: Callable[[], None]) -> ActEnd:
+        """Run an act whose turn has come, judged again on what is there now.
+
+        Args:
+            request: Its request.
+            begin: Records that the act begins: from there it is never run a second time. Called right before
+                anything may be touched.
+
+        Returns:
+            What became of it.
+
+        Raises:
+            ActHeld: Something still holds what it touches: nothing was done.
+        """
+        act = request.hand_act
+        actor = self._sessions.asker(request.asked_by)
+        if actor is None:
+            self._relaunch_unasked(act)
+            return ActEnd(ActResult.REFUSED, RefusalCode.RIGHT_MISSING.value)
+        try:
+            return self._perform(actor, act, begin)
+        except AppRefusal as exc:
+            if exc.code in _HELD:
+                self._stop(act.tunnel_id if act.verb is not ActVerb.ABANDON_JOURNEY else None)
+                raise ActHeld from exc
+            if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb is not ActVerb.ENQUEUE_STAGED:
+                # What was to go is gone already, or left the staging by hand: there is nothing left to do.
+                return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
+            if exc.code is RefusalCode.MEDIA_NOT_FOUND and self._staged.already_sent(act.confirmed["folder_id"]):
+                # Another ask sent it meanwhile, which moved it: this one has nothing left to do.
+                return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
+            if exc.code is RefusalCode.JOURNEY_ENDED:
+                return ActEnd(ActResult.DONE, RefusalCode.JOURNEY_ENDED.value)
+            log.warning("app.acts.refused_at_its_turn", uid=request.uid, verb=act.verb, code=exc.code)
+            code = exc.code or RefusalCode.INTERNAL
+            # A BREAKDOWN REFUSED NOTHING: it comes once the act began, maybe after files went.
+            result = ActResult.INTERRUPTED if code is RefusalCode.INTERNAL else ActResult.REFUSED
+            end = ActEnd(result, code.value)
+            with self._store.immediate():
+                # Recorded with the letting go: another act taken back from here on no longer counts on this one.
+                self._store.runs.record_outcome(request.uid, end.to_json())
+                self._let_go(actor, request)
+            return end
+
+    def _perform(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
+        """Do one act, whatever refuses it raised.
+
+        Args:
+            actor: Who asked it, as the account stands now.
+            act: The act.
+            begin: Records that it begins.
+
+        Returns:
+            What became of it.
+
+        Raises:
+            AppRefusal: Whatever refuses it now; nothing was touched, save under ``internal``: it failed on the way.
+        """
+        said = act.confirmed
+        if act.verb is ActVerb.DELETE_LIBRARY:
+            confirmed = ConfirmedDeletion(
+                ref=parse_media_ref(said["provider"], said["provider_id"]),
+                item_id=said["item_id"],
+                title=act.title,
+                folders=tuple(said["folders"]),
+                paths=act.paths,
+                fingerprint=said["fingerprint"],
+            )
+            begin()
+            return _end_of(self._deletion.delete_confirmed(actor, confirmed))
+        if act.verb is ActVerb.KEEP_FOLDER:
+            begin()
+            return _end_of(
+                self._same_id.keep(
+                    actor,
+                    said["provider"],
+                    said["provider_id"],
+                    said["kind"],
+                    keep=said["keep"],
+                    seen=said["seen"],
+                    wait_s=0,
+                )
+            )
+        if act.verb is ActVerb.ABANDON_JOURNEY:
+            begin()
+            with journey_answers():
+                self._tunnels.abandon_filed(actor, TunnelId(said["journey_id"]))
+            return ActEnd(ActResult.DONE)
+        return self._perform_staged(actor, act, begin)
+
+    def _perform_staged(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:
+        """Do one act on a staged medium, found where its tunnel left it.
+
+        Args:
+            actor: Who asked it.
+            act: The act.
+            begin: Records that it begins.
+
+        Returns:
+            What became of it.
+
+        Raises:
+            AppRefusal: Whatever refuses it now; nothing was touched, save under ``internal``: it failed on the way.
+        """
+        said = act.confirmed
+        tunnel_id = None if act.tunnel_id is None else TunnelId(act.tunnel_id)
+        # Only what destroys is compared to what was shown: a quarantine gives everything back.
+        videos = said["videos"] or () if act.verb is ActVerb.DELETE_STAGED else None
+        with staged_answers():
+            media_id = self._staged.as_shown(said["media_id"], tunnel_id, videos)
+            begin()
+            if act.verb is ActVerb.DISCARD_STAGED:
+                self._staged.discard(actor, media_id)
+            elif act.verb is ActVerb.DELETE_STAGED:
+                self._staged.delete(actor, media_id)
+            else:
+                enqueued = self._staged.enqueue(actor, media_id, said["media_kind"])
+                return ActEnd(ActResult.DONE, params={"decisionId": enqueued.decision_id})
+        return ActEnd(ActResult.DONE)
+
+    def _staged_act[Answer](
+        self, actor: Actor, verb: ActVerb, media_id: str, said: Mapping[str, Any], now: Callable[[], Answer]
+    ) -> Answer | QueuedAct:
+        """Try a staged medium's verb, and queue it when only somebody at work is in its way.
+
+        Args:
+            actor: Who asks.
+            verb: The act.
+            media_id: The medium.
+            said: What the verb needs beside the medium.
+            now: Runs the verb at once.
+
+        Returns:
+            The verb's answer, or the act that waits.
+
+        Raises:
+            AppRefusal: Any other refusal of the verb.
+        """
+        try:
+            with staged_answers():
+                return now()
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        with staged_answers():
+            shown = self._staged.shown(media_id)
+        carrier = shown.tunnel_id
+        # ONE TRANSACTION, as the letting go: the act this one finds waiting cannot be taken back, nor the stop it
+        # asked withdrawn, between what is read here and the act queued.
+        with self._store.immediate():
+            act = HandAct(
+                verb=verb,
+                # A tunnel renames the folder it carries: the medium is the tunnel's, whatever its folder is called.
+                target=carrier or media_id,
+                title=shown.title,
+                confirmed={
+                    **said,
+                    "media_id": media_id,
+                    "folder_id": shown.folder_id,
+                    "videos": None if shown.videos is None else list(shown.videos),
+                    # Whether an act asked by hand is what stops the tunnel, this one or one that waits on it
+                    # already: only then does taking the last of them back set it going again.
+                    "stopped": self._would_stop(carrier)
+                    or any(one.hand_act.confirmed.get("stopped") for one in self._waiting_on(carrier)),
+                },
+                paths=(str(shown.folder),),
+                tunnel_id=carrier,
+            )
+            queued = self._queue(actor, act)
+            self._stop(carrier)
+        return queued
+
+    def _queue(self, actor: Actor, act: HandAct) -> QueuedAct:
+        """Put an act in the queue, or join the same one.
+
+        Args:
+            actor: Who asks.
+            act: The act.
+
+        Returns:
+            The act that waits.
+        """
+        asked = self._runs.ask_act(actor, act)
+        log.info("app.acts.queued", uid=asked.uid, verb=act.verb, joined=asked.joined, account_id=actor.account_id)
+        return QueuedAct(uid=asked.uid, joined=asked.joined)
+
+    def _running_uids(self, tunnel_id: str | None) -> tuple[RunUid, ...]:
+        """The admitted requests of a tunnel.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+
+        Returns:
+            Their uids.
+        """
+        if tunnel_id is None:
+            return ()
+        return tuple(
+            one.uid for one in self._store.runs.open_for_tunnel(tunnel_id) if one.state is RequestState.RUNNING
+        )
+
+    def _waiting_on(self, tunnel_id: str | None, *, but: RunUid | None = None) -> tuple[RunRequest, ...]:
+        """The open acts that need a tunnel stopped: those on the staged medium it carries, not judged yet.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+            but: An act left out.
+
+        Returns:
+            Their requests.
+        """
+        if tunnel_id is None:
+            return ()
+        return tuple(
+            one
+            for one in self._store.runs.open_acts_on(tunnel_id)
+            if one.uid != but and one.hand_act.verb is not ActVerb.ABANDON_JOURNEY and not _is_judged(one)
+        )
+
+    def _would_stop(self, tunnel_id: str | None) -> bool:
+        """Whether stopping a tunnel now changes anything: it runs, and nobody stopped it already.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+
+        Returns:
+            Whether it does.
+        """
+        return any(not kill_mark(self._data_dir, uid).exists() for uid in self._running_uids(tunnel_id))
+
+    def _stop(self, tunnel_id: str | None) -> None:
+        """Stop a running tunnel at its next step, without a signal: the step under way ends whole.
+
+        Args:
+            tunnel_id: The tunnel, if any.
+        """
+        for uid in self._running_uids(tunnel_id):
+            mark_killed(self._data_dir, uid)
+            log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=tunnel_id, uid=uid)
+
+    def _let_go(self, actor: Actor, request: RunRequest) -> None:
+        """Set going again the tunnel an act had stopped: the act does not take its medium after all.
+
+        ANOTHER ACT THAT WAITS ON IT KEEPS IT STOPPED, or the tunnel would file the medium before that one's turn:
+        the last of them lets it go. Called inside the transaction that ends the act.
+
+        Args:
+            actor: Who took the act back, or asked the one refused.
+            request: The act's request.
+        """
+        act = request.hand_act
+        if act.tunnel_id is None or not act.confirmed.get("stopped"):
+            return
+        if self._waiting_on(act.tunnel_id, but=request.uid):
+            return
+        for uid in self._running_uids(act.tunnel_id):
+            # A stop not read yet: the tunnel never knows of it.
+            kill_mark(self._data_dir, uid).unlink(missing_ok=True)
+        tunnel = self._store.tunnels.get(TunnelId(act.tunnel_id))
+        if (
+            tunnel is None
+            or tunnel.state is not TunnelState.BLOCKED
+            or tunnel.block_reason is not BlockReason.STEP_ERROR
+            or tunnel.block_details.get("error") != _STOPPED
+        ):
+            return
+        try:
+            self._tunnels.resume(actor, tunnel.id, trigger=RunTrigger.WEB)
+        except AppRefusal:
+            # Who took it back may no longer pilot the pipeline: the tunnel waits in « À traiter », « Continuer » on it.
+            log.warning("app.acts.tunnel_not_resumed", tunnel_id=tunnel.id, exc_info=True)
+
+    def _relaunch_unasked(self, act: HandAct) -> None:
+        """Say that the tunnel an act had stopped stays stopped: nobody is left to set it going.
+
+        Args:
+            act: The act of an account that is gone.
+        """
+        if act.confirmed.get("stopped"):
+            log.warning("app.acts.tunnel_left_stopped", tunnel_id=act.tunnel_id, verb=act.verb)
+
+    def _view(self, actor: Actor, request: RunRequest, *, supervised: bool) -> ActView:
+        """One act as the reader sees it.
+
+        Args:
+            actor: Who reads.
+            request: Its request.
+            supervised: Whether a supervisor is there to start it.
+
+        Returns:
+            The view.
+        """
+        waits = request.state is RequestState.QUEUED
+        reason = None
+        if waits:
+            reason = request.wait_reason if supervised else WaitReason.SUPERVISOR_ABSENT
+        mine = request.asked_by == actor.account_id
+        may = not actor.ceiling.read_only and (mine or actor.holds(Right.PIPELINE_CONTROL))
+        return ActView(
+            request=request,
+            act=request.hand_act,
+            wait_reason=reason,
+            end=ActEnd.of(request),
+            cancellable=waits and may,
+            mine=mine,
+        )
+
+
+def _is_judged(request: RunRequest) -> bool:
+    """Whether it is said what became of an act, its request not settled yet: it needs nothing any more.
+
+    Args:
+        request: Its request.
+
+    Returns:
+        Whether it is.
+    """
+    end = ActEnd.of(request)
+    return end is not None and end.result is not ActResult.STARTED
+
+
+def _end_of(deletion: MediaDeletion) -> ActEnd:
+    """What became of a deletion, for its outcome.
+
+    Args:
+        deletion: What it did to its medium.
+
+    Returns:
+        ``done`` when the medium went, else ``kept`` and why, with what of it is gone all the same.
+    """
+    reason = deletion.kept_reason
+    if reason is None:
+        return ActEnd(ActResult.DONE)
+    params: dict[str, Any] = {
+        "foldersDeleted": deletion.folders_deleted,
+        "foldersPartlyDeleted": deletion.folders_partial,
+    }
+    if reason is KeptReason.SEED_OWED and deletion.owed_until is not None:
+        params["owedUntil"] = deletion.owed_until
+    if reason is KeptReason.SEED_RULES_UNWRITTEN and deletion.rules_unwritten_tracker is not None:
+        params["tracker"] = deletion.rules_unwritten_tracker
+    return ActEnd(ActResult.KEPT, KeptReason(reason).value, params)
+
+
+__all__ = ["ActHeld", "ActView", "HandActs", "QueuedAct", "QueuedDeletion"]

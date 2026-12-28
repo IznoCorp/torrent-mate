@@ -43,9 +43,11 @@ from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.filing_progress import announce_destination, following_item
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -986,6 +988,36 @@ def test_the_dispatch_files_the_medium_under_its_disk_lock(config: Config, monke
     assert seen.verified_fix == [False]
     assert seen.disk_lock == [True]
     assert [[r.action for r in results] for results in seen.maintained] == [["moved"]]
+
+
+def test_the_dispatch_keeps_its_copy_s_progress_under_its_tunnel_and_none_after(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the copy says is in ``app.db`` under the tunnel's id while it runs, and gone once it is filed."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    _dispatching(monkeypatch, medium)
+    ensure_app_schema(config.app_db_path)
+
+    def _rows() -> list[tuple[str, str, int]]:
+        with sqlite3.connect(config.app_db_path) as conn:
+            return conn.execute("SELECT owner, disk, bytes_total FROM filing_progress").fetchall()
+
+    during: list[list[tuple[str, str, int]]] = []
+
+    def _dispatch_one(verified: VerifyResult, *args: object, **kwargs: object) -> DispatchResult:
+        with following_item(medium.name, EventBus()) as keep:
+            announce_destination("disk_a", "movies/Inception (2010)", total=7, waits=lambda: False)
+            during.append(_rows())
+            keep()
+        return DispatchResult(source=verified.media_path, action="moved", disk="disk_a")
+
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", _dispatch_one)
+    tunnel = _tunnel()
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert during == [[(str(tunnel.id), "disk_a", 7)]]
+    assert _rows() == []
 
 
 def test_a_medium_that_no_longer_verifies_is_not_dispatched(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

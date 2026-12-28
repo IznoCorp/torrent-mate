@@ -34,6 +34,7 @@ import { crossReference, crossReferenceLink, factList, section, sectionHeading }
 import { guidance } from "../../ui/variants/layout";
 import { Markup } from "../../ui/markup";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
+import { QueuedActs } from "../../ui/queued-acts";
 import { TopicRow } from "../../ui/topic-row";
 import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow } from "./compose";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
@@ -176,6 +177,8 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
           : facts(state.fault ? schedulersDown(SCHEDULERS).map((job) => schedulerRow(job)) : lines.schedulers)}
 
       <PipelinePanel />
+
+      <QueuedActs heading guidance ended="day" />
 
       <RunList />
 

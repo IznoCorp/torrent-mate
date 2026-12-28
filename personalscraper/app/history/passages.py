@@ -52,6 +52,7 @@ from personalscraper.pipeline_history import PipelineRunWriter
 if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
+    from personalscraper.dispatch.filing_progress import FilingProgress
 
 log = get_logger("app.history.passages")
 
@@ -357,6 +358,24 @@ def passage_journey(store: AppStore, row: RunRow) -> str | None:
     return str(request.tunnel_job.tunnel_id)
 
 
+def filing_of_run(store: AppStore, row: RunRow) -> FilingProgress | None:
+    """Where the copy a running run makes stands: a passage's own, or the medium a pipeline run is filing.
+
+    Args:
+        store: The environment's ``app.db``.
+        row: A run, recorded or climbing.
+
+    Returns:
+        It; ``None`` for a run that ended, one of another kind, and one that copies nothing now.
+    """
+    if row.ended_at is not None or row.outcome != _RUNNING or row.kind != _PIPELINE_KIND:
+        return None
+    if row.command is None:
+        return store.filings.of_run(row.started_at)
+    journey = passage_journey(store, row)
+    return None if journey is None else store.filings.of_tunnels().get(journey)
+
+
 def _completed(tunnel: Tunnel, step: PipelineStepRecord, run_ended_at: float | None) -> PipelineStepRecord:
     """One step as its stay ended, when it was recorded unfinished and its stay has ended since.
 
@@ -397,10 +416,11 @@ def waiting_request(store: AppStore, run_uid: str) -> RunRow | None:
 
     Returns:
         A ``queued`` line for a request still waiting, a ``running`` one for a request admitted whose worker has
-        not written its row; ``None`` for no request, and for one that settled without ever running.
+        not written its row; ``None`` for no request, for one that settled without ever running, and for an act asked
+        by hand, which is no run and is read among the acts.
     """
     request = store.runs.get(RunUid(run_uid))
-    if request is None or request.state is RequestState.SETTLED:
+    if request is None or request.kind is RunKind.ACT or request.state is RequestState.SETTLED:
         return None
     queued = request.state is RequestState.QUEUED
     command: str | None = None

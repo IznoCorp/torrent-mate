@@ -15,7 +15,8 @@ import { dialog, toast } from "../../lib/shell-doors";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
-import { sendVerb } from "./verb-outcome";
+import { queuedAct, sendVerb } from "./verb-outcome";
+import { sayQueued } from "../../lib/queued-acts";
 import { stagedMediaAddress, stagedMediumOf } from "../../lib/queue";
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -64,7 +65,10 @@ async function quarantine(title: string, mediaId: string | null, tappedIn: numbe
     return void toast?.show({ message: say("failed") });
   }
   for (const queryKey of LEFT) await sharedQueryClient?.invalidateQueries({ queryKey });
+  // THE ACT IS TAKEN, now or at its turn: the panel it was tapped in has nothing more to offer.
   closePanelOf(tappedIn);
+  const queued = queuedAct(outcome.answer);
+  if (queued !== null) return sayQueued("discard_staged", title, queued);
   // NO PATH: where the server keeps it, with a number for a name, tells the reader nothing.
   toast?.show({ message: say("done") });
 }

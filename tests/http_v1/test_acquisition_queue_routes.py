@@ -535,14 +535,31 @@ class TestAbandonJourney:
         assert stored is not None
         assert stored.state is TunnelState.BLOCKED
 
-    def test_a_running_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
-        """A worker is on it: 409 ``journey.running``."""
+    def test_a_running_journey_not_filed_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """A worker is on it and its medium is in the staging: 409 ``journey.not_filed``, nothing is queued."""
         client = v1_client(rights=_CONTROL)
         tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, info_hash=_HASH, media_key=_HELD)
         tunnel.advance(Rung.PLEX, 1100)
         _services(client).app_store.tunnels.save(tunnel)
 
-        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.running")
+        assert _problem(client.post("/acquisition/journeys/tunnel-plex/abandon")) == (409, "journey.not_filed")
+        assert client.get("/acts").json() == {"acts": []}
+
+    def test_a_running_check_makes_the_abandon_wait(self, v1_client: Callable[..., TestClient]) -> None:
+        """Its medium filed, its Plex check running: 202, the act is in the queue; the same ask is the same act."""
+        client = v1_client(rights=_CONTROL)
+        tunnel = Tunnel(id=TunnelId("tunnel-plex"), created_at=1000, updated_at=1000, info_hash=_HASH, media_key=_HELD)
+        tunnel.advance(Rung.PLEX, 1100)
+        tunnel.filed_path = "/disk/films/Dune (2021)"
+        _services(client).app_store.tunnels.save(tunnel)
+
+        first = client.post("/acquisition/journeys/tunnel-plex/abandon")
+        second = client.post("/acquisition/journeys/tunnel-plex/abandon")
+
+        assert (first.status_code, second.status_code) == (202, 202)
+        assert first.json() == second.json()
+        [act] = client.get("/acts").json()["acts"]
+        assert (act["verb"], act["title"], act["state"]) == ("abandon_journey", "Dune (2021)", "queued")
 
     def test_an_ended_journey_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """A closed tunnel: 409 ``journey.ended``."""

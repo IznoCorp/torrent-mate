@@ -16,8 +16,8 @@ from __future__ import annotations
 import os
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from itertools import product
 from pathlib import Path, PurePosixPath
@@ -211,12 +211,14 @@ class FolderContent:
         subtitles: Each subtitle file's path below the folder (NFC).
         modified: Each video's modification time on disk, in whole seconds.
         others: Every other file a deletion would lose (NFC), sorted.
+        files: Every file of the folder but macOS's own (NFC): its size, and its modification time in whole seconds.
     """
 
     videos: Mapping[str, int]
     subtitles: tuple[str, ...]
     modified: Mapping[str, int]
     others: tuple[str, ...]
+    files: Mapping[str, tuple[int, int]] = field(default_factory=dict)
 
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
@@ -338,6 +340,30 @@ def indexed_videos(copy: IndexCopy) -> dict[str, int]:
     return {one.name: one.size_bytes for one in copy.files if is_video(one.name)}
 
 
+def _listed(directory: Path) -> Iterator[tuple[str, Path]]:
+    """List every file below a media folder.
+
+    Args:
+        directory: The media folder.
+
+    Yields:
+        Each file's path below the folder (NFC), and itself.
+
+    Raises:
+        OSError: A directory cannot be read, or a sub folder is a symlink.
+    """
+
+    def failed(error: OSError) -> None:
+        raise error
+
+    for current, folders, names in os.walk(directory, onerror=failed):
+        base = Path(current)
+        if any((base / folder).is_symlink() for folder in folders):
+            raise OSError(f"a symlinked folder below {directory}")
+        for name in names:
+            yield unicodedata.normalize("NFC", (base / name).relative_to(directory).as_posix()), base / name
+
+
 def read_folder(directory: Path) -> FolderContent | None:
     """Read what a media folder holds on disk: its videos, its subtitles and what else would be lost.
 
@@ -348,36 +374,32 @@ def read_folder(directory: Path) -> FolderContent | None:
         Its content, or ``None`` when it cannot be read whole: an unreadable directory, a
         symlinked sub folder, or a video that is a symlink (its bytes are somewhere else).
     """
-
-    def failed(error: OSError) -> None:
-        raise error
-
     videos: dict[str, int] = {}
     subtitles: list[str] = []
     modified: dict[str, int] = {}
     others: list[str] = []
+    files: dict[str, tuple[int, int]] = {}
     try:
-        for current, folders, names in os.walk(directory, onerror=failed):
-            base = Path(current)
-            if any((base / folder).is_symlink() for folder in folders):
-                return None
-            for name in names:
-                path = base / name
-                relative = unicodedata.normalize("NFC", path.relative_to(directory).as_posix())
-                if is_video(relative):
-                    if path.is_symlink():
-                        return None
-                    found = path.stat()
-                    videos[relative] = found.st_size
-                    modified[relative] = found.st_mtime_ns // 1_000_000_000
-                elif not name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
-                    subtitles.append(relative)
-                elif not _is_disposable(relative):
-                    others.append(relative)
+        for relative, path in _listed(directory):
+            if path.name != ".DS_Store" and not path.name.startswith("._"):
+                found = path.lstat()
+                files[relative] = (found.st_size, found.st_mtime_ns // 1_000_000_000)
+            if is_video(relative):
+                if path.is_symlink():
+                    return None
+                videos[relative], modified[relative] = files[relative]
+            elif not path.name.startswith(".") and path.suffix.lstrip(".").casefold() in _SUBTITLE_EXTENSIONS:
+                subtitles.append(relative)
+            elif not _is_disposable(relative):
+                others.append(relative)
     except OSError:
         return None
     return FolderContent(
-        videos=videos, subtitles=tuple(sorted(subtitles)), modified=modified, others=tuple(sorted(others))
+        videos=videos,
+        subtitles=tuple(sorted(subtitles)),
+        modified=modified,
+        others=tuple(sorted(others)),
+        files=files,
     )
 
 

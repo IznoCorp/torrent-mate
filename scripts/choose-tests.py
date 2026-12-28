@@ -117,6 +117,8 @@ DESTROYING = (
     "personalscraper/maintenance/",
     "personalscraper/trailers/",
     "personalscraper/app/maintenance/",
+    # The acts asked by hand that waited their turn: deletions, quarantines, abandons.
+    "personalscraper/app/acts/",
     "personalscraper/app/tunnels/",
     "personalscraper/app/trackers/",
     "personalscraper/commands/library/",

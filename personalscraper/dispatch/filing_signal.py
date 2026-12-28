@@ -14,6 +14,11 @@ runner listens to that second signal, to keep the filed folder on the tunnel bef
 follows (the outbox drain, the enrich, the maintenance). Between the two signals the staged folder is
 being removed, so the medium may no longer be filed again and nothing says it is filed yet: a tunnel
 worker holds the machine's SIGTERM from the first until the folder is saved.
+
+Before the copy, the other way round: a filing may wait an hour for its disk, and a stop asked meanwhile must keep
+the medium from being filed at all. Whoever runs the dispatch says how to read that stop
+(:func:`stoppable_before_the_copy`), and the filing reads it once its locks are taken, nothing written yet
+(:func:`stop_if_asked`).
 """
 
 from __future__ import annotations
@@ -23,11 +28,53 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-__all__ = ["announce_filed", "announce_filing_complete", "listening_for_complete_filing", "listening_for_filed"]
+__all__ = [
+    "FilingStopped",
+    "announce_filed",
+    "announce_filing_complete",
+    "listening_for_complete_filing",
+    "listening_for_filed",
+    "stop_if_asked",
+    "stoppable_before_the_copy",
+]
 
 _LISTENER: ContextVar[Callable[[], None] | None] = ContextVar("filed_listener", default=None)
 
 _COMPLETE_LISTENER: ContextVar[Callable[[Path], None] | None] = ContextVar("complete_filing_listener", default=None)
+
+_STOP_ASKED: ContextVar[Callable[[], bool] | None] = ContextVar("filing_stop_asked", default=None)
+
+
+class FilingStopped(Exception):
+    """A stop was asked while the filing waited for its locks: nothing was written, the medium stays staged."""
+
+
+@contextmanager
+def stoppable_before_the_copy(asked: Callable[[], bool]) -> Iterator[None]:
+    """Let a filing of the block be stopped until its copy begins.
+
+    Args:
+        asked: Whether its stop was asked.
+
+    Yields:
+        Once, the reading in place.
+    """
+    token = _STOP_ASKED.set(asked)
+    try:
+        yield
+    finally:
+        _STOP_ASKED.reset(token)
+
+
+def stop_if_asked() -> None:
+    """Stop the filing here when its stop was asked; nothing for a filing no one can stop.
+
+    Raises:
+        FilingStopped: The stop was asked.
+    """
+    asked = _STOP_ASKED.get()
+    if asked is not None and asked():
+        raise FilingStopped
 
 
 @contextmanager
