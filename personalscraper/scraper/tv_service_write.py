@@ -226,13 +226,15 @@ class TvServiceWriteMixin:
         except ValueError:
             plex_tvdb_id = None
         if plex_tvdb_id is not None:
-            write_plexmatch(
+            hinted = write_plexmatch(
                 show_dir,
                 title=resolved_title,
                 tvdb_id=plex_tvdb_id,
                 dry_run=self.dry_run,
             )
-            self._written.note(show_dir / PLEXMATCH_FILENAME)
+            # A hint that was not rewritten is still the former medium's, and goes with it.
+            if hinted and not self.dry_run:
+                self._written.note(show_dir / PLEXMATCH_FILENAME)
 
         # WHAT THE FORMER MEDIUM LEFT GOES before the episodes and the artwork are looked at: an image or a sheet
         # already there is kept as it is, whoever it was made for.

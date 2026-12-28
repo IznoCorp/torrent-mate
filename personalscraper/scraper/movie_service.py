@@ -591,13 +591,15 @@ class MovieServiceMixin:
         # folder and file names are the settled Kodi contract and stay exactly
         # as they are; the hint lives only in this file.
         if match.source == "tmdb":
-            write_plexmatch(
+            hinted = write_plexmatch(
                 movie_dir,
                 title=resolved_title,
                 tmdb_id=match.api_id,
                 dry_run=self.dry_run,
             )
-            self._written.note(movie_dir / PLEXMATCH_FILENAME)
+            # A hint that was not rewritten is still the former medium's, and goes with it.
+            if hinted and not self.dry_run:
+                self._written.note(movie_dir / PLEXMATCH_FILENAME)
 
         # WHAT THE FORMER MEDIUM LEFT GOES before the episodes and the artwork are looked at: an image or a sheet
         # already there is kept as it is, whoever it was made for.

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, own_sheet_first, parse_title_year
@@ -425,11 +426,34 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
     return None
 
 
+def record_folder_medium(
+    provenance: StagingProvenanceWriter, media_type: str, folder: Path, provider: str, provider_id: int
+) -> None:
+    """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+    Read again from what the torrent was grabbed for, a later scrape would give the folder its former identity, and
+    remove the files written for the chosen one.
+
+    Args:
+        provenance: The provenance.
+        media_type: ``"movie"`` or ``"tvshow"``.
+        folder: The folder, scraped with the identity chosen.
+        provider: The provider chosen.
+        provider_id: Its id of the medium.
+    """
+    chosen = MediaRef(tvdb_id=provider_id) if provider == "tvdb" else MediaRef(tmdb_id=provider_id)
+    # The sheet says the medium's other ids too, unless it is still another medium's.
+    said = media_ref_from_nfo(media_type, folder)
+    same = said is not None and provider_id == (said.tvdb_id if provider == "tvdb" else said.tmdb_id)
+    provenance.set_scraped_ref(str(folder), said if said is not None and same else chosen)
+
+
 __all__ = [
     "UnverifiedCause",
     "conflicting_ids",
     "media_ref_from_nfo",
     "merge_identity_conflict",
+    "record_folder_medium",
     "replace_identity_conflict",
     "unverified_cause",
 ]

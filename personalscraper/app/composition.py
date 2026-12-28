@@ -56,6 +56,7 @@ from personalscraper.core.ownership import UnconfiguredOwnershipChecker
 from personalscraper.core.sqlite import SqliteSchemaNewerError
 from personalscraper.logger import get_logger
 from personalscraper.verify.config_home import check_config_home
+from personalscraper.written_files import WrittenFiles
 
 log = get_logger("app.composition")
 
@@ -1911,6 +1912,7 @@ def _build_off_catalogue(
         records=records,
         torrents=torrents,
         bus=event_bus,
+        written=WrittenFiles(config.app_db_path),
     )
 
 

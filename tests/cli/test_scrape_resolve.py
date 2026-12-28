@@ -607,7 +607,7 @@ class TestScrapeResolveExit0:
         # Spine: a tracked follow-driven item ingested at the PRE-rename folder.
         store = build_acquire_store(cfg.acquire)
         store.provenance.upsert_grab(
-            "hh", followed_id=None, media_ref=MediaRef(tmdb_id=550), kind="movie", grabbed_at=1
+            "hh", followed_id=None, media_ref=MediaRef(tmdb_id=551), kind="movie", grabbed_at=1
         )
         store.provenance.set_ingest("hh", ingest_path=str(staging), ingested_at=2)
         store.close()
@@ -643,6 +643,9 @@ class TestScrapeResolveExit0:
             prow = store.provenance.by_path(str(canonical))
             assert prow is not None, "current_path was not moved across the forced rename"
             assert prow.current_path == str(canonical)
+            # The medium chosen is the folder's from now on, whatever it was grabbed for: the next run reads it.
+            assert store.provenance.path_ref_index()[str(canonical)].tmdb_id == 550
+            assert prow.media_ref == MediaRef(tmdb_id=551)
             assert prow.resolution_state == "resolved"
             assert prow.decision_id == decision_id
             # The pre-rename row no longer exists under the old path.

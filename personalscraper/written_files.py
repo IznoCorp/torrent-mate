@@ -137,7 +137,11 @@ class WrittenFiles:
         Yields:
             Once, for the rewrite.
         """
-        media = self._written_for(path)
+        try:
+            media = self._written_for(path)
+        except OSError as exc:
+            log.warning("written_files.unread", path=str(path), error=str(exc))
+            media = frozenset()
         yield
         if media:
             self._record(path, media)
@@ -155,7 +159,8 @@ class WrittenFiles:
             The files removed.
 
         Raises:
-            OSError: The folder cannot be listed, a file cannot be read or removed, or the journal does not answer.
+            OSError: The folder cannot be listed, a file or the record cannot be read, a file cannot be removed, or the
+                journal does not answer.
         """
         now = media_named_by(folder)
         if not now or self._app_db is None:
@@ -180,10 +185,10 @@ class WrittenFiles:
             path: The file.
 
         Returns:
-            Their keys; empty for a content never written, or when the record cannot be read.
+            Their keys; empty for a content never written.
 
         Raises:
-            OSError: The file is there and cannot be read.
+            OSError: The file is there and cannot be read, or the record cannot: that is not « never written ».
         """
         if self._app_db is None or not self._app_db.exists() or not path.is_file():
             return frozenset()
@@ -192,8 +197,7 @@ class WrittenFiles:
             with closing(connect_for_write(self._app_db)) as conn:
                 rows = conn.execute("SELECT medium FROM written_file WHERE sha256 = ?", (digest,)).fetchall()
         except sqlite3.Error as exc:
-            log.warning("written_files.unread", path=str(path), error=str(exc))
-            return frozenset()
+            raise OSError(f"the record of the files written cannot be read: {exc}") from exc
         return frozenset(row[0] for row in rows)
 
     def _record(self, path: Path, media: frozenset[str]) -> None:

@@ -696,8 +696,12 @@ class EngineKernels:
                 params={"folder": result.folder_taken},
             )
         if result.action == "error":
-            if not tunnel.filed:
-                self._follow(folder, result.media_path)
+            self._follow(folder, result.media_path)
+            if tunnel.filed and result.media_path != folder:
+                # RENAMED BEFORE IT FAILED: on the former path, a relaunch would find no folder and close the journey
+                # over a correction half made.
+                tunnel.filed_path = str(result.media_path)
+                self._refresh_index(folder, result.media_path, result.media_type)
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
@@ -741,10 +745,8 @@ class EngineKernels:
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
 
-    def _record_chosen(self, tunnel: Tunnel, chosen: object | None, result: ScrapeResult) -> None:
+    def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
         """Say on the provenance of a staged folder's torrents which medium a person said it holds.
-
-        Read again from what the torrent was grabbed for, a later scrape would give the folder its former identity.
 
         Args:
             tunnel: The tunnel; a filed medium's torrents keep what was recorded at its filing.
@@ -753,11 +755,11 @@ class EngineKernels:
         """
         if chosen is None or tunnel.filed:
             return
-        from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
+        from personalscraper.dispatch import record_folder_medium  # noqa: PLC0415
 
-        ref, provenance = media_ref_from_nfo(result.media_type, result.media_path), self._provenance
-        if ref is not None and provenance is not None:
-            provenance.set_scraped_ref(str(result.media_path), ref)
+        provenance = self._provenance
+        if provenance is not None:
+            record_folder_medium(provenance, result.media_type, result.media_path, chosen.provider, chosen.provider_id)
 
     def _scraped(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice | None, left: bool) -> ScrapeResult:
         """Scrape the folder, what is recorded of it following each rename at once.

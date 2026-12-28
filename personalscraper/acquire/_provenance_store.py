@@ -135,6 +135,16 @@ class ProvenanceRow:
     # reconstruction simply cannot date those steps. Every journey the pipeline wrote
     # itself carries None here.
     reconstructed_at: int | None = None
+
+    @property
+    def folder_ref(self) -> MediaRef | None:
+        """Which medium the row's folder holds: THE answer, for whoever scrapes the folder again.
+
+        Returns:
+            What a person said it is, else what its torrent was grabbed for; ``None`` when neither is known.
+        """
+        return self.scraped_ref or self.media_ref
+
     # Identité AFFICHABLE du parcours (017). ``media_ref`` ne porte que l'œuvre (l'id de
     # série) : sans saison/épisode, quatre acquisitions de la même série sont quatre
     # cartes identiques à l'écran — ce que l'opérateur lit comme des doublons. NULL pour
@@ -659,9 +669,7 @@ class _ProvenanceSubStore:
         return self._read_one("WHERE by_hand = 0 AND current_path IN (?, ?)", (nfc, nfd))
 
     def path_ref_index(self) -> dict[str, MediaRef]:
-        """Snapshot ``{current_path: media_ref}`` for every tracked, identified row.
-
-        What a person said the folder holds goes before what its torrent was grabbed for.
+        """Snapshot ``{current_path: folder_ref}`` for every tracked, identified row (:attr:`ProvenanceRow.folder_ref`).
 
         The scrape consumer (#30) reads this ONCE at scrape-step start (mirroring
         the #29 grabbed-snapshot) and resolves each folder in-memory. Fail-soft:
@@ -670,12 +678,10 @@ class _ProvenanceSubStore:
         out: dict[str, MediaRef] = {}
         try:
             self._conn.row_factory = sqlite3.Row
-            rows = self._conn.execute(
-                "SELECT current_path, COALESCE(scraped_ref_json, media_ref_json) AS ref_json FROM staging_provenance "
-                "WHERE current_path IS NOT NULL AND COALESCE(scraped_ref_json, media_ref_json) IS NOT NULL"
-            ).fetchall()
-            for r in rows:
-                out[r["current_path"]] = _media_ref_from_json(r["ref_json"])
+            for raw in self._conn.execute("SELECT * FROM staging_provenance WHERE current_path IS NOT NULL"):
+                row = _row_to_provenance(raw)
+                if row.current_path is not None and row.folder_ref is not None:
+                    out[row.current_path] = row.folder_ref
         except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty snapshot
             log.warning("acquire.provenance.index_failed", error=str(exc))
         return out

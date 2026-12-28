@@ -24,7 +24,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.app.store.store import AppStore
-from personalscraper.app.tunnels.blocks import RungBlocked
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import held_keys
@@ -597,3 +597,134 @@ def test_a_film_corrected_once_filed_is_the_film_chosen_in_the_library(chain: Ca
             (str(after),),
         ).fetchall()
     assert str(_CHOSEN) in named
+
+
+def test_plex_s_hint_that_could_not_be_rewritten_is_the_former_medium_s(
+    chain: Callable[[str], _Chain], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A hint left as it was says the former medium: it goes with it, and is never taken for the new one's.
+
+    Args:
+        chain: What stages the medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    film = _identified(chain)
+    hint = film.folder / ".plexmatch"
+    assert str(_FORMER) in hint.read_text()
+    write = Path.write_text
+
+    def refused(self: Path, *args: Any, **options: Any) -> int:
+        """Refuse Plex's hint alone."""
+        if self.name == ".plexmatch":
+            raise OSError("no")
+        return write(self, *args, **options)
+
+    film.identify(_CHOSEN, "Winter Harbour", "2021-05-04")
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "write_text", refused)
+        film.climb(stopped=True)
+
+    assert film.tunnel.media_key == f"tmdb:{_CHOSEN}"
+    assert not (film.folder / ".plexmatch").exists()
+
+
+def _blinded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the record of what the application wrote unreadable.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+    """
+
+    def unread(_path: Path) -> sqlite3.Connection:
+        """Answer nothing."""
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr("personalscraper.written_files.connect_for_write", unread)
+
+
+def test_a_record_that_cannot_be_read_is_not_nothing_to_remove(
+    chain: Callable[[str], _Chain], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scrape stops, everything in place; relaunched once the record answers, it ends its work.
+
+    Args:
+        chain: What stages the film.
+        monkeypatch: The test's monkeypatch.
+    """
+    film = _identified(chain)
+    film.identify(_CHOSEN, "Winter Harbour", "2021-05-04")
+    with monkeypatch.context() as patched:
+        _blinded(patched)
+        assert film.climb(stopped=True) is TunnelRunOutcome.BLOCKED
+
+    assert film.tunnel.rung is Rung.SCRAPE
+    assert (film.folder / "Autumn Quarry-poster.jpg").exists()
+    film.resume()
+    film.climb(stopped=True)
+    assert _ids_said(film.folder) == _drawn_for(film.folder) == {str(_CHOSEN)}
+
+
+def test_a_filed_medium_renamed_by_a_scrape_that_fails_after_is_found_again(
+    chain: Callable[[str], _Chain], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its folder bears the new name already: the journey and the index follow, and the relaunch ends the removal.
+
+    Args:
+        chain: What stages the film.
+        monkeypatch: The test's monkeypatch.
+    """
+    film = _identified(chain)
+    film.resume()
+    assert film.climb() is TunnelRunOutcome.DONE
+    former = film.folder
+    film.identify_filed(_CHOSEN, "Winter Harbour", "2021-05-04")
+    tunnel = film.tunnel
+    with monkeypatch.context() as patched:
+        _blinded(patched)
+        with pytest.raises(RungRefused):
+            film.kernels().scrape(tunnel, former)
+
+    renamed = former.with_name("Winter Harbour (2021)")
+    assert tunnel.filed_path == str(renamed) and renamed.is_dir()
+    assert _drawn_for(renamed) == {str(_FORMER)}
+    index = film.config.indexer.db_path
+    assert index is not None
+    with closing(sqlite3.connect(index)) as conn:
+        placed = [row[0] for row in conn.execute("SELECT value FROM item_attribute WHERE key = 'dispatch_path'")]
+    assert str(renamed) in placed
+
+    assert film.kernels().scrape(tunnel, renamed) == renamed
+    assert _ids_said(renamed) == _drawn_for(renamed) == {str(_CHOSEN)}
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_the_category_the_former_medium_s_sheet_says_is_not_the_new_one_s(
+    chain: Callable[[str], _Chain], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """A category is kept through a rescrape by the sheet; the sheet of another medium has no say in this one's.
+
+    Args:
+        chain: What stages the medium.
+        monkeypatch: The test's monkeypatch.
+        kind: ``movie`` or ``tvshow``.
+    """
+    from personalscraper.scraper.classifier import ClassifierMixin
+
+    asked: list[Path | None] = []
+    classify = ClassifierMixin._classify_item
+
+    def spied(self: Any, **options: Any) -> Any:
+        """Note the sheet given."""
+        asked.append(options["nfo_path"])
+        return classify(self, **options)
+
+    monkeypatch.setattr(ClassifierMixin, "_classify_item", spied)
+    # One title: the sheet bears the same name for both media.
+    medium = chain(kind)
+    medium.identify(_FORMER, "Quarry", "2018-01-01")
+    medium.climb(stopped=True)
+    asked.clear()
+    medium.identify(_CHOSEN, "Quarry", "2018-01-01")
+    medium.climb(stopped=True)
+
+    assert asked[0] is None

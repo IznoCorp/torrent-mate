@@ -1222,6 +1222,21 @@ class _FollowSubStore:
             )
 
 
+def _ref_said(blob: str | None) -> MediaRef | None:
+    """Read the provider ids a row records.
+
+    Args:
+        blob: The column.
+
+    Returns:
+        Them; ``None`` when there are none, or they cannot be read.
+    """
+    try:
+        return _media_ref_from_json(blob) if blob else None
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def _traces(info_hash: str, journey: sqlite3.Row | None, grab: sqlite3.Row | None) -> TorrentTraces:
     """Gather what is recorded of a torrent no library folder is known for.
 
@@ -1233,23 +1248,20 @@ def _traces(info_hash: str, journey: sqlite3.Row | None, grab: sqlite3.Row | Non
     Returns:
         Its traces; a blob that cannot be read says nothing.
     """
-    ref = None
-    for source in (journey, grab):
-        if ref is None and source is not None and source["media_ref_json"]:
-            try:
-                ref = _media_ref_from_json(source["media_ref_json"])
-            except (ValueError, TypeError, KeyError):
-                continue
+    said = None if journey is None else _ref_said(journey["scraped_ref_json"])
+    grabbed = [_ref_said(source["media_ref_json"]) for source in (journey, grab) if source is not None]
+    refs = (said, next((ref for ref in grabbed if ref is not None), None))
     staged = [] if journey is None else [journey["ingest_path"], journey["current_path"]]
     named = [*(Path(one).name for one in staged if one), None if journey is None else journey["release_name"]]
     return TorrentTraces(
         info_hash=info_hash,
-        ref=ref,
+        refs=tuple(dict.fromkeys(ref for ref in refs if ref is not None)),
         kind=(journey["kind"] if journey is not None else None) or (grab["kind"] if grab is not None else None),
         names=tuple(dict.fromkeys(one for one in (*named, None if grab is None else grab["title"]) if one)),
         status=None if journey is None else journey["status"],
         recorded=journey is not None,
         staged_at=None if journey is None else journey["current_path"],
+        corrected=journey is not None and bool(journey["scraped_ref_json"]),
     )
 
 
@@ -1719,8 +1731,8 @@ class _SeedSubStore:
         journeys = {
             row["key"]: row
             for row in self._conn.execute(
-                "SELECT lower(info_hash) AS key, media_ref_json, kind, status, release_name, ingest_path,"
-                " current_path, dispatch_path FROM staging_provenance"
+                "SELECT lower(info_hash) AS key, media_ref_json, scraped_ref_json, kind, status, release_name,"
+                " ingest_path, current_path, dispatch_path FROM staging_provenance"
             )
         }
         grabs = {

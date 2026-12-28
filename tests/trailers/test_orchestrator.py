@@ -4,6 +4,7 @@ All dependencies (TrailerFinder, YtdlpDownloader, TrailerStateStore) are mocked.
 Scanner is patched to return controlled ScanItem lists.
 """
 
+import dataclasses
 import logging
 from datetime import UTC
 from pathlib import Path
@@ -1064,6 +1065,49 @@ class TestTrailersOrchestratorNfoPropagation:
 
         # The file must contain the URL we returned.
         assert "watch?v=Z" in item.nfo_path.read_text(encoding="utf-8")  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize("ours", [True, False], ids=["the application's", "a person's"])
+    def test_what_a_download_writes_is_recorded_as_the_application_s(
+        self, orchestrator: "TrailersOrchestrator", tmp_path: "Path", ours: bool
+    ) -> None:
+        """The trailer is, and the sheet the URL is written in stays whose it was."""
+        from unittest.mock import patch
+
+        from personalscraper.app.store.store import AppStore
+        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
+        from personalscraper.written_files import WrittenFiles
+
+        app_db = tmp_path / "app.db"
+        store = AppStore(app_db)
+        store.push.live_for("nobody")
+        store.close()
+        orchestrator._config.app_db_path = app_db
+        item = self._scan_item_with_nfo(tmp_path)
+        sheet = item.path / f"{item.path.name}.nfo"
+        assert item.nfo_path is not None
+        item.nfo_path.write_text('<movie><title>x</title><uniqueid type="tmdb">550</uniqueid></movie>')
+        if item.nfo_path != sheet:
+            item.nfo_path.rename(sheet)
+            item = dataclasses.replace(item, nfo_path=sheet)
+        written = WrittenFiles(app_db)
+        if ours:
+            written.note(sheet)
+        out = item.path / f"{item.path.name}-trailer.mp4"
+        out.write_bytes(b"trailer")
+        with (
+            patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
+            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=Z"),
+            patch.object(
+                orchestrator._downloader,
+                "download",
+                return_value=DownloadResult(status=DownloadStatus.SUCCESS, output_path=out),
+            ),
+        ):
+            orchestrator.run()
+
+        assert written._written_for(out) == {"movie:tmdb:550"}
+        assert "watch?v=Z" in sheet.read_text()
+        assert written._written_for(sheet) == ({"movie:tmdb:550"} if ours else frozenset())
 
     def test_nfo_not_written_on_bot_detected(self, orchestrator: "TrailersOrchestrator", tmp_path: "Path") -> None:
         """BOT_DETECTED must NOT touch the NFO (no successful download yet)."""
