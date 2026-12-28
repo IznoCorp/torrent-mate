@@ -103,6 +103,17 @@ class TestFormat:
         result = PATTERNS.format("episode_thumb", Season=1, Episode=4, EpisodeTitle="Pilot")
         assert result == "S01E04 - Pilot-thumb.jpg"
 
+    @pytest.mark.parametrize("title", ["Who Killed It ?", "Who Killed It ", "Who Killed It\u00a0?"])
+    def test_a_title_ending_on_a_removed_mark_leaves_no_space(self, title):
+        """The files beside a video bear its own name: « Title -poster.jpg » was no image of « Title.mkv »."""
+        stem = PATTERNS.format("movie_video", Title=title)
+        assert stem == "Who Killed It"
+        assert PATTERNS.format("movie_poster", Title=title) == f"{stem}-poster.jpg"
+        assert PATTERNS.format("movie_nfo", Title=title) == f"{stem}.nfo"
+        episode = {"Season": 1, "Episode": 2, "EpisodeTitle": title}
+        assert PATTERNS.format("episode_nfo", **episode) == f"{PATTERNS.format('episode_video', **episode)}.nfo"
+        assert PATTERNS.format("episode_thumb", **episode) == "S01E02 - Who Killed It-thumb.jpg"
+
     def test_invalid_pattern_raises(self):
         """Accessing non-existent pattern raises AttributeError."""
         with pytest.raises(AttributeError):
