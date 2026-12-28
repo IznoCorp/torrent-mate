@@ -464,6 +464,7 @@ def test_a_folder_no_plex_section_covers_says_so_at_once(world: _World) -> None:
     world.plex.root = world.folder.parent
     world.plex.scan(world.folder, _HELD)
     world.service.requeue(_ADMIN, _ID)
+    world.clock.now += 60
     assert world.run() is TunnelRunOutcome.DONE
 
 
