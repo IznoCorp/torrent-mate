@@ -1931,6 +1931,53 @@ def test_a_row_whose_releases_all_failed_the_profile_stays_blocked_and_says_it_s
     assert (card.found_nothing, card.all_filtered, card.next_search_at) == (True, True, 999)
 
 
+@pytest.mark.parametrize("listed", [True, False])
+@pytest.mark.parametrize(
+    ("row", "own_card"),
+    [
+        ({}, False),
+        ({"status": "pending", "grabbed_hash": None, "grabbed_at": None}, True),
+        ({"grabbed_hash": "b" * 40}, True),
+    ],
+    ids=["same torrent", "searched again", "another release"],
+)
+def test_a_row_searched_again_after_its_folder_was_left_as_it_is_has_its_own_card(
+    reads: CardReads,
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    folders: FakeFolders,
+    listed: bool,
+    row: dict[str, object],
+    own_card: bool,
+) -> None:
+    """The set-aside card says its own torrent's row only: a request on its way again is never on no screen.
+
+    Args:
+        reads: The reads.
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+        folders: The staging's folders.
+        listed: Whether the staging still lists the folder.
+        row: What the wanted row holds beside its defaults.
+        own_card: Whether the row is on its way again.
+    """
+    if listed:
+        folders.held.append(StagedFolder("/staging/001-TV Shows/Silo", TunnelKind.SEASON))
+    acquisitions.add(_acquisition(1, ALICE, **row))
+    tunnel = _tunnel("t-aside", rung=Rung.SCRAPE, state=TunnelState.RUNNING)
+    tunnel.block(BlockReason.IDENTITY_PENDING, {"trigger": "no_match"}, 200)
+    tunnel.done(300)
+    assert tunnel.set_aside
+    repository.save(tunnel)
+
+    queue = reads.queue(_actor(ALICE))
+
+    assert [card.journey_id for card in queue.arrivals] == (["t-aside"] if listed else [])
+    rows = [card.wanted_id for card in (*queue.in_flight, *queue.blocked, *queue.takeable)]
+    # The folder gone, its row has its card whatever it holds: nothing else says it.
+    assert rows == ([1] if own_card or not listed else [])
+
+
 @pytest.mark.parametrize("outcome", ["all_filtered", "no_candidates", None])
 @pytest.mark.parametrize(("queued", "state"), [(True, StageState.WAITING), (False, StageState.NOW)])
 def test_a_row_searched_again_is_in_flight_and_says_no_old_verdict(

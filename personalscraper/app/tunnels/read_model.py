@@ -1558,7 +1558,7 @@ class CardReads:
             if self._readable(actor, card):
                 arrivals.append(card)
         down = tuple(self._trackers.unreachable_trackers()) if self._trackers is not None else ()
-        buckets, held = self._before_a_tunnel(actor, tunnels, closure_said, down)
+        buckets, held = self._before_a_tunnel(actor, tunnels, left_as_is, closure_said, down)
         seen_all = actor.holds(Right.ACQUISITION_SEE_OTHERS)
         return Queue(
             takeable=tuple(buckets[_Bucket.TAKEABLE]),
@@ -1573,26 +1573,37 @@ class CardReads:
         )
 
     def _before_a_tunnel(
-        self, actor: Actor, tunnels: Sequence[Tunnel], closure_said: set[str], down: Sequence[TrackerDown]
+        self,
+        actor: Actor,
+        tunnels: Sequence[Tunnel],
+        left_as_is: Collection[TunnelId],
+        closure_said: set[str],
+        down: Sequence[TrackerDown],
     ) -> tuple[dict[_Bucket, list[Card]], Counter[str]]:
         """Place the cards of the acquisitions no open tunnel carries, one card for one download.
 
         A complete download the triage keeps (:meth:`_placed`) is said once: the episodes a kept pack absorbed
         have no card beside their season's, and a row has none beside the closure card of its own torrent.
 
+        A folder a person left as it is says its row only while its card is served, and only for the torrent it
+        came from: a row searched again, or on a later release, is on its way and has its own card.
+
         Args:
             actor: The reader.
             tunnels: Every tunnel, oldest first.
+            left_as_is: The tunnels at their end whose folder a person left as it is and whose card is served.
             closure_said: The torrents, lowercase, a closure card this reader is served already says.
             down: The trackers that do not answer now.
 
         Returns:
             The cards the reader may see, by bucket; and how many of them wait on each tracker down.
         """
-        carried = {
-            tunnel.wanted_id
+        carried = {tunnel.wanted_id for tunnel in tunnels if tunnel.state in _OPEN and tunnel.wanted_id is not None}
+        # What each set-aside card stands for: its row and the torrent its folder came from (lowercase).
+        aside = {
+            (tunnel.wanted_id, tunnel.info_hash.lower())
             for tunnel in tunnels
-            if tunnel.wanted_id is not None and (tunnel.state in _OPEN or tunnel.set_aside)
+            if tunnel.id in left_as_is and tunnel.info_hash is not None
         }
         # A torrent some tunnel holds, in any state, is that tunnel's: open, it draws its own card; done, it is
         # filed; closed, it is abandoned. None of them is a fallen-back season on its way (row 627).
@@ -1603,6 +1614,9 @@ class CardReads:
         ordered = sorted(self._acquisitions.open_acquisitions(), key=lambda one: (one.enqueued_at, one.wanted_id))
         for acquisition in ordered:
             if acquisition.wanted_id in carried:
+                continue
+            torrent = acquisition.grabbed_hash
+            if torrent is not None and (acquisition.wanted_id, torrent.lower()) in aside:
                 continue
             bucket, download = self._placed(acquisition, tunneled, down)
             if bucket is None:

@@ -561,6 +561,9 @@ export type TakeTarget = { followKey: string; acquisitionId: string | null };
 /** What a resolve act came to: identified, only continued (no decision waited), or refused. */
 export type ResolveOutcome = "identified" | "continued" | "held" | "refused";
 
+/** What « Laisser tel quel » came to: the server set the folder aside, the outbox keeps the act, or it was refused. */
+export type LeaveOutcome = "left" | "held" | "refused";
+
 /** What a take came to: the server took it, the outbox keeps it, or it was refused. */
 export type TakeOutcome = "taken" | "held" | "refused";
 
@@ -863,7 +866,9 @@ export function installQueueActions(queryClient: QueryClient): void {
     // engine's own `actionLeave` did and its caller reads the answer. The
     // optimistic write is what makes that answerable without waiting: the
     // folder is either in a queue the cache holds, or it is not. LEAVING IT
-    // MEANS LATER (ruling 6): the card is set aside, never taken out.
+    // MEANS LATER (ruling 6): the card is set aside, never taken out. Where it
+    // was, the answer is what the act came to: « mis de côté » is the caller's
+    // to say once the server took it, the two other ends are said here.
     leave: (title, carried) => {
       const scenario = scenarioNow();
       const staging = queryClient.getQueryData<Staging>(stagingKey(scenario));
@@ -875,19 +880,24 @@ export function installQueueActions(queryClient: QueryClient): void {
         ...(staging?.stuck ?? []),
         ...(queue?.blocked ?? []),
       ].some(ofMedium(mediaId));
-      if (!queued) return false;
+      if (!queued) return null;
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), ofMedium(mediaId)),
       };
-      deliver(scenario, mediaId, "left", () =>
+      return deliver(scenario, mediaId, "left", () =>
         putBack(queryClient, scenario, held),
       ).then(
-        // THE DECISION IT ANSWERED IS SETTLED: the arbitration reads its list again.
-        () => void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY }),
-        // SAID: the card came back, and « laissé tel quel » was already on screen.
-        sayRefused,
+        (applied): LeaveOutcome => {
+          // THE DECISION IT ANSWERED IS SETTLED: the arbitration reads its list again.
+          void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
+          return applied === "held" ? "held" : "left";
+        },
+        // SAID: the card came back, and a card coming back with no reason says nothing.
+        (refusal): LeaveOutcome => {
+          sayRefused(refusal);
+          return "refused";
+        },
       );
-      return true;
     },
     // THE FOLLOW'S OWN GRAB, the backend's « claim now » for one follow: what
     // waits to be taken is a follow's found release. The picker names the
@@ -968,7 +978,8 @@ declare global {
       ) => Promise<ResolveOutcome>;
       /** Picks a candidate at once and sends it when the undo window closes. */
       pick: (title: string, choice?: string, carried?: string | null, identity?: Identity) => () => void;
-      leave: (title: string, carried?: string | null) => boolean;
+      /** Sets a folder aside, and answers what came of it; null at once where no list holds the folder. */
+      leave: (title: string, carried?: string | null) => Promise<LeaveOutcome> | null;
       /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */
       take: (target: TakeTarget, releaseId?: string) => Promise<TakeOutcome>;
     };

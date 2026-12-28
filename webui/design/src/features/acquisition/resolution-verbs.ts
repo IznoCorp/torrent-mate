@@ -22,6 +22,7 @@
 // name, and a name two features claimed could never have had one.
 import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
+import { whileTaken } from "../../lib/act-taken";
 import { registerVerb } from "../../lib/verbs";
 import { queueNow, queueActions, stagedMediumOf, type Identity } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
@@ -136,9 +137,17 @@ registerVerb("leave", () => {
     void answerMatch("confirm", target, undefined, journeyOfMatch(target, medium));
     return;
   }
-  if (!queueActions?.leave(target, resolveMedium())) return;
-  store.touch();
-  toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
+  // THE KEY IS THE FOLDER'S OWN where it is known: two folders can share a title.
+  const folder = resolveMedium();
+  // « MIS DE CÔTÉ » IS SAID ONCE THE SERVER HAS TAKEN IT, never at the tap: over a refusal it announced what had
+  // not happened. The tap is said by the standing words, since the screen and its button leave with it.
+  return whileTaken(`leave-staged:${folder ?? target}`, i18next.t("verbs.acquisition.leaving", { title: target }), null,
+    async () => {
+      const answered = queueActions?.leave(target, folder);
+      store.touch();
+      if (await answered !== "left") return;
+      toast?.show({ message: i18next.t("verbs.acquisition.left", { title: target }) });
+    });
 });
 
 /**

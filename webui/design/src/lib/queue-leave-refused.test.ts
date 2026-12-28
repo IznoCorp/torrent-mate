@@ -1,7 +1,7 @@
-// « Laisser tel quel » refused by the server is said, and the card comes back.
+// « Laisser tel quel » says what the server answered, never before it: a refusal is said, and the card comes back.
 //
-// WHAT MAKES THIS NON-VACUOUS. The act answers « laissé tel quel » at the tap, before the server: a refusal
-// nobody said left that word on screen over a folder still asking for its answer.
+// WHAT MAKES THIS NON-VACUOUS. The act answered at the tap, before the server: a refusal nobody said left
+// « mis de côté » on screen over a folder still asking for its answer. Its answer is read here as the caller reads it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import i18next from "./unit-words";
@@ -41,15 +41,21 @@ describe("« Laisser tel quel »", () => {
   });
 
   it("sends the outcome « left » and says nothing more when the server takes it", async () => {
-    expect((await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe(true);
+    expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("left");
     await settled();
     expect(net.bodies).toEqual([{ outcome: "left" }]);
     expect(net.said).toEqual([]);
   });
 
+  it("answers nothing for a folder no list holds, and sends nothing", async () => {
+    expect((await import("./queue")).queueActions?.leave("Elsewhere", "ffffffffffffffff")).toBe(null);
+    await settled();
+    expect(net.bodies).toEqual([]);
+  });
+
   it("says the refusal", async () => {
     net.refusal = { status: 409, body: {} };
-    (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId);
+    expect(await (await import("./queue")).queueActions?.leave(FOLDER.title, FOLDER.mediaId)).toBe("refused");
     await settled();
     expect(net.said).toEqual([i18next.t("verbs.acquisition.refused")]);
   });

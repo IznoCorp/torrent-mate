@@ -182,7 +182,7 @@ describe("two cards of one title (review of torrent-mate#975, finding 1)", () =>
   it("leaves the tapped card's medium as it is (finding 5)", async () => {
     const actions = (await import("./queue")).queueActions;
 
-    expect(actions?.leave("Severance", SECOND_EPISODE.mediaId)).toBe(true);
+    expect(await actions?.leave("Severance", SECOND_EPISODE.mediaId)).toBe("left");
     await new Promise((settle) => setTimeout(settle, 20));
 
     expect(sent).toEqual([{ method: "POST", address: `/api/v1/staging/media/${SECOND_EPISODE.mediaId}/continue` }]);
