@@ -63,6 +63,11 @@ the files of the medium it was grabbed for and those of the medium it was correc
 Every reader of a film's identity takes the folder's own sheet first (`glob_nfo_candidates`, `own_sheet_first`), so a
 sheet that stays does not name the medium.
 
+A correction accepted is always scraped before anything is filed: a tunnel paused past its scrape, or on it already done,
+goes back to it (`steps._start_rung`). « Corriger » on a filed medium moves its decision to the library folder and names no
+staged medium: the interface joins it to its card by the journey and answers it by the decision's own id. The settled
+decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
+
 ## Artwork Recovery
 
 When the NFO is valid and the artwork is missing, the scraper reads the provider id from the NFO and downloads the

@@ -136,7 +136,7 @@ guard corrects the match over Plex's API:
 
 - it locates the item's Plex entry by path (a movie through `Media/Part.file`, a show through the episode listing);
 - it reads the entry's provider guids, and resolves the pipeline's canonical id (`tmdb-<id>` for a movie, `tvdb-<id>` for
-  a show) through Plex's `matches` endpoint, acting **only on a resolution to exactly one candidate**;
+  a show, the other provider's when it alone names the medium) through Plex's `matches` endpoint, acting **only on a resolution to exactly one candidate**;
 - it applies the match with a `PUT …/match` (no prior unmatch, so a failed repair never leaves an item unmatched) and
   reads the item again: `repaired` is reported only when the canonical guid is there.
 
@@ -152,7 +152,8 @@ Three callers use it:
 - the Plex subscriber ([`event-bus.md`](event-bus.md#subscribers-that-ship)): `align_dispatched_movie` and
   `align_dispatched_show` right after a dispatch, on the movie's TMDB id and the show's TVDB id, because the Movie agent
   does not read the `.plexmatch` hint and nothing else compares Plex's guid with the folder's id at that moment;
-- a tunnel's Plex check: `check_folder`, which compares one folder with the identity held, writing nothing.
+- a tunnel's Plex check: `check_folder`, which compares one folder with the identity held, writing nothing. A folder no Plex
+  section covers blocks it at once (`no_section`), and the card says so: no scan will ever show it.
 
 ## Asking a run from the interface
 
