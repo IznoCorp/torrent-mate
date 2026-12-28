@@ -25,7 +25,7 @@ vi.mock("./query-client", async (original) => ({
 
 const ACT: QueuedAct = {
   uid: "a1", verb: "delete_library", title: "Voyage", state: "queued", askedAt: 1, settledAt: null, waitReason: "behind_run",
-  outcome: null, reason: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
+  outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null, foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: { provider: "tmdb", providerId: "7" },
   mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "settled", settledAt: 2, outcome: "done", cancellable: false, ...more });
@@ -66,6 +66,9 @@ describe("the end of an act", () => {
       () => say("end.nothingLeftStaged", { title: "Voyage" })],
     ["changed since", ended({ outcome: "refused", reason: "library.folders_changed" }),
       () => say("end.refused", { title: "Voyage", reason: say("end.changed") })],
+    ["a correction refused, with its reason",
+      ended({ verb: "undo_correction", outcome: "refused", reason: "library.correction_refused", correctionBlock: "name_taken" }),
+      () => say("end.refused", { title: "Voyage", reason: i18next.t("screens.maintenance.offCatalogue.block.name_taken") })],
     ["a code no words know", ended({ outcome: "refused", reason: "no.such" }),
       () => say("end.refused", { title: "Voyage", reason: say("end.refusedPlain") })],
     ["interrupted", ended({ outcome: "interrupted" }), () => say("end.interrupted", { title: "Voyage" })],
@@ -77,7 +80,7 @@ describe("the end of an act", () => {
     expect(endWords(act)).toBe(words());
   });
 
-  it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey"] as const)(
+  it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "correct_episode", "undo_correction"] as const)(
     "has a sentence for %s in both languages", async (verb) => {
       for (const language of ["fr", "en"]) {
         await i18next.changeLanguage(language);

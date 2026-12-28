@@ -9,7 +9,7 @@ shape, injected at the composition root.
 
 Every method is **advisory / best-effort by contract**: an implementation must never
 raise to its caller (a provenance write must never fail a pipeline step), and a call
-for an untracked info-hash (a manual/direct grab) is a silent no-op. Consumers still
+for a folder that holds nothing tracked is a silent no-op. Consumers still
 guard the call defensively so a non-conforming writer can never break the step.
 """
 
@@ -22,7 +22,7 @@ class StagingProvenanceWriter(Protocol):
     """The provenance writes a pipeline step performs on the staging journey."""
 
     def set_ingest(self, info_hash: str, *, ingest_path: str, ingested_at: int, run_uid: str | None = None) -> None:
-        """Record the staging folder created for *info_hash* at ingest (no-op if untracked).
+        """Record the staging folder created for *info_hash* at ingest, a torrent added by hand included.
 
         ``run_uid`` (F3) is the ingesting run's ``pipeline_run.run_uid`` (hex), or None.
         """
@@ -44,6 +44,10 @@ class StagingProvenanceWriter(Protocol):
         pipeline nests a TV release under its show folder and renames the ancestor, so an
         equality-only re-point loses the item. Resolves by path, writes by info-hash.
         """
+        ...
+
+    def record_part(self, old_path: str, new_path: str) -> None:
+        """Record that the staged folder *new_path* took a part of *old_path*, which still holds the rest."""
         ...
 
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:

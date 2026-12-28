@@ -1031,7 +1031,7 @@ class TestAFolderLeftAsItIsUnderAnAct:
         left.store.runs.save(batch)
         third = self._third(left)
         renamed = left.folder.rename(left.folder.with_name("Silo, the show (2023)"))
-        _take_along(third, Rung.SCRAPE, left.folder, renamed, cast(TunnelRunContext, _Tunnels(left.store.tunnels)))
+        _take_along(Rung.SCRAPE, left.folder, renamed, cast(TunnelRunContext, _Tunnels(left.store.tunnels)))
         third.staging_path = str(renamed)
         left.store.tunnels.save(third)
 

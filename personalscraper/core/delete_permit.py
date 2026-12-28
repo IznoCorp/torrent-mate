@@ -49,12 +49,16 @@ class _Veto:
         state_unrecorded: The folder holds a filed torrent whose seeding state is recorded nowhere
             (row 873: no obligation row, or one that names no tracker), so nothing is known of it. A
             datum for the report; it takes no part in equality.
+        filing_unknown: A torrent still owed its seeding may be filed in the folder: neither its obligation nor
+            its provenance says where it went, and what is known of it fits this folder. A datum for the
+            report; it takes no part in equality.
     """
 
     reason: str
     owed_until: int | None = field(default=None, compare=False)
     rules_unwritten_tracker: str | None = field(default=None, compare=False)
     state_unrecorded: bool = field(default=False, compare=False)
+    filing_unknown: bool = field(default=False, compare=False)
 
     def __repr__(self) -> str:
         return f"VETO({self.reason!r})"
@@ -75,6 +79,7 @@ def veto(
     owed_until: int | None = None,
     rules_unwritten_tracker: str | None = None,
     state_unrecorded: bool = False,
+    filing_unknown: bool = False,
 ) -> _Veto:
     """Construct a VETO decision with the given reason string.
 
@@ -84,6 +89,7 @@ def veto(
         rules_unwritten_tracker: The tracker whose seeding rules are not written, when that is
             why the deletion is refused.
         state_unrecorded: The seeding state of a torrent filed there is recorded nowhere (row 873).
+        filing_unknown: A torrent still owed its seeding may be filed there, nothing saying where it went.
 
     Returns:
         A _Veto instance carrying the reason.
@@ -93,6 +99,7 @@ def veto(
         owed_until=owed_until,
         rules_unwritten_tracker=rules_unwritten_tracker,
         state_unrecorded=state_unrecorded,
+        filing_unknown=filing_unknown,
     )
 
 
@@ -141,6 +148,7 @@ class SeedObligationRecorder(Protocol):
         staging_source: Path,
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
+        torrents: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate staging_source to a live seeding torrent and record the obligation.
 
@@ -151,6 +159,7 @@ class SeedObligationRecorder(Protocol):
             dispatched_dest: Absolute path of the destination after dispatch.
             left: The keys (``release_key``) of the releases the filing leaves in the staging, none of their files
                 going to *dispatched_dest*: their journeys stay open and their obligations take no library path.
+            torrents: The lower-case info hashes the caller knows the source holds, whatever is recorded of its path.
 
         Returns:
             Bus events the caller should emit once the move succeeds, opaque to
@@ -279,6 +288,7 @@ class AllowAllPermit:
         staging_source: Path,
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
+        torrents: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """No-op recorder — records nothing and announces nothing.
 
@@ -286,6 +296,7 @@ class AllowAllPermit:
             staging_source: Ignored.
             dispatched_dest: Ignored.
             left: Ignored.
+            torrents: Ignored.
 
         Returns:
             An empty list (no events to emit).

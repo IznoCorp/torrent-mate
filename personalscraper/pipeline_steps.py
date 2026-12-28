@@ -363,6 +363,7 @@ class DispatchStep:
         Returns:
             The step's report.
         """
+        from personalscraper.app.tunnels.film_ending import FilmJourneys
         from personalscraper.dispatch.run import run_dispatch
         from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
 
@@ -375,6 +376,7 @@ class DispatchStep:
         reconcile_sub = build_post_dispatch_reconcile_subscriber(
             ctx.app.event_bus,
             getattr(ctx.app, "acquire", None),
+            carried_torrents=FilmJourneys(ctx.app.config.app_db_path).torrents_on_their_way,
         )
         try:
             # Permit/recorder resolution is the shared single owner (F2 parity with

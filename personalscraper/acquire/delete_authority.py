@@ -29,6 +29,7 @@ from personalscraper.acquire.events import SeedObligationRecorded
 from personalscraper.acquire.obligation_backfill import UNRESOLVED_TRACKER, held_row, obligation_row
 from personalscraper.acquire.obligations import binding_rule, deadline_of, judge, rules_unwritten
 from personalscraper.acquire.store import _SeedSubStore, quarantine_files
+from personalscraper.acquire.unplaced_obligations import may_be_filed_in
 from personalscraper.api.torrent._base import lookup_scoped, scoped
 from personalscraper.core.delete_permit import (
     ALLOW,
@@ -394,6 +395,7 @@ class DeleteAuthority:
         staging_source: Path,
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
+        torrents: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Correlate the staging source to a live seeding torrent and persist an obligation.
 
@@ -435,6 +437,8 @@ class DeleteAuthority:
                 (does not yet exist at call time).
             left: The keys (``release_key``) of the releases the filing leaves in the staging: their rows
                 stay open, and their obligations take no library path.
+            torrents: The lower-case info hashes the caller knows the source holds: a hash does not move, where a
+                path can be lost, and a torrent added by hand has no provenance to be found by.
 
         Returns:
             Always an empty list. Wanted-row closure + followed-film retirement
@@ -445,16 +449,13 @@ class DeleteAuthority:
         """
         # Provenance (advisory / #30 / F0 completeness): record the dispatch of the
         # folder currently at staging_source → its final destination. Best-effort
-        # (the sub-store swallows any error) + no-op for an untracked (manual/direct)
-        # item. Done BEFORE the client guard: provenance needs only the store, so a
+        # (the sub-store swallows any error) + no-op for a folder nothing is recorded
+        # of. Done BEFORE the client guard: provenance needs only the store, so a
         # dispatch with no torrent client still completes the journey record.
         if self._store is not None:
             # The hashes are read BEFORE the dispatch closes their rows: a closed row is no longer open.
-            held_hashes = [
-                info_hash
-                for info_hash in self._store.provenance.hashes_under(str(staging_source))
-                if not left or not self._is_left(info_hash, left)
-            ]
+            known = sorted({*self._store.provenance.hashes_under(str(staging_source)), *torrents})
+            held_hashes = [info_hash for info_hash in known if not left or not self._is_left(info_hash, left)]
             self._store.provenance.record_dispatch_by_path(
                 str(staging_source),
                 dispatch_path=str(dispatched_dest),
@@ -463,6 +464,8 @@ class DeleteAuthority:
                 hashes=held_hashes,
             )
             self._backfill_held_obligations(held_hashes, dispatched_dest)
+            if not known:
+                self._record_unknown(dispatched_dest)
 
         if self._store is None or self._torrent_client is None:
             log.debug(
@@ -533,8 +536,32 @@ class DeleteAuthority:
             Whether it is; a torrent whose place at its ingest is not known is filed with the folder.
         """
         assert self._store is not None
-        row = self._store.provenance.by_hash(info_hash)
-        return row is not None and row.ingest_path is not None and release_key(Path(row.ingest_path).name) in left
+        ingested = self._store.provenance.ingest_path_of(info_hash)
+        return ingested is not None and release_key(Path(ingested).name) in left
+
+    def _record_unknown(self, dispatched_dest: Path) -> None:
+        """Say that a filing no torrent is known of may hold the files of those nothing is known of.
+
+        The folder may have been put there by a person, or be that of a torrent whose ingest was never recorded: the
+        filing cannot tell, and unknown is never free (operator ruling O-3 B). The folder is then held for each
+        obligation that names no folder and that nothing ties to a medium, while it is owed.
+
+        Fail-soft like the rest of the recorder: a store error is logged and swallowed.
+
+        Args:
+            dispatched_dest: Where the folder is filed.
+        """
+        assert self._store is not None
+        try:
+            unknown = [one.info_hash.lower() for one in self._store.seed.untraced()]
+        except Exception as exc:  # noqa: BLE001 — fail-soft store read
+            log.warning("acquire.record_dispatch.write_failed", error=str(exc), dispatched_dest=str(dispatched_dest))
+            return
+        if unknown:
+            log.warning(
+                "acquire.record_dispatch.filing_unknown", dispatched_dest=str(dispatched_dest), torrents=unknown
+            )
+            self._store.provenance.file_loosely(unknown, str(dispatched_dest))
 
     def _backfill_held_obligations(self, info_hashes: list[str], dispatched_dest: Path) -> None:
         """Give the standing obligation of every torrent the dispatched folder held its filed path.
@@ -1060,7 +1087,8 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     (:func:`~personalscraper.acquire.obligations.deadline_of`, the date the card and the dialog serve).
     With no known debt, a torrent filed under
     *path* whose seeding state is recorded nowhere vetoes with ``state_unrecorded`` (row 873,
-    :func:`_unrecorded_or_allow`), whatever other rows lie there.
+    :func:`_unrecorded_or_allow`), whatever other rows lie there. With neither, an owed obligation whose torrent's
+    filing is recorded nowhere vetoes with ``filing_unknown`` the folder it may concern (:func:`_unplaced_owed`).
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -1074,7 +1102,17 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     now = int(time.time())
     unmet, unrecorded = _owed_under(seed, path, economies, now)
     if not unmet:
-        return _unrecorded_or_allow(seed, path, unrecorded)
+        decision = _unrecorded_or_allow(seed, path, unrecorded)
+        lost = _unplaced_owed(seed, path, economies, now) if decision is ALLOW else []
+        if not lost:
+            return decision
+        log.warning("acquire.delete_authority.veto_filing_unknown", path=str(path), info_hash=lost[0].info_hash)
+        return veto(
+            f"seeding obligation whose filing is not recorded may concern it: tracker={lost[0].source_tracker} "
+            f"info_hash={lost[0].info_hash[:8]}...",
+            owed_until=None,
+            filing_unknown=True,
+        )
 
     # Positively-known unmet obligation → VETO.
     unknown = [one for one in unmet if rules_unwritten(one, economies)]
@@ -1155,13 +1193,42 @@ def _owed_under(
     return [one for one in unmet if one.source_tracker != UNRESOLVED_TRACKER], unrecorded
 
 
+def _unplaced_owed(
+    seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
+) -> list[SeedObligation]:
+    """Read the owed rows no folder is known for that *path* may concern (:mod:`.unplaced_obligations`).
+
+    Unknown is never free (operator ruling O-3 B), and never everything: a row holds only the folder what is known of
+    its torrent fits, or a filing that may have taken its files. One nothing ties to either holds none, and is logged.
+
+    Args:
+        seed: The ``seed_obligation`` sub-store to read.
+        path: Absolute path about to be deleted or filed over.
+        economies: Each tracker's economy now.
+        now: Unix epoch seconds for the wall-clock arm.
+
+    Returns:
+        The rows, in the store's order.
+    """
+    held = [one for one in seed.loosely_filed_at(path) if _owed(one, economies, now)]
+    for obligation, traces in seed.unplaced():
+        if traces.elsewhere or not _owed(obligation, economies, now):
+            continue
+        if not traces.identified:
+            log.info("acquire.delete_authority.obligation_unidentified", info_hash=obligation.info_hash)
+        elif may_be_filed_in(path, traces):
+            held.append(obligation)
+    return held
+
+
 def _vetoing(
     seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], now: int
 ) -> dict[str, FilingBreak]:
     """Name every torrent that keeps *path* from being filed over, and why: the veto's rows, hash by hash.
 
     The same rows as :func:`_decide` (:func:`_owed_under`), and the torrents filed under *path* that no
-    row records (:meth:`_SeedSubStore.unrecorded_under`), which veto it too (:func:`_unrecorded_or_allow`).
+    row records (:meth:`_SeedSubStore.unrecorded_under`), which veto it too (:func:`_unrecorded_or_allow`),
+    and the owed ones whose filing is not recorded (:func:`_unplaced_owed`).
 
     Args:
         seed: The ``seed_obligation`` sub-store to read.
@@ -1177,6 +1244,7 @@ def _vetoing(
         Exception: Whatever the store raises.
     """
     unmet, unrecorded = _owed_under(seed, path, economies, now)
+    unmet = [*unmet, *_unplaced_owed(seed, path, economies, now)]
     held: dict[str, FilingBreak] = {}
     for info_hash in (*unrecorded, *seed.unrecorded_under(path)):
         held[info_hash.lower()] = FilingBreak.STATE_UNRECORDED

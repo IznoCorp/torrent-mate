@@ -12,6 +12,7 @@ from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.model import ActVerb, RequestState, WaitReason
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
+from personalscraper.http_v1.models.off_catalogue import BlockOrNone
 
 _Epoch = Annotated[float, Field(description="epoch seconds")]
 _Outcome = Literal["done", "kept", "refused", "interrupted"]
@@ -66,6 +67,7 @@ class QueuedActModel(ContractModel):
         reason: Why it was kept (a ``LibraryDeletion`` reason) or refused (a refusal's code); on ``interrupted``,
             ``internal`` when it failed on the way; on ``done``, a code when there was nothing left to do. ``None``
             otherwise.
+        correction_block: On ``library.correction_refused``, why the file cannot be renamed, as its preview says it.
         owed_until: On ``seed_owed``, when the seeding is met.
         tracker: On ``seed_rules_unwritten``, the tracker.
         folders_deleted: On ``kept``, how many of its folders went all the same.
@@ -88,6 +90,7 @@ class QueuedActModel(ContractModel):
     wait_reason: _WaitReasonOrNone
     outcome: _OutcomeOrNone
     reason: str | None
+    correction_block: BlockOrNone
     owed_until: _Epoch | None
     tracker: str | None
     folders_deleted: int
@@ -132,6 +135,7 @@ class QueuedActModel(ContractModel):
             wait_reason=view.wait_reason,
             outcome=_outcome(end) if settled else None,
             reason=reason,
+            correction_block=params.get("correctionBlock"),
             owed_until=params.get("owedUntil"),
             tracker=params.get("tracker"),
             folders_deleted=params.get("foldersDeleted", 0),

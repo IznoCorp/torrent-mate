@@ -312,12 +312,15 @@ def test_a_failed_transfer_is_failed_and_not_marked(tmp_path: Path) -> None:
     assert not ctx.tracker.is_ingested("hash_broken")
 
 
-def test_a_copy_already_in_staging_is_skipped_with_its_place(tmp_path: Path) -> None:
+def test_a_copy_already_in_staging_is_skipped_with_its_place(
+    tmp_path: Path, acquire_store: ConcreteAcquireStore
+) -> None:
     """Content path absent but a copy staged → skipped(found_in_staging) with where it lives, and marked."""
     config = _config(tmp_path)
     staged = tmp_path / "001-MOVIES" / "Staged (2024)"
     staged.mkdir(parents=True)
     ctx = _context(tmp_path, config, _client({"Staged (2024)": tmp_path / "complete" / "Staged (2024)"}))
+    ctx = replace(ctx, provenance=acquire_store.provenance)
 
     outcome = ingest_one(_torrent("Staged (2024)", "hash_staged"), ctx)
 
@@ -326,15 +329,19 @@ def test_a_copy_already_in_staging_is_skipped_with_its_place(tmp_path: Path) -> 
     assert outcome.dest == staged
     assert outcome.details is None
     assert ctx.tracker.is_ingested("hash_staged")
+    assert acquire_store.provenance.hashes_under(str(staged)) == ["hash_staged"]
 
 
-def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path) -> None:
+def test_a_destination_already_present_is_skipped_with_its_place(
+    tmp_path: Path, acquire_store: ConcreteAcquireStore
+) -> None:
     """The ingest destination already exists → skipped(already_exists) with the destination, and marked."""
     config = _config(tmp_path)
     source = _source(tmp_path, "Twice (2024)")
     ctx = _context(tmp_path, config, _client({"Twice (2024)": source}))
     present = tmp_path / "097-TEMP" / "Twice (2024)"
     shutil.copytree(source, present)  # a whole copy: only a verified one is already ingested
+    ctx = replace(ctx, provenance=acquire_store.provenance)
 
     outcome = ingest_one(_torrent("Twice (2024)", "hash_twice"), ctx)
 
@@ -342,6 +349,7 @@ def test_a_destination_already_present_is_skipped_with_its_place(tmp_path: Path)
     assert outcome.reason == "already_exists"
     assert outcome.dest == present
     assert ctx.tracker.is_ingested("hash_twice")
+    assert acquire_store.provenance.hashes_under(str(present)) == ["hash_twice"]
 
 
 @pytest.mark.parametrize(("running", "kept"), [(True, True), (False, True)])

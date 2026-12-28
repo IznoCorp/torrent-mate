@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from personalscraper.core.folder_renames import rename_folder
 from personalscraper.i18n import t
 from personalscraper.text_utils import canonical_name
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
@@ -108,7 +109,7 @@ class DirNaming:
         description = f"{prefix} '{ctx.media_dir.name}' → '{canonical}'"
         if not ctx.dry_run:
             try:
-                ctx.media_dir.rename(new_dir)
+                rename_folder(ctx.media_dir, new_dir)
                 log.info("dir_naming_fix_renamed", description=description)
             except OSError as exc:
                 log.error("dir_naming_fix_rename_failed", exc_info=True, error=str(exc))

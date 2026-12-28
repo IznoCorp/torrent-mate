@@ -14,6 +14,7 @@ from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.folder_renames import rename_folder
 from personalscraper.core.media_types import FileType
 from personalscraper.enforce._items import media_folders
 from personalscraper.logger import get_logger
@@ -232,7 +233,7 @@ def _sanitize_directory(root: Path, dry_run: bool, bus: EventBus) -> list[Saniti
                 bus.emit(ItemProgressed(step="enforce", item=d.name, status="started"))
                 if not dry_run:
                     try:
-                        d.rename(target)
+                        rename_folder(d, target)
                     except OSError as exc:
                         log.warning("enforce_sanitize_dir_rename_failed", name=d.name, exc_info=True, error=str(exc))
                         results.append(SanitizeResult(path=d, action="error", old_name=d.name, new_name=sanitized))

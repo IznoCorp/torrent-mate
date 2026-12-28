@@ -98,6 +98,7 @@ from personalscraper.app.supervisor.launcher import (
 )
 from personalscraper.app.supervisor.model import (
     LEASE_TTL_S,
+    ActVerb,
     Lane,
     RunKind,
     RunOptions,
@@ -113,6 +114,7 @@ from personalscraper.app.tunnels.model import TunnelId, TunnelState
 from personalscraper.conf.environment import current_environment
 from personalscraper.core.run_history_port import RunHistoryUnavailable
 from personalscraper.lock import (
+    is_index_held,
     is_library_folder_held,
     is_tunnel_lock_held,
     tunnel_locks_dir_for,
@@ -1305,18 +1307,26 @@ class Supervisor:
 
         Returns:
             The uids of the acts whose tunnel has a request admitted, or one of whose folders a tunnel, a
-            dispatch or another deletion holds.
+            dispatch or another deletion holds; and, while a scan writes the index, of those that rename a file of
+            the library, or close a correction, which are its other writers.
         """
         data_dir = self._config.paths.data_dir
         tunnel_locks = tunnel_locks_dir_for(data_dir)
         climbing = {request.tunnel_job.tunnel_id for request in self._store.runs.running(Lane.TUNNEL)}
+        index_db = self._config.indexer.db_path
+        scanned = index_db is not None and is_index_held(index_db)
         held: set[str] = set()
         for request in self._store.runs.queued(Lane.ACTS):
             act = request.hand_act
             folders = [Path(path) for path in act.paths]
-            if act.tunnel_id in climbing or any(
-                is_library_folder_held(folder, data_dir) or is_tunnel_lock_held(folder, tunnel_locks)
-                for folder in folders
+            writes_index = act.verb in (ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION, ActVerb.CLOSE_CORRECTION)
+            if (
+                (scanned and writes_index)
+                or act.tunnel_id in climbing
+                or any(
+                    is_library_folder_held(folder, data_dir) or is_tunnel_lock_held(folder, tunnel_locks)
+                    for folder in folders
+                )
             ):
                 held.add(request.uid)
         return frozenset(held)

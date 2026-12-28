@@ -100,9 +100,14 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readLibraryDuplicates": holds(Right.LIBRARY_DELETE),
         "keepLibraryFolder": holds(Right.LIBRARY_DELETE),
         "reidentifyLibraryFolder": holds(Right.PIPELINE_CONTROL),
-        # The episodes the provider's catalogue does not know: who may correct what the library says of a medium.
+        # The episodes the provider's catalogue does not know. A correction renames a file of the library and never
+        # deletes one: it is what a rescrape does, so it asks the same right.
         "readOffCatalogue": holds(Right.LIBRARY_RESCRAPE),
         "acceptOffCatalogue": holds(Right.LIBRARY_RESCRAPE),
+        "previewEpisodeCorrection": holds(Right.LIBRARY_RESCRAPE),
+        "correctEpisode": holds(Right.LIBRARY_RESCRAPE),
+        "undoEpisodeCorrection": holds(Right.LIBRARY_RESCRAPE),
+        "dismissEpisodeCorrection": holds(Right.LIBRARY_RESCRAPE),
         # The acquisition reads are scopes, never doors: the service filters by right.
         "readFollows": SignedIn(),
         "readFollowCompleteness": SignedIn(),

@@ -1,11 +1,19 @@
-"""The bodies of the episodes the provider's catalogue does not know: the queue, and what is said right."""
+"""The bodies of the episodes the provider's catalogue does not know: the queue, a correction and its undo."""
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.library.episode_correction import (
+    CorrectionBlock,
+    CorrectionDone,
+    CorrectionPreview,
+    CorrectionState,
+    CorrectionView,
+    EpisodeTarget,
+)
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.off_catalogue import (
     AcceptedEpisode,
@@ -19,6 +27,10 @@ from personalscraper.app.library.off_catalogue import (
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 
+BlockOrNone = Annotated[
+    CorrectionBlock | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*(block.value for block in CorrectionBlock), None]}),
+]
 _Epoch = Annotated[float, Field(description="epoch seconds")]
 _Number = Annotated[int, Field(ge=0, le=9999)]
 
@@ -73,7 +85,7 @@ class OffCatalogueFileModel(ContractModel):
     """One file of the library the catalogue does not know.
 
     Attributes:
-        id: What tells it from the others of the answer.
+        id: What a correction names.
         name: Its name.
         folder: Its folder below the disk's root.
         disk: Its disk.
@@ -157,6 +169,67 @@ class OffCatalogueShowModel(ContractModel):
         )
 
 
+class EpisodeCorrectionModel(ContractModel):
+    """A correction made lately that stands, as its files were read on the disk.
+
+    Attributes:
+        id: What its undo names.
+        title: The show.
+        before: The video's name before.
+        after: Its name once corrected.
+        at: When.
+        state: ``under_way``, ``corrected``, or ``stopped`` when it or its undo stopped on the way.
+        block: Why it cannot be undone now, ``None`` when it can.
+        closable: Whether it may be closed as it is: its undo will not go by itself.
+        former_nfo: Whether it keeps the text of the former NFO, which closing it drops.
+        ref: The show, by its catalogue; ``None`` when it has none, or is not known.
+        stays: On ``stopped``, where each of its files is now, below the disk's root; ``None`` when that cannot be read.
+        leaves: The NFO that came after the correction: an undo leaves it where it is.
+        taken_by: On ``name_taken``, the file that bears one of the old names, when it is known.
+    """
+
+    id: int
+    title: str
+    before: str
+    after: str
+    at: _Epoch
+    state: CorrectionState
+    block: BlockOrNone
+    closable: bool
+    former_nfo: bool
+    ref: MediaRefModel | None
+    stays: list[str] | None
+    leaves: list[str]
+    taken_by: str | None
+
+    @classmethod
+    def of(cls, one: CorrectionView) -> EpisodeCorrectionModel:
+        """Map a correction.
+
+        Args:
+            one: The service's.
+
+        Returns:
+            The body.
+        """
+        ref = None if one.show is None else MediaRefModel(provider=Provider(one.show[0]), provider_id=one.show[1])
+        return cls(
+            id=one.id,
+            title=one.title,
+            before=one.before,
+            after=one.after,
+            at=one.at,
+            state=one.state,
+            block=one.block,
+            closable=one.closable,
+            former_nfo=one.former_nfo,
+            ref=ref,
+            stays=None if one.stays is None else list(one.stays),
+            leaves=list(one.leaves),
+            taken_by=one.taken_by,
+        )
+
+
 class UnplacedFileModel(ContractModel):
     """One video of a show that no episode holds.
 
@@ -225,19 +298,22 @@ class OffCatalogueAnswer(ContractModel):
         accepted: The shows with a file somebody said is right, and those files.
         uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.
         unplaced: The shows with a video no episode holds.
+        corrections: The corrections made lately that stand: those that stopped, then the latest first.
     """
 
     shows: list[OffCatalogueShowModel]
     accepted: list[OffCatalogueShowModel]
     uncompared: int
     unplaced: list[UnplacedShowModel]
+    corrections: list[EpisodeCorrectionModel]
 
     @classmethod
-    def of(cls, queue: OffCatalogueQueue) -> OffCatalogueAnswer:
+    def of(cls, queue: OffCatalogueQueue, corrections: tuple[CorrectionView, ...]) -> OffCatalogueAnswer:
         """Map the queue.
 
         Args:
             queue: The queue.
+            corrections: The corrections.
 
         Returns:
             The body.
@@ -247,6 +323,7 @@ class OffCatalogueAnswer(ContractModel):
             accepted=[OffCatalogueShowModel.of(show) for show in queue.accepted],
             uncompared=queue.uncompared,
             unplaced=[UnplacedShowModel.of(show) for show in queue.unplaced],
+            corrections=[EpisodeCorrectionModel.of(one) for one in corrections],
         )
 
 
@@ -300,6 +377,151 @@ class AcceptedOffCatalogue(ContractModel):
     """
 
     episodes: int
+
+
+class EpisodeRename(ContractModel):
+    """One file a correction renames.
+
+    Attributes:
+        before: Its name.
+        after: Its name once corrected.
+    """
+
+    before: str
+    after: str
+
+
+class EpisodeCorrectionPreview(ContractModel):
+    """``previewEpisodeCorrection``'s answer.
+
+    Attributes:
+        title: The show.
+        episodes: The title of each episode it is said to be, ``None`` where the catalogue has none.
+        folder: The folder it goes to, below the disk's root; empty when it cannot be done.
+        renames: Every file renamed, the video first; empty when it cannot be done.
+        left: The files of its episode that keep their name, since whose they are cannot be told.
+        rewrites_nfo: Whether its NFO is written again.
+        block: Why it cannot be done, ``None`` when it can.
+        taken_by: On ``name_taken``, the file that bears one of the names, when it is known.
+        replaces_nfo: The NFO an earlier correction wrote under the new name, which this one's replaces.
+        seen: What ``correctEpisode`` gives back; empty when it cannot be done.
+    """
+
+    title: str
+    episodes: list[str | None]
+    folder: str
+    renames: list[EpisodeRename]
+    left: list[str]
+    rewrites_nfo: bool
+    block: BlockOrNone
+    taken_by: str | None
+    replaces_nfo: str | None
+    seen: str
+
+    @classmethod
+    def of(cls, preview: CorrectionPreview) -> EpisodeCorrectionPreview:
+        """Map a preview.
+
+        Args:
+            preview: The service's.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            title=preview.title,
+            episodes=list(preview.episodes),
+            folder=preview.folder,
+            renames=[EpisodeRename(before=before, after=after) for before, after in preview.renames],
+            left=list(preview.left),
+            rewrites_nfo=preview.rewrites_nfo,
+            block=preview.block,
+            taken_by=preview.taken_by,
+            replaces_nfo=preview.replaces_nfo,
+            seen=preview.seen,
+        )
+
+
+class CorrectEpisodeBody(ContractModel):
+    """``correctEpisode``'s request: what the file is, and the preview confirmed.
+
+    Attributes:
+        season: The season, 0 for a special.
+        episode: Its first episode.
+        last_episode: Its last one.
+        seen: The preview's.
+    """
+
+    season: _Number
+    episode: _Number
+    last_episode: _Number
+    seen: str
+
+    def target(self) -> EpisodeTarget:
+        """The service's name for it.
+
+        Returns:
+            The target.
+        """
+        return EpisodeTarget(self.season, self.episode, self.last_episode)
+
+
+class EpisodeCorrected(ContractModel):
+    """``correctEpisode``'s and ``undoEpisodeCorrection``'s answer.
+
+    Attributes:
+        status: ``done``, or ``queued`` when something holds the folders: the act waits its turn.
+        act: On ``queued``, the act; ``None`` otherwise.
+        correction: On ``done``, what an undo names; ``None`` otherwise.
+        title: On ``done``, the show.
+        name: On ``done``, its name now.
+        files: On ``done``, how many files were renamed.
+        leaves: On ``done``, the NFO that came after the correction, which its undo left where it is.
+    """
+
+    status: Literal["done", "queued"]
+    act: str | None
+    correction: int | None
+    title: str | None
+    name: str | None
+    files: int
+    leaves: list[str]
+
+    @classmethod
+    def of(cls, answer: CorrectionDone | str) -> EpisodeCorrected:
+        """Map what became of the act.
+
+        Args:
+            answer: What was done, or the uid of the act that waits.
+
+        Returns:
+            The body.
+        """
+        if isinstance(answer, str):
+            return cls(status="queued", act=answer, correction=None, title=None, name=None, files=0, leaves=[])
+        return cls(
+            status="done",
+            act=None,
+            correction=answer.id,
+            title=answer.title,
+            name=answer.name,
+            files=answer.files,
+            leaves=list(answer.left),
+        )
+
+
+class CorrectionClosed(ContractModel):
+    """``dismissEpisodeCorrection``'s answer.
+
+    Attributes:
+        status: ``done``, or ``queued`` while something writes the index: the act waits its turn.
+        act: On ``queued``, the act; ``None`` otherwise.
+        correction: What is closed.
+    """
+
+    status: Literal["done", "queued"]
+    act: str | None
+    correction: int
 
 
 def _fields(one: object) -> dict[str, object]:

@@ -39,6 +39,7 @@ from personalscraper.app.acquisition.rejection_repository import SuggestionRejec
 from personalscraper.app.idempotency.repository import IdempotencyRepository
 from personalscraper.app.store.boot_repository import BootRepository
 from personalscraper.app.store.component_repository import ComponentRepository
+from personalscraper.app.store.correction_repository import CorrectionRepository
 from personalscraper.app.store.errors import AppMigrationError
 from personalscraper.app.store.filing_board import FilingRepository
 from personalscraper.app.store.off_catalogue_repository import OffCatalogueRepository
@@ -93,6 +94,7 @@ class AppStore:
         self._boots: BootRepository | None = None
         self._filings: FilingRepository | None = None
         self._off_catalogue: OffCatalogueRepository | None = None
+        self._corrections: CorrectionRepository | None = None
         self._closed = False
         # ``db_lock`` serialises open + migrate across processes only; this one serialises
         # the threads of one process, so concurrent first accesses open a single connection.
@@ -434,6 +436,18 @@ class AppStore:
             self._off_catalogue = OffCatalogueRepository(conn, lock=self._conn_lock)
         return self._off_catalogue
 
+    @property
+    def corrections(self) -> CorrectionRepository:
+        """The episode files renamed as the episode they are (opens, and migrates, the store on first access).
+
+        Returns:
+            The repository over this store's connection.
+        """
+        conn = self._ensure_open()
+        if self._corrections is None:
+            self._corrections = CorrectionRepository(conn, lock=self._conn_lock)
+        return self._corrections
+
     def close(self) -> None:
         """Close the connection if it was opened; idempotent and fail-soft."""
         # Under the open lock: a first access still opening finishes first, and its
@@ -458,6 +472,7 @@ class AppStore:
             self._boots = None
             self._filings = None
             self._off_catalogue = None
+            self._corrections = None
             if self._conn is None:
                 return
             try:

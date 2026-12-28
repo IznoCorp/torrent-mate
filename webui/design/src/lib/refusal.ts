@@ -19,6 +19,9 @@ const STILL_FAILING = "tracker.still_failing";
 /** The refusal that names each setting it will not take, and why. */
 const INVALID = "configuration.invalid";
 
+/** The refusal of a file's correction, whose reason is the one its preview words. */
+const CORRECTION = "library.correction_refused";
+
 /** The reasons of a refused configuration that have words of their own. */
 const INVALID_REASONS = ["isolation", "overridden_locally", "invalid_pattern", "path_relative"];
 
@@ -79,6 +82,20 @@ function brokeDown(body: unknown): boolean {
 }
 
 /**
+ * Says why an episode file cannot be renamed.
+ *
+ * @param reason The reason, as the engine codes it.
+ * @param name The file that bears a name already, when the engine names it.
+ * @returns The sentence.
+ */
+export function correctionWords(reason: string, name?: unknown): string {
+  const words = "screens.maintenance.offCatalogue";
+  return reason === "name_taken" && typeof name === "string"
+    ? i18next.t(`${words}.takenBy`, { name })
+    : i18next.t(`${words}.block.${reason}`);
+}
+
+/**
  * Says why a request was refused.
  *
  * @param body What the server answered.
@@ -92,6 +109,8 @@ export function refusalWords(body: unknown, fallback: string): string {
   const params = { ...(body as { params?: Record<string, string | number | string[]> }).params } as Record<string, unknown>;
   const invalid = code === INVALID ? invalidReason(params) : undefined;
   if (invalid !== undefined) return i18next.t(`settings.invalidReasons.${invalid}`);
+  const reason = `screens.maintenance.offCatalogue.block.${String(params.reason)}`;
+  if (code === CORRECTION && i18next.exists(reason)) return correctionWords(String(params.reason), params.name);
   // A PROBE'S REASON IS A CODE TOO, worded before the sentence takes it.
   if (code === STILL_FAILING && typeof params.reason === "string") {
     params.reasonSaid = i18next.t(`settings.trackerReasons.${params.reason}`, { defaultValue: params.reason });
