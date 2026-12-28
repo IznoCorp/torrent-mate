@@ -81,6 +81,9 @@ const disagreeing = {
   ...card, plexMatch: { title: "Star Trek: Discovery", found: true, ids: { tvdb: 328711 } },
 } as unknown as QueueCard;
 
+/** The same card where Plex lists the item and matched it to nothing (dev replay, 2026-12-28). */
+const unrecognised = { ...card, plexMatch: { title: HELD, recognised: false, ids: null } } as unknown as QueueCard;
+
 /** An account holding exactly the rights named. */
 function holding(rights: Right[]): Rights {
   const role = { id: "r", name: "r", kind: "ordinary", rights } as Schemas["Role"];
@@ -200,6 +203,33 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(verbs[0]).toBe("plex-confirm");
     expect(verbs).toContain("plex-correct");
     expect(verbs).not.toContain("journey-requeue");
+  });
+});
+
+// « Plex l'a reconnu comme « Paris Jamais Vu », pas comme ce titre » named the file's own name as another medium.
+describe("a folder whose item Plex recognised as nothing", () => {
+  it("says so on its card, with what « Corriger » does of it", async () => {
+    await i18next.changeLanguage("fr");
+    const words = wordsOf(mediumCardMarkup(unrecognised)).replace(/&#0?39;/g, "'");
+    expect(words).toContain(wordsOf(i18next.t("surfaces.card.plexUnrecognised", { title: HELD })));
+    expect(words).toContain("vérification dans Plex — non reconnu"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(words).not.toContain(wordsOf(i18next.t("surfaces.card.plexMatch", { title: HELD })));
+    expect(panelFacts(unrecognised).stage).toBe("vérification dans Plex — non reconnu"); // french-ok: the rendered copy the test asserts, fr.json's words
+  });
+
+  it("offers « Corriger », « Revérifier » and « Abandonner », never a confirmation", async () => {
+    for (const load of [todo, resolution]) {
+      const markup = await drawn(load, unrecognised);
+      expect([...markup.matchAll(/data-(plex-correct|journey-requeue|plex-abandon|plex-confirm)="/g)].map(([, verb]) => verb))
+        .toEqual(["plex-correct", "journey-requeue", "plex-abandon"]);
+    }
+    expect(panelActs(unrecognised).map((act) => act.verb)).toEqual(expect.arrayContaining(["plex-correct", "journey-requeue", "plex-abandon"]));
+    expect(panelActs(unrecognised).map((act) => act.verb)).not.toContain("plex-confirm");
+  });
+
+  it("says so on the resolution screen", async () => {
+    expect(await drawn(resolution, unrecognised))
+      .toContain(i18next.t("screens.resolution.plexUnrecognised").replace(/'/g, "&#x27;"));
   });
 });
 

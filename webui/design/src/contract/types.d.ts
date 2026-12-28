@@ -3783,6 +3783,8 @@ export interface components {
             found?: boolean;
             /** @description true when Plex's item carries the identifier held under ANOTHER TITLE: the match is the right one, a correction would change nothing, and the card offers « Confirmer » alone. Absent otherwise (a match on another identifier, or nothing found) */
             titleSuspect?: boolean;
+            /** @description false when Plex LISTS the item and matched it to nothing (its only id is its own `local://` one): `title` is the title HELD, there is nothing to confirm, and a correction matches the item to it. Absent otherwise */
+            recognised?: boolean;
             ids?: components["schemas"]["ProviderIds"] | null;
         };
         /** @description a seeding obligation a grab owes the tracker it came from — the backend's `ObligationItem`, field for field; its three terminal instants are the MARKS a torrent's own row carries, never a second list */
@@ -7499,7 +7501,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs, or while §20's parallelism bound is met, is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». The backend has no such field and answers 409 for the case instead, which NE-DOIT-PAS-3 forbids the interface to show: that difference is a demand, not a shape to reconcile here. */
+                        /** @description whether something keeps the ask from starting now (DOIT-4): the pipeline paused, a pipeline run going or asked before it, as many journeys as §20 lets run at once, its own folder held, or no supervisor to start it. False when it starts at the supervisor's next look: every ask goes through the queue, which alone is no wait */
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
                         runUid: string | null;
@@ -7544,7 +7546,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs, or while §20's parallelism bound is met, is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». The backend has no such field and answers 409 for the case instead, which NE-DOIT-PAS-3 forbids the interface to show: that difference is a demand, not a shape to reconcile here. */
+                        /** @description whether something keeps the ask from starting now (DOIT-4): the pipeline paused, a pipeline run going or asked before it, as many journeys as §20 lets run at once, its own folder held, or no supervisor to start it. False when it starts at the supervisor's next look: every ask goes through the queue, which alone is no wait */
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
                         runUid: string | null;
@@ -7582,7 +7584,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description whether the ask is WAITING on the pipeline rather than running now. DOIT-4: an ask that arrives while the pipeline runs, or while §20's parallelism bound is met, is queued VISIBLY — the interface draws « En file — pipeline en cours » and never « occupé ». The backend has no such field and answers 409 for the case instead, which NE-DOIT-PAS-3 forbids the interface to show: that difference is a demand, not a shape to reconcile here. */
+                        /** @description whether something keeps the ask from starting now (DOIT-4): the pipeline paused, a pipeline run going or asked before it, as many journeys as §20 lets run at once, its own folder held, or no supervisor to start it. False when it starts at the supervisor's next look: every ask goes through the queue, which alone is no wait */
                         queued: boolean;
                         /** @description the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null. */
                         runUid: string | null;

@@ -39,7 +39,7 @@ import { failureInWords, asksYear } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
-import { originLine, plexFoundNothing, plexTitleSuspect } from "./card-markup";
+import { originLine, plexChip, plexFoundNothing, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -585,7 +585,7 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
       : triageReason !== null
       ? standing
       : !isFollowed && inFlight
-      ? nothingFound ? i18next.t("surfaces.ladder.notFound", { rung: standing }) : standing
+      ? nothingFound && standing !== null ? plexChip(todo?.plexMatch, standing) : standing
       : null,
     triageWait: triageReason,
     heldUp: heldReason,

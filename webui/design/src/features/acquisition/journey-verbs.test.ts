@@ -13,6 +13,7 @@ const world = vi.hoisted(() => ({
   toasts: [] as string[],
   card: null as { title: string; closure: null; blockedSince: number | null } | null,
   sendFails: false,
+  queued: false,
 }));
 
 vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => void) => world.verbs.set(name, run) }));
@@ -24,7 +25,7 @@ vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   send: async () => {
     if (world.sendFails) throw new Error("refused");
-    return { queued: false, runUid: null };
+    return { queued: world.queued, runUid: null };
   },
 }));
 vi.mock("../../lib/queue", () => ({
@@ -46,6 +47,7 @@ beforeEach(async () => {
   resetCursor();
   world.toasts.length = 0;
   world.sendFails = false;
+  world.queued = false;
   world.card = { title: "Env100.Proof.S04", closure: null, blockedSince: 1_000 };
   await i18next.changeLanguage("fr");
   installJourneyVerbs(client);
@@ -64,6 +66,12 @@ async function requeue(): Promise<void> {
 }
 
 describe("the requeue verb", () => {
+  it("names no running pipeline: what holds the ask back may be a pause or a held folder", async () => {
+    world.queued = true;
+    await requeue();
+    expect(world.toasts).toEqual(["Relance demandée : elle partira dès que le pipeline sera disponible."]); // french-ok: rendered
+  });
+
   it("says the step blocked again when the card's block is dated after the ask", async () => {
     await requeue();
     world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3 };

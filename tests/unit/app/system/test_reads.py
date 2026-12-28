@@ -1169,6 +1169,28 @@ def test_a_journal_row_says_what_was_deleted(config: Config, store: AppStore, cl
     ]
 
 
+def test_a_purged_quarantine_entry_is_named_by_the_folder_it_was(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """Its place in the quarantine is a code: the row of its deletion showed « 32dd6c2733caa2f6 »."""
+    staging = config.paths.staging_dir
+    known, unknown = staging / "_quarantine" / "32dd6c2733caa2f6", staging / "_quarantine" / "77aa"
+    record_destruction(
+        config.app_db_path,
+        op="delete",
+        path=staging / "001-MOVIES" / "Paris (2020)",
+        actor="web",
+        detail=f"{DISCARD_DETAIL}Paris (2020) -> {known}",
+    )
+    for entry in (known, unknown):
+        detail = f"Delete quarantined medium: {entry.name} at 1"
+        record_destruction(config.app_db_path, op="delete", path=entry, actor="web:account-1", detail=detail)
+
+    rows = _reads(config, store, clock).deletion_journal().rows
+
+    assert [row.title for row in rows] == [None, "Paris (2020)", None]
+
+
 def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStore, clock: _Clock) -> None:
     """A folder half of which is still on the disk read as deleted: its row says the act did not end."""
     films = config.disks[0].path / "films"

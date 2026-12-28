@@ -49,7 +49,7 @@ import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
 import { PlexNotFoundBlock } from "./plex-not-found-block";
-import { plexFoundNothing } from "./card-markup";
+import { plexFoundNothing, plexUnrecognised } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -159,7 +159,7 @@ export function ResolutionScreen() {
             {decision
               ? reasonDetail(decision.reason)
               : nothingFound
-              ? t("screens.resolution.plexNotFound")
+              ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised" : "screens.resolution.plexNotFound")
               : held
               ? t("screens.resolution.plexHeld", { title: held.title })
               : settledHere

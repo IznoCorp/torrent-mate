@@ -245,7 +245,7 @@ class EpisodeRenamed:
             CheckResult(
                 name="episode_renamed",
                 passed=len(unrenamed) == 0,
-                severity=Severity.ERROR,
+                severity=Severity.WARNING if _left_by_the_filing(ctx, unrenamed) else Severity.ERROR,
                 message=(
                     t("cli_verify.episode_renamed.found", names=", ".join(f.name for f in unrenamed[:3]))
                     if unrenamed
@@ -333,9 +333,6 @@ class RootVideoFiles:
         root_videos = sorted(
             f for f in show_dir.iterdir() if f.is_file() and f.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
         )
-        # Beside an episode the scrape placed, one it did not is left in the staging by the filing: said, not refused.
-        left = set(unplaced_videos(show_dir)) if root_videos else set()
-        leaves_them = bool(root_videos) and all(video.relative_to(show_dir) in left for video in root_videos)
         if root_videos:
             names = ", ".join(f.name for f in root_videos[:3])
             if len(root_videos) > 3:
@@ -348,7 +345,7 @@ class RootVideoFiles:
             CheckResult(
                 name="root_video_files",
                 passed=len(root_videos) == 0,
-                severity=Severity.WARNING if leaves_them else Severity.ERROR,
+                severity=Severity.WARNING if _left_by_the_filing(ctx, root_videos) else Severity.ERROR,
                 message=message,
             )
         ]
@@ -479,6 +476,24 @@ def _find_empty_dirs(root: Path) -> list[Path]:
         if not has_real_content and not any(item.is_dir() for item in contents):
             empty.append(d)
     return empty
+
+
+def _left_by_the_filing(ctx: CheckContext, videos: list[Path]) -> bool:
+    """Whether the filing of a staged show leaves these videos in the staging: they are said, and refuse nothing.
+
+    A library show is filed already: a video out of place there is an error of its own.
+
+    Args:
+        ctx: Shared check context.
+        videos: The videos out of place.
+
+    Returns:
+        Whether it leaves every one of them, beside an episode the scrape placed.
+    """
+    if not videos or not ctx.media_dir.resolve().is_relative_to(ctx.config.paths.staging_dir.resolve()):
+        return False
+    left = set(unplaced_videos(ctx.media_dir))
+    return all(video.relative_to(ctx.media_dir) in left for video in videos)
 
 
 def _find_unrenamed_episodes(season_dirs: list[Path]) -> list[Path]:
