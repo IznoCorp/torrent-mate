@@ -880,6 +880,32 @@ def test_search_partial_outage_is_retryable_and_inconclusive() -> None:
     _assert_no_side_effects(spy, torrent_client)
 
 
+@pytest.mark.parametrize(
+    ("queried", "errors", "cause"),
+    [
+        (0, {}, "not_asked"),
+        (2, {"c411": "circuit", "lacale": "circuit"}, "not_asked"),
+        (2, {"c411": "auth", "lacale": "auth"}, "key_refused"),
+        (2, {"c411": "api", "lacale": "auth"}, "silent"),
+        (2, {"c411": "auth", "lacale": "circuit"}, "failed"),
+        (2, {"c411": "api"}, "partly"),
+    ],
+)
+def test_a_search_that_did_not_conclude_says_which_cause_stopped_it(
+    queried: int, errors: dict[str, str], cause: str
+) -> None:
+    """« Le tracker n'a pas répondu » was said of a tracker nobody asked and of a refused key alike."""
+    outcome = SearchOutcome(
+        results=[],
+        trackers_queried=queried,
+        trackers_errored=len(errors),
+        errors=errors,  # type: ignore[arg-type]
+    )
+    orchestrator, *_ = _make_orchestrator(search_outcome=outcome)
+
+    assert orchestrator.search(_make_wanted_episode(), QualityProfile()).unread_cause == cause
+
+
 def test_search_no_candidates_concludes_zero() -> None:
     """Clean search, zero hits → ('not_found', 'no_candidates', 0).
 

@@ -10,6 +10,7 @@ import type { MediaRef } from "../../lib/membership";
 const opened: DialogDescriptor[] = [];
 const toasts: string[] = [];
 const sent: string[] = [];
+const reread: string[] = [];
 let queue: unknown;
 let refusal: unknown = null;
 let discarded: unknown = {};
@@ -35,7 +36,7 @@ vi.mock("../../lib/query-client", () => ({
   },
   sharedQueryClient: {
     ensureQueryData: async () => undefined,
-    invalidateQueries: async () => undefined,
+    invalidateQueries: async ({ queryKey }: { queryKey?: string[] } = {}) => void reread.push(queryKey?.[0] ?? ""),
     fetchQuery: async ({ queryKey }: { queryKey: string[] }) => {
       if (queryKey[0] === "/api/v1/media") return { videos: [{ name: "film.mkv", sizeBytes: 4_000 }], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 0 };
       if (queryKey[0] === "/api/v1/acquisition/to-handle" && queue !== undefined) return queue;
@@ -88,7 +89,7 @@ async function confirm(aside: boolean): Promise<void> {
 
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
-  for (const held of [opened, toasts, sent]) held.length = 0;
+  for (const held of [opened, toasts, sent, reread]) held.length = 0;
   [queue, refusal, discarded, plexFollows, mayAct, ending, refusalAt] = [holding(), null, {}, false, true, undefined, 0];
 });
 
@@ -158,6 +159,35 @@ describe("deleting a medium whose new copy is on its way", () => {
     expect(warning()?.strong).toContain("On ne sait pas"); // french-ok: the words of the catalogue
     expect(warning()?.text).toContain("remettra le média"); // french-ok: the words of the catalogue
     expect(choice()).toBeUndefined();
+  });
+});
+
+describe("a copy that is filed already", () => {
+  it("is not said on its way while Plex has yet to show it", async () => {
+    const filed = holding();
+    filed.inFlight[0].ladder = [{ rung: "shelved", state: "done" }, { rung: "verified", state: "waiting" }];
+    queue = filed;
+    await openDeleteDialog([YANNICK]);
+
+    expect(warning()).toBeUndefined();
+    expect(choice()).toBeUndefined();
+  });
+});
+
+describe("a setting aside whose end is not known", () => {
+  it.each([
+    ["the answer was lost", new TypeError("network down")],
+    ["the move failed after the copy", { status: 500, code: "internal" }],
+  ])("says it is not known, and reads the quarantine again: %s", async (_what, failure) => {
+    refusal = failure;
+    await openDeleteDialog([YANNICK]);
+    await confirm(true);
+
+    expect(sent).not.toContain("delete");
+    expect(toasts.at(-1)).toMatch(/On ne sait pas si la nouvelle version de « Yannick » est en quarantaine/); // french-ok: the words of the catalogue
+    expect(toasts.at(-1)).toMatch(/ien n.a été supprimé de la médiathèque/); // french-ok: the words of the catalogue
+    expect(toasts.at(-1)).not.toMatch(/n.a pas pu être mise/); // french-ok: the words of the catalogue
+    expect(reread).toContain("/api/v1/staging/quarantine");
   });
 });
 

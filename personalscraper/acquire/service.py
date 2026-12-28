@@ -72,7 +72,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import time
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING, Literal
 
@@ -90,11 +91,11 @@ from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries, WantedItem
-    from personalscraper.acquire.orchestrator import GrabOrchestrator
+    from personalscraper.acquire.orchestrator import GrabOrchestrator, UnreadCause
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.ownership import OwnershipChecker
@@ -169,6 +170,7 @@ class SearchRunSummary:
         unverified: Items whose search did NOT conclude (outage / open circuit /
             dead swarm) → stay ``'pending'`` with ``found=NULL``. Never counted
             as waiting: we do not know that there is nothing.
+        unverified_causes: How many of those each cause stopped (``UnreadCause``); a cause that stopped none is absent.
         abandoned: Season rows past the cadence cutoff that fell back to their
             episodes (no request is abandoned otherwise, operator 2026-12-12).
         absorbed: Episode items absorbed into the open season wanted covering
@@ -181,6 +183,7 @@ class SearchRunSummary:
     available: int = 0
     waiting: int = 0
     unverified: int = 0
+    unverified_causes: Mapping[UnreadCause, int] = field(default_factory=dict)
     abandoned: int = 0
     skipped: int = 0
     absorbed: int = 0
@@ -296,6 +299,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         # F3 run-linkage: the grab-stage run_uid, set per-run at run() entry from the
         # command's CliRunRecorder (grab's ContextVar is a misaligned fresh uuid).
         self._grab_run_uid: str | None = None
+        self._unread_causes: Counter[UnreadCause] = Counter()  # per-search-pass (run_search)
         self._auth_signalled = False  # per-search-pass TrackerAuthFailed latch (run_search)
 
     def run(
@@ -673,6 +677,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
         skipped = pass_queue.paused + unreleased
         # One search-time TrackerAuthFailed per pass, however many rows it refuses.
         self._auth_signalled = False
+        self._unread_causes = Counter()
 
         # D1 — per-PASS memo bounding the starvation season probe to ONE extra
         # tracker query per (follow, season). Ten starved siblings of the same
@@ -748,6 +753,7 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
             abandoned=abandoned,
             skipped=skipped,
             absorbed=absorbed,
+            unverified_causes=dict(self._unread_causes),
         )
 
     def _split_rows(self, season: WantedItem, queue: list[WantedItem], *, limit: int | None) -> list[WantedItem]:

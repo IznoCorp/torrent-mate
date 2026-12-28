@@ -11,7 +11,7 @@ import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { sayQueued } from "../../lib/queued-acts";
 import { currentQueueQuery, stagedMediaAddress, type AcquisitionQueue } from "../../lib/queue";
 import { dialog, toast } from "../../lib/shell-doors";
-import { neverHeldWords } from "../../lib/unsent-words";
+import { isDeletionRefused, neverHeldWords } from "../../lib/unsent-words";
 import type { DialogBlock } from "../../ui/dialog/contract";
 
 /** A new copy of a doomed medium. */
@@ -30,14 +30,19 @@ type Doomed = { title: string; ref: MediaRef; kind?: "movie" | "show" };
 /** The rungs from which a release is taken: before them, nothing is on its way yet. */
 const TAKEN = ["downloading", "arrived"];
 
+/** The rung of a medium put in the library. */
+const FILED = "shelved";
+
 /**
  * Whether a card is a new copy of a medium, on its way to the library.
  *
  * @param card The card.
  * @param doomed The medium.
- * @returns True for a live journey of that medium whose release is taken.
+ * @returns True for a live journey of that medium whose release is taken and not filed yet.
  */
 function brings(card: QueueCard, { ref, kind }: Doomed): boolean {
+  // FILED, IT IS WHAT THE DELETION TAKES: it stays in flight until Plex shows it, and nothing more is coming.
+  if ((card.ladder ?? []).some((rung) => rung.rung === FILED && rung.state === "done")) return false;
   if (card.closure != null || String(card.ids?.[ref.provider] ?? "") !== ref.providerId) return false;
   // A FILM AND A SHOW CAN SHARE A NUMBER: a side that does not know its kind matches either.
   if (kind !== undefined && card.kind !== null && card.kind !== kind) return false;
@@ -113,7 +118,8 @@ export type SetAside = {
  * Sets the new copies aside, before anything of the library goes.
  *
  * ONE THAT IS REFUSED STOPS THE ACT: the reader asked for both, and a deletion alone would give the film back. The
- * ones set aside before it stay there, and are named with where they are.
+ * ones set aside before it stay there, and are named with where they are. NOT ANSWERED IS NOT REFUSED: the folder may
+ * have been moved before the answer was lost, or before the move failed, so what became of it is said unknown.
  *
  * @param ways Them.
  * @returns What was set aside, and whether the deletion may follow.
@@ -133,12 +139,18 @@ export async function setAsideFirst(ways: readonly OnItsWay[]): Promise<SetAside
       }
       said.push(words(act === null ? "asideNamed" : "asideNamedQueued", { title: one.title }));
     } catch (failure) {
+      if (!isDeletionRefused(failure)) {
+        const unknown = words("asideUnknown", { title: one.title });
+        if (said.length === 0) toast?.show({ message: unknown });
+        else sayAsideAlone(said, unknown);
+        return { then: "", said, whole: false };
+      }
       const why = neverHeldWords(failure, "verbs.library.delete.onItsWay.refused");
       if (said.length === 0) toast?.show({ message: words("nothingDeleted", { why }) });
       else sayAsideAlone(said, words("nothingDeletedNamed", { title: one.title, why }));
       return { then: "", said, whole: false };
     } finally {
-      for (const queryKey of [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]])
+      for (const queryKey of [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/api/v1/staging/quarantine"]])
         void sharedQueryClient?.invalidateQueries({ queryKey });
     }
   }

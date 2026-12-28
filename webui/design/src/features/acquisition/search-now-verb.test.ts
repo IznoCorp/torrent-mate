@@ -83,7 +83,14 @@ describe("« chercher maintenant »", () => {
 
   it.each([
     [{ available: 3, waiting: 14, unverified: 0, abandoned: 1 }, ["searchDone", { count: 17, found: 3 }]],
-    [{ available: 0, waiting: 0, unverified: 2 }, ["searchDoneUnread", { count: 2 }]],
+    [{ available: 0, waiting: 0, unverified: 2, unverified_silent: 2 }, ["searchSilent", { count: 2 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverified_no_seeders: 1 }, ["searchNoSeeders", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverified_key_refused: 1 }, ["searchKeyRefused", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 3, unverified_not_asked: 3 }, ["searchNotAsked", { count: 3 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverified_partly: 1 }, ["searchPartly", { count: 1 }]],
+    [{ available: 0, waiting: 0, unverified: 1, unverified_failed: 1 }, ["searchFailed", { count: 1 }]],
+    // A run recorded before the causes were counted.
+    [{ available: 0, waiting: 0, unverified: 2 }, ["searchFailed", { count: 2 }]],
     [{ available: 0, waiting: 0, unverified: 0, abandoned: 1 }, ["searchNone", {}]],
   ] as const)("says, once its run has settled, what was really searched: %o", async (counted, [key, facts]) => {
     answer = { queued: true, runUid: "run-1" };
@@ -92,6 +99,16 @@ describe("« chercher maintenant »", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(said.at(-1)).toBe(i18next.t(`verbs.acquisition.${key}`, { title: "Lucky", ...facts }));
     expect(said).toHaveLength(2);
+  });
+
+  it("says each cause in its own sentence, never one for another", async () => {
+    answer = { queued: true, runUid: "run-1" };
+    counts = { available: 0, waiting: 2, unverified: 2, unverified_no_seeders: 1, unverified_key_refused: 1 };
+    await search();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said.at(-1)).toBe([["searchDone", { count: 2, found: 0 }], ["searchNoSeeders", { count: 1 }], ["searchKeyRefused", { count: 1 }]]
+      .map(([key, facts]) => i18next.t(`verbs.acquisition.${key as string}`, { title: "Lucky", ...(facts as object) })).join(" "));
+    expect(said.at(-1)).not.toMatch(/pas répondu/); // french-ok: the words of the catalogue
   });
 
   it("asks one search for two taps, and another once the first was answered", async () => {

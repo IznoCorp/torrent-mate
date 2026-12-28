@@ -28,10 +28,12 @@ from personalscraper.acquire.detect import DetectOutcome, DetectService
 from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog, WantedItem
 from personalscraper.acquire.events import SeasonAbsorbedEpisodes, WantedEnqueued
 from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome, SearchVerdict
+from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
+from personalscraper.app.supervisor.acquisition_execution import search_counts
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -880,3 +882,53 @@ def test_a_store_locked_while_the_split_is_read_does_not_stop_the_pass(
     monkeypatch.setattr(service, "_split_rows", locked)
 
     assert service.run_search(followed_id=fid).abandoned == 2
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_season_whose_only_missing_episodes_are_set_aside_is_closed(store: ConcreteAcquireStore, whole: bool) -> None:
+    """Nothing of it is awaited any more: its request stayed open for ever once held episodes were left out.
+
+    A season set aside whole keeps its row, which no claim takes: « Reprendre » gives it back.
+
+    Args:
+        store: The acquire store.
+        whole: Whether the season itself is set aside, or its missing episodes one by one.
+    """
+    fid = _follow(store)
+    season = _season_row(store, fid, 2)
+    store.aired.replace_for_followed(fid, [(2, n, f"E{n}", f"2020-01-0{n}") for n in (1, 2, 3)], now=1)
+    for number in (None,) if whole else (1, 3):
+        store.set_aside.mark(fid, 2, number, at=1, account_id=None)
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    service = AcquisitionService(
+        store=store,  # type: ignore[arg-type]
+        orchestrator=orchestrator,
+        event_bus=MagicMock(),
+        config=_service(store, orchestrator)._config,
+        ownership=_Holds(2),
+    )
+
+    service.run_search(followed_id=fid)
+
+    orchestrator.search.assert_not_called()
+    assert store.wanted.get(season).status == ("pending" if whole else "fallback_episodes")  # type: ignore[union-attr]
+    assert store.wanted.list_for_followed(fid, kind="episode") == []
+
+
+def test_a_pass_counts_what_stopped_each_search_that_did_not_conclude(store: ConcreteAcquireStore) -> None:
+    """The run's row says how many searches each cause stopped, so the interface words each one."""
+    fid = _follow(store)
+    for number in (1, 2, 3):
+        _episode_row(store, fid, 2, number)
+    orchestrator = MagicMock(spec=GrabOrchestrator)
+    orchestrator.search.side_effect = [
+        SearchVerdict(disposition="retryable", outcome="no_seeders", found=None),
+        SearchVerdict(disposition="terminal", outcome="tracker_auth", found=None),
+        SearchVerdict(disposition="retryable", outcome="no_seeders", found=None),
+    ]
+
+    summary = _service(store, orchestrator).run_search(followed_id=fid)
+
+    assert (summary.unverified, summary.unverified_causes) == (3, {"no_seeders": 2, "key_refused": 1})
+    counts = search_counts(summary, ReconcileSummary())
+    assert (counts["unverified_no_seeders"], counts["unverified_key_refused"]) == (2, 1)

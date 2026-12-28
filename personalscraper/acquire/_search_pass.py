@@ -32,16 +32,18 @@ from personalscraper.acquire.events import (
     TrackerAuthFailed,
     WantedEnqueued,
 )
-from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
+from personalscraper.acquire.orchestrator import CAUSE_OF_OUTCOME, INCONCLUSIVE_OUTCOMES
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections import Counter
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.desired import QualityProfile
     from personalscraper.acquire.domain import WantedStatus
-    from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict
+    from personalscraper.acquire.orchestrator import GrabOrchestrator, SearchVerdict, UnreadCause
     from personalscraper.acquire.service import _SearchItemOutcome
     from personalscraper.api.tracker._base import TrackerResult
     from personalscraper.core.event_bus import EventBus
@@ -107,6 +109,8 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
     _event_bus: EventBus
     #: Per-pass latch: a search-time auth refusal has been signalled this pass.
     _auth_signalled: bool
+    #: Per-pass count of the searches that did not conclude, by what stopped them.
+    _unread_causes: Counter[UnreadCause]
 
     def _search_item(
         self,
@@ -396,7 +400,10 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
 
         # not_found concluded « nothing yet » (waiting); everything else did not
         # conclude at all (unverified) — never merge the two.
-        return "waiting" if verdict.disposition == "not_found" else "unverified"
+        if verdict.disposition == "not_found":
+            return "waiting"
+        self._unread_causes[verdict.unread_cause or CAUSE_OF_OUTCOME.get(verdict.outcome, "failed")] += 1
+        return "unverified"
 
     # ------------------------------------------------------------------
     # R2: Episode→Season Conversion

@@ -24,7 +24,7 @@ from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.staging import folder_name
 from personalscraper.core.app_store import ensure_app_schema
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import INTENT_PREFIX, list_recent, read_page
 from tests.http_v1.test_acts_routes import _acts, _run
 
 _RIGHTS = frozenset({Right.PIPELINE_CONTROL, Right.ACQUISITION_SEE_OTHERS, Right.SYSTEM_VIEW})
@@ -184,8 +184,9 @@ def test_each_entry_says_what_it_was_and_only_the_chosen_ones_go(
     assert not heavy.exists()
     assert (light / "video.mkv").is_file()
     assert [one["id"] for one in _entries(client)] == [second["id"]]
-    [row] = [one for one in list_recent(staging.app_db_path) if one["path"] == str(heavy)]
+    row, intent = [one for one in list_recent(staging.app_db_path) if one["path"] == str(heavy)]
     assert str(row["detail"]).startswith("Delete quarantined medium: ")
+    assert str(intent["detail"]).startswith(INTENT_PREFIX)
     assert str(row["actor"]).startswith("web:") and row["actor"] != "web:", "the journal names no account"
     assert _delete(client, first) == [
         {"id": first["id"], "outcome": "gone", "reason": None, "act": None, "refusal": None}
@@ -453,18 +454,20 @@ def test_a_batch_stopped_midway_answers_what_was_done_and_what_was_not(
     assert [folder.exists() for folder in folders] == [False, False, True, True]
 
 
+@pytest.mark.parametrize("gone", [True, False])
 def test_a_deletion_cut_midway_says_so_and_is_journaled(
-    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch, gone: bool
 ) -> None:
-    """Part of it went, then the disk refused: kept, said failed, and traced with who asked it."""
+    """Cut by an error: kept, said failed, and the journal's page shows it partial, or not at all when nothing went."""
     client = v1_client(rights=_RIGHTS)
     aside, _ = _set_aside(client, staging, "Heat (1995)")
     (aside / "subtitles.srt").write_text("x")
     [shown] = _entries(client)
 
     def cut(path: Path) -> None:
-        """Remove one file, then fail."""
-        (Path(path) / "subtitles.srt").unlink()
+        """Remove one file or none, then fail."""
+        if gone:
+            (Path(path) / "subtitles.srt").unlink()
         raise OSError("Input/output error")
 
     monkeypatch.setattr("personalscraper.app.tunnels.quarantine.shutil.rmtree", cut)
@@ -472,11 +475,36 @@ def test_a_deletion_cut_midway_says_so_and_is_journaled(
     [end] = _delete(client, shown)
 
     assert (end["outcome"], end["reason"]) == ("kept", "failed")
-    assert [one.name for one in aside.iterdir()] == ["video.mkv"]
-    [row] = [one for one in list_recent(staging.app_db_path) if one["path"] == str(aside)]
-    assert str(row["detail"]).startswith("Delete quarantined medium, failed part way: ")
-    assert str(row["actor"]).startswith("web:")
-    assert _entries(client)[0]["state"] != shown["state"]
+    assert (aside / "video.mkv").is_file()
+    served = [one for one in read_page(staging.app_db_path, limit=20, offset=0)[1] if one.path == str(aside)]
+    assert [(one.partial, one.unconfirmed) for one in served] == ([(True, False)] if gone else [])
+    if gone:
+        assert served[0].actor.startswith("web:")
+        assert _entries(client)[0]["state"] != shown["state"]
+
+
+def test_a_process_killed_during_the_deletion_leaves_its_trace(
+    v1_client: Callable[..., TestClient], staging: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The intent is written before the first file goes: the journal's page shows an act that never ended."""
+    client = v1_client(rights=_RIGHTS)
+    aside, _ = _set_aside(client, staging, "Heat (1995)")
+    [shown] = _entries(client)
+
+    class Killed(BaseException):
+        """The process ends here: no handler of the deletion runs."""
+
+    def killed(path: Path) -> None:
+        """Stop the process at the first file."""
+        raise Killed
+
+    monkeypatch.setattr("personalscraper.app.tunnels.quarantine.shutil.rmtree", killed)
+
+    with pytest.raises(BaseException):  # noqa: B017 — the client may wrap it
+        _delete(client, shown)
+
+    [left] = [one for one in read_page(staging.app_db_path, limit=20, offset=0)[1] if one.path == str(aside)]
+    assert (left.partial, left.unconfirmed) == (False, True)
 
 
 def test_the_client_wired_in_is_read_whole(

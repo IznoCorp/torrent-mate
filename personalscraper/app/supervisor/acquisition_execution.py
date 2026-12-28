@@ -132,6 +132,7 @@ def search_counts(summary: SearchRunSummary, reconcile: ReconcileSummary) -> dic
         "available": summary.available,
         "waiting": summary.waiting,
         "unverified": summary.unverified,
+        **{f"unverified_{cause}": number for cause, number in summary.unverified_causes.items()},
         "abandoned": summary.abandoned,
         "skipped": summary.skipped,
         "absorbed": summary.absorbed,

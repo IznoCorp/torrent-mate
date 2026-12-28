@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.staging import (
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, PARTIAL_PREFIX
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 
@@ -281,19 +282,20 @@ class Quarantine:
             if kept is not None:
                 log.info("app.tunnels.quarantine.kept", entry=entry_id, reason=kept.value)
                 return QuarantinedEnd(deleted=False, kept=kept)
+            detail = f"Delete quarantined medium: {entry.name}"
+            # BEFORE THE FIRST FILE GOES, as the library's deletion does: a process killed midway leaves its trace.
+            self._journal.record(entry, f"{INTENT_PREFIX}{detail}", actor=by)
             try:
                 if entry.is_dir():
                     shutil.rmtree(entry)
                 else:
                     entry.unlink()
             except OSError as exc:
-                self._journal.record(entry, f"Delete quarantined medium, failed part way: {entry.name}", actor=by)
+                self._journal.record(entry, _cut_short(detail, content, _content_of(entry)), actor=by)
                 log.error("app.tunnels.quarantine.delete_failed", path=str(entry), error=str(exc))
                 self._bus.emit(StagingChanged(media_id=entry_id))
                 return QuarantinedEnd(deleted=False, kept=QuarantineKept.FAILED)
-        journaled = self._journal.record(
-            entry, f"Delete quarantined medium: {entry.name} at {int(time.time())}", actor=by
-        )
+        journaled = self._journal.record(entry, f"{detail} at {int(time.time())}", actor=by)
         self._bus.emit(StagingChanged(media_id=entry_id))
         log.info("app.tunnels.quarantine.deleted", path=str(entry), journaled=journaled, account_id=actor.account_id)
         return QuarantinedEnd(deleted=True)
@@ -449,6 +451,24 @@ def _overlap(one: str, other: str) -> bool:
         Whether they share files.
     """
     return Path(one).is_relative_to(other) or Path(other).is_relative_to(one)
+
+
+def _cut_short(detail: str, before: _Content | None, after: _Content | None) -> str:
+    """Say what a deletion stopped by an error did, in the words the journal's page reads.
+
+    Args:
+        detail: The act.
+        before: What the entry held.
+        after: What it holds now; ``None`` when that cannot be read, which is never « nothing went ».
+
+    Returns:
+        The line: failed when nothing went, else partial, with how much did.
+    """
+    if before is not None and after is not None and after.state == before.state:
+        return f"{FAILED_PREFIX}{detail}"
+    if before is None or after is None:
+        return f"{PARTIAL_PREFIX}{detail} — what is left is unreadable"
+    return f"{PARTIAL_PREFIX}{detail} — {before.files - after.files} gone, {after.files} left"
 
 
 def _content_of(entry: Path) -> _Content | None:

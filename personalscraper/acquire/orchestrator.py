@@ -157,6 +157,42 @@ INCONCLUSIVE_OUTCOMES: frozenset[str] = frozenset(
 )
 
 
+UnreadCause = Literal["no_seeders", "key_refused", "not_asked", "silent", "partly", "failed"]
+"""What stopped a search that did not conclude, as a person is told it.
+
+``no_seeders``: releases were found, nobody shares one; ``key_refused``: every tracker refused its key; ``not_asked``:
+no tracker was asked (none has a client, or each is held off); ``silent``: the trackers did not answer; ``partly``: some
+were not read and the others had nothing; ``failed``: another failure (a title's year unread, trackers failing each its
+own way).
+"""
+
+#: The cause each inconclusive outcome says by itself; ``trackers_unavailable`` may have a nearer one, which
+#: the chain names (:func:`_unread_cause`).
+CAUSE_OF_OUTCOME: Final[Mapping[str, UnreadCause]] = {
+    "no_seeders": "no_seeders",
+    "tracker_auth": "key_refused",
+    "circuit_open": "not_asked",
+    "trackers_unavailable": "silent",
+    "trackers_degraded": "partly",
+    "search_api_error": "failed",
+}
+
+
+def _unread_cause(outcome: SearchOutcome) -> UnreadCause | None:
+    """Name what kept a search from reading any tracker, where its exit path alone does not say it.
+
+    Args:
+        outcome: The search nobody answered.
+
+    Returns:
+        The cause; ``None`` when the exit path says it.
+    """
+    if outcome.trackers_queried == 0:
+        return "not_asked"
+    # Refused keys and trackers held off, together: none was asked in vain, and no one cause says it.
+    return "failed" if set(outcome.errors.values()) == {"auth", "circuit"} else None
+
+
 def _tells_the_film(result: TrackerResult, item: WantedItem, titles: tuple[str | None, ...]) -> bool:
     """Tell whether a film's release says which film it is, beyond its title.
 
@@ -254,6 +290,7 @@ class _SearchChainResult:
         max_release_size_gb: The size ceiling, when it refused a release; ``None`` otherwise.
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
+        unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
     """
 
     exit_path: str
@@ -267,6 +304,7 @@ class _SearchChainResult:
     max_release_size_gb: float | None = None
     not_freeleech_on: tuple[str, ...] = ()
     sure: int = 0
+    unread_cause: UnreadCause | None = None
 
 
 def _release_key(release: TrackerResult) -> tuple[str, str, str]:
@@ -401,6 +439,8 @@ class SearchVerdict:
     """The size ceiling the search ran under, when it refused a release for its size; ``None`` otherwise."""
     not_freeleech_on: tuple[str, ...] = ()
     """The trackers whose releases the freeleech-only limit refused, sorted; empty when it refused none."""
+    unread_cause: UnreadCause | None = None
+    """What stopped the search, when it did not conclude; ``None`` when it did."""
     raw_results: tuple[TrackerResult, ...] | None = None
     """Raw results before the per-kind filter, captured for R2 conversion.
 
@@ -1149,12 +1189,18 @@ class GrabOrchestrator:
 
         if outcome.all_errored:
             return _QueryAttempt(
-                hard_stop=_SearchChainResult(exit_path=_all_errored_exit_path(outcome), ranked=[], top=None)
+                hard_stop=_SearchChainResult(
+                    exit_path=_all_errored_exit_path(outcome), ranked=[], top=None, unread_cause=_unread_cause(outcome)
+                )
             )
         if outcome.trackers_queried == 0:
             # No tracker was asked (none has a client, or every one is held off): an empty list
             # here says nothing of what the trackers hold — panne ≠ absence (row 393).
-            return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="trackers_unavailable", ranked=[], top=None))
+            return _QueryAttempt(
+                hard_stop=_SearchChainResult(
+                    exit_path="trackers_unavailable", ranked=[], top=None, unread_cause=_unread_cause(outcome)
+                )
+            )
         if not outcome.results:
             # A PARTIAL outage is not an absence. ``all_errored`` (handled above)
             # only catches a unanimous failure; with one tracker rate-limited and
@@ -1866,6 +1912,7 @@ class GrabOrchestrator:
             max_release_size_gb=result.max_release_size_gb,
             not_freeleech_on=result.not_freeleech_on,
             raw_results=raw_results,
+            unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
         )
 
     def grab(
