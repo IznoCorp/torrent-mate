@@ -334,6 +334,7 @@ class TestLibraryRelink:
         conn.execute(
             "CREATE TABLE media_release (id INTEGER, item_id INTEGER, episode_id INTEGER, episode_end_id INTEGER)",
         )
+        conn.execute("CREATE TABLE episode (id INTEGER, season_id INTEGER, number INTEGER)")
         # Pass 3 (episode rebind) joins media_item.
         conn.execute("CREATE TABLE media_item (id INTEGER, kind TEXT, title TEXT)")
         for mf_id, filename, disk_id, rel_path in rows_orphans:
