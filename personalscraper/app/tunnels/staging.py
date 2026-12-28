@@ -36,7 +36,6 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from typing import Final, Protocol
 
@@ -48,7 +47,17 @@ from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import StagingChanged
-from personalscraper.app.tunnels.folder_parts import Confirmed, StagedVideo, files_with, label_of, own_videos, videos_in
+from personalscraper.app.tunnels.folder_parts import (
+    Confirmed,
+    Copies,
+    StagedVideo,
+    TorrentHolder,
+    copies_of,
+    files_with,
+    label_of,
+    own_videos,
+    videos_in,
+)
 from personalscraper.app.tunnels.model import IllegalMove, MediumFiled, Reclassification, Tunnel, TunnelId
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
 from personalscraper.app.tunnels.service import JourneyRunning, TunnelService, runs
@@ -56,12 +65,10 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
-from personalscraper.core import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.indexer.destructive_journal import OP_DELETE, journal_reachable, list_recent, record_destruction
 from personalscraper.ingest.ingest import copy_verified
-from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_events import ItemProgressed
@@ -122,10 +129,6 @@ _ENQUEUE_KINDS: Final = {"movie": FileType.MOVIE, "tvshow": FileType.TVSHOW}
 
 #: ``Title (Year)`` at the end of a folder name: v0's ``_FOLDER_YEAR_RE``.
 _FOLDER_YEAR_RE: Final = re.compile(r"^(?P<title>.*?)\s*\((?P<year>\d{4})\)\s*$")
-
-#: The tracker's ``action`` for a torrent's files ingest copied, and for those it moved.
-_COPIED: Final = "copied"
-_MOVED: Final = "moved"
 
 
 class StagedMediumNotFound(LookupError):
@@ -188,14 +191,6 @@ class StagingMoveFailed(OSError):
 
 class OutsideSandbox(PermissionError):
     """In a sandbox (preprod, dev), a path the verb would write or purge is outside its marked, mounted roots."""
-
-
-class Copies(StrEnum):
-    """Whether the staging holds the only copy of a medium's files (``readStagedMediaCopies``)."""
-
-    KEEPS_FILES = "keeps_files"
-    ONLY_COPY = "only_copy"
-    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,24 +313,6 @@ class Enqueued:
 #: the settings): ``(media_kind, title, year)`` → the scored candidates; raises
 #: ``ProviderSearchError`` when no provider answers.
 type CandidateSearch = Callable[[str, str, int | None], Sequence[DecisionCandidate]]
-
-
-class TorrentHolder(Protocol):
-    """The slice of the download client ``copies`` reads: the torrents it holds, by hash."""
-
-    def get_by_hashes(self, hashes: set[str]) -> Sequence[object]:
-        """Answer the torrents among *hashes* the client holds.
-
-        Args:
-            hashes: The hashes asked.
-
-        Returns:
-            One torrent per hash held.
-
-        Raises:
-            ApiError: The client does not answer (``TorrentClientError``).
-        """
-        ...
 
 
 class GrabRecords(Protocol):
@@ -1115,21 +1092,7 @@ class StagedMedia:
         Returns:
             The case.
         """
-        if tunnel.info_hash is None:
-            return Copies.ONLY_COPY if tunnel.wanted_id is None else Copies.UNKNOWN
-        entry = IngestTracker(self._tracker_path).get_entry(tunnel.info_hash)
-        action = None if entry is None else entry.get("action")
-        if action == _MOVED:
-            return Copies.ONLY_COPY
-        if self._client is None:
-            return Copies.UNKNOWN
-        try:
-            held = bool(self._client.get_by_hashes({tunnel.info_hash}))
-        except ApiError:
-            return Copies.UNKNOWN
-        if not held:
-            return Copies.ONLY_COPY
-        return Copies.KEEPS_FILES if action == _COPIED else Copies.UNKNOWN
+        return copies_of(tunnel, self._tracker_path, self._client)
 
     @requires("enqueueForResolution")
     def enqueue(self, actor: Actor, media_id: str, media_kind: str | None = None) -> Enqueued:

@@ -776,8 +776,7 @@ def _held_by_sibling_filing(tunnel: Tunnel, ctx: TunnelRunContext) -> str | None
     if filing is None or filing.media_key is None or not covered:
         return None
     holders = [ctx.tunnels.filed(FilingUnit(filing.media_key, season, episode)) for season, episode in sorted(covered)]
-    # A release nobody dated is older than any choice: whatever holds its episodes keeps them.
-    if any(held is None or (tunnel.chosen_at is not None and held.chosen_at <= tunnel.chosen_at) for held in holders):
+    if any(held is None or held.chosen_at <= tunnel.judged_at for held in holders):
         return None
     assert holders[0] is not None  # every holder was checked above
     return holders[0].release_name

@@ -12,12 +12,31 @@ import os
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
+from typing import Final, Protocol
 
 from personalscraper.app.library.copies import read_folder
 from personalscraper.app.tunnels.model import Tunnel, TunnelId
+from personalscraper.core import ApiError
+from personalscraper.ingest.tracker import IngestTracker
 
-__all__ = ["Confirmed", "StagedVideo", "files_with", "label_of", "own_videos", "units_of", "videos_in"]
+__all__ = [
+    "Confirmed",
+    "Copies",
+    "StagedVideo",
+    "TorrentHolder",
+    "copies_of",
+    "files_with",
+    "label_of",
+    "own_videos",
+    "units_of",
+    "videos_in",
+]
+
+#: The tracker's ``action`` for a torrent's files ingest copied, and for those it moved.
+_COPIED: Final = "copied"
+_MOVED: Final = "moved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +65,60 @@ class Confirmed:
     videos: tuple[StagedVideo, ...] | None
     journey_id: TunnelId | None = None
     renamed: bool = False
+
+
+class Copies(StrEnum):
+    """Whether the staging holds the only copy of a medium's files (``readStagedMediaCopies``)."""
+
+    KEEPS_FILES = "keeps_files"
+    ONLY_COPY = "only_copy"
+    UNKNOWN = "unknown"
+
+
+class TorrentHolder(Protocol):
+    """The slice of the download client ``copies`` reads: the torrents it holds, by hash."""
+
+    def get_by_hashes(self, hashes: set[str]) -> Sequence[object]:
+        """Answer the torrents among *hashes* the client holds.
+
+        Args:
+            hashes: The hashes asked.
+
+        Returns:
+            One torrent per hash held.
+
+        Raises:
+            ApiError: The client does not answer (``TorrentClientError``).
+        """
+        ...
+
+
+def copies_of(tunnel: Tunnel, tracker_path: Path, client: TorrentHolder | None) -> Copies:
+    """Say whether the staging holds the only copy of one journey's files.
+
+    Args:
+        tunnel: The journey.
+        tracker_path: Where the ingest records how it took each torrent.
+        client: The torrent client; ``None`` when none is configured.
+
+    Returns:
+        The case.
+    """
+    if tunnel.info_hash is None:
+        return Copies.ONLY_COPY if tunnel.wanted_id is None else Copies.UNKNOWN
+    entry = IngestTracker(tracker_path).get_entry(tunnel.info_hash)
+    action = None if entry is None else entry.get("action")
+    if action == _MOVED:
+        return Copies.ONLY_COPY
+    if client is None:
+        return Copies.UNKNOWN
+    try:
+        held = bool(client.get_by_hashes({tunnel.info_hash}))
+    except ApiError:
+        return Copies.UNKNOWN
+    if not held:
+        return Copies.ONLY_COPY
+    return Copies.KEEPS_FILES if action == _COPIED else Copies.UNKNOWN
 
 
 def videos_in(folder: Path) -> tuple[StagedVideo, ...] | None:
@@ -147,7 +220,9 @@ def label_of(title: str, names: Sequence[str]) -> str:
     """
     if not names or (len(names) == 1 and not _episodes(names[0])):
         return title
-    return f"{title} · {', '.join(units_of(names))}"
+    units = units_of(names)
+    # A folder kept for one episode is named after it already.
+    return title if len(units) == 1 and title.endswith(units[0]) else f"{title} · {', '.join(units)}"
 
 
 def files_with(folder: Path, own: Sequence[str], every: Sequence[str]) -> tuple[Path, ...]:

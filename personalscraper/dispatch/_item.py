@@ -935,21 +935,50 @@ def _apply_precedence(
     return frozenset(holders)
 
 
+def _keep_only_copies(aside: Path, show: Path, filed: tuple[EpisodeKey, ...], precedence: FilingPrecedencePort) -> None:
+    """Move out of the aside, into the staging again, every episode the staging may hold the only copy of.
+
+    Args:
+        aside: The aside folder.
+        show: The staged show's folder, filed.
+        filed: The episodes filed.
+        precedence: The rule the filing was bound to, which says whose each is.
+
+    Raises:
+        OSError: One of them could not be moved, or its place is taken.
+    """
+    files = [(covered, file) for covered, file in _episode_files(aside) if covered]
+    places = precedence.keep_left_out(show, {key for covered, _ in files for key in covered}, filed)
+    for covered, file in files:
+        folder = next((places[key] for key in covered if key in places), None)
+        if folder is None:
+            continue
+        target = folder / file.relative_to(aside)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"{target} is taken")
+        file.rename(target)
+
+
 def _merge_beside(
     spec: DispatchSpec,
     src: Path,
     dest: Path,
     cap: FilesystemCapability,
     aside: Path,
+    filed: tuple[EpisodeKey, ...],
+    precedence: FilingPrecedencePort,
     journal: DestructionPort | None = None,
 ) -> TransferOutcome:
     """Run the family's transfer while the held episodes wait aside, then settle the aside.
 
-    Filed, the aside goes with the staged show; a removal that fails is logged with the folder,
-    never raised: the medium is filed. Not filed (the transfer returned a failure, its restore done), the
+    Filed, an episode the staging may hold the only copy of goes back into the staging
+    (:func:`_keep_only_copies`), and the rest of the aside, whose files a torrent keeps, goes with the staged
+    show. When the first cannot be told or done, the whole aside stays; it or a removal that fails is logged with
+    the folder, never raised: the medium is filed. Not filed (the transfer returned a failure, its restore done), the
     episodes go back into the show. A transfer that raised may have filed first: the aside stays, without
-    its proof, so the next pass holds the show (row 677), and the exception is noted with it. The aside holds
-    the only copy of the episodes a later choice holds: its removal is journaled, an intent row before
+    its proof, so the next pass holds the show (row 677), and the exception is noted with it. The
+    removal of the aside is journaled, an intent row before
     and its closing row after (row 645).
 
     Args:
@@ -958,6 +987,8 @@ def _merge_beside(
         dest: The copy in place.
         cap: The destination disk's capability.
         aside: The aside folder.
+        filed: The episodes the filing places.
+        precedence: The rule the filing is bound to.
         journal: The destructive journal, or ``None``.
 
     Returns:
@@ -976,6 +1007,11 @@ def _merge_beside(
         raise
     if not outcome.success:
         _put_back(aside, src, journal)
+        return outcome
+    try:
+        _keep_only_copies(aside, src, filed, precedence)
+    except Exception:  # unknown counts as the only copy: nothing of it is removed
+        log.error("dispatch.kept_newer_aside_left", item=src.name, aside=str(aside), exc_info=True)
         return outcome
     detail = f"{_ASIDE_JOURNAL_DETAIL} {src.name}"
     if journal is not None:
@@ -1386,12 +1422,12 @@ def _dispatch_item_holding(
             journal.record(
                 op=spec.journal_op, path=dest, actor="dispatch", detail=f"{INTENT_PREFIX}{spec.journal_detail(src)}"
             )
-        if kept_newer:
-            # The episodes a later choice holds wait beside the show while the rest is merged: gone with
-            # the staged show once it is filed, back in it only if the merge returns a failure; a raise
-            # leaves them aside, and the next pass holds the show.
+        if kept_newer and precedence is not None:
+            # The episodes a later choice holds wait beside the show while the rest is merged. Once it is filed,
+            # they are gone with the staged show when a torrent keeps them, else kept in the staging; back in the
+            # show only if the merge returns a failure; a raise leaves them aside, and the next pass holds the show.
             aside = _set_aside(src, kept_newer)
-            outcome = _merge_beside(spec, src, dest, cap, aside, journal)
+            outcome = _merge_beside(spec, src, dest, cap, aside, result.episodes_filed, precedence, journal)
             log.info("dispatch.kept_newer", item=src.name, episodes=sorted(kept_newer), filed=outcome.success)
         else:
             outcome = spec.transfer_fn(src, dest, cap)
