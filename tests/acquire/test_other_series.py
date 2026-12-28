@@ -173,7 +173,7 @@ class TestProviderOtherSeries:
         catalogue = ProviderOtherSeries(_registry(tvdb=_tvdb()))
         for n in range(CACHE_ENTRIES + 5):
             catalogue(SHOW, f"Invented Show Number{n}x")
-        assert len(catalogue._cache) == CACHE_ENTRIES
+        assert len(catalogue._catalogue._cache) == CACHE_ENTRIES
 
 
 class TestTheSearchChainAsksTheCatalogue:

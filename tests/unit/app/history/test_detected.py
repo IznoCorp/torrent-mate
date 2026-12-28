@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.history.detected import with_what_became
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow, _step_records
@@ -124,6 +125,26 @@ def test_the_figures_follow_the_search_and_the_grab(acquire: ConcreteAcquireStor
     after = with_what_became(db, row).steps[0].counts
     assert after is not None
     assert (after["enqueued"], after["available"], after["grabbed"], after["unsearched"]) == (4, 2, 1, 1)
+
+
+def test_a_search_that_concluded_nothing_says_so_whatever_an_earlier_one_kept(
+    acquire: ConcreteAcquireStore, tmp_path: Path
+) -> None:
+    """The releases kept for a person's pick stay on the row: the run's line says what its last search met."""
+    _, (silent, starved) = _episodes(acquire, 2)
+    kept = SearchRefusals(raw=2, causes={RefusalCause.YEAR: 2}, accepted_audio=("VF",))
+    for wanted_id in (silent, starved):
+        acquire.wanted.record_search_outcome(wanted_id, "all_filtered", 0, refusals=kept)
+        _left(tmp_path, wanted_id, last_search_at=5)
+    acquire.wanted.record_search_outcome(silent, "trackers_unavailable", None)
+    dead = SearchRefusals(raw=1, causes={RefusalCause.SEEDERS: 1}, accepted_audio=("VF",))
+    acquire.wanted.record_search_outcome(starved, "no_seeders", None, refusals=dead)
+
+    causes = with_what_became(tmp_path / "acquire.db", _detection([silent, starved])).steps[0].not_taken
+
+    assert causes is not None
+    assert {(one.inconclusive, one.refusals) for one in causes if one.refusals is None} == {(True, None)}
+    assert [one.refusals for one in causes if one.refusals is not None] == [dead]
 
 
 def test_an_episode_its_season_absorbed_is_read_from_the_season(acquire: ConcreteAcquireStore, tmp_path: Path) -> None:

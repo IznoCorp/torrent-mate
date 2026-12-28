@@ -6,6 +6,7 @@ import i18next from "../../i18n";
 import { settingInWords } from "../../lib/setting-words";
 
 vi.mock("../../lib/shell-doors", () => ({ toast: undefined }));
+vi.mock("../../lib/store-access", () => ({ store: { touch: vi.fn() }, useStoreContent: () => 0 }));
 const { ScheduleField } = await import("./schedule-field");
 
 /** The field over one code. */

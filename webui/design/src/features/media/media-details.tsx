@@ -11,6 +11,7 @@ import { actionButton, factKey, factsPanel, keyValueRow, sectionHeading, sheetAc
 import { dateLabel } from "./format";
 import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
+import { isAddKept, isAddOut } from "../../lib/adds-out";
 import { STANDING_CHIP, type FollowStanding } from "./follow-of";
 import { mediaRefOf, refKey } from "../../lib/membership";
 
@@ -73,6 +74,8 @@ export function MediaDetails({
   // place as the server reads it now), which asks `acquisition.request` — offered without it, the tap was
   // answered 403 and the reader was told the copy could not be read.
   const tmdb = Number(prov.tmdb);
+  const medium = { title, kind: isFilm === null ? null : isFilm ? "movie" : "show", ids: prov };
+  const addOut = isAddOut(medium);
   const replaceId = isFilm === true && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
@@ -220,6 +223,11 @@ export function MediaDetails({
               {t(acquisitionLeft ? "screens.media.seeAcquisitionNotFiled" : acquisitionMoves ? "screens.media.seeAcquisition" : "screens.media.seeRequest")}
             </button>
           ) : null
+        ) : followed && (addOut || isAddKept(medium)) ? (
+          // ASKED, NOT ANSWERED: the follows held list the add from the tap, and « ✓ » is the server's word.
+          <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
+            {t(`screens.add.verb.${addOut ? (isFilm ? "adding" : "following") : isFilm ? "addKept" : "followKept"}`)}
+          </button>
         ) : followed ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />

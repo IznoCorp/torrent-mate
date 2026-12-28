@@ -74,7 +74,8 @@
       "title": "Dune (2021)",
       "actor": "disk-clean",
       "runUid": null,
-      "removed": "library-folder"
+      "removed": "library-folder",
+      "partial": true
     },
     {
       "at": 1785981720,
@@ -116,7 +117,8 @@
       "title": "Slow Horses (2022)",
       "actor": "disk-clean",
       "runUid": null,
-      "removed": "library-folder"
+      "removed": "library-folder",
+      "unconfirmed": true
     },
     {
       "at": 1785945120,

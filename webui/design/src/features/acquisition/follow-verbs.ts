@@ -35,6 +35,8 @@ import { baseTitle } from "../../lib/titles";
 import { followedAlready } from "./followed-already";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
+import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
+import { onceHeldSent } from "../../lib/query-client";
 
 /** A suggestion as the reserve holds it — the two fields this act reads. */
 type Suggestion = { id: string; title: string; kind: string; ids?: Follow["ids"] | null };
@@ -73,7 +75,7 @@ const COLLAPSE = 320;
  *
  * @param title The medium's title.
  */
-export function sayFollowed(title: string): void {
+function sayFollowed(title: string): void {
   toast?.show({ message: i18next.t("verbs.follows.already", { title }) });
 }
 
@@ -120,9 +122,17 @@ async function follow(title: string, kind: string,
   // emits — the same literal, compared where it arrives; a suggestion and a
   // search result carry the contract's own value (K3-G7, K3-G8)
   const film = kind === "Film" || kind === "movie";
-  // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands.
-  if (followedAlready(followActions?.all() ?? [], { title, ids, kind: kind === "" ? null : film ? "movie" : "show" })) {
-    sayFollowed(title);
+  const medium = { title, ids, kind: kind === "" ? null : film ? "movie" : "show" };
+  // THE SAME ADD IS STILL OUT, made here or elsewhere: nothing is sent twice, and nothing is followed yet.
+  if (isAddOut(medium)) {
+    toast?.show({ message: i18next.t("verbs.follows.underWay", { title }) });
+    return "already";
+  }
+  // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands. ONE THE OUTBOX KEEPS is not followed
+  // yet: the message says that it waits.
+  if (followedAlready(followActions?.all() ?? [], medium)) {
+    if (isAddKept(medium)) sayWriteHeld();
+    else sayFollowed(title);
     return "already";
   }
   // THE MESSAGE FOLLOWS THE LAYER'S ANSWER, and this is the whole of the
@@ -137,15 +147,25 @@ async function follow(title: string, kind: string,
   // optimistic write stands: the operator's act has not failed, it has not
   // departed — announcing a refusal over it would be a lie (R107), and so was
   // « ajouté ».
-  const outcome: FollowOutcome | undefined = await followActions?.add({
-    title,
-    kind: film ? "movie" : "show",
-    status: "unverified",
-    fresh: true,
-    // THE IDENTITY TRAVELS WITH THE ACT when its caller holds one: a follow
-    // with none has no sheet, and the layer refuses to record one (B-366).
-    ...(ids ? { ids } : {}),
-  });
+  // THE ADD IS OUT FROM THE TAP, wherever it was made: every surface that offers this medium says so.
+  const asked = { ...medium, kind: film ? "movie" : "show" };
+  const answered = addLeft(asked);
+  let outcome: FollowOutcome | undefined;
+  try {
+    const answer = followActions?.add({
+      title,
+      kind: film ? "movie" : "show",
+      status: "unverified",
+      fresh: true,
+      // THE IDENTITY TRAVELS WITH THE ACT when its caller holds one: a follow
+      // with none has no sheet, and the layer refuses to record one (B-366).
+      ...(ids ? { ids } : {}),
+    });
+    store.touch();
+    outcome = await answer;
+  } finally {
+    answered();
+  }
   if (outcome === "refused") {
     toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });
     // AND WHAT THE ACT WROTE IN PLACE IS PUT BACK by whoever wrote it: the
@@ -155,9 +175,16 @@ async function follow(title: string, kind: string,
     return "refused";
   }
   if (outcome === "held") {
+    const sent = addKept(asked);
+    onceHeldSent(() => {
+      sent();
+      store.touch();
+    });
+    store.touch();
     sayWriteHeld();
     return "held";
   }
+  store.touch();
   toast?.show({
     message: i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed",
                        { title }),

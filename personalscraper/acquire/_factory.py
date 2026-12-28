@@ -23,7 +23,7 @@ from personalscraper.core.ownership import NullOwnershipChecker, UnconfiguredOwn
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
@@ -61,6 +61,7 @@ class OrchestratorResolvers(TypedDict):
     tracker_ratio_state_resolver: Callable[[str], str | None]
     other_series_resolver: Callable[[WantedItem, str], bool | None]
     seed_time_resolver: Callable[[str], int | None]
+    other_film_resolver: Callable[[WantedItem], bool | None]
 
 
 def build_orchestrator_resolvers(
@@ -68,6 +69,7 @@ def build_orchestrator_resolvers(
     economy: dict[str, TrackerEconomyConfig],
     film_year: Callable[[MediaRef], int | None] | None = None,
     other_series: Callable[[MediaRef, str], bool | None] | None = None,
+    other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None,
 ) -> OrchestratorResolvers:
     """Build the orchestrator's resolvers over *store*, for the grab and the search pass alike.
 
@@ -82,6 +84,8 @@ def build_orchestrator_resolvers(
         other_series: Tells whether a title is another series' own than the followed show's
             (:class:`~personalscraper.acquire.other_series.ProviderOtherSeries`); ``None`` answers
             nothing, and no release is refused for it.
+        other_film: Tells whether another film bears a followed film's title
+            (:class:`~personalscraper.acquire.other_film.ProviderOtherFilm`); ``None`` answers « none known ».
 
     Returns:
         The resolvers, keyed by the :class:`GrabOrchestrator` parameter each one fills.
@@ -165,7 +169,16 @@ def build_orchestrator_resolvers(
             return None
         return other_series(row.media_ref, release_title)
 
+    # Other-film resolver: a release that states no year is not taken by the engine for a film whose title another
+    # film bears. False for a missing row or no catalogue: no namesake is known. None is an outage.
+    def _other_film_resolver(item: WantedItem) -> bool | None:
+        row = store.follow.get(item.followed_id)
+        if row is None or other_film is None:
+            return False
+        return other_film(row.media_ref, (row.title, row.original_title), row.year)
+
     return OrchestratorResolvers(
+        other_film_resolver=_other_film_resolver,
         other_series_resolver=_other_series_resolver,
         title_resolver=_title_resolver,
         year_resolver=_year_resolver,
@@ -208,6 +221,7 @@ def build_acquire_context(
     on_outcome: OutcomeCallback | None = None,
     film_year: Callable[[MediaRef], int | None] | None = None,
     other_series: Callable[[MediaRef, str], bool | None] | None = None,
+    other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None,
 ) -> AcquireContext:
     """Build the AcquireContext at the composition-root boundary.
 
@@ -261,6 +275,8 @@ def build_acquire_context(
         other_series: Tells whether a release's title is another series' own than the followed show's, given
             to the grab's resolvers and kept on the context for the search pass's (row 798). ``None`` refuses
             no release for it.
+        other_film: Tells whether another film bears a followed film's title, given to the grab's resolvers and
+            kept on the context for the search pass's. ``None`` refuses no release for it.
 
     Returns:
         A populated :class:`AcquireContext` with ``tracker_registry`` set, a
@@ -336,7 +352,7 @@ def build_acquire_context(
             sandbox_categories=config.torrent.active_sandbox_categories(),
             accepted_audio=frozenset(config.acquire.accepted_audio),
             cost_limits=cost_limits_of(config.acquire),
-            **build_orchestrator_resolvers(store, economy, film_year, other_series),
+            **build_orchestrator_resolvers(store, economy, film_year, other_series, other_film),
         )
         service = AcquisitionService(
             store=store,
@@ -402,6 +418,7 @@ def build_acquire_context(
         ownership=ownership if ownership is not None else _default_ownership(can_grab=grab is not None),
         film_year=film_year,
         other_series=other_series,
+        other_film=other_film,
     )
 
 
@@ -436,7 +453,7 @@ def build_search_service(
     # The grab's own resolvers (row 769): the search pass records the verdict the grab acts on,
     # so it must judge a release by the same title, years, coverage and ratio standing.
     resolvers = build_orchestrator_resolvers(
-        store, tracker_economies(config.tracker.providers), acquire.film_year, acquire.other_series
+        store, tracker_economies(config.tracker.providers), acquire.film_year, acquire.other_series, acquire.other_film
     )
 
     orchestrator = GrabOrchestrator(

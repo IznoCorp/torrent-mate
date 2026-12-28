@@ -259,6 +259,7 @@ def _run_dry(
         build_spaced_search_query,
         rank_candidates,
         season_year_window,
+        sure_first,
     )
     from personalscraper.acquire.standing import RatioStanding, seed_time_resolver, tracker_economies  # noqa: PLC0415
     from personalscraper.core._contracts import CircuitOpenError  # noqa: PLC0415
@@ -457,6 +458,16 @@ def _run_dry(
             # no_seeders (retryable), so there is no candidate to act on today.
             console.print("  [yellow]" + t("cli_acquisition.grab.no_seeders") + "[/yellow]")
             continue
+        # Mirror the real grab: a film's release whose name states a year goes first, and where none does the engine
+        # takes none for a title another film bears (``RefusalCause.YEAR``).
+        ranked, sure = sure_first(ranked, item, (title, original_title))
+        ask_namesake = getattr(acquire, "other_film", None)
+        if not sure and row is not None and ask_namesake is not None:
+            namesake = ask_namesake(row.media_ref, (title, original_title), year)
+            if namesake is not False:
+                said = t("cli_acquisition.grab.no_year") if namesake else t("cli_acquisition.grab.namesake_unread")
+                console.print("  [yellow]" + said + "[/yellow]")
+                continue
         top, _score = ranked[0]
         top_line = t(
             "cli_acquisition.grab.top_line",

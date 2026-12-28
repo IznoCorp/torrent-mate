@@ -117,6 +117,8 @@ async def retry_brings_the_rest(browser, journal, errors):
                   f"said {said}, {drawn} drawn")
     if said:
         await page.evaluate(OUTCOME, {"status": 200, "afterCalls": 0, "failingCalls": 0})
+        # THE PROTOTYPE'S BOOT NOTICE stands where the button is drawn: the finger closes it first.
+        await page.evaluate("()=>document.querySelector('#toastx')?.click()")
         await page.evaluate(TO_FOOT, ROWS)
         await page.locator(f"{REFUSED} button").tap()
         await settle(page)

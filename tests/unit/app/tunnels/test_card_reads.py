@@ -3260,6 +3260,33 @@ def test_a_card_says_what_its_own_search_refused(reads: CardReads, acquisitions:
     assert cards[2].search_refusals is None, "a row no longer waiting on a search says nothing of an old one"
 
 
+def test_a_card_keeps_the_way_to_the_releases_kept_for_a_pick(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
+    """A search that concluded nothing leaves the releases listed, so the card goes on saying why they wait.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+    """
+    kept = SearchRefusals(raw=2, causes={RefusalCause.YEAR: 2}, accepted_audio=("VF",))
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status="pending",
+            grabbed_hash=None,
+            grabbed_at=None,
+            requesters=(CardRequester(ALICE, str(ALICE), RequesterVia.REQUEST),),
+            last_search_outcome="search_api_error",
+            last_search_refusals=kept,
+            last_search_at=1_700_000_000,
+        )
+    )
+
+    (card,) = _every_card(reads.queue(_actor(ALICE)))
+
+    assert card.search_refusals == kept
+
+
 def _every_card(queue: object) -> list[Card]:
     """Every card of a queue, whatever its bucket.
 

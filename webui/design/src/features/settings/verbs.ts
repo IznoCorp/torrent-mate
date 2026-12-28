@@ -8,13 +8,14 @@
 // no producer and imports no other feature.
 import { fillPendingEditsDoor } from "../../lib/pending-edits-door";
 import i18next from "i18next";
-import { panel, toast } from "../../lib/shell-doors";
+import { panel } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { registerVerb } from "../../lib/verbs";
 import { settingIdentifier } from "./catalog";
 import { settingsVerbs } from "./panel-setting";
 import { addListItem, changeSetting, draftSetting, drawnValue } from "./pending-edits";
 import { heldSettings, renewPins } from "./queries";
+import { sayRefusal } from "./refusal-toast";
 import type { Setting } from "./types";
 import { SETTINGS_STATE } from "./state";
 
@@ -95,7 +96,7 @@ registerVerb("addfield", (identifier) => {
     const row = document.querySelector<HTMLInputElement>(
       `#sheetin [data-part="field/list-input"][data-field="${CSS.escape(identifier)}"]`);
     if (row !== null && row.value.trim() === "") {
-      return void toast?.show({ message: i18next.t("settings.field.emptyRow") });
+      return sayRefusal(identifier, i18next.t("settings.field.emptyRow"));
     }
     if (row !== null && !addListItem(identifier, row.value)) return;
   }

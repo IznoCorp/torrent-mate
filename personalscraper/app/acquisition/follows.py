@@ -1819,7 +1819,8 @@ class FollowService:
 
         Only a row still waiting on a search speaks, and only one whose last search read releases and kept none
         (it concluded, or met a dead swarm): the refusal is cleared by every pass that reads none, so a stored one
-        always describes the row's last search.
+        describes the row's last search. The releases kept for a person's pick outlive a search that concludes
+        nothing, and why they wait is served with them, beside :attr:`FollowView.search_inconclusive`.
         Of several, the one searched last speaks: the card says one sentence.
 
         Args:
@@ -1834,8 +1835,8 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status == _WAITING_ON_SEARCH
-            and item.last_search_outcome in _REFUSAL_OUTCOMES
             and item.last_search_refusals is not None
+            and (item.last_search_outcome in _REFUSAL_OUTCOMES or item.last_search_refusals.leaves_a_pick)
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
         if latest is None or latest.last_search_refusals is None:

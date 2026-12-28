@@ -40,15 +40,7 @@ Nothing known.
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
-- A TVDB show of more than 500 episodes reads all its pages again for each season on a scrape and in the aired catalogue:
-  TVDB's translated list ignores the season asked. More calls than needed, no wrong data. A show of more than 3000
-  episodes says every season's airing unknown. Code, 2026-12-27.
-- An add made from a suggestion or a sheet, then looked for on « + » before the server has answered, can read « Déjà
-  suivi »: only the adds of the « + » screen itself are tracked while they are out. Code, 2026-12-27.
-- A folder deletion that stopped part-way reads « dossier supprimé de la médiathèque » in « Journal des modifications »: the
-  reader ignores the row's `partial:` detail. Code, 2026-12-27.
-- Two films of the very same title cannot be told apart by a release that states no year (« Mulan », « Superman »): the name
-  holds nothing more. Seen when the matcher was crossed with 614 library films, 2026-12-27.
+Nothing known.
 
 ## 5. Not defects: not built
 

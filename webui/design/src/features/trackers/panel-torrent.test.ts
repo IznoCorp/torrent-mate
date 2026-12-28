@@ -202,3 +202,26 @@ describe("a download whose replacement is held back", () => {
     expect(blocks.findIndex((block) => block.type === "note")).toBeLessThan(blocks.findIndex((block) => block.type === "faits"));
   });
 });
+
+// Acquisition said « Ce n'est pas le film demandé » of a release of another film, and its torrent said nothing.
+describe("a torrent that is not the film asked for", () => {
+  const seeded = { ...entries[0], crossSeed: null };
+  const said = i18next.t("screens.torrents.notAsked", { asked: "Avatar 5" });
+  const panelOf = (entry: Download) => producerFor("torrent")!(`${entry.infoHash}:${entry.tracker ?? ""}`, {
+    held: (key: readonly unknown[]) => (String(key[0]).endsWith("downloads") ? { downloads: [entry] } : { items: [] }),
+  } as never);
+
+  it("is said so by its card and by its panel", () => {
+    const entry = { ...seeded, title: "Avatar (2009)", askedFor: "Avatar 5" };
+    expect(torrentItemMarkup(entry, undefined, false, () => undefined)).toContain('data-part="torrents/not-asked"');
+    expect(panelOf(entry)?.blocs).toContainEqual({ type: "note", text: said });
+  });
+
+  it("is said of no other", () => {
+    for (const askedFor of [undefined, null]) {
+      const entry = { ...seeded, askedFor };
+      expect(torrentItemMarkup(entry, undefined, false, () => undefined)).not.toContain("torrents/not-asked");
+      expect(JSON.stringify(panelOf(entry))).not.toContain(said);
+    }
+  });
+});

@@ -34,7 +34,7 @@ import { followsQuery, incompleteShowsQuery } from "./queries";
 import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
-import { costDoor, costDoorBesideProfile, filteredWord } from "../../lib/follow-outcome";
+import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
 import { failureInWords } from "../../lib/reasons";
 import {
   inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, todoCards, triageWait,
@@ -108,6 +108,8 @@ export type FollowFacts = {
   costDoor?: { label: string; setting: string } | null;
   /** A cost limit refused some of them and the profile the others: the limit's door, offered beside the profile's. */
   costDoorBeside?: { label: string; setting: string } | null;
+  /** A search kept releases for a person's pick alone (`waitsForAPick`): the picker is the way out. */
+  toPick?: boolean;
   /** In « À traiter », a Plex match to confirm or correct. */
   plexMatch: boolean;
   /** Plex holds the right identifier under another title: the match is confirmed, never corrected. */
@@ -582,6 +584,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     toResolve,
     toProfile,
     costDoor: allRefused ? costDoor(lastRefusals, i18next.t) : null,
+    // NOT ONLY WHERE THE LAST SEARCH REFUSED THEM: the releases kept outlive one that concludes nothing.
+    toPick: !toTake && waitsForAPick(lastRefusals),
     costDoorBeside: allRefused ? costDoorBesideProfile(lastRefusals, i18next.t) : null,
     // THE SAME CARD, THE SAME ANSWERS: what « À traiter » offers at a card's
     // foot, its panel offers too (R43, one card, one behaviour).
