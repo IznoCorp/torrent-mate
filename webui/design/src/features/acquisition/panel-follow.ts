@@ -229,9 +229,12 @@ function followPanel(
   const address = typeof addressed === "string" ? addressed : addressed(facts);
   // AND A MEDIUM STILL BEING IDENTIFIED — a queued folder, never a follow since
   // B-366 — waits for its identity to arrive and redraws when it does.
-  if (!facts.hasSheet) redrawOnIdentityArrival(address, target);
+  // ONLY WHILE IT HAS NONE: an identity held that opens no sheet (an IMDb id alone) waits for nothing, and a wait set
+  // again by the redraw it caused never ended: the cache tells the event it is telling to a listener added meanwhile.
+  if (!facts.hasSheet && identityOf(target) == null) redrawOnIdentityArrival(address, target);
   // A SERIES WITH NO SEASON TO DRAW asks for its sheet too, once: see `pendingSeasons`.
-  else if (facts.seasonsPending || (!facts.isFilm && facts.seasons.length === 0 && facts.catalogue === null))
+  else if (facts.hasSheet && (facts.seasonsPending
+    || (!facts.isFilm && facts.seasons.length === 0 && facts.catalogue === null)))
     askForSeasons(address, target);
   // AND A JOURNEY STILL OPEN may close under the panel: see `redrawOnClosure`.
   if (facts.closure === null) redrawOnClosure(address, target);
