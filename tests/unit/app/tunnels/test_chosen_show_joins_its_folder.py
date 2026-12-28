@@ -20,17 +20,18 @@ from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import Rung, TunnelId
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import find_ingest_dir, staging_path
 from personalscraper.core.event_bus import EventBus
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.scraper import Scraper
 from tests.dispatch.test_filing_precedence import config, disk
-from tests.unit.app.tunnels.test_rename_records import _HASH, _kernels, _recorded, acquire
-from tests.unit.app.tunnels.test_unplaced_journeys import _RAW_11, _journey, _read, _staged, store
+from tests.unit.app.tunnels.test_rename_records import _HASH, _authority, _kernels, _recorded, acquire
+from tests.unit.app.tunnels.test_unplaced_journeys import _RAW_11, _journey, _read, _staged, run, store
 
-__all__ = ["acquire", "config", "disk", "store"]
+__all__ = ["acquire", "config", "disk", "run", "store"]
 
-_RAW_02 = "Drift.S01E02.1080p.WEB-GRP"
+_RAW_02 = "Derive.S01E02.1080p.WEB-GRP"
 _TVDB = 403245
 
 
@@ -71,7 +72,10 @@ def scrape(
         """Say the show's episodes; the folder joined is held while its files are put in place."""
         show = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)"
         assert acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir)) is None
-        return {(1, 1): {"title": "Pilot", "still_path": ""}, (1, 2): {"title": "Two", "still_path": ""}}
+        return {
+            (1, 1): {"title": "Pilot", "still_path": "", "tvdb_episode_id": "9001"},
+            (1, 2): {"title": "Two", "still_path": "", "tvdb_episode_id": "9002"},
+        }
 
     monkeypatch.setattr(Scraper, "_build_episode_map", episodes)
     choice = OperatorChoice("tvshow", "tvdb", _TVDB)
@@ -105,24 +109,49 @@ def scrape(
     return one
 
 
-def _incoming(config: Config, store: AppStore) -> Path:
-    """Stage a release beside the show, on its journey's scrape.
+def _sorted(
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, name: str, release: str, *files: str
+) -> Path:
+    """Ingest a release and file it as the real sort does, under a folder named by its title, on its journey's scrape.
 
     Args:
         config: The config.
         store: The journeys.
+        acquire: The torrents' records.
+        name: The journey's id; its torrent's hash is made of it.
+        release: The release's name.
+        *files: The videos of its folder; none is a release of one file.
+
+    Returns:
+        The folder it was sorted into.
+    """
+    arrived = staging_path(config, find_ingest_dir(config)) / (release if files else f"{release}.mkv")
+    arrived.parent.mkdir(parents=True, exist_ok=True)
+    if files:
+        arrived.mkdir()
+    for file in [arrived / f"{one}.mkv" for one in files] or [arrived]:
+        file.write_bytes(file.name.encode())
+    journey = _journey(name, release, arrived)
+    folder = _kernels(config, store, acquire).sort(journey, arrived)
+    assert folder is not None
+    journey.staging_path = str(folder)
+    journey.advance(Rung.SCRAPE, 952)
+    store.tunnels.save(journey)
+    return folder
+
+
+def _incoming(config: Config, store: AppStore, acquire: ConcreteAcquireStore) -> Path:
+    """Stage a release of another title beside the show: an episode the scrape places, and one it does not.
+
+    Args:
+        config: The config.
+        store: The journeys.
+        acquire: The torrents' records.
 
     Returns:
         Its folder.
     """
-    folder = config.paths.staging_dir / "002-TVSHOWS" / _RAW_02
-    folder.mkdir()
-    for name in (f"{_RAW_02}.mkv", f"{_RAW_11}.mkv"):
-        (folder / name).write_bytes(name.encode())
-    journey = _journey("a", _RAW_02, folder)
-    journey.advance(Rung.SCRAPE, 952)
-    store.tunnels.save(journey)
-    return folder
+    return _sorted(config, store, acquire, "a", _RAW_02, _RAW_02, _RAW_11)
 
 
 def test_it_joins_the_folder_whose_sheet_says_the_same_show(
@@ -130,7 +159,7 @@ def test_it_joins_the_folder_whose_sheet_says_the_same_show(
 ) -> None:
     """« Associer » on S01E02 beside « Maid (2021) » was refused for ever (dev replay, 2026-12-28)."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     _recorded(acquire, folder)
 
     assert scrape("a") is TunnelRunOutcome.DONE
@@ -138,7 +167,7 @@ def test_it_joins_the_folder_whose_sheet_says_the_same_show(
     assert not folder.exists()
     assert (show / "Saison 01" / "S01E02 - Two.mkv").read_bytes() == f"{_RAW_02}.mkv".encode()
     assert (show / "Saison 01" / "S01E01 - Pilot.mkv").is_file()
-    assert (show / _RAW_02 / f"{_RAW_11}.mkv").is_file()
+    assert (show / "Derive" / _RAW_02 / f"{_RAW_11}.mkv").is_file()
     row = acquire.provenance.by_hash(_HASH)
     assert (_read(store, "a").staging_path, row and row.current_path) == (str(show), str(show))
     lock = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir))
@@ -148,7 +177,11 @@ def test_it_joins_the_folder_whose_sheet_says_the_same_show(
 
 @pytest.mark.parametrize("sheet", [None, "999"], ids=["no-sheet", "another-show"])
 def test_a_name_alone_joins_nothing(
-    config: Config, store: AppStore, scrape: Callable[[str], TunnelRunOutcome], sheet: str | None
+    config: Config,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    scrape: Callable[[str], TunnelRunOutcome],
+    sheet: str | None,
 ) -> None:
     """The folder that bears the name proves no identity, or proves another: both keep their files."""
     show = _staged(config)
@@ -157,7 +190,7 @@ def test_a_name_alone_joins_nothing(
     nfo.unlink()
     if sheet is not None:
         nfo.write_text(said.replace(str(_TVDB), sheet))
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     before = {path: path.read_bytes() for path in show.parent.rglob("*") if path.is_file()}
 
     assert scrape("a") is TunnelRunOutcome.BLOCKED
@@ -168,16 +201,16 @@ def test_a_name_alone_joins_nothing(
 
 
 def test_it_waits_for_a_journey_at_work_on_the_folder(
-    config: Config, store: AppStore, scrape: Callable[[str], TunnelRunOutcome]
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, scrape: Callable[[str], TunnelRunOutcome]
 ) -> None:
     """A filing may be moving that folder: nothing goes into it, and the journey runs again once it is free."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     other = acquire_tunnel_lock(show, lambda: False, tunnel_locks_dir_for(config.paths.data_dir))
     assert other is not None
 
     assert scrape("a") is TunnelRunOutcome.LOCKED
-    assert len(list(folder.iterdir())) == 2
+    assert len(list(folder.rglob("*.mkv"))) == 2
 
     release_tunnel_lock(other)
     assert scrape("a") is TunnelRunOutcome.DONE
@@ -206,6 +239,7 @@ def _tree(config: Config) -> dict[Path, bytes]:
 def test_a_name_both_folders_hold_moves_nothing_and_is_said(
     config: Config,
     store: AppStore,
+    acquire: ConcreteAcquireStore,
     scrape: Callable[[str], TunnelRunOutcome],
     there: str,
     incoming: str,
@@ -213,7 +247,7 @@ def test_a_name_both_folders_hold_moves_nothing_and_is_said(
 ) -> None:
     """« 01.mkv » of season 2 replaced « 01.mkv » of season 1: the show was proven, never the episode."""
     show = _staged(config, there)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     (folder / incoming).parent.mkdir(exist_ok=True)
     (folder / incoming).write_bytes((show / there).read_bytes() if same else b"season 2")
     before = _tree(config)
@@ -235,17 +269,17 @@ def test_a_name_both_folders_hold_moves_nothing_and_is_said(
 
 
 def test_what_else_both_folders_hold_is_not_replaced(
-    config: Config, store: AppStore, scrape: Callable[[str], TunnelRunOutcome]
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, scrape: Callable[[str], TunnelRunOutcome]
 ) -> None:
     """The incoming folder stays whole under its own name: its image never takes the show's place."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     (folder / "poster.jpg").write_bytes(b"the release's")
 
     assert scrape("a") is TunnelRunOutcome.DONE
 
     assert (show / "poster.jpg").read_bytes() == b"image"
-    assert (show / _RAW_02 / "poster.jpg").read_bytes() == b"the release's"
+    assert (show / "Derive" / "poster.jpg").read_bytes() == b"the release's"
 
 
 def test_a_join_the_disk_refuses_fails_the_step_and_is_done_again(
@@ -257,7 +291,7 @@ def test_a_join_the_disk_refuses_fails_the_step_and_is_done_again(
 ) -> None:
     """One rename puts the folder in place, or nothing moved: no half, no success, and its records stay on it."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     _recorded(acquire, folder)
     before = _tree(config)
     real = Path.rename
@@ -292,7 +326,7 @@ def test_a_join_killed_before_its_records_followed_is_found_again(
 ) -> None:
     """The process dies once the folder is in the other: the journey finds it there, and goes on."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     _recorded(acquire, folder)
     real = Path.rename
 
@@ -319,13 +353,85 @@ def test_a_join_killed_before_its_records_followed_is_found_again(
 
 
 def test_a_folder_held_under_another_spelling_is_held(
-    config: Config, store: AppStore, scrape: Callable[[str], TunnelRunOutcome]
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, scrape: Callable[[str], TunnelRunOutcome]
 ) -> None:
     """The lock of the folder joined is the one every rung takes, however its name is spelled."""
     show = _staged(config)
-    folder = _incoming(config, store)
+    folder = _incoming(config, store, acquire)
     spelled = show.with_name(unicodedata.normalize("NFD", show.name).upper())
     assert acquire_tunnel_lock(spelled, lambda: False, tunnel_locks_dir_for(config.paths.data_dir)) is not None
 
     assert scrape("a") is TunnelRunOutcome.LOCKED
     assert folder.is_dir()
+
+
+_LEFT = "Derive.S01E11.1080p.WEB-GRP"
+
+
+@pytest.mark.parametrize("filer", ["a", "p"], ids=["filed-by-the-one-that-joined", "filed-by-the-show-s-own"])
+@pytest.mark.parametrize(
+    ("release", "files", "stays"),
+    [
+        (_LEFT, (_LEFT,), True),
+        (_LEFT, (), True),
+        (_LEFT, ("01",), True),
+        ("Derive.2020.WEB-GRP", ("Derive.S01E11.WEB",), True),
+        ("Derive.S01.1080p.WEB-GRP", ("Derive.S01E11.WEB", "Derive.S01E12.WEB"), True),
+        ("Derive.S01.1080p.WEB-GRP", ("Derive.S01E02.WEB", "Derive.S01E12.WEB"), False),
+    ],
+    ids=["folder", "single-file", "video-unnamed", "renamed-by-hand", "pack", "pack-partly-placed"],
+)
+def test_the_records_of_a_torrent_left_in_a_joined_folder_stay_in_the_staging(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    scrape: Callable[[str], TunnelRunOutcome],
+    run: Callable[..., TunnelRunOutcome],
+    release: str,
+    files: tuple[str, ...],
+    stays: bool,
+    filer: str,
+) -> None:
+    """The sort names the folder by its title: « Derive » was no torrent's, and the one that stayed was said filed."""
+    show = _staged(config)
+    ingest = staging_path(config, find_ingest_dir(config))
+    store.tunnels.save(_journey("p", "Drift.S01E01.1080p.WEB-GRP", show, chosen_at=90))
+    _recorded(acquire, show, "p" * 40)
+    _recorded(acquire, ingest / (release if files else f"{release}.mkv"), "c" * 40)
+    folder = _sorted(config, store, acquire, "c", release, *files)
+    if stays:
+        _recorded(acquire, ingest / _RAW_02, "a" * 40)
+        assert _sorted(config, store, acquire, "a", _RAW_02, _RAW_02) == folder
+        assert folder.name == "Derive"
+    joining = "a" if stays else "c"
+    assert scrape(joining) is TunnelRunOutcome.DONE
+    # No name says whose files a folder renamed by hand holds: the library folder is held for their torrent.
+    unsure = files == ("Derive.S01E11.WEB",)
+    if unsure:
+        (show / "Derive" / release).rename(show / "Derive" / "renamed")
+    kept = {path: data for path, data in _tree(config).items() if show / "Derive" in path.parents}
+    assert kept
+
+    filer = joining if filer == "a" else filer
+    for name in {joining, "c"}:
+        # The run of the scrape alone ended there: the journey goes on to its verification.
+        sorted_as = _read(store, name)
+        assert sorted_as.staging_path == str(show)
+        store.tunnels.save(_journey(name, sorted_as.release_name or "", show, carried=sorted_as.carried))
+    authority = SimpleNamespace(store=acquire, delete_authority=_authority(acquire))
+    ended = run(filer, authority)
+    assert ended is TunnelRunOutcome.DONE, _read(store, filer).block_details
+
+    filed = _read(store, filer).filed_path
+    row, owed = acquire.provenance.by_hash("c" * 40), acquire.seed.find_active_by_hash("c" * 40)
+    assert filed is not None and row is not None and owed is not None
+    assert (row.dispatch_path, owed.dispatched_path) == ((None, None) if stays else (filed, filed))
+    assert {path: path.read_bytes() for path in kept} == kept
+    held = [one.info_hash for one in acquire.seed.loosely_filed_at(Path(filed))]
+    assert held == (["c" * 40] if unsure else [])
+    if stays:
+        placed = acquire.provenance.by_hash("a" * 40)
+        assert placed is not None and placed.dispatch_path == filed
+        assert run("c", authority) is TunnelRunOutcome.BLOCKED
+        assert _read(store, "c").staging_path == str(show)

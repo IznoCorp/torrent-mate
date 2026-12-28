@@ -70,7 +70,13 @@ from personalscraper.app.tunnels.renames import (
     follow_rename,
     mark_before_rename,
 )
-from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
+from personalscraper.app.tunnels.staged_contents import (
+    brought_to,
+    journeys_on,
+    left_by_filing,
+    on_its_folder,
+    surely_filed,
+)
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
 from personalscraper.app.tunnels.typed_year import (
     MISSING_YEAR,
@@ -1400,36 +1406,37 @@ class EngineKernels:
 
         authority = resolve_dispatch_authority(self)
         if "recorder" in authority:
-            told = FiledTorrentsRecorder(authority["recorder"], self._torrents_filed(tunnel, verified))
+            told = FiledTorrentsRecorder(authority["recorder"], *self._torrents_filed(tunnel, verified))
             return {**authority, "recorder": told}
         return authority
 
-    def _torrents_filed(self, tunnel: Tunnel, verified: VerifyResult) -> frozenset[str]:
+    def _torrents_filed(self, tunnel: Tunnel, verified: VerifyResult) -> tuple[frozenset[str], frozenset[str]]:
         """The torrents a filing takes into the library, as the journeys on the folder know them.
 
         A torrent added by hand has no provenance: its journey alone says which folder its files are in, and its
         seeding obligation would name no library folder. The releases the filing leaves in the staging are none of
-        them.
+        them, nor one it is not known to take: they are answered apart, by their hash.
 
         Args:
             tunnel: The tunnel that files; its own release is filed, or its rung is refused before.
             verified: Its medium, as verified for the filing.
 
         Returns:
-            Their lower-case info hashes.
+            The lower-case info hashes it takes, and those it leaves or is not known to take.
         """
         folder = verified.media_path
         on_folder: list[Tunnel] = []
         if isinstance(self.filings, FolderTunnels):
             on_folder = self.filings.on_staging_path(str(folder))
-        filed = [tunnel] + [
-            other
-            for other in on_folder
-            if other.id != tunnel.id
-            and (other.carries_staged_folder or other.holds_set_aside)
-            and not (verified.media_type == "tvshow" and left_by_filing(other, folder, on_folder))
+        others = [other for other in journeys_on(on_folder) if other.id != tunnel.id]
+        staying = [
+            other for other in others if verified.media_type == "tvshow" and not surely_filed(other, folder, on_folder)
         ]
-        return frozenset(one.info_hash.lower() for one in filed if one.info_hash is not None)
+        filed = [tunnel, *(other for other in others if on_its_folder(other) and other not in staying)]
+        taken, left = (
+            frozenset(one.info_hash.lower() for one in some if one.info_hash is not None) for some in (filed, staying)
+        )
+        return taken, left - taken
 
     def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | UnjudgedRelease | None:
         """The last chosen wins, bound to the tunnel's release, when it can be judged.

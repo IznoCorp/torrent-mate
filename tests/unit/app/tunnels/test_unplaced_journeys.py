@@ -41,7 +41,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.dispatch import covered_episodes
 from personalscraper.enforce.structure_validator import validate_structure
 from personalscraper.naming_patterns import release_key
-from personalscraper.verify.unplaced import unplaced_entries
+from personalscraper.verify.unplaced import releases_left, unplaced_entries
 from tests._destruction_journal import RecordingJournal
 from tests.dispatch.test_filing_precedence import config, disk
 from tests.fixtures.torrent_scope import SCOPE
@@ -671,3 +671,9 @@ def test_the_filing_closes_the_records_of_the_releases_it_takes_alone(tmp_path: 
         assert filed is not None and filed.dispatch_path == str(dest)
     finally:
         acquire.close()
+
+
+@pytest.mark.parametrize("file", [f"Derive/{_RAW_11}/01.mkv", f"Derive/{_RAW_11}.mkv"], ids=["folder", "single-file"])
+def test_a_release_below_a_folder_named_by_a_title_is_left_under_its_own_name(config: Config, file: str) -> None:
+    """A filing no journey makes knows a torrent by its release's name, which lies one level deeper after a join."""
+    assert release_key(_RAW_11) in releases_left(_staged(config, file), {})

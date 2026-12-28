@@ -25,10 +25,12 @@ class FiledTorrentsRecorder:
     Attributes:
         recorder: The boundary's.
         torrents: The lower-case info hashes the filing takes into the library.
+        staying: Those of the journeys whose files it leaves in the staging, or is not known to take.
     """
 
     recorder: SeedObligationRecorder
     torrents: frozenset[str]
+    staying: frozenset[str] = frozenset()
 
     def record_dispatch(
         self,
@@ -37,6 +39,7 @@ class FiledTorrentsRecorder:
         dispatched_dest: Path,
         left: frozenset[str] = frozenset(),
         torrents: frozenset[str] = frozenset(),
+        staying: frozenset[str] = frozenset(),
     ) -> list[Event]:
         """Record the filing with the journeys' torrents.
 
@@ -45,12 +48,17 @@ class FiledTorrentsRecorder:
             dispatched_dest: Its folder in the library.
             left: The keys of the releases the filing leaves in the staging.
             torrents: The torrents its caller knows of.
+            staying: Those its caller does not know filed.
 
         Returns:
             The recorder's events.
         """
         return self.recorder.record_dispatch(
-            staging_source=staging_source, dispatched_dest=dispatched_dest, left=left, torrents=self.torrents | torrents
+            staging_source=staging_source,
+            dispatched_dest=dispatched_dest,
+            left=left,
+            torrents=self.torrents | torrents,
+            staying=self.staying | staying,
         )
 
     def filing_break(self, path: Path, destroyed: Sequence[Path] | None = None) -> FilingBreak:
