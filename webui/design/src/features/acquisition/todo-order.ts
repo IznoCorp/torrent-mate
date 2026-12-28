@@ -8,7 +8,7 @@
 // newest first inside each group. The filter keeps one cause; the sort may also
 // order every card by its time alone.
 import type { QueueCard } from "../../lib/engine-queue";
-import { leftByTheTriage, type TrackerOutage } from "../../lib/arrival-slots";
+import { leftByTheTriage, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import type { TriggerHold } from "./trigger-wait";
 import { monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
 import { titleMatches } from "./title-search";
@@ -133,24 +133,27 @@ export function orderTodo(cards: QueueCard[], filter: TodoFilter, sort: TodoSort
 }
 
 /**
- * One item « À traiter » draws: a medium's card, a tracker's outage (ruling A of 2026-12-10), or the
- * automatic trigger's hold (row 403).
+ * One item « À traiter » draws: a medium's card, a tracker's outage (ruling A of 2026-12-10), the
+ * automatic trigger's hold (row 403), or a torrent whose files left the disk while it was owed.
  */
 export type TodoItem =
-  | { card: QueueCard; outage?: undefined; hold?: undefined }
-  | { card?: undefined; outage: TrackerOutage; hold?: undefined }
-  | { card?: undefined; outage?: undefined; hold: TriggerHold };
+  | { card: QueueCard; outage?: undefined; hold?: undefined; lost?: undefined }
+  | { card?: undefined; outage: TrackerOutage; hold?: undefined; lost?: undefined }
+  | { card?: undefined; outage?: undefined; hold: TriggerHold; lost?: undefined }
+  | { card?: undefined; outage?: undefined; hold?: undefined; lost: LostSeed };
 
 // AN OUTAGE IS AN EXTERNAL CAUSE THE ENGINE LIFTS ON ITS OWN: the filter « injoignable » keeps it.
 const OUTAGE_CAUSE: TodoCause = "unreachable";
 // THE TRIGGER'S HOLD IS AN EXTERNAL CAUSE: its downloads leave on their own once it is back on. No filter
 // names it yet — « Tout » keeps it, and its group is the external causes'.
+// A LOST SEED LIFTS ON NO WAIT: its files come back, or its torrent goes, by his hand. No filter names it
+// either, and it stands with what needs his judgement.
 
 /**
  * An item's cause, as the filter names it.
  *
  * @param item The item.
- * @returns Its cause, or undefined for the trigger's hold, which no filter names.
+ * @returns Its cause, or undefined for the trigger's hold and a lost seed, which no filter names.
  */
 function causeOfItem(item: TodoItem): TodoCause | undefined {
   if (item.card) return causeOf(item.card);
@@ -158,29 +161,32 @@ function causeOfItem(item: TodoItem): TodoCause | undefined {
 }
 
 /**
- * An item's urgency group: its cause's, the external causes' for the trigger's hold.
+ * An item's urgency group: its cause's, the external causes' for the trigger's hold, his judgement's for a
+ * lost seed.
  *
  * @param item The item.
  * @returns The group.
  */
 function groupOf(item: TodoItem): number {
+  if (item.lost) return JUDGEMENT;
   const cause = causeOfItem(item);
   return cause === undefined ? EXTERNAL : GROUP[cause];
 }
 
 /**
- * When an item stopped: a card's, an outage's since when its tracker does not answer; the hold carries no time.
+ * When an item stopped: a card's, an outage's since when its tracker does not answer, a lost seed's since when
+ * its obligation is broken; the hold carries no time.
  *
  * @param item The item.
  * @returns The time, or null when the answer carries none.
  */
 function stoppedAtItem(item: TodoItem): number | null {
   if (item.card) return stoppedAt(item.card);
-  return item.outage ? item.outage.since : null;
+  return item.lost?.since ?? item.outage?.since ?? null;
 }
 
 /**
- * Whether an item holds what was typed: a card by its title, an outage by its tracker's name; the
+ * Whether an item holds what was typed: a card or a lost seed by its title, an outage by its tracker's name; the
  * hold names no title, and is kept only while nothing is typed.
  *
  * @param item The item.
@@ -189,19 +195,23 @@ function stoppedAtItem(item: TodoItem): number | null {
  */
 function itemMatches(item: TodoItem, search: string): boolean {
   if (item.card) return titleMatches(item.card.title, search);
-  return titleMatches(item.outage ? item.outage.tracker : "", search);
+  return titleMatches(item.lost?.title ?? item.outage?.tracker ?? "", search);
 }
 
 /**
- * Every item of the list, before any filter: the cards, the outages, the trigger's hold.
+ * Every item of the list, before any filter: the cards, the outages, the trigger's hold, the lost seeds.
  *
  * @param cards Every card of the list.
  * @param outages Every outage the queue serves.
  * @param holds The trigger's hold, if any.
+ * @param lost The torrents whose files are gone.
  * @returns The items, in that order.
  */
-function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[]): TodoItem[] {
-  return [...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage })), ...holds.map((hold) => ({ hold }))];
+function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHold[], lost: LostSeed[]): TodoItem[] {
+  return [
+    ...cards.map((card) => ({ card })), ...outages.map((outage) => ({ outage })), ...holds.map((hold) => ({ hold })),
+    ...lost.map((one) => ({ lost: one })),
+  ];
 }
 
 /**
@@ -214,13 +224,14 @@ function itemsOf(cards: QueueCard[], outages: TrackerOutage[], holds: TriggerHol
  * @param sort The sort in force.
  * @param search What was typed in the filter zone.
  * @param holds The automatic trigger's hold, when it is off and holds downloads (`triggerHolds`).
+ * @param lost The torrents whose files left the disk while they were owed (`lostSeedCards`).
  * @returns The items drawn, in their order.
  */
 export function orderTodoItems(
   cards: QueueCard[], outages: TrackerOutage[], filter: TodoFilter, sort: TodoSort, search = "",
-  holds: TriggerHold[] = [],
+  holds: TriggerHold[] = [], lost: LostSeed[] = [],
 ): TodoItem[] {
-  const items = itemsOf(cards, outages, holds);
+  const items = itemsOf(cards, outages, holds, lost);
   const kept = items.filter((item) => (filter === "all" || causeOfItem(item) === filter) && itemMatches(item, search));
   const time = stoppedAtItem;
   if (sort === "newest") return kept.sort((left, right) => newestFirst(time(left), time(right)));
@@ -239,13 +250,15 @@ export function orderTodoItems(
  * @param search What was typed in the filter zone: the pill says what the list shows, so each cause counts with it applied.
  * @param outages Every outage the queue serves: one card each, under « injoignable ».
  * @param holds The automatic trigger's hold: one card, counted in « all » alone.
+ * @param lost The torrents whose files are gone: one card each, counted in « all » alone.
  * @returns The count per filter, « all » included.
  */
 export function todoCounts(
   cards: QueueCard[], search = "", outages: TrackerOutage[] = [], holds: TriggerHold[] = [],
+  lost: LostSeed[] = [],
 ): Record<TodoFilter, number> {
   const counts = Object.fromEntries(TODO_FILTERS.map((filter) => [filter, 0])) as Record<TodoFilter, number>;
-  const items = itemsOf(cards, outages, holds);
+  const items = itemsOf(cards, outages, holds, lost);
   const found = items.filter((item) => itemMatches(item, search));
   counts.all = found.length;
   for (const item of found) {

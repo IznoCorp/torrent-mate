@@ -64,6 +64,13 @@ export const acquisitionLiveRules: readonly LiveRule[] = [
       + "it, was taken, failed to be taken, or was swapped for another release",
   },
   {
+    types: ["SeedObligationBreached", "LostSeedMoved", "SeedObligationReleased"],
+    keys: [QUEUE_KEY],
+    because:
+      "a torrent whose files left the disk while it was owed is a card of the "
+      + "blocked list, until the client seeds them again or lets the torrent go",
+  },
+  {
     types: ["SeriesFollowed", "SeriesUnfollowed"],
     keys: [FOLLOWED_KEY, SUGGESTIONS_KEY, QUEUE_KEY],
     because:

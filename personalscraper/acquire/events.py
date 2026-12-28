@@ -316,20 +316,43 @@ class SeedObligationRecorded(Event):
 class SeedObligationBreached(Event):
     """A seed obligation was broken: its torrent stopped seeding while the seeding was known owed.
 
-    Emitted once ``breached_at`` is written, by the two writers of it: the operator's « Retirer de
-    qBittorrent » (``acquire.entry_settlement``) and the sweep that confirms a torrent gone
-    (``acquire.obligations``), each on :func:`~personalscraper.acquire.obligations.owed_now`. A dispatch
-    never emits it: a filing that would break an owed seeding waits.
+    Emitted once ``breached_at`` is written, by the two writers of it: the operator's « Retirer de qBittorrent
+    » (``acquire.entry_settlement``) and the sweep that confirms a torrent gone, or its files gone while the
+    client still holds it (``acquire.obligations``), each on
+    :func:`~personalscraper.acquire.obligations.owed_now`. A dispatch never emits it: a filing that would
+    break an owed seeding waits.
 
     Attributes:
         info_hash: Torrent info-hash (hex string).
         source_tracker: Tracker name (e.g. ``"c411"``).
         dispatched_path: Absolute path of the dispatched media; ``None`` if unset.
+        files_gone: Whether it was broken because the torrent's files left the disk, the client still holding it.
     """
 
     info_hash: str
     source_tracker: str
     dispatched_path: str | None
+    files_gone: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class LostSeedMoved(Event):
+    """What is known of the files of a torrent whose loss broke its obligation changed.
+
+    Emitted by the obligation sweep (``acquire.obligations``) after the write, for a row
+    :class:`SeedObligationBreached` announced for lost files: an open screen keeps no card, badge or breach the
+    store no longer holds.
+
+    Attributes:
+        info_hash: Torrent info-hash (hex string).
+        source_tracker: Tracker name (e.g. ``"c411"``).
+        files: ``"back"``: on the disk again, the client seeds nothing yet; ``"gone"``: absent again;
+            ``"seeding"``: seeded again, the breach is withdrawn and the obligation runs.
+    """
+
+    info_hash: str
+    source_tracker: str
+    files: Literal["gone", "back", "seeding"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -786,6 +809,7 @@ __all__ = [
     "FilmAcquired",
     "GrabFailed",
     "GrabSucceeded",
+    "LostSeedMoved",
     "PreprodPurgeCompleted",
     "RatioAlertRaised",
     "RatioMeasured",

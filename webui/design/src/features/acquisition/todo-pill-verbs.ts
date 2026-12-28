@@ -3,7 +3,7 @@
 // NO ADDRESS: a filter and a sort are choices among the page's dials, as the
 // tracker selector's and the library's sort are — the device remembers them.
 import i18next from "i18next";
-import { outageCards, todoCards } from "../../lib/arrival-slots";
+import { lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { queueKey, type AcquisitionQueue } from "../../lib/queue";
 import { panel, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
@@ -34,7 +34,8 @@ registerProducer("todo-filter", {
     // THE SEARCH TYPED IS APPLIED, so a cause counts what the list would show once chosen.
     const state = store.read().state;
     const holds = triggerHolds(queue, triggerOff(cache.held<PipelineStatus>(PIPELINE_STATUS_KEY)));
-    const counts = todoCounts(todoCards(queue), String(state[TODO_SEARCH_KEY] ?? ""), outageCards(queue), holds);
+    const counts = todoCounts(todoCards(queue), String(state[TODO_SEARCH_KEY] ?? ""), outageCards(queue), holds,
+      lostSeedCards(queue));
     const current = todoFilterInForce(state);
     return choicesDescriptor(
       i18next.t("screens.acquisition.todoFilterTitle"),

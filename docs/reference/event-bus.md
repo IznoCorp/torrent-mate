@@ -49,8 +49,8 @@ emits or subscribes takes it by injection. There is no module-level singleton: e
 
 ## Event catalogue
 
-The catalogue defines exactly 83 production event classes. The count is pinned by
-`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 83`), together with a factory for each class in
+The catalogue defines exactly 84 production event classes. The count is pinned by
+`tests/event_bus/test_pipeline_events.py` (`len(_EVENT_CLASS_REGISTRY) == 84`), together with a factory for each class in
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
@@ -59,7 +59,7 @@ modules. The catalogue sits below the application layer and imports nothing from
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
 
-`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 82 classes it registered only when
+`VerifyItemDone` used to be the one class outside the eager list. Unlike the other 83 classes it registered only when
 `personalscraper.verify.run` was loaded. It is in the list now, and `tests/event_bus/test_verify_item_done_catalog.py`
 proves it resolves without the verify step loaded.
 
@@ -142,7 +142,8 @@ The payload fields of every class, generated from the code:
 | `GrabFailed` | `personalscraper.acquire.events` | `media_ref: MediaRef \| None`, `source_tracker: str \| None`, `reason: str`, `code: str \| None` |
 | `GrabReswitched` | `personalscraper.acquire.events` | `media_ref: MediaRef`, `old_hash: str`, `reason: str` |
 | `SeedObligationRecorded` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `min_seed_time_s: int`, `dispatched_path: str \| None` |
-| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None` |
+| `SeedObligationBreached` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `dispatched_path: str \| None`, `files_gone: bool` |
+| `LostSeedMoved` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `files: Literal['gone', 'back', 'seeding']` |
 | `SeedObligationSatisfied` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `satisfied_by: str \| None` |
 | `SeedObligationReleased` | `personalscraper.acquire.events` | `info_hash: str`, `source_tracker: str`, `released_by: str \| None` |
 | `PreprodPurgeCompleted` | `personalscraper.acquire.events` | `purged: int`, `kept: int`, `dry_run: bool` |

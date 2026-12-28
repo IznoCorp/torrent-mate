@@ -23,7 +23,7 @@ const RECORDED = {
   "health-check": ["anomalies"],
   "backfill-ids": ["items_scanned", "items_updated", "items_skipped", "items_failed", "ids_added_count", "ratings_added_count"],
   "seed-sweep": ["open", "satisfied", "marked_absent", "released", "backfilled", "written_absent", "backfill_skipped",
-    "backfill_error"],
+    "backfill_error", "files_unknown"],
   "seed-purge": ["kept", "purged"],
   catalogue: ["refreshed", "failed", "skipped", "remaining"],
   suggestions: ["asked", "failed", "stored", "remaining", "fresh", "details_remaining",
