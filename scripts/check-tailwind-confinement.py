@@ -18,8 +18,7 @@ AND utilities Tailwind ships. Today the prototype's rules are unlayered and
 Tailwind's sit in `@layer utilities`, so the prototype wins every conflict; but
 that is a property of the cascade, not a decision anybody took, and it stops
 protecting the moment a colliding class has NO rule of its own for the property
-the utility sets. The oracle cannot be the answer: it measures 34 named regions
-out of a whole document, so a collision on an unmeasured element passes.
+the utility sets.
 
 Exit code is the verdict: 0 when every hold passes, 1 naming what broke.
 """
@@ -56,8 +55,7 @@ DECLARED_COLLISIONS: dict[str, str] = {
     # incomplete and the omission was expensive: a colliding name does not
     # merely override one property, it brings its WHOLE RULE. The gallery's
     # `gap: var(--spacing-5)` landed on a floating action button that had
-    # asked for nothing but `display: grid`, and the oracle read it as 250
-    # divergences across nineteen states.
+    # asked for nothing but `display: grid`.
     #
     # The repair was to remove the collision — the gallery is `.gallery` now —
     # not to describe it better. A name that is both a utility and a class is
@@ -82,7 +80,7 @@ def prototype_rule_classes() -> set[str]:
     class the prototype writes a RULE for, whose name is also a utility,
     carries its whole rule onto every element that asked only for the utility:
     the gallery's `gap` landed on a floating action button that had asked for
-    `display: grid` alone, and the oracle read 250 divergences.
+    `display: grid` alone.
 
     Returns:
         Every class name with a rule of its own in the prototype's stylesheets.
@@ -241,11 +239,8 @@ def main() -> int:
     # A plain `@theme` block is TREE-SHAKEN: Tailwind emits only the tokens its
     # own utilities reference, and hand-written CSS spending them through
     # `var()` is invisible to it. That is not a theoretical hole — it deleted
-    # the entire scale from the served document during phase 2, and 2 236 of
-    # the oracle's 2 739 measurements collapsed to zero padding and `normal`
-    # gaps. `@theme static` is the answer, and this hold is what keeps it true:
-    # the oracle DOES catch it, at 25 seconds and 2 236 divergences, which is a
-    # terrible way to learn that a keyword went missing.
+    # the entire scale from the served document once, collapsing every padding and
+    # gap. `@theme static` is the answer, and this hold is what keeps it true.
     holds += 1
     # A token declared `initial` is a REMOVAL — `--spacing: initial` turns
     # Tailwind's multiplier off — so its absence from the build is what it asks
@@ -272,10 +267,7 @@ def main() -> int:
     # Tailwind's scanner reads CANDIDATES out of raw text. A class broken over
     # `"…" + "…"` exists in no single literal, so it is never generated — and
     # NOTHING ELSE SEES IT. The media sheet's legibility gradient was split
-    # that way and its `::after` came out with no background at all, while the
-    # oracle stayed green: it measures the element's own computed style and its
-    # rectangle, and a missing pseudo-element changes neither. Only R26 caught
-    # it, by reading `getComputedStyle(bg, "::after")`.
+    # that way and its `::after` came out with no background at all.
     #
     # The test is the one thing that distinguishes the two cases: a literal
     # ending in a SPACE is a clean break between class names; a literal ending

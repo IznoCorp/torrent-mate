@@ -49,12 +49,8 @@ export const actionButton = cva(
        * is what closes it: a size outside this object is a compile error at
        * the call site, not a convention someone has to remember.
        *
-       * EVERY BRANCH IS A STRING LITERAL, and that is not a style. A shared
-       * constant, or a template built from one, makes the branch unreadable to
-       * `harness/factories.py`, which reads a factory through its literals and
-       * says so when it cannot. That
-       * lesson was paid for once already, at the price of a gate quieted
-       * rather than passed.
+       * EVERY BRANCH IS A STRING LITERAL, and that is not a style: Tailwind's
+       * scanner reads whole literals, never a template built from a constant.
        *
        * `screen` is what a SCREEN asks the operator to do: the one scale every
        * primary action shares, 44 px of touch target. `footer` is what a LIST
@@ -202,8 +198,7 @@ export const option = cva(
   // the toggle and the release row did.
   // `bg-transparent` IS NOT DECORATION: dropped, the browser paints its own
   // button grey — rgb(239,239,239) under near-white text, and the
-  // accessibility audit read ten contrast failures. The oracle could not:
-  // these buttons sit in none of its 33 measured regions.
+  // accessibility audit read ten contrast failures.
   "opt group flex items-center gap-5 w-full min-h-[48px] py-4 px-6 border border-border " +
     "rounded-3 bg-transparent text-left aria-checked:border-primary " +
     "aria-checked:[background:color-mix(in_oklab,var(--color-primary)_8%,transparent)]",
@@ -363,8 +358,7 @@ export const pillScroll = cva("flex-auto min-w-0 flex gap-3 pr-4", {
     // pull-to-refresh still leaves the strip alone (`.pillscroll`). HELD, the
     // place carries one thing that is not a pill — Découvrir's header, which
     // wraps of its own — so it refuses no pull: a page whose top row is its
-    // header must still pull (CI's harness on #657, `touch.py` on
-    // `discover-full`).
+    // header must still pull.
     train: {
       true:
         "pillscroll flex-wrap overflow-x-auto [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden " +

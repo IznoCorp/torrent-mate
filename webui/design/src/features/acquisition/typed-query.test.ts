@@ -1,6 +1,6 @@
 // What the « + » search field keeps when the address answers late (row 1001: « star » came out « sar » on a slow device).
 //
-// WHAT MAKES THIS NON-VACUOUS. The first case is the sequence the harness rule `typing_writes_nothing.py` met at
+// WHAT MAKES THIS NON-VACUOUS. The first case is the sequence met at
 // CPU throttling x14: two keystrokes before the router answers the first. A reading of every changed address as a
 // change from elsewhere (the code before the fix) leaves the field at « st » and fails it; the cases after it hold
 // that a change from elsewhere still reaches the field.

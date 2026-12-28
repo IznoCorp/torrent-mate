@@ -86,18 +86,6 @@ export function answerQueued(asked: Asked): Chosen {
   return answeredWith(202, { act: queueAct(asked) });
 }
 
-/**
- * Lays acts in the queue as a named state wants them read, ended ones among them.
- *
- * @param acts The acts, each with what differs from one that waits.
- */
-export function poseQueuedActs(acts: (Pick<QueuedAct, "uid" | "verb" | "title"> & Partial<QueuedAct>)[]): void {
-  for (const act of acts) {
-    const settledAt = act.state === "settled" ? now() : null;
-    queue().push({ asked: null, act: { ...BLANK, askedAt: now(), settledAt, cancellable: (act.state ?? "queued") === "queued", ...act } });
-  }
-}
-
 /** Every route this subject answers. */
 export function queuedActRoutes(): MockRoute[] {
   return [

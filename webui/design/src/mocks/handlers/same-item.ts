@@ -6,7 +6,6 @@
 // `secondaryLine` — the only place a queue card carries it today. That is
 // fragile, and said: a line reworded loses the episode. The backend is asked for
 // the field on the card (DESIGN § 6.2).
-import type { components } from "../../contract/types";
 import type { HeldCard } from "../held-card";
 
 /** A card as the layer holds it, before the wire (K4b-G1, G2). */

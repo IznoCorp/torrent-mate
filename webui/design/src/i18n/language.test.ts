@@ -57,7 +57,7 @@ describe("the account's language", () => {
 });
 
 // A WORD MISSING FROM ONE CATALOGUE SHOWS ITS KEY, never the other language's word: a silent
-// English word in a French page is the defect `harness/identity.py` guards. English when nothing
+// English word in a French page is the defect. English when nothing
 // names a language is the FIRST language's rule (OPEN-2 B), not the fallback's.
 describe("a missing word, and no language named", () => {
   const KEY = "suiteOnly.missingFromOne";

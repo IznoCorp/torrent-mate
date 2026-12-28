@@ -16,18 +16,71 @@ run it reads has ended.
 
 from __future__ import annotations
 
+import json
 import os
-import runpy
+import urllib.request
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
-# The API reader, the refusal of a partial list and what counts as a doubt are
-# harness-full's lookup's own.
-_SHARED = runpy.run_path(str(Path(__file__).with_name("harness-label-proof.py")))
-read_api = _SHARED["read_api"]
-whole_list = _SHARED["whole_list"]
-contradicts = _SHARED["contradicts"]
+
+def read_api(path: str) -> Any:
+    """Read one GitHub API resource with the job's token.
+
+    Args:
+        path: The path under the API root, query included.
+
+    Returns:
+        The decoded answer.
+    """
+    request = urllib.request.Request(
+        f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/{path}",
+        headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def whole_list(answer: Any, key: str) -> list[dict[str, Any]]:
+    """The list an answer carries, refused when it is only a page of it.
+
+    Args:
+        answer: A listing answer.
+        key: The field holding the list.
+
+    Returns:
+        The list.
+
+    Raises:
+        ValueError: The answer holds fewer entries than it counts.
+    """
+    entries = answer[key]
+    if len(entries) != answer["total_count"]:
+        raise ValueError(f"{key}: {len(entries)} read of {answer['total_count']}")
+    return entries
+
+
+def contradicts(get: Callable[[str], Any], repository: str, run: dict[str, Any], since: str) -> bool:
+    """Whether an ended run puts a proof in doubt.
+
+    A run GitHub cancelled while it waited in the pull request's concurrency group (a
+    newer label's run took its place) started no job: it saw nothing of the head, and
+    counting it replayed everything at the third label in a row. A run cancelled after a
+    job had started is a doubt: it may have been about to go red.
+
+    Args:
+        get: Reads an API path.
+        repository: `owner/name`.
+        run: A completed run that is not a success.
+        since: The start of the oldest result the proof rests on.
+
+    Returns:
+        False when it ended before the proof began, or was cancelled with no job started.
+    """
+    if run["updated_at"] < since:
+        return False
+    if run["conclusion"] != "cancelled":
+        return True
+    return bool(whole_list(get(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100"), "jobs"))
 
 
 def standing_success(get: Callable[[str], Any], repository: str, head: str, current: int) -> dict[str, Any] | None:

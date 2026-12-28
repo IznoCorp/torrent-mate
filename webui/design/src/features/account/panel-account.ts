@@ -13,7 +13,7 @@
 //
 // Descriptor is the legacy `openUserSheet`'s, transplanted rather than
 // translated: same fields, same order, same `data-*` targets, so the delegation
-// keeps working unchanged and the oracle has nothing to report.
+// keeps working unchanged.
 import { icons } from "../../lib/shell-doors";
 import i18next from "i18next";
 import { registerProducer, type PanelDescriptor } from "../../ui/panel/contract";

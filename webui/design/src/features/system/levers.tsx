@@ -55,7 +55,7 @@ export function Levers(): ReactElement {
   // values do — a part with no value is the shape §13 refuses.
   if (locks === undefined || pipeline === undefined) {
     return (
-      <div className={section()} data-part="levers" data-region="system/levers">
+      <div className={section()} data-part="levers">
         <Reading count={WAITING_ROWS} />
       </div>
     );
@@ -72,7 +72,7 @@ export function Levers(): ReactElement {
   const configOff = pipeline.watcherConfigured === false;
 
   return (
-    <div className={section()} data-part="levers" data-region="system/levers">
+    <div className={section()} data-part="levers">
       {/* A PATH ONLY WHERE THERE IS SOMEWHERE TO GO. While the key is a demand
           the catalogue does not hold, the row says what it is worth — « pas
           encore réglable » — and offers no door onto a panel that would not

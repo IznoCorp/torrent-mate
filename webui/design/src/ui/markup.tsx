@@ -82,7 +82,6 @@ export function escapeMarkup(value: unknown): string {
  * @param title The section's title, as text.
  * @param count What the count says.
  * @param inner The cards, as markup.
- * @param note An optional note, as markup.
  * @returns The markup.
  */
 export function sectionInnerMarkup(
@@ -90,11 +89,9 @@ export function sectionInnerMarkup(
   title: string,
   count: string,
   inner: string,
-  note?: string,
 ): string {
   return `
     <div class="${sectionHead()}" data-part="section/head"><span class="${statusDot({ tone: pip as StatusTone })}" data-part="status-dot"></span><span class="${sectionTitle()}" data-part="section/title">${escapeMarkup(title)}</span><span class="${sectionCount()}" data-part="section/count">${count}</span></div>
-    ${note ? `<div class="note" data-part="note">${note}</div>` : ""}
     ${inner}
   `;
 }

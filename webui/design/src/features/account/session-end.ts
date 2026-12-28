@@ -1,7 +1,7 @@
 // « Mettre fin » — one of the account's other sessions is ended from Profil.
 //
 // IT IS A REGISTERED VERB (`session-end`, the session's id), like every destructive gesture of the
-// interface, so the harness's consent rule (R412) taps it the way a hand does: the tap opens a
+// interface, so the tap opens a
 // confirmation that NAMES the device and sends nothing, and only the confirmation calls the
 // operation. Ending a session cannot be undone.
 //

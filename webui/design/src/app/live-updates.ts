@@ -34,15 +34,6 @@ import { settingsLiveRules } from "../features/settings/live";
 import { systemLiveRules } from "../features/system/live";
 import { trackersLiveRules } from "../features/trackers/live";
 
-// HOW MANY UNCLAIMED EVENTS ARE KEPT. The list is a diagnostic — an event
-// nobody can COUNT is how a map silently stops covering its subject — and it
-// used to grow for the life of the process. The events that feed it are the
-// exempted ones, which include the highest-frequency in the system by design:
-// `BackfillItemCompleted` fires once per item of a backfill that walks the whole
-// library, and this is an installed application nobody reloads for days.
-// A diagnostic bounded to nothing is a leak.
-const UNMATCHED_KEPT = 200;
-
 // HOW LONG A REPLAY MUST BE QUIET BEFORE WHAT IT COLLECTED IS ASKED. The end of
 // a replay is the hello's head, but the server may not send that entry (rights
 // filter it), so quiet is the backstop: a read is never held longer than this
@@ -52,25 +43,11 @@ const REPLAY_QUIET_MS = 250;
 // HOW LONG A READ UNDER WAY IS WAITED FOR before an event asks it again over it: past it, the read is taken for lost.
 const READ_WAIT_MS = 15_000;
 
-/** The most recent events that arrived and matched no rule. */
-let unmatched: string[] = [];
-/** How many have arrived in all, which is the figure a rule reads. */
+/** How many events arrived and matched no rule. */
 let unmatchedTotal = 0;
 
 /**
- * Reads the events nothing claimed.
- *
- * @returns Their types, in arrival order, with repeats.
- */
-export function unmatchedEvents(): string[] {
-  return [...unmatched];
-}
-
-/**
  * Reads how many unclaimed events have arrived in all.
- *
- * SEPARATE FROM THE LIST, because the list is capped: a count taken from its
- * length would stop rising at the cap and read as « nothing more arrived ».
  *
  * @returns The total since the boot.
  */
@@ -170,15 +147,5 @@ export function installLiveUpdates(queryClient: QueryClient): void {
     // predicates created.
     if (claimed) return;
     unmatchedTotal += 1;
-    unmatched.push(event.type);
-    if (unmatched.length > UNMATCHED_KEPT) unmatched.shift();
   });
-}
-
-/**
- * Forgets what arrived, so a named state starts from a known count.
- */
-export function resetLiveUpdates(): void {
-  unmatched = [];
-  unmatchedTotal = 0;
 }

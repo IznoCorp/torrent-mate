@@ -26,7 +26,7 @@ send. It is what the maquette's fixture holds today, and the contract carries it
 one reason, which is the whole of L08's value:
 
 > A mock that returns exactly what the current fixture returns makes L09 provable. Wiring a
-> surface to it renders the same thing, so the oracle proves the wiring at **zero divergence**.
+> surface to it renders the same thing: the wiring changes nothing on screen.
 
 Decomposing that string into the facts it was made of would be a better contract and would
 forfeit that proof, because rendering it back would depend on formatters nobody has written yet.
@@ -45,7 +45,5 @@ backend eventually builds. See D-L08-5.
 
 |                                                   |                                                    |
 | ------------------------------------------------- | -------------------------------------------------- |
-| the seeds match the fixtures they were taken from | `scripts/check-mock-seeds.py --arm correspondence` |
-| every fixture family is classified                | `scripts/check-mock-seeds.py --arm classification` |
 | the register equals the computed diff             | `scripts/compare-contracts.py --check`             |
-| the layer answers the contract, deterministically | `webui/harness/mocks.py` (R85)         |
+| the layer answers the contract                    | `webui/design/src/mocks/contract-conformance.test.ts` |

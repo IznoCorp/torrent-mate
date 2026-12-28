@@ -243,7 +243,7 @@ function discard(infoHash: string, tracker: string): void {
  * @param infoHash The origin's hash.
  * @param tracker The pair's tracker.
  */
-export function openDiscardConfirm(infoHash: string, tracker: string): void {
+function openDiscardConfirm(infoHash: string, tracker: string): void {
   dialog?.open({
     heading: say("discardHeading", { tracker }),
     body: [{ type: "paragraph", runs: [{ text: say("discardBody", { tracker }) }] }],
@@ -264,7 +264,7 @@ export function openDiscardConfirm(infoHash: string, tracker: string): void {
  * @param infoHash The origin's hash.
  * @param tracker The pair's tracker.
  */
-export function openDraftGoneConfirm(infoHash: string, tracker: string): void {
+function openDraftGoneConfirm(infoHash: string, tracker: string): void {
   dialog?.open({
     heading: say("draftGoneHeading", { tracker }),
     body: [

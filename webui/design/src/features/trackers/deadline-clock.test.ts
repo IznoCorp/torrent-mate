@@ -1,6 +1,6 @@
 // A deadline says its hour within two days OF THE PAGE'S CLOCK, never of the wall clock: under the mock
 // layer the page's today is frozen, and a card read against the real date would draw its hour or not
-// according to the day the harness runs — a capture moving with no code change.
+// according to the day it runs.
 //
 // WHAT MAKES THIS NON-VACUOUS. The clock is frozen on a day long gone, and both deadlines are dated from
 // it: against the real date each is far in the past, so a reading off the wall clock says the hour of

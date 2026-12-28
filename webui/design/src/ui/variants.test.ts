@@ -1,7 +1,7 @@
 // THE CATALOGUE'S OWN HOLDS — what two variants promise each other.
 //
-// A variant is normally held by what it DRAWS, on the page, by the oracle or
-// by a harness rule. This file holds something neither of those can see: a
+// A variant is normally held by what it DRAWS, on the page.
+// This file holds something a drawing cannot show: a
 // relationship between two entries of the catalogue, which is true or false in
 // the source and nowhere else.
 import { describe, expect, it } from "vitest";
@@ -217,7 +217,7 @@ describe("tones the states carry", () => {
 });
 
 describe("the password reveal", () => {
-  // TWO NAMED STATES, ONE CONTROL: the toggle at rest and the toggle pressed. The pressed one is
+  // TWO STATES, ONE CONTROL: the toggle at rest and the toggle pressed. The pressed one is
   // read from `aria-pressed`, so the tone cannot disagree with what assistive technology is told.
   it("draws its two states from the pressed attribute, with tokens only", () => {
     const control = passwordReveal();

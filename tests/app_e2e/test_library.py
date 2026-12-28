@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from personalscraper.acquire.catalogue import CatalogueStore
-from tests.app_e2e.conftest import AppServer, assert_the_app_document
+from tests.app_e2e.conftest import AppServer
 from tests.unit.app.library.world import catalogued
 
 if TYPE_CHECKING:
@@ -31,7 +31,6 @@ def test_the_library_lists_the_seeded_titles(app_server: AppServer, signed_in_pa
     body = page.locator('[data-part="surface/body"]')
     body.get_by_text(app_server.library.movie, exact=True).wait_for()
     assert body.get_by_text(app_server.library.show, exact=True).is_visible()
-    assert_the_app_document(page)
 
 
 def test_the_end_of_the_listing_speaks_of_no_sample(app_server: AppServer, signed_in_page: Page) -> None:

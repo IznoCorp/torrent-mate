@@ -57,7 +57,7 @@ export function AcquisitionZone({ searchKey, searchId, searchLabel, filter, sort
   const { icons } = useEngineDrawing();
   const search = String(state[searchKey] ?? "");
   return (
-    <div className={filterZone()} data-region="acquisition/filters">
+    <div className={filterZone()}>
       <div className={searchField()}>
         <Icon paths={icons.search} />
         <input

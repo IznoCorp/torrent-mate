@@ -9,10 +9,7 @@
 
 /** What the server pushes once, before anything else. */
 export const HELLO_TYPE = "ws.hello";
-/** What the server pushes after thirty seconds of client silence. */
-export const PING_TYPE = "ws.ping";
-
-/** What the hello carries. Fixed, so a rule can assert it without a fixture. */
+/** What the hello carries. */
 export const BUILD_COMMIT = "0000000000000000000000000000000000000000";
 
 /**

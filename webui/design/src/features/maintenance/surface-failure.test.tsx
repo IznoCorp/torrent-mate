@@ -45,8 +45,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   useServerStateVersion: () => 0,
 }));
-// THE PHASE IS THE TEST'S: "error" is what the harness names; "ready" is what a real refused read leaves, since
-// nothing but the harness ever sets the error phase.
+// THE PHASE IS THE TEST'S: "error" is a phase nothing served sets; "ready" is what a real refused read leaves.
 const screen = vi.hoisted(() => ({ phase: "error" }));
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => ({ phase: screen.phase, scen: "" }),

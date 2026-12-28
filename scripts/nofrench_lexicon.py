@@ -36,9 +36,6 @@ def maquette_servers():
     record about `frontend/scripts/` not being `scripts/`, met again from the
     inside.
 
-    `harness/` is NOT here: it is globbed separately by every caller, and it is
-    a different scope in the tally.
-
     Returns:
         Every `*.py` directly under the maquette root, in a stable order.
     """
@@ -46,8 +43,6 @@ def maquette_servers():
 
 
 SHELL = MAQUETTE / "design" / "src"
-HARNESS = MAQUETTE / "harness"
-REGIONS = MAQUETTE / "regions.json"
 SCRIPTS = ROOT / "scripts"
 
 
@@ -284,7 +279,7 @@ TOKENS_BY_SCOPE = {
     "verifier": (
         ("personalscraper/", "tests/", "scripts/"),
         "The English NOUN — a thing that verifies, the NFO verifier. It is the "
-        "French VERB only in the maquette's harness, where it was renamed to "
+        "French VERB only in the interface, where it was renamed to "
         "`check`.",
     ),
     "saison": (
@@ -438,7 +433,7 @@ FROZEN_IDENTIFIERS = {
     # `ecrans`, `panneau`, `pont` and `fiche` were frozen here, and the
     # operator asked what the reason actually was. It did not survive the
     # question: « the fragment spells them that way » is circular — the
-    # fragment, the engine and the harness are all in this repository, and a
+    # fragment and the engine are both in this repository, and a
     # hundred and forty names the fragment spelled had already moved. They are
     # `screens`, `panel`, `bridge` now, with their eleven methods, and the
     # media-sheet contract is `data-mediasheet` — a name of its own, because
@@ -506,8 +501,7 @@ def french_tokens_in(name: str, path: str = "") -> list[str]:
 
 
 # A CSS class is read as one FLAT string, because that is how this vocabulary is
-# written — `sheetacts`, `herowrap`, `mediaadd`, `fieldinput`, no separator (the
-# convention is recorded in `regions.json`'s `$vocabulary`). Word-splitting sees
+# written — `sheetacts`, `herowrap`, `mediaadd`, `fieldinput`, no separator. Word-splitting sees
 # `bandeaufiche` as one unknown word and lets it through, so the class arm
 # matches lexicon tokens as SUBSTRINGS instead. The cost of that is below.
 # Tokens the FLAT pass does not read, because each one lives inside an ordinary
@@ -604,16 +598,11 @@ def read(path: Path) -> str:
 # barely move. A scope that empties must be visible as ITSELF.
 examined: dict[str, int] = {
     "string literals / shell": 0,
-    "state identifiers / engine": 0,
     "string literals / servers": 0,
-    "string literals / harness tools": 0,
     "string literals / repository tools": 0,
     "rendered text / shell": 0,
-    "hold labels / harness": 0,
     "declared identifiers / shell": 0,
     "declared identifiers / servers": 0,
-    "declared identifiers / harness": 0,
-    "declared identifiers / harness tools": 0,
     "declared identifiers / repository tools": 0,
     "declared identifiers / package": 0,
     "declared identifiers / tests": 0,
@@ -657,8 +646,6 @@ def scope_of(path: Path) -> str:
     where = relative(path)
     if where.startswith("webui/design/src"):
         return "shell"
-    if where.startswith("webui/harness"):
-        return "harness tools" if path.suffix == ".mjs" else "harness"
     if where.startswith("webui/"):
         return "servers"
     if where.startswith("scripts/"):

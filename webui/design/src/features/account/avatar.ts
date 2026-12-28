@@ -11,7 +11,7 @@ import { accountQuery, type Account } from "./queries";
 
 /**
  * Asks for the account and shows it in the top bar — and again whenever the
- * signed-in account's answer moves (a sign-in, a named state's identity).
+ * signed-in account's answer moves (a sign-in).
  *
  * A read that fails leaves the bar's avatar as the markup drew it: the bar has
  * nothing else to say about an account it could not read, and the account page

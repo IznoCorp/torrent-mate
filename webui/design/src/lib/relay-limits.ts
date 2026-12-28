@@ -31,13 +31,6 @@ const ATTEMPTS_BEFORE_LOST = 3;
 // against real sockets.
 const SILENCE_LIMIT_MILLISECONDS = 45_000;
 
-// WHAT IS ACTUALLY WAITED, and the two are separated for the harness alone: a
-// rule cannot spend forty-five seconds per hold. `harness/liveness.py` shortens
-// them to exercise the MECHANISM, and reads the two constants above out of this
-// source to hold the NUMBERS — the same arrangement `settle.py` uses for the
-// oracle's budget, and for the same reason: a rule that only ever measured a
-// shortened timer would prove nothing about the one that ships.
-
 // HOW LONG AN OPENING MAY TAKE. A hung 101 upgrade — a captive portal, a VPN
 // drop, a wedged worker — fires neither `open` nor `close`, so the backoff
 // ladder never advances: it only steps on a `close`. Without this the relay
@@ -45,37 +38,6 @@ const SILENCE_LIMIT_MILLISECONDS = 45_000;
 // effectively never on some mobile stacks, and the interface sits on
 // « Connexion… » with no notice drawn for it.
 const OPENING_LIMIT_MILLISECONDS = 10_000;
-
-let silenceLimit = SILENCE_LIMIT_MILLISECONDS;
-let openingLimit = OPENING_LIMIT_MILLISECONDS;
-
-/** One event, as the server writes it onto the stream. */
-
-
-/**
- * Shortens the two deadlines, for the harness alone.
- *
- * @param wanted The limits, in milliseconds. Omit one to leave it as it is.
- */
-export function setLimits(wanted: { silence?: number; opening?: number }): void {
-  if (wanted.silence !== undefined) silenceLimit = wanted.silence;
-  if (wanted.opening !== undefined) openingLimit = wanted.opening;
-}
-
-/**
- * Reads the limits the relay is RUNNING on.
- *
- * Published because the holds that certify them read the CONSTANTS out of this
- * file's source, and a constant is not a program: `let silenceLimit =
- * SILENCE_LIMIT_MILLISECONDS / 45` would leave them green while a one-second
- * watchdog tore down healthy connections, and so would a `setLimits` call
- * anywhere in the boot.
- *
- * @returns The deadlines in force, in milliseconds.
- */
-export function readLimits(): { silence: number; opening: number } {
-  return { silence: silenceLimit, opening: openingLimit };
-}
 
 /**
  * How long to wait before the next attempt.
@@ -100,6 +62,6 @@ export function isLost(attempts: number): boolean {
 }
 
 /** The deadline a socket that has not spoken yet is held to. */
-export const openingDeadline = (): number => openingLimit;
+export const openingDeadline = (): number => OPENING_LIMIT_MILLISECONDS;
 /** The deadline a socket that has spoken is held to. */
-export const silenceDeadline = (): number => silenceLimit;
+export const silenceDeadline = (): number => SILENCE_LIMIT_MILLISECONDS;

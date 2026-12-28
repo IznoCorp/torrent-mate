@@ -27,7 +27,7 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
   useServerStateVersion: () => 0,
 }));
-// THE SCREEN IS DRIVEN INTO ITS ERROR PHASE, as the harness names it.
+// THE SCREEN IS DRIVEN INTO ITS ERROR PHASE.
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => ({ phase: "error", scen: "" }),
   useStoreContent: () => 0,

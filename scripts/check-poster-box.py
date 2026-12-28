@@ -27,9 +27,7 @@ three deletable declarations sitting under a floor nobody had re-taken.
 
 WHAT IT DOES NOT READ: whether the declared box is the RIGHT shape, and whether
 the layout actually holds when a real image arrives late. The first is a drawing
-decision the oracle owns at rest; the second is a runtime fact no static read can
-reach, and it is `harness/poster.py`'s CLS probe. A static read alone would be
-green over a declared box the layout ignores.
+decision; the second is a runtime fact no static read can reach.
 
 Exit code is the verdict: 0 when the floor is met, 1 naming what went missing.
 """
@@ -57,11 +55,6 @@ DECLARED_BOX = re.compile(
     r"aspect-ratio\s*:\s*2\s*/\s*3"  # CSS
     r"|aspect-\[\s*2\s*/\s*3\s*\]",  # Tailwind arbitrary
 )
-
-# `styles/harness.css` is the measuring apparatus and ships nowhere — the same
-# exemption the compositor guard makes, for the same reason: an instrument may
-# not satisfy a property of the thing it measures.
-EXEMPT = {"styles/harness.css"}
 
 SUFFIXES = {".css", ".ts", ".tsx"}
 SKIP = {"node_modules", "dist", "__pycache__"}
@@ -99,8 +92,6 @@ def sources() -> list[pathlib.Path]:
         if not path.is_file() or path.suffix not in SUFFIXES:
             continue
         if any(part in SKIP for part in path.parts):
-            continue
-        if str(path.relative_to(DESIGN)) in EXEMPT:
             continue
         found.append(path)
     return found

@@ -146,14 +146,7 @@ export function ResolutionScreen() {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="surface/body" data-region="screen-resolution/body">
-          <div className="note" data-part="note">
-            <b>{t("screens.resolution.noteTitle")}</b>{" "}
-            {t("screens.resolution.noteOn")} <code>/medias</code>{" "}
-            {t("screens.resolution.noteAppeared")}{" "}
-            <em>{t("screens.resolution.noteUnder")}</em>{" "}
-            {t("screens.resolution.noteRest")}
-          </div>
+        <div className={body()} data-part="surface/body">
           <h2 className={sectionHeading()} data-part="heading">
             <code>{folder}</code>
           </h2>

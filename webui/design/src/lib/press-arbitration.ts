@@ -123,10 +123,8 @@ export type PressArbitrationOptions = {
 /**
  * What the arbitration exposes about its own state, read live.
  *
- * The engine publishes these on `window` for the harness, which is a DRIVING
- * surface rather than a bridge between two worlds. They are getters because the
- * values are reassigned: a copy taken at install time would report the first
- * state forever.
+ * They are getters because the values are reassigned: a copy taken at install
+ * time would report the first state forever.
  */
 export type PressArbitration = {
   /** The press in flight, or `null` between gestures. */
@@ -142,10 +140,10 @@ export type PressArbitration = {
 /**
  * Installs the press arbitration on the document.
  *
- * Bound to `document`, not to the phone frame or the scrollport. Every layer
+ * Bound to `document`, not to the frame or the scrollport. Every layer
  * above the scrollport — sheet, screen, drawer, dialog — sits OUTSIDE it, and a
  * refusal bound to the scrollport left every card and poster drawn in one of
- * them offering the browser's own menu; eight named states draw one. `document`
+ * them offering the browser's own menu. `document`
  * is the one ancestor guaranteed either way, and both handlers already gate on
  * the target, so the wider root changes nothing for content that was never meant
  * to answer a press.
@@ -155,33 +153,8 @@ export type PressArbitration = {
  *         what opening it means.
  *
  * Returns:
- *     A live view of the arbitration's state, for a driving surface to publish.
+ *     A live view of the arbitration's state.
  */
-declare global {
-  interface Window {
-    /**
-     * The gesture vocabulary's own numbers, for whatever drives them.
-     *
-     * PUBLISHED SO A RULE DOES NOT RE-TYPE THEM. R112's docstring said the
-     * tolerance was « reused through the far side of the same seam rather than
-     * re-typed » — and the rule re-typed 12, 44 and 480 anyway, three second
-     * sources of truth that go stale in silence the day one of these moves.
-     * Found by an adversarial pass over this wave's own instruments, one commit
-     * after the wave NAMED that species (B-276).
-     *
-     * It is a driving surface, like `window.swallowClick` and
-     * `window.__mocks`, not a bridge: nothing in the application reads it.
-     */
-    __gestures?: Record<string, Record<string, number>>;
-  }
-}
-
-/** The press's own numbers, once an arbitration is installed — published by the harness as `window.__gestures.press`. */
-export let pressNumbers: Record<string, number> | undefined;
-
-/** Whether a click is being swallowed as a press's own lift — published by the harness as `window.swallowClick`. */
-export let pressSwallowClick: (() => boolean) | undefined;
-
 export function installPressArbitration(
   options: PressArbitrationOptions,
 ): PressArbitration {
@@ -190,13 +163,6 @@ export function installPressArbitration(
   // Whether the gesture under way began on a mouse's right button — the one `contextmenu` that
   // opens a panel. Android raises the same event from a long press, which the timer already answers.
   let secondaryDown = false;
-
-  pressSwallowClick = () => swallowClick !== null;
-  pressNumbers = {
-    milliseconds: PRESS_MILLISECONDS,
-    tolerancePixels: PRESS_TOLERANCE_PIXELS,
-    settleMilliseconds: PRESS_SETTLE_MILLISECONDS,
-  };
 
   function cancelPress(): void {
     if (!press) return;
