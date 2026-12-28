@@ -7,18 +7,14 @@ lives in the code**: the French a reader of the interface sees lives in the i18n
 resources. This script is the half of the rule that is enforced rather than
 remembered; it runs in `make check` and in CI.
 
-Thirteen arms, each with its own scope, because "French" means a different thing
-in a component than it does in a rule script that ASSERTS the French the app
-renders:
+Twelve arms, each with its own scope, because "French" means a different thing
+in a component than it does in a test that ASSERTS the French the app renders:
 
 1. **Strings** — over the shell's own sources (`design/src`, minus `src/i18n`), the
-   two servers and the harness's `.mjs` tools: a string literal carrying an
-   accent, or two French function words, is interface text left in the code. Over
-   the harness's RULE SCRIPTS, only the hold LABELS are read (`check("…")`,
-   `Journal("…")`) — those are the tool's own messages. The French a hold COMPARES
-   is the app's rendered output and must stay French; no arm may ask it to change.
+   design host's servers and the repository's tools: a string literal carrying an
+   accent, or two French function words, is interface text left in the code.
 2. **Identifiers** — declared names (Python read through `ast`, TypeScript through
-   its declaration keywords) over the same sources, the harness, `scripts/`,
+   its declaration keywords) over the same sources, `scripts/`,
    `personalscraper/` and `tests/` — the whole repository, in other words. A name
    that NAMES a frozen thing (`MAQUETTE`) inherits that thing's reason, and two
    tokens are read differently depending on where they sit (`TOKENS_BY_SCOPE`).
@@ -52,29 +48,20 @@ renders:
 9. **Custom-property names** — a `--token` name is a name someone chose, and
    arm 4 stopped at CSS *class* names, so seven French tokens sat under a green
    gate in both trees. Values are not read: those are data.
-10. **Named-state ids** — `window.__go("acq-now-idle")` designates a scenario,
-   so a state id is a NAME and not a value. Nothing read the state table until
-   L10-bis: the French count went 51 → 2 during L01 and then stopped moving,
-   with `system-panne` and `acq-follows-groupe` left behind under a green gate
-   (B-036). Its corpus is CROSS-CHECKED against the recorded oracle, because
-   ten of the eighty-seven ids are written in shapes a scan for a quoted
-   literal never sees — one single-line entry and a family of nine built from
-   a template — and an id the oracle drove that this arm cannot parse is
-   refused rather than printed.
-11. **Backend French** — the French literals under `personalscraper/`, docstrings
+10. **Backend French** — the French literals under `personalscraper/`, docstrings
    included, counted and held to the `backend` baseline. A COUNTING
    ratchet: the code is English and the texts a user reads live in the translation
    layer (`personalscraper.i18n`), but hundreds were written in place before it
    existed, so the figure may go down and is refused going up. A
    `# french-ok: <reason>` pragma licenses its line; a bare one licenses nothing.
    Body in `nofrench_backend.py`.
-12. **Backend text sinks** — the places `personalscraper/` shows literal text to a
+11. **Backend text sinks** — the places `personalscraper/` shows literal text to a
    user (CLI output, `help=`/`prompt=` keywords, a command's docstring help) that
    are not fed by `t(...)` / `t_code(...)`, counted and held to the
-   `backend_sinks` baseline. English inline text is invisible to arm 11, so this
+   `backend_sinks` baseline. English inline text is invisible to arm 10, so this
    is the arm that makes « every user text goes through the layer » measurable.
    Body in `nofrench_backend.py`.
-13. **Backend structured texts** — the data a command shows LATER, which arm 12
+12. **Backend structured texts** — the data a command shows LATER, which arm 11
    cannot see because the text is built far from the `echo`: a `message=`,
    `detail=`, `description=`, `reason=` or `title=` keyword, or the argument of a
    `details.append(...)` / `warnings.append(...)`, holding a text literal of two
@@ -88,11 +75,8 @@ violation: a scope that silently empties — a renamed directory, a glob that st
 matching — otherwise announces « no violation » with perfect confidence while
 measuring nothing.
 
-Every exception CITES its reason. The CSS-class exceptions are read from
-`webui/regions.json`'s `$vocabulary` — the maquette's own record, so
-there is no second copy of those reasons to drift — and this script refuses to run
-if an entry there carries no reason. The other exceptions are the dictionaries
-below, each entry a token mapped to why it stays.
+Every exception CITES its reason: the dictionaries of `nofrench_lexicon.py` and
+`nofrench_css.py`, each entry a token mapped to why it stays.
 
 A line may also carry an inline pragma for the string arm:
 
@@ -148,9 +132,7 @@ from nofrench_backend import (  # noqa: E402
 # The custom-property arm and the stylesheet machinery arm 4 borrows — see that module's header.
 from nofrench_css import (  # noqa: E402
     CSS_SELECTOR,
-    allowed_class,
     check_custom_properties,
-    css_allowlist,
     declared_css_classes,
 )
 
@@ -162,12 +144,7 @@ from nofrench_values import (  # noqa: E402
     check_named_values,
 )
 
-# The named-state table, which no arm read until L10-bis. One arm, one
-# file, the seam every other arm here was split on. See its header for why the
-# corpus is cross-checked against the recorded oracle rather than parsed once.
-from nofrench_states import check_state_identifiers  # noqa: E402
-
-# The one oracle from outside this repository. See its header.
+# The one reference from outside this repository. See its header.
 from nofrench_dictionary import check_dictionary  # noqa: E402
 
 # The only arm whose corpus is the shell. See its header.
@@ -177,9 +154,7 @@ from nofrench_lexicon import (  # noqa: E402
     FRENCH_TOKENS,
     FROZEN_IDENTIFIERS,
     FROZEN_PATH_SEGMENTS,
-    HARNESS,
     MAQUETTE,
-    REGIONS,
     ROOT,
     SCRIPTS,
     SHELL,
@@ -202,13 +177,6 @@ from nofrench_lexicon import (  # noqa: E402
 # Python is read through `tokenize`, which is exact; TypeScript through the small
 # scanner below, which tracks comments, strings and templates.
 
-HOLD_LABEL = re.compile(
-    r"""(?:\bcheck|\bJournal|\bjournal\.check)\(\s*[frbuFRBU]{0,2}"""
-    r"""(?P<q>'''|\"\"\"|'|")"""
-    r"""(?P<body>(?:\\.|(?!(?P=q))[^\\])*)(?P=q)""",
-    re.S,
-)
-
 # The text between two tags. Interface copy in JSX carries no quotes at all, so
 # a scanner that only reads string literals walks straight past the very thing
 # arm 1 exists to find: `<p>Réglages du système</p>` is not a literal.
@@ -226,29 +194,23 @@ def remedy(path: Path) -> str:
         bundle to be sent to, and telling its author to put a message in the
         front-end's resource file would be advice nobody can follow.
     """
-    if scope_of(path) in {"repository tools", "harness tools", "harness"}:
+    if scope_of(path) == "repository tools":
         return "a developer tool speaks English"
     return "interface text belongs in design/src/i18n/fr.json"
 
 
 def check_strings(violations: list[str]) -> None:
-    """Runs the string arm over the shell, the servers and the hold labels."""
-    # `design/src/harness/` joins the harness's scope for THIS arm: it is the
-    # instrument's own chrome, in the operator's language, shipping nowhere, and
-    # the French a harness ASSERTS is the app's output. Its identifiers stay held
-    # by arm 2. The line dies with the directory.
+    """Runs the string arm over the shell, the servers and the tools."""
     strict: list[Path] = [
         p
         for p in walk(SHELL, "*")
         if p.is_file()
         and p.suffix in {".ts", ".tsx"}
         and "i18n" not in p.parts
-        and p.relative_to(SHELL).parts[0] != "harness"
         # A test asserts the French the application renders.
         and ".test." not in p.name
     ]
     strict += maquette_servers()
-    strict += sorted(walk(HARNESS, "*.mjs", recursive=False))
     # The repository's own tools speak to a DEVELOPER, so they speak English.
     # (The `personalscraper` CLI is a different case entirely: it speaks to the
     # OPERATOR, in French, and it is interface — no arm reads it.)
@@ -303,32 +265,14 @@ def check_strings(violations: list[str]) -> None:
                     f"code ({reason}) — {remedy(path)}: {text.strip()[:60]!r}"
                 )
 
-    for path in sorted(walk(HARNESS, "*.py", recursive=False)):
-        source = read(path)
-        lines = source.splitlines()
-        for match in HOLD_LABEL.finditer(source):
-            examined["hold labels / harness"] += 1
-            line_no = source.count("\n", 0, match.start()) + 1
-            reason = offending_string(match.group("body"), quoting_allowed=True)
-            if not reason:
-                continue
-            if pragma_on(lines, line_no):
-                continue
-            violations.append(
-                f"{relative(path)}:{line_no}: French hold label ({reason}) — a "
-                f"hold's label is the tool's own message: "
-                f"{match.group('body')[:60]!r}"
-            )
-
 
 # ── arm 2: identifiers ───────────────────────────────────────────────────────
 
 
 def check_identifiers(violations: list[str]) -> None:
-    """Runs the identifier arm over the shell, the servers, the harness, the tools."""
+    """Runs the identifier arm over the shell, the servers, the tools."""
     python = (
         maquette_servers()
-        + sorted(walk(HARNESS, "*.py", recursive=False))
         + [p for p in sorted(walk(SCRIPTS, "*.py")) if p.name not in SELF]
         + sorted(walk((ROOT / "personalscraper"), "*.py"))
         + sorted(walk((ROOT / "tests"), "*.py"))
@@ -347,7 +291,6 @@ def check_identifiers(violations: list[str]) -> None:
                 )
 
     web = [p for p in walk(SHELL, "*") if p.is_file() and p.suffix in {".ts", ".tsx"}]
-    web += sorted(walk(HARNESS, "*.mjs", recursive=False))
     for path in sorted(web):
         if "i18n" in path.parts:
             continue
@@ -394,9 +337,7 @@ def check_file_names(violations: list[str]) -> None:
 
 def check_class_names(violations: list[str]) -> None:
     """Runs the class-name arm over code classes and declared CSS classes."""
-    allowed = css_allowlist()
-
-    for path in maquette_servers() + sorted(walk(HARNESS, "*.py", recursive=False)):
+    for path in maquette_servers():
         tree = ast.parse(read(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
@@ -425,7 +366,7 @@ def check_class_names(violations: list[str]) -> None:
     # THE MAQUETTE'S STYLESHEETS, ALL OF THEM. This read `refonte.html` alone,
     # which was the whole of the prototype's CSS until L07 converted it — the
     # fragment is gone, and the classes that remain declared live in
-    # the base layer and in the harness sheet. The arm went vacuous on the day the
+    # the base layer. The arm went vacuous on the day the
     # last rule left, and refused itself: « its scope is empty, so its `no
     # violation` means nothing » is this guard working, not failing.
     maquette_styles = sorted(walk((DESIGN_SRC / "styles"), "*.css", recursive=False))
@@ -442,8 +383,6 @@ def check_class_names(violations: list[str]) -> None:
         # tree it never opened.
         examined["declared CSS classes / maquette"] += len(declared)
         for name, line_no in declared.items():
-            if allowed_class(name, allowed):
-                continue
             hits = french_tokens_in_flat(name)
             if hits or has_accent(name):
                 violations.append(
@@ -488,7 +427,6 @@ ARMS: tuple[tuple[object, str], ...] = (
     (check_shell_scripts, "Shell scripts"),
     (check_dictionary, "Dictionary"),
     (check_custom_properties, "Custom-property names"),
-    (check_state_identifiers, "Named-state ids"),
     (check_backend_french, "Backend French"),
     (check_backend_sinks, "Backend text sinks"),
     (check_backend_structured, "Backend structured texts"),

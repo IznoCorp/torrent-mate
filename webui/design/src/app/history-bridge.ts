@@ -87,11 +87,6 @@ declare global {
   interface Window {
     __bridge: Bridge;
     __screens: Screens;
-    // B-026's probe: raised by every write that fails silently otherwise
-    // (`recordPath`, `data-navgo`, and this file's own `openPanel`),
-    // declared here (`refonte.html@60530dbd8` declares and resets it for its own two
-    // sites) so this file's own catch can set it without a type error.
-    __navEchec?: boolean;
   }
 }
 

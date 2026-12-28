@@ -28,42 +28,9 @@ const ARMED_MARK = "armed";
 const LOADING_MARK = "loading";
 
 let refreshing = false;
-// Which refresh the indicator is answering: a reset or a newer pull makes an
-// older refresh's answer arrive for nobody.
+// Which refresh the indicator is answering: a newer pull makes an older
+// refresh's answer arrive for nobody.
 let generation = 0;
-
-/**
- * Puts the indicator back to rest, a refresh in flight included.
- *
- * A REFRESH OUTLIVES A CHANGE OF STATE, and the indicator's classes are not part
- * of the state object, so without this a measurement inherits the spinner of the
- * one before it — which is exactly how a first pass at this gesture reported it
- * working on half the surfaces and broken on the other half, in alternation.
- *
- * IT REMOVES THE TWO STATE CLASSES RATHER THAN THE CLASS LIST (ruling 59). The
- * engine wrote `ptr.className = "ptr"` here, which took every utility the
- * markup paints with it — which is why the indicator's own states had to be
- * read on the SPINNER inside it rather than on the indicator. Nothing is
- * erased now, so a utility written on the indicator survives a reset.
- *
- * @param indicator The indicator element, when the document has one.
- * @param reset What puts the gesture itself back.
- * @returns True, so a driver can await it like any other verb.
- */
-function putBackToRest(indicator: HTMLElement | null, reset: () => void): boolean {
-  generation += 1;
-  refreshing = false;
-  reset();
-  if (indicator) {
-    indicator.classList.remove(LOADING_MARK, ARMED_MARK);
-    indicator.style.height = "0px";
-    indicator.style.transition = "";
-  }
-  return true;
-}
-
-/** Puts the indicator and the gesture back at rest — the harness driver's verb. */
-export let resetPullIndicator: (() => boolean) | undefined;
 
 /**
  * Draws the indicator for the pull gesture, on one scrollport.
@@ -79,7 +46,7 @@ export function installPullIndicator(
   indicator: HTMLElement | null,
   refresh: () => Promise<unknown>,
 ): void {
-  const gesture = installPullGesture({
+  installPullGesture({
     port,
     /* THE SURFACES THAT OWN A DRAG IN EVERY DIRECTION are excluded, or the
        pull fires beside them and the page navigates away mid-drag. They are
@@ -92,7 +59,9 @@ export function installPullIndicator(
       !!(
         target.closest?.(".commitrow") ||
         target.closest?.(".deck") ||
-        target.closest?.(".pillscroll")
+        target.closest?.(".pillscroll") ||
+        // The rail beside a long list: a thumb going down it is choosing a letter.
+        target.closest?.('[data-part="scroll-index"]')
       ),
     onPull: (pulled, armed) => {
       if (refreshing || !indicator) return;
@@ -130,5 +99,4 @@ export function installPullIndicator(
       }
     },
   });
-  resetPullIndicator = () => putBackToRest(indicator, () => gesture.reset());
 }

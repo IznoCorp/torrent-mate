@@ -16,6 +16,11 @@ processes** — the arm cannot see that, only a reader can, so every amendment o
 against the proof it names. **The operator amends this file; an agent proposes** — and **ratified it as written on 2026-08-30** (Q7), with the §20 re-reading applied in the same pull request. The arm that
 reads it is specified in `docs/reference/frame-model.md` § 4 and built by L15.
 
+**The rules a row names as its proof (`R…`, `harness/*.py`) and the named states are not in the
+repository** (they are read at `02c7ad05a`): a `served` that rests on one of them alone reads
+`served, unproved` until the operator amends the row. What reads the interface today:
+`webui/README.md` « What checks the interface ».
+
 **The vocabulary of the `Verdict` column**, and the arm refuses any other word:
 
 | Verdict | Means |

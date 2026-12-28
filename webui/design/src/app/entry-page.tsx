@@ -56,7 +56,7 @@ export function EntryPage(): null {
   }, [entry]);
   const moved = movedFromHome(rights, page, typeof location === "undefined" ? "" : location.pathname);
   useLayoutEffect(() => {
-    if (moved === undefined || walk.naming) return;
+    if (moved === undefined) return;
     // THROUGH THE GATE'S OWN LANDING: only `frame-verbs.ts` switches a page.
     landSignedIn(moved);
     // THE ENTRY STOOD ON BECOMES THE ENTRY PAGE'S, and it is the floor: Retour from it arms the exit, as on any other.

@@ -1,6 +1,6 @@
 // The worker's takeover of v0's, run for real: the SOURCE `sw.js`, its placeholders
-// substituted as the build does, over a fake cache storage and fake windows. The two-build
-// run in a browser is the harness's (`worker_takeover.py`).
+// substituted as the build does, over a fake cache storage and fake windows. No test
+// runs the two builds in a browser.
 import { describe, expect, it, vi } from "vitest";
 
 import catalogue from "../i18n/fr.json";

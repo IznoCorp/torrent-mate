@@ -15,8 +15,7 @@
 // an ES export is a live binding, so a caller reads the filled value at call
 // time, which is the only time it calls.
 //
-// NOTHING HERE READS `window`, and this module imports nothing. A rule reaches
-// the same objects under their seam names, which the harness publishes.
+// NOTHING HERE READS `window`, and this module imports nothing.
 
 /** What redraws the page after a verb changed what it shows. Undefined until the boot installs it. */
 let redrawVerb: (() => void) | undefined;

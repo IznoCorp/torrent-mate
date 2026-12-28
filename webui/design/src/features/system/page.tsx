@@ -10,7 +10,7 @@
 // « Le pipeline » section is where what governs ALL media at once is read and,
 // as its levers land, set. Its own inputs stay `state.phase` (the skeleton and
 // error surfaces) and `state.fault` (the simulated-fault state, which no UI
-// control toggles: only the harness drives it, and only through `__go`).
+// control toggles).
 //
 // The fact lists are `FactRows`, inside the `<ol class="flux">` this component
 // draws. A row that leads somewhere carries the `data-*` attributes its
@@ -112,7 +112,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   // host element is the `div.body` the legacy returned, so what goes here is
   // its CONTENT.
   // EVERY READ REFUSED is the page's failure, and only then: one section that cannot be read says so in its
-  // own row while the others stay drawn (R400, `factsOf`). The harness's error phase says it too.
+  // own row while the others stay drawn (R400, `factsOf`). The store's error phase says it too.
   // A read refused AND HOLDING NOTHING: a refused REFETCH keeps the cache's data (`isError` stays true), and that
   // data stays drawn.
   const allRefused = [services, schedulers, disks, index, dependencies, errors].every(
@@ -153,16 +153,6 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
 
   return (
     <>
-      <div className="note" data-part="note">
-        <b>{t("screens.system.introLead")}</b>
-        {t("screens.system.introRest")}
-      </div>
-      {state.fault ? (
-        <div className="note" data-part="note">
-          <b>{t("screens.system.faultLead")}</b>
-          {t("screens.system.faultRest")}
-        </div>
-      ) : null}
       <h2 className={sectionHeading()} data-part="heading">{t("screens.system.services")}</h2>
       {state.fault && services.data ? facts(servicesDown(SERVICES).map(serviceRow)) : factsOf(services, "services", lines.services)}
 

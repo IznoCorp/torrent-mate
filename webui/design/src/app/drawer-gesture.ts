@@ -131,7 +131,7 @@ export function installDrawerDismissGesture(): () => void {
     // stylesheet is gone now. An arbitrary variant on the drawer's own
     // class makes Tailwind generate that class name as a utility, and
     // a colliding name does not override one property,
-    // it brings its WHOLE rule — the `grid` incident, 250 oracle divergences.
+    // it brings its WHOLE rule.
     //
     // So it is written where the transform is already written: on the element,
     // in the same task as the gesture's first event, which is what the timing

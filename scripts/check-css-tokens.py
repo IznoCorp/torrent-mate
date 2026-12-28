@@ -2,15 +2,8 @@
 """Refuses a `var()` the maquette's application CSS cannot resolve.
 
 WHAT THIS CLOSES. The maquette's application CSS — the token layer and the base
-layer — is the stylesheet that BECOMES the app's when the maquette replaces it
-(product-intent §15); `src/styles/harness.css` is the prototype's harness and
-must not ship.
-
-Every token the application CSS uses must be declared in it. A `var()` resolved
-only by a declaration in the harness sheet works today, inside the prototype,
-and resolves to nothing the day the harness stops shipping — which is the whole
-point of the split. That is exactly the state this rule was written for: thirty-five
-tokens used and ONE declared, across 458 `var()` calls.
+layer — is the app's stylesheet (product-intent §15). Every token it uses must be
+declared in it: CSS answers an unresolvable `var()` with silence.
 
 WHAT COUNTS AS RESOLVED. The same block declares the custom property, OR it is
 a RUNTIME token: `--tm-*` names are measured and published by script, never
@@ -180,7 +173,7 @@ SCALE_TOKEN = re.compile(r"^--(?:spacing|text|radius|duration|ease)-[\w-]+$")
 # THE exemption list: the selectors the scale arm skips entirely, each with the
 # reason it is not a step. There is no file to default from any more — these two
 # were arbitrated, and an exemption can only join them by being written here, in
-# a reviewed file, exactly as `regions.json`'s `$vocabulary` holds its frozen
+# a reviewed file, as `nofrench_lexicon.py` holds its frozen
 # class names.
 EXEMPTIONS = {
     ".dcard .cap": (
@@ -192,7 +185,7 @@ EXEMPTIONS = {
         "says so)"
     ),
     # ARBITRATED, NOT PARKED. This entry stood here as DEBT for one wave, with
-    # `.skip-link` beside it, both inherited when the harness block was cut into
+    # `.skip-link` beside it, both inherited when an older block was cut into
     # the shipped base layer (B-066). The two were settled separately because
     # they are not the same kind of value, and « it is exempt » was becoming the
     # answer to both:
@@ -502,15 +495,7 @@ def unresolved(css: str) -> tuple[list[str], list[str], list[str]]:
 def application_stylesheet() -> str | None:
     """Returns every stylesheet the APPLICATION ships, concatenated.
 
-    THE SUBJECT IS UNCHANGED AND THE FILES ARE NOT. This arm has always asked
-    one question: does the application's own CSS resolve every `var()` it uses
-    ON ITS OWN, once the prototype's harness stops shipping? That used to be
-    the prototype fragment's BLOCK 2; since L07 the application's CSS is the
-    token layer and the base layer, and the fragment is gone.
-
-    Widening the read is therefore the opposite of relaxing the arm: a token
-    declared in a file that does NOT ship would still be counted missing,
-    because these files are named one by one rather than globbed.
+    The token layer and the base layer, named one by one rather than globbed.
 
     Returns:
         The concatenation, joined by a newline so no pattern matches across the
@@ -554,12 +539,8 @@ def token_arm() -> int:
     for name in undefined:
         print(
             f"  {name} is used and declared in none of the stylesheets that "
-            "ship — it resolves to nothing the day the harness sheet stops "
-            "shipping. Declare it in `src/styles/theme.css`, beside the "
-            "tokens, or drop the use. (Telling the reader to « declare it in "
-            "BLOCK 2 » is what this message said until 2026: BLOCK 2 must now "
-            "hold no rule at all, so the instruction pointed at the one place "
-            "the declaration may not go.)",
+            "ship — it resolves to nothing. Declare it in "
+            "`src/styles/theme.css`, beside the tokens, or drop the use.",
             file=sys.stderr,
         )
     for name in only_conditional:
@@ -695,8 +676,7 @@ def scale_measurement(
     # that empties turns « no violation » into « nothing was read ». The same
     # correction the token arm already carries, made in the same shape: the
     # files are NAMED one by one, never globbed, so a stylesheet that does not
-    # ship cannot quietly join the measurement — which is why the harness sheet
-    # is absent from `application_stylesheet()` and absent here.
+    # ship cannot quietly join the measurement.
     #
     # The scale block is cut out before anything is measured. Left in, every
     # step would read as a scale token declared outside the scale — the very

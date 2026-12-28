@@ -3,7 +3,6 @@ import HOMONYMS_BY_IDENTIFIER from "../seeds/by-identifier-homonyms.json" with {
 import CAST_PORTRAITS from "../seeds/cast-portraits.json" with { type: "json" };
 import HERO_IMAGES from "../seeds/hero-images.json" with { type: "json" };
 import OWNED_EPISODES from "../seeds/owned-episodes.json" with { type: "json" };
-import { shelvedEpisodes } from "./season-recovery.ts";
 import POSTERS from "../seeds/posters.json" with { type: "json" };
 import POSTERS_HIGH_DEFINITION from "../seeds/posters-high-definition.json" with { type: "json" };
 import SEASONS from "../seeds/seasons.json" with { type: "json" };
@@ -50,7 +49,7 @@ type ByTitle = Record<string, unknown>;
  */
 function titlesFor(provider: string, identifier: string, kind?: string | null): string[] {
   const found: string[] = [];
-  for (const [title, sheet] of Object.entries({ ...(MEDIA_SHEETS as Sheets), ...(mockState().inventedSheets as Sheets) })) {
+  for (const [title, sheet] of Object.entries(MEDIA_SHEETS as Sheets)) {
     const identifiers = sheet.ids as Record<string, unknown> | undefined;
     if (kind && sheet.kind !== kind) continue;
     if (identifiers && String(identifiers[provider] ?? "") === identifier) {
@@ -102,51 +101,6 @@ function portraitsFor(cast: unknown): Record<string, string> {
     }
   }
   return found;
-}
-
-/** One member of a sheet's cast, as the seeds write one. */
-type CastMember = { name: string; role?: string };
-
-/** The media posed with a long cast, per state of the layer — renewed by a reset like the rest of its state. */
-const longCasts = new WeakMap<object, Set<string>>();
-
-// How many members a posed long cast holds: more than one row of any desktop column.
-const LONG_CAST = 14;
-
-/**
- * Poses one medium's sheet with a long cast, until the layer is next reset.
- *
- * A DERIVATION, never read: the server serves the provider's cast, often a dozen names and more, and no seeded sheet
- * holds over six. Posed so a cast longer than its row can be drawn (row 786 j).
- *
- * @param title The medium's title, as a seed spells it.
- */
-export function poseLongCast(title: string): void {
-  const owner = mockState();
-  longCasts.set(owner, new Set([...(longCasts.get(owner) ?? []), title]));
-}
-
-/**
- * A sheet's cast as the layer answers it: the seed's, or lengthened where the medium was posed so.
- *
- * THE NAMES ADDED ARE THE OTHER SEEDED SHEETS' OWN, each once: a name the portraits family may hold, never one
- * invented here.
- *
- * @param cast The sheet's seeded cast.
- * @param titles Every title the identity names.
- * @returns The cast to answer.
- */
-function castAsPosed(cast: unknown, titles: string[]): unknown {
-  const posed = longCasts.get(mockState());
-  if (posed === undefined || !titles.some((title) => posed.has(title)) || !Array.isArray(cast)) return cast;
-  const named = new Map<string, CastMember>((cast as CastMember[]).map((member) => [member.name, member]));
-  for (const other of Object.values(MEDIA_SHEETS as Sheets)) {
-    for (const member of (other.cast ?? []) as CastMember[]) {
-      if (named.size >= LONG_CAST) return [...named.values()];
-      if (!named.has(member.name)) named.set(member.name, member);
-    }
-  }
-  return [...named.values()];
 }
 
 /** What a provider's list says of a medium: a resolution candidate or a search result. */
@@ -292,7 +246,7 @@ function yearOf(written: unknown): number | null {
 function sheet(request: MockRequest): unknown {
   const kind = kindOf(request);
   const titles = titlesFor(request.parameters.provider, request.parameters.providerId, kind);
-  const found = underAnyTitle({ ...(MEDIA_SHEETS as ByTitle), ...(mockState().inventedSheets as ByTitle) }, titles) as
+  const found = underAnyTitle(MEDIA_SHEETS as ByTitle, titles) as
     | Record<string, unknown>
     | undefined;
   if (found === undefined) return composedSheet(request.parameters.provider, request.parameters.providerId, kind);
@@ -309,23 +263,12 @@ function sheet(request: MockRequest): unknown {
   // know about a mutation; a sheet reopened after a confirmed delete answered
   // « Possédés 24 » and offered to delete it again.
   const deleted = titles.some((title) => mockState().deletedTitles.includes(title));
-  const cast = castAsPosed(found.cast, titles);
   return {
     ...found,
-    ...(cast === found.cast ? {} : { cast }),
     // A SHOW NEVER CATALOGUED HAS NO EPISODE LIST, and its seasons no date.
     ...(uncatalogued(titles) ? withoutCatalogue(found) : {}),
-    // A SEASON THE SEASONS READ SERVES WITH NO AIRED COUNT HAS NO DATED EPISODE IN THE SHEET EITHER (row 754): the server
-    // serves `aired: null` only for a season none of whose episodes carries a date, so the posed shape drops them here too.
-    ...(titles.some((title) => mockState().heldBeyondCountShows.includes(title)) ? withLaterSeasonsUndated(found) : {}),
     year: yearOf(found.year),
     ...(deleted ? { owned: false } : {}),
-    // AND THE CONTRACT'S OWN « UNKNOWN ». `MediaSheetResponse.ownership` is
-    // required and NULLABLE — null « when the library database is unavailable »
-    // — so the layer has to be able to answer it, or a screen's unknown-ownership
-    // branch is unreachable and untestable while the contract says a backend
-    // reaches it every time that database is down.
-    ...(mockState().libraryDatabaseAvailable ? {} : { owned: null }),
     // WHEN THE METADATA WAS LAST RE-READ, or null. It is what the sheet's
     // « Métadonnées rafraîchies » row draws, and it is the state the re-scrape
     // verb MOVES (B-383): before this field the row printed a fixed date as a
@@ -338,12 +281,12 @@ function sheet(request: MockRequest): unknown {
     // THIS TITLE's cast, not the whole map. The fixture is a global lookup of
     // 170 portraits; serving it entire on every sheet gave the payload a scope
     // the fixture does not have.
-    castPortraits: portraitsFor(cast),
+    castPortraits: portraitsFor(found.cast),
   };
 }
 
 /**
- * Whether the harness marked a medium's episode list as not known.
+ * Whether a medium's episode list was marked as not known.
  *
  * @param titles Every title the identity names.
  * @returns Whether one of them is marked.
@@ -363,30 +306,6 @@ function uncatalogued(titles: string[]): boolean {
 function withoutCatalogue(found: Record<string, unknown>) {
   const seasons = found.seasons as { airDate?: string | null }[] | undefined;
   return { episodes: null, seasons: seasons?.map((season) => ({ ...season, airDate: null })) };
-}
-
-/**
- * What a sheet says of a posed show whose every season after the first has no dated episode (the S02-S09 of a show with undated seasons), and
- * whose first season dates only its first ten: no air date on the rest, whose numbers and titles stay.
- *
- * @param found The sheet's seed.
- * @returns The two fields that differ.
- */
-function withLaterSeasonsUndated(found: Record<string, unknown>) {
-  const seasons = (found.seasons ?? []) as { number: number; airDate?: string | null }[];
-  const first = seasons[0]?.number;
-  const episodes = (found.episodes ?? {}) as Record<string, { number: number; airDate?: string | null }[]>;
-  return {
-    seasons: seasons.map((season) => (season.number === first ? season : { ...season, airDate: null })),
-    episodes: Object.fromEntries(
-      Object.entries(episodes).map(([season, list]) => [
-        season,
-        // The first season keeps the dates of what aired; the episodes after them carry none, as the later seasons'.
-        list.map((episode) =>
-          Number(season) === first && episode.number <= FIRST_SEASON_AIRED ? episode : { ...episode, airDate: null }),
-      ]),
-    ),
-  };
 }
 
 /**
@@ -469,8 +388,7 @@ export function seasonsAnswer(titles: string[]) {
   const catalogue = (found?.seasons as { number: number; episodes: number | null }[] | undefined)
     ?? ((counted ?? []) as { season: number; aired: number | null }[])
       .map((one) => ({ number: one.season, episodes: one.aired }));
-  // A SEASON SHELVED BY ITS RECOVERY is held whole from then on.
-  const owned = { ...(underAnyTitle(OWNED_EPISODES as ByTitle, titles) ?? {}), ...shelvedEpisodes(titles) } as Record<string, number[]>;
+  const owned = { ...(underAnyTitle(OWNED_EPISODES as ByTitle, titles) ?? {}) } as Record<string, number[]>;
   // A SHOW NEVER CATALOGUED lists the seasons held, with nothing known of them.
   if (uncatalogued(titles)) return untallied(heldSeasonsOnly(owned));
   const answer = {
@@ -479,8 +397,7 @@ export function seasonsAnswer(titles: string[]) {
     owned,
     aired: airedBySeason(found, counted),
   };
-  const beyond = titles.some((title) => mockState().heldBeyondCountShows.includes(title));
-  return withTally(beyond ? heldBeyondCount(answer) : answer, beyond && found ? withLaterSeasonsUndated(found).episodes : found?.episodes);
+  return withTally(answer, found?.episodes);
 }
 
 /**
@@ -550,43 +467,6 @@ function withTally<Answer extends { seasons: { number: number }[]; owned: Record
 }
 
 /**
- * The seasons read with held files outside its count, as the server answers one (row 754): every season after the
- * first has no dated episode (its aired count is null), and a held file sits in a season the catalogue lists with no
- * episode — `offCatalogue` names it.
- *
- * @param answer The seasons read as the seeds give it.
- * @returns The same read with the later seasons undated and an unlisted season held.
- */
-function heldBeyondCount<Answer extends { seasons: { number: number }[]; owned: Record<string, number[]>; aired: Record<string, number | null> }>(
-  answer: Answer,
-): Answer {
-  const [first] = answer.seasons;
-  const aired = Object.fromEntries(Object.entries(answer.aired).map(([season, count]) =>
-    [season, Number(season) === first?.number ? FIRST_SEASON_AIRED : null]));
-  const firstKey = String(first?.number);
-  return {
-    ...answer,
-    seasons: [...answer.seasons, { number: UNLISTED_SEASON, episodes: 0, airDate: null, offCatalogue: [1] }],
-    // The first season also holds one episode beyond what aired of it (the catalogue lists it, no date counts it).
-    owned: {
-      ...answer.owned,
-      [firstKey]: [...new Set([...(answer.owned[firstKey] ?? []), HELD_BEYOND_AIRED])],
-      [String(UNLISTED_SEASON)]: [1],
-    },
-    aired: { ...aired, [String(UNLISTED_SEASON)]: null },
-  };
-}
-
-/* How many episodes of the posed show's first season have aired: the others of its catalogue carry no date. */
-const FIRST_SEASON_AIRED = 10;
-
-/* The held episode of the first season that lies beyond FIRST_SEASON_AIRED: « non compté ». */
-const HELD_BEYOND_AIRED = 12;
-
-/* The season a held file sits in that no catalogue lists (a show's unlisted S1988). */
-const UNLISTED_SEASON = 1988;
-
-/**
  * The seasons read of a show never catalogued, as the server answers it.
  *
  * @param owned The held numbers, by season.
@@ -631,8 +511,6 @@ const FALLBACK_PROVIDER = "tmdb";
 /* The layer holds no library folder: every sheet it seeds names its poster by
    URL, so no medium has a folder poster to answer. */
 const NOT_FOUND = 404;
-const FORBIDDEN = 403;
-const OUTSIDE_SANDBOX = "the medium's folders lie outside this sandbox's own roots";
 const NO_FOLDER_POSTER = "the layer holds no library folder poster";
 
 /**
@@ -696,12 +574,6 @@ export function mediaRoutes(): MockRoute[] {
         // success here would be the « said, not done » defect this operation
         // exists to end, wearing the layer's clothes instead of the verb's.
         if (titles.length === 0) return null;
-        // A SANDBOX'S GUARD REFUSES A MEDIUM OUTSIDE ITS OWN FOLDERS (row 718): nothing is asked, nothing moves.
-        if (mockState().rescrapeOutsideSandbox)
-          return refused(FORBIDDEN, OUTSIDE_SANDBOX, "media.outside_sandbox", {
-            provider: request.parameters.provider,
-            providerId: request.parameters.providerId,
-          });
         // THE STATE THE ANSWER IS ABOUT MOVES, and it moves for EVERY title the
         // identity names — the sheets are keyed by title and twenty identities
         // carry two keys each (B-088), so writing under the first would leave
@@ -709,8 +581,7 @@ export function mediaRoutes(): MockRoute[] {
         //
         // THE INSTANT IS THE LAYER'S FROZEN CLOCK, never `Date.now()`: this
         // layer is deterministic by contract, and a stamp drawn from the wall
-        // clock would make the same state driven twice answer different bytes
-        // and put the oracle out of reach.
+        // clock would make the same state driven twice answer different bytes.
         const when = scenario().now;
         for (const title of titles) mockState().metadataRefreshedAt[title] = when;
         return {

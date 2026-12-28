@@ -248,7 +248,7 @@ export function advanceDeck(position: number, direction: number): void {
 
   // THE CARD LEAVES THE WINDOW WHOLLY, whatever its width: a fixed 460 px left a
   // desktop's card — wider than that — standing half out of the frame for the
-  // whole flight (CI's harness on #657, `responsive.py` at 768 and 1280 px). The
+  // whole flight. The
   // distance is what lies between the card's far edge and the window's, plus what
   // the turn swings out, with room for the curve's last few percent — read on the
   // PILE, which the card fills at rest: the card's own box carries the drag.
@@ -375,8 +375,7 @@ export function fillSug(): void {
  * Draws the feed again once the sources' outcome lands, on a deck already drawn (row 916).
  *
  * ONLY ON A READY DECK: on the loading face the body is React's skeletons, and in the slide view it wears the
- * `.deckbody` class the deck's redraw empties — the outcome landing wiped the skeletons (harness `states.py`,
- * `discover-loading` after `discover-deck`).
+ * `.deckbody` class the deck's redraw empties — the outcome landing wiped the skeletons.
  */
 export function redrawOnSourcesLanded(): void {
   if (uiState().phase !== "ready") return;
@@ -531,11 +530,3 @@ export function remountSuggestionLoader(): void {
     sugFoot();
   }
 }
-
-/** The deck's own driving seam — its order and its three moves; the harness publishes it as `window.__discover`. */
-export const discover = {
-  order: deckOrder,
-  pass: passerSug,
-  advance: advanceDeck,
-  dismiss: dismissSug,
-};

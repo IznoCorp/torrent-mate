@@ -2,14 +2,6 @@
    has. Reset, typeface, the accessibility surfaces L03 delivered, and every
    declaration the COMPOSITOR reads.
 
-   IT CAME OUT OF BLOCK 1, AND THAT IS THE POINT. `refonte.html@60530dbd8` splits into
-   BLOCK 1 — the prototype's harness, which stops existing at switchover — and
-   BLOCK 2, the application's own stylesheet. The split was right about its
-   purpose and wrong about its contents: six regions of BLOCK 1 were the
-   APPLICATION's, and deleting the block as the lot instructs would have taken
-   the typeface, the reset, the focus ring, the screen-reader surface and the
-   skip link with it. They are here now, so BLOCK 1 can die without them.
-
    ORDER. This file is imported first by the shell, so it lands in <head> while
    the prototype fragment's <style> sits in <body> — base before components,
    which is the cascade D3 asks for.
@@ -20,11 +12,8 @@
    one of these comments serves a screen stripped of its design, and `extract`
    raises rather than returning nothing, which is what makes that loud.
 
-   WHAT IS STILL WRONG HERE, AND IS DELIBERATELY LEFT: `body`'s background is
-   the PROTOTYPE's page, behind the phone frame, and it is not `--background`.
-   In the application the body IS the surface. That is a decision for the phase
-   that removes the frame, not for the phase that moves the file — and it is
-   written here rather than left for someone to rediscover. */
+   `body`'s background is not `--background`: the surface is `.device`'s, at the
+   end of this file, which covers the window. */
 
 /* Everything below is the BASE layer — see the order declared in
    `theme.css`. Unlayered, these rules would beat every utility. */
@@ -64,8 +53,8 @@
 
        `100vh` is the trap this replaces and it is refused everywhere: it is
        the LARGE viewport by definition, which is the bug with a shorter name.
-       The only `100svh` in the tree is `styles/harness.css` — the phone frame
-       the oracle measures inside, which ships nowhere. */
+       The only `100svh` in the tree is the shell's root, at the end of this
+       file. */
     height: 100dvh;
     overscroll-behavior-y: none;
   }
@@ -129,7 +118,7 @@
     --tm-rail-w: 72px;
   }
   @media (min-width: 64rem) {
-    :root:not(:has(#desktop-switch:not(:checked))) {
+    :root {
       --tm-desk: 1;
     }
   }
@@ -190,11 +179,8 @@
     white-space: nowrap;
   }
 
-  /* The skip link. Out of flow at all times, so it adds no box and the oracle
-     measures no difference; it simply comes back on screen when focused.
-     Positioned against the phone frame rather than the viewport, because in
-     this prototype the frame IS the application — the same reason the bottom
-     bar is repositioned in the declared harness deviation above. */
+  /* The skip link. Out of flow at all times, so it adds no box; it simply comes back on screen when focused.
+     Positioned against the shell's root (`.device`), which IS the application. */
   .skip-link {
     position: absolute;
     z-index: 60;
@@ -305,8 +291,7 @@
    has a reason to open them.
 
    `.more svg` and `.fback svg` are here because phase 9 deleted them with
-   their regions and the oracle did not see it: neither element sits in one of
-   the 33 measured regions. A gate proves what it reads. */
+   their regions and no gate saw it. */
 .search svg,
 .search .searchclear svg,
 .vsw svg,
@@ -372,7 +357,7 @@ input[type="search"]::-webkit-search-decoration {
 /* The action buttons' icon, at one size everywhere. A DESCENDANT selector:
    the button cannot size a child it does not know it has, and the icons come
    from a shared component that must not learn about every button that hosts
-   it. Deleting this rule without replacing it cost 47 oracle divergences —
+   it. Deleting this rule without replacing it cost a layout:
    the sheet's content grew by 8.9px because an SVG fell back to its natural
    size. */
 .sact svg,
@@ -436,7 +421,7 @@ input[type="search"]::-webkit-search-decoration {
 
 /* THE SCROLLBAR IS STYLED, NEVER REPLACED — D11 (operator, 2026-08-26), and
    nothing had implemented it until L10-bis (B-146). It is declarative and it is
-   here, so it is under the oracle, which is the whole reason the decision reads
+   here; the decision reads
    « styled » rather than « rebuilt »: a bar rebuilt in JavaScript loses the
    keyboard (PageUp/Down, Home/End, the gutter click), the middle-click and the
    native role, and its thumb would be positioned by a `scroll` handler — D9's
@@ -445,15 +430,12 @@ input[type="search"]::-webkit-search-decoration {
 
    TWO SPELLINGS, AND BOTH ARE NEEDED. `scrollbar-width`/`scrollbar-color` is
    the standard property and is what Firefox reads; `::-webkit-scrollbar` is
-   what Chrome reads, and Chrome is what the oracle, the harness and the
-   operator's phone all run. Writing one alone styles the bar in the browser
+   what Chrome reads, and Chrome is what the operator's phone runs. Writing one alone styles the bar in the browser
    nobody here measures.
 
    WHAT THIS DOES NOT SOLVE, and D11 records it so it is not rediscovered as a
    defect: on a desktop the bar still occupies its gutter. That is the platform
-   behaving correctly. The phone frame the operator compares against is
-   `harness.css`, which is the measuring apparatus and ships nowhere — a
-   declared deviation, not the target. A real phone paints an overlay bar that
+   behaving correctly. A real phone paints an overlay bar that
    fades on its own. */
 * {
   scrollbar-width: thin;
@@ -489,7 +471,7 @@ input[type="search"]::-webkit-search-decoration {
 /* P5 / P20 — THE PAGE TRANSITION, drawn here because motion is DECLARED and
    never scripted (invariant 13, D9 rule 1). `lib/navigate.ts` decides WHEN a
    page switch is a transition; these rules are what it looks like, which keeps
-   the decision in the design reference and under the oracle.
+   the decision in the design reference.
 
    The default the browser gives is a cross-fade of the whole document. What is
    wanted is the same fade with this interface's own timing, so the durations
@@ -828,8 +810,7 @@ input[type="search"]::-webkit-search-decoration {
 
    The declaration stays because an implicit `from` means « whatever the value
    happens to be at the time », which is not a drawing anybody chose — and
-   because the shape is what the rule holds: `harness/transition.py` refuses a
-   cover that ever comes back over the picture, whatever makes it. */
+   because a cover must never come back over the picture, whatever makes it. */
 @keyframes banner-cover {
   from {
     opacity: 1;
@@ -986,8 +967,8 @@ input[type="search"]::-webkit-search-decoration {
   }
 }
 @media (prefers-reduced-motion: no-preference) and (min-width: 64rem) {
-  :root:not(:has(#desktop-switch:not(:checked)))::view-transition-old(leaving-panel),
-  :root:not(:has(#desktop-switch:not(:checked)))::view-transition-new(leaving-panel) {
+  ::view-transition-old(leaving-panel),
+  ::view-transition-new(leaving-panel) {
     animation-name: panel-aside;
   }
 }
@@ -1093,8 +1074,7 @@ input[type="search"]::-webkit-search-decoration {
 
    The seam decides WHEN a gesture is acknowledged; this decides what that
    looks like. Rule 1: what is declarative lives in the stylesheet, therefore in
-   the design reference, therefore under the oracle. Motion written in
-   JavaScript leaves the field of measurement.
+   the design reference.
 
    REDUCED MOTION IS A DESIGNED STATE HERE, not a fallback and not a branch in
    the module (invariant 14). Under `reduce` the acknowledgement is still MADE —
@@ -1465,3 +1445,34 @@ input[type="search"]::-webkit-search-decoration {
   display: none;
 }
 /* login:doors:end */
+
+/* THE SHELL'S ROOT: `.stage` is the window, `.device` the application in it.
+   Unlayered and last, so no utility on either element changes it.
+
+   `minmax(0, 1fr)`, never `1fr`: an `auto` track's floor is the item's INTRINSIC
+   size, so the horizontally-scrolling pill train inside sized the track to its
+   max-content and blew the shell out to 910px at a 390px viewport.
+
+   CLIPPED ON BOTH AXES, so the scroll stays in `#port`: the closed sheet is
+   translated below the bottom edge and would give the DOCUMENT a scrollable
+   overflow beside the port's own. */
+.stage {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 0;
+  overflow-x: clip;
+  overflow-y: clip;
+}
+/* `position: relative` is load-bearing: `app/shell.tsx` puts the React root
+   inside, and every layer in it resolves `position: absolute` against this. */
+.device {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  height: 100svh;
+  background: var(--color-background);
+  display: flex;
+  flex-direction: column;
+}

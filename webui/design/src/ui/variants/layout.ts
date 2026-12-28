@@ -94,8 +94,7 @@ export const backAction = cva(
  * FIVE SCREENS WEAR THIS BESIDE THE SHELL, and that is what made converting it
  * as « the shell's `<main>` » wrong: the class was a shared primitive all
  * along. Its utilities went onto one element in phase 5, and the five screens
- * silently stopped scrolling — the oracle could not see it, because a screen's
- * viewport is not one of the 33 measured regions, and it surfaced as a lost
+ * silently stopped scrolling, and it surfaced as a lost
  * scroll POSITION two rules away.
  *
  * It ESTABLISHES the container the gallery's three `@container port` queries
@@ -123,8 +122,7 @@ export const scrollport = cva(
    The idiom is the standard one and it reads oddly until it is said out loud:
    `visibility` transitions with a DELAY equal to the fade, so it holds
    `visible` for the whole exit and flips at the end. Nothing at REST changes —
-   closed is still `hidden` at `opacity: 0` — which is why the oracle, which
-   settles, has nothing to say about it.
+   closed is still `hidden` at `opacity: 0`.
 
    AND IT IS ON THE CLOSED STATE ONLY, which is not decoration. Putting
    `visibility` in the transition list on BOTH states broke focus entry into the
@@ -352,10 +350,7 @@ export const sheetAvatar = cva("big w-[42px] h-[42px] text-6");
  * it.
  *
  * An `<img>` with no rule of its own renders at its natural size — 128 px for
- * the seeded avatar — whatever box its host declares. The oracle could not see
- * it: its named region measures the CONTAINER's box and nineteen computed
- * properties OF THAT ELEMENT, and a child three times too large changes none of
- * them (B-138, and the same limit B-061 writes into D8 for pseudo-elements).
+ * the seeded avatar — whatever box its host declares (B-138).
  *
  * `block` is not decoration here. An `<img>` is inline by default, which gives
  * it a baseline gap under it and makes `height: 100%` resolve against a line
@@ -396,24 +391,9 @@ export const sheetActions = cva("sheetacts flex flex-col gap-3 mt-2 mx-0", {
 /**
  * A paragraph that GUIDES the reader of the application, not of the design.
  *
- * IT EXISTS BECAUSE `.note` DID NOT DISTINGUISH THE TWO, and the distinction is
- * load-bearing: `.note` is the prototype's annotation, styled in the harness
- * sheet and hidden until the reader asks for it — so a paragraph wearing it is
- * invisible by default. Four paragraphs wearing it were not annotations at all.
- * They tell the operator what a control does, what a displayed value means, or
- * what an action is about to do, and one of them is the only sentence saying
- * that a maintenance rubric DELETES.
- *
- * THE TEST, applied to all twenty-seven: a paragraph is an annotation if it
- * addresses the reader of the MAQUETTE — what changed, what was drawn anew,
- * which section of the constitution it serves. It is guidance if it addresses
- * the operator USING the application. Twenty-three were annotations and stay
- * `.note`; four are guidance and wear this.
- *
- * It carries the annotation's own shape deliberately — the reader has learnt
- * that a left-bordered tinted paragraph is an explanation — in the muted tone
- * rather than the accent, because guidance is part of the page and an
- * annotation is a layer over it.
+ * It tells the operator what a control does, what a displayed value means, or
+ * what an action is about to do — in the muted tone rather than the accent,
+ * because guidance is part of the page.
  */
 export const guidance = cva(
   "guidance border-l-[3px] border-border bg-muted rounded-r-2 py-4 px-5 " +
@@ -438,9 +418,7 @@ export const ruleNote = cva(
  * The header's connection indicator — the dot and its word.
  *
  * `ps-dot` IS KEPT AT THE FRONT, emptied of style, because it is an identity
- * anchor (D4) and `harness.css` still selects `.ps-dot__label` to hide the word
- * at phone width. The utilities are what the static markup already carried, so
- * the connected rendering is byte-identical to the one the oracle recorded.
+ * anchor (D4). The utilities are what the static markup already carried.
  */
 export const connectionMark = cva(
   "ps-dot inline-flex items-center gap-3 text-3 text-muted-foreground",

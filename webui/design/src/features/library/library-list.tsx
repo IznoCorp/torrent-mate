@@ -3,21 +3,34 @@
 // there is more. The rows are `library-rows.ts`'s markup: they carry the
 // `data-*` the document-level delegation reads, attribute for attribute.
 import { useEngineDrawing } from "../../lib/engine-drawing";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
-import { VirtualRows } from "../../ui/virtual-rows";
+import { VirtualRows, type RowJump } from "../../ui/virtual-rows";
+import { ScrollIndexed } from "../../ui/scroll-index";
+import { useRowInView } from "../../ui/row-in-view";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { LIBRARY_WINDOW } from "./types";
-import { registerListingPaging, useLibraryCategories, useLibraryListing } from "./queries";
+import { reach, ROWS_PER_PAGE, useFarRows, useLibraryIndex, useReached } from "./listing-reach";
+import { useLibraryCategories, useLibraryListing } from "./queries";
 import { rowsIn } from "./category-filter";
 import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
 import { EmptyLibrary } from "./library-empty";
 import { readsTheMocksSample } from "../../lib/mock-sample";
-import { endMark, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton } from "../../ui/variants";
+import { endMark, farLoadError, loadError, loadErrorAction, loadFooter, posterGrid, section, skeleton } from "../../ui/variants";
 import { libraryRowMarkup, libraryTileMarkup } from "./library-rows";
 import { UnidentifiedFolders } from "./unidentified-folders";
+
+/**
+ * The place of a row still being read, as high as the row the window expects.
+ *
+ * @param grid Whether the gallery is drawn.
+ * @returns Its markup.
+ */
+function rowPlaceholder(grid: boolean): string {
+  return `<div class="${skeleton({ shape: grid ? "awaitedTile" : "awaitedCard" })}" data-skeleton="" aria-hidden="true"></div>`;
+}
 
 // The list, its footer, and the sentinel that loads the next page. The FOOTER
 // is the sentinel — the legacy's own arrangement, kept: an observer watching a
@@ -58,6 +71,21 @@ export function LibraryList(): ReactElement {
   const read = (listing.data?.pages ?? []).flatMap((page) => page.items);
   const rows = recent ? rowsIn(read, CATS.find((entry) => entry.id === state.libCat)) : read;
 
+  // THE SCROLL INDEX, AND THE ROWS IT REACHES (`listing-reach.ts`). Its question names the category on
+  // « Récents » too, where the listing is read whole and narrowed here: the server narrows it the same way
+  // in the same order, so a rank in its answer is a rank in the rows drawn.
+  const question = { query: String(state.q ?? ""), category: String(state.libCat ?? ""), sort: order.sort, reversed: order.reversed };
+  const inView = useRowInView();
+  const { index, total, awaited } = useLibraryIndex(question, listing.data?.pages[0]?.matching);
+  const reached = useReached(question) && total > rows.length;
+  const far = useFarRows(question, reached, inView, rows.length, total);
+  const [jump, setJump] = useState<RowJump | null>(null);
+  const goTo = (row: number) => {
+    // A SCREEN OF ROWS FURTHER THAN WHAT IS HELD, and the list is drawn at its whole length.
+    if (row + ROWS_PER_PAGE > rows.length && rows.length < total) reach(question);
+    setJump((last) => ({ row, turn: (last?.turn ?? 0) + 1 }));
+  };
+
   // A SELECTION BELONGS TO THE LISTING IT WAS TAKEN IN, and it is dropped WHERE
   // THE QUESTION IS WRITTEN — beside each control that changes it — rather than
   // here, by watching the question for movement.
@@ -65,10 +93,8 @@ export function LibraryList(): ReactElement {
   // WHY THE WATCHER WAS WRONG, and it is a distinction no observer can make: a
   // driven state applies a lens and THEN seeds a selection, two writes in a
   // sequence, which from here is indistinguishable from a reader changing the
-  // lens with rows ticked. Driving every named state in one page, in order —
-  // which is what the oracle does — the lens moved from « rec » to « cat » and
-  // the seeded ticks were wiped before anything drew them: a named state called
-  // « mode sélection » with nothing selected in it. The control that changes the
+  // lens with rows ticked. Two writes in a row, the lens moved from « rec » to « cat » and
+  // the seeded ticks were wiped before anything drew them. The control that changes the
   // question is the one place that knows the reader asked.
   // THE KEY IS THE DRAWING, AND THE ROWS ARE THE WINDOW'S OWN BUSINESS.
   //
@@ -89,8 +115,8 @@ export function LibraryList(): ReactElement {
   // WHAT THE END MARK SAYS is what the source HOLDS, never what the library
   // claims and never the size of a filtered answer.
   const loaded = listing.data?.pages[0]?.loaded ?? 0;
-  const count = rows.length;
-  const complete = !listing.hasNextPage && !listing.isFetchingNextPage;
+  const count = reached ? total : rows.length;
+  const complete = reached || !listing.hasNextPage && !listing.isFetchingNextPage;
 
   // The selection bar is the FRAGMENT's node, repainted after this component
   // draws — exactly where `fillLib` repainted it.
@@ -98,8 +124,8 @@ export function LibraryList(): ReactElement {
   // before it on the skeleton, on the error surface and on an empty list. So
   // repainting on every draw would destroy and rebuild a node the legacy left
   // alone — and that node lives in `#device`, beside the settings save bar.
-  // THE LIST'S OWN READ SAYS WHETHER IT IS OUT OR FAILED (row 651). The harness's phase is a dial a
-  // named state turns, held at « ready » on every served build: read alone, a first read still out
+  // THE LIST'S OWN READ SAYS WHETHER IT IS OUT OR FAILED (row 651). The store's phase is a dial,
+  // held at « ready » on every served build: read alone, a first read still out
   // or refused fell to the empty library under a count of nothing. The dial still rules when turned;
   // at rest the query does. A LATER page that fails keeps the rows held: its own foot says so.
   const phase =
@@ -125,16 +151,6 @@ export function LibraryList(): ReactElement {
     if (listing.isFetchingNextPage || listing.isError || !listing.hasNextPage) return;
     void listing.fetchNextPage();
   };
-
-  // THE LIST'S OWN « one more page », handed to the door a named state asks
-  // through. Registered rather than reconstructed: the query's definition lives
-  // in one place, and this is the function that already holds it. Registering
-  // is not asking — invariant 5 is about a READ issued from an effect, and
-  // nothing is read here.
-  useEffect(() => {
-    registerListingPaging(() => void listing.fetchNextPage());
-    return () => registerListingPaging(null);
-  });
 
   useEffect(() => {
     const foot = footRef.current;
@@ -207,19 +223,33 @@ export function LibraryList(): ReactElement {
     // store's version reproduced that, and reproduced the tap it loses.
     // WINDOWED (P24) — `ui/virtual-rows.tsx` carries the whole reasoning.
     items = (
-      <VirtualRows
-        drawKey={drawKey}
-        count={count}
-        {...(grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list)}
-        scrollElement={() => document.querySelector("#port")}
-        className={grid ? posterGrid() : section()}
-        part={grid ? "grid" : "section"}
-        renderRow={(index) =>
-          grid
-            ? libraryTileMarkup(reference, rows[index], index)
-            : libraryRowMarkup(reference, rows[index], index, t("screens.library.swipeRemove"))
-        }
-      />
+      <ScrollIndexed index={index} total={total} inView={inView} onGo={goTo} awaited={awaited}>
+        <VirtualRows
+          inView={inView}
+          jump={jump}
+          drawKey={drawKey}
+          question={JSON.stringify(question)}
+          count={count}
+          {...(grid ? LIBRARY_WINDOW.gallery : LIBRARY_WINDOW.list)}
+          scrollElement={() => document.querySelector("#port")}
+          className={grid ? posterGrid() : section()}
+          part={grid ? "grid" : "section"}
+          renderRow={(rank) => {
+            const row = rows[rank] ?? far.rowAt(rank);
+            // A ROW STILL READ KEEPS THE PLACE OF ONE: the list has its whole length before its rows.
+            if (row === undefined) return rowPlaceholder(grid);
+            return grid
+              ? libraryTileMarkup(reference, row, rank)
+              : libraryRowMarkup(reference, row, rank, t("screens.library.swipeRemove"));
+          }}
+        />
+        {reached && far.failed ? (
+          <div className={farLoadError()} data-part="load-error">
+            <b>{t("screens.library.farLoadError")}</b>
+            <button className={loadErrorAction()} onClick={far.retry}>{t("screens.library.retry")}</button>
+          </div>
+        ) : null}
+      </ScrollIndexed>
     );
   }
 

@@ -6,6 +6,8 @@ import type { LiveRule } from "../../lib/live-rule";
 
 /** The listing. Its query, category, sort and reversal follow in the key. */
 const ITEMS_KEY = ["/api/v1/library/items"];
+/** Where each letter or month starts in that listing: the listing's own question, so its own refreshes. */
+const INDEX_KEY = ["/api/v1/library/index"];
 /** The categories, with their counts. */
 const CATEGORIES_KEY = ["/api/v1/library/categories"];
 /** What is owned but incomplete. */
@@ -20,10 +22,10 @@ const SAME_ID_KEY = ["/api/v1/library/duplicates"];
 export const libraryLiveRules: readonly LiveRule[] = [
   {
     types: ["ItemDispatched", "LibraryScanCompleted"],
-    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     because:
       "a dispatched item and a finished scan both change WHAT IS OWNED, which "
-      + "is the one thing all three reads are about: the listing gains a row, a "
+      + "is the one thing all these reads are about: the listing gains a row, a "
       + "category's count moves, and a season that was missing may not be any "
       + "more. ⚠ THE ORDER MATTERS AND THE SENTENCE USED TO HIDE IT: "
       + "`ItemDispatched` is emitted per item, and the post-dispatch scan that "
@@ -34,7 +36,7 @@ export const libraryLiveRules: readonly LiveRule[] = [
   },
   {
     types: ["LibraryItemsDeleted"],
-    keys: [ITEMS_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
+    keys: [ITEMS_KEY, INDEX_KEY, CATEGORIES_KEY, INCOMPLETE_KEY, MEMBERSHIP_KEY, SAME_ID_KEY],
     because:
       "a deleted medium leaves the listing, its category's count and what is "
       + "owned, with no scan to say so",

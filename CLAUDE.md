@@ -35,8 +35,7 @@ rulings, verbatim: `docs/reference/operator-method.md` (§ 1 and § 3 are amende
   the touched modules.
 - **Before a pull request**: `make check`.
 
-The pytest and every harness rule run in CI (`.github/workflows/ci.yml`, `harness-full.yml` on a
-pull request touching the maquette), not on this machine. `make harness` runs the rules by hand. A
+The pytest runs in CI (`.github/workflows/ci.yml`), not on this machine. A
 pull request runs only the Python tests in relation with its diff (`scripts/choose-tests.py`, the map
 in `docs/reference/testing.md`); the whole suite runs on every push to `develop`, in four shards, and
 on a pull request into `prod` or carrying the label `full-suite`.
@@ -54,8 +53,8 @@ on a pull request into `prod` or carrying the label `full-suite`.
   - **tm-design is the development environment.** It serves `develop`: the interface, with the real
     v1 server behind it for every operation v1 serves (the whole contract today) and the mocks for
     any it does not yet. `staging` (preprod) and `prod` move by hand.
-  - **The harness is the frontend's quality control**: its named states and rules check the
-    interface; they freeze nothing.
+  - **What checks the interface**: vitest and the guards, `tests/app_e2e` in CI (the built app
+    against a real v1 server, every main screen at 390 px), and a reading on tm-design.
   - **The contract (`contract/openapi.json`) is the reference between front and
     back**: an operation exists when the contract describes it, and the mock simulates it until the
     server serves it.
@@ -77,11 +76,10 @@ on a pull request into `prod` or carrying the label `full-suite`.
   media and an unfiltered `rg` crashes the machine.
 - qBittorrent: NEVER enable « Bypass authentication for clients on localhost » (nor any whitelist
   variant) — behind the reverse proxy it exposes the WebUI to the Internet (`docs/reference/qbittorrent-api.md`).
-- NEVER start a server on 8710/8711 (Caddy routes `tm.`/`tm-staging.` there), nor on 8712/8899 by
-  hand (design host, harness host). Test the frontend on the preprod (`tm-staging`) or `tm-design`.
+- NEVER start a server on 8710/8711 (Caddy routes `tm.`/`tm-staging.` there), nor on 8712 (design
+  host). Test the frontend on the preprod (`tm-staging`) or `tm-design`.
 - A heavy local run goes through `scripts/heavy.sh`, admitted by the machine's budget (`--budget`
-  prints it); `make test` and `run.sh` default to half the processors. The harness writes its
-  profiles, served copy and logs on `/Volumes/TMScratch` when it is mounted. Kill what you start,
+  prints it); `make test` defaults to half the processors. Kill what you start,
   delete what you build. The machine reboots every Monday at 05:00.
 - NEVER deliberate real load on this machine (the operator, 2026-10-05: « ça doit plus jamais se
   reproduire ! »): no parallel runs to « reproduce under load », no CPU burners. A slowness is
@@ -133,7 +131,7 @@ on a pull request into `prod` or carrying the label `full-suite`.
 ## Language
 
 The operator writes French or English — answer in French when he writes French. Everything
-durable is English (code, comments, docstrings, maquette and harness sources, `docs/`, `BUGS.md`,
+durable is English (code, comments, docstrings, maquette sources, `docs/`, `BUGS.md`,
 `IMPLEMENTATION.md`, this file), except his two documents, `docs/reference/product-intent.md` and
 `docs/reference/operator-method.md`. Never mix languages in a
 document; French inside an English one only quotes UI copy, media titles or the operator verbatim.
@@ -142,7 +140,7 @@ document; French inside an English one only quotes UI copy, media titles or the 
   classes, file names, `data-*` attribute names, route paths, named-state ids, tool messages).
 - Every UI string lives in `webui/design/src/i18n/fr.json` (the `server` namespace for
   `serve.py`'s pages). Extract strings, never retype them.
-- A literal that must stay French (rendered output a harness asserts, i18n placeholders, form field
+- A literal that must stay French (rendered output a test asserts, i18n placeholders, form field
   names, settings config keys) carries `# french-ok: <reason>` / `// french-ok: <reason>`; a pragma
   with no reason is a violation.
 - Enforced in CI by `scripts/check-no-french.py` (its arms are listed in its docstring).

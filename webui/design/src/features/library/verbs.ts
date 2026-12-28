@@ -64,6 +64,8 @@ registerVerb("cat", (category) => closeThenApply(() => {
 registerVerb("lmode", (mode) => {
   store.write({ libMode: mode });
   redraw();
+  // Written in the address like the lens: Retour from a sheet reads it there, and came back to the gallery.
+  replaceAddress?.();
 });
 
 registerVerb("sort", () => panel.produce("sort"));

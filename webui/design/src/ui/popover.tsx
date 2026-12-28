@@ -7,7 +7,7 @@
 // crosses here as facts and is drawn from them.
 //
 // THE CLAMP IS THE WHOLE OF WHAT THIS LAYER DOES THAT A TOOLTIP DOES NOT: it
-// stays inside the phone frame, on both sides, and flips above its anchor when
+// stays inside the frame, on both sides, and flips above its anchor when
 // there is room. Eight pixels of margin, measured against `#device` and not
 // against the window — a 390px frame on a desktop is centred, so a clamp
 // against the viewport would let it leave the device on the left.

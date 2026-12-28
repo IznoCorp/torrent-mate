@@ -29,8 +29,8 @@ export function freezeClock(date: string): void {
  *
  * THE DESIGN HOST READS THE REAL CLOCK (the operator, 2026-10-04; Q6 = B): it
  * is where the interface is developed against the real server, whose dates are
- * today's. Every other build freezes it, so a recorded reference stays
- * comparable — the harness and the unit suite among them.
+ * today's. Every other build freezes it, so what the unit
+ * suite reads stays comparable.
  *
  * @param designHost Whether this is the design host's build.
  * @param frozenDay The layer's frozen day, as `YYYY-MM-DD`.
@@ -243,4 +243,23 @@ export function dateLabel(iso: string | null | undefined): string | null {
   const [year, month, day] = iso.split("-").map(Number);
   const names = i18next.t("common.monthsShort", { returnObjects: true }) as string[];
   return `${day} ${names[month - 1]} ${year}`;
+}
+
+/** One format per language: building one costs more than using it, and a drag says a month at every step. */
+const monthFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A month as it is said: its name and its year.
+ *
+ * @param month The month, as `YYYY-MM`.
+ * @returns The words, in the interface's language.
+ */
+export function monthOf(month: string): string {
+  const [year, rank] = month.split("-").map(Number);
+  let format = monthFormats.get(i18next.language);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat(i18next.language, { month: "long", year: "numeric" });
+    monthFormats.set(i18next.language, format);
+  }
+  return format.format(new Date(year, rank - 1, 1));
 }

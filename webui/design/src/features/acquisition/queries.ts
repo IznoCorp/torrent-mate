@@ -110,8 +110,7 @@ let suggestionsCache: QueryClient | null = null;
 // WHETHER THE LAYER HAS SAID THE RESERVE IS EXHAUSTED — the last load answered
 // nothing. The deck's message says it once; the end mark has to go on saying
 // it, and it cannot learn it from the reserve's length, which is the same
-// before the empty answer and after. Cleared when a page arrives, and when a
-// named state refills the reserve from its beginning.
+// before the empty answer and after. Cleared when a page arrives.
 let reserveExhausted = false;
 
 /** Whether the reserve has been answered: before that, an empty list says nothing of it. */
@@ -198,7 +197,7 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
   suggestionsCache = queryClient;
   followReserve(queryClient, suggestionsQuery.queryKey);
   // THE FEED'S EMPTY MARK AND FOOT READ THE SOURCES' OUTCOME FROM THE CACHE (row 916), and the feed is the engine's,
-  // not a component's: nothing re-renders it when that outcome lands after the deck did. Measured on the harness, the
+  // not a component's: nothing re-renders it when that outcome lands after the deck did. Measured, the
   // empty deck kept « Aucune suggestion pour le moment » under the refusal note. It is drawn again when it lands.
   const sourcesHash = hashKey(recommendationSourcesQuery.queryKey);
   queryClient.getQueryCache().subscribe((event) => {
@@ -208,28 +207,19 @@ export function installSuggestionsLookup(queryClient: QueryClient): void {
   });
   suggestions = () =>
     queryClient.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.suggestions ?? [];
-  suggestionTotals = () => queryClient.getQueryData<Schemas["SuggestionPage"]>(suggestionsQuery.queryKey)?.totals ?? null;
   // AND IT IS ASKED FOR, because nothing else will. Every other read in this
   // file belongs to a component that subscribes; the deck belongs to the
   // engine, and a seam over a cache nobody filled answers empty for ever.
-  //
-  // IT IS PUBLISHED RATHER THAN CALLED ONCE, and that is `__reset`'s doing: a
-  // named state clears the cache so no measurement inherits a previous one's
-  // pages, and a query with an OBSERVER is re-asked by that observer while one
-  // without is not. This is the door `__reset` re-asks through.
-  refillSuggestions = () => {
-    reserveExhausted = false;
-    void queryClient.prefetchQuery(suggestionsQuery);
-  };
-  refillSuggestions();
+  reserveExhausted = false;
+  void queryClient.prefetchQuery(suggestionsQuery);
 }
 
 // The prefix every world's follows are cached under: a write invalidates them all.
 const FOLLOWS_KEY = ["/api/v1/acquisition/followed"];
 
 /**
- * The worlds the follows are read in: the real one, and the dense one the harness's
- * dial can name.
+ * The worlds the follows are read in: the real one, and the dense one the
+ * store's `scen` can name.
  *
  * THE DESIGN HOST HAS THE REAL ONE ALONE. The real server ignores `?scenario=`, so
  * a read of the dense world there is the same call twice, one of them carrying a
@@ -242,7 +232,7 @@ export function followWorlds(designHost: boolean = __DESIGN_HOST__): readonly st
   return designHost ? [""] : ["", "loaded"];
 }
 
-/** The world the harness's dial names now — the key the queue is cached under carries it. */
+/** The world the store's `scen` names now — the key the queue is cached under carries it. */
 function currentWorld(): string {
   return String(store.read().state.scen) === "loaded" ? "loaded" : "";
 }
@@ -416,16 +406,10 @@ export function installFollowActions(queryClient: QueryClient): void {
   });
   // AND THE FOLLOWS ARE ASKED FOR HERE, because two readers of that door have
   // no component to ask: an addressed follow panel resolving on a cold load,
-  // and the Médiathèque's delete dialog. Published, as `refillSuggestions` is,
-  // for the reset that clears the cache.
-  // BOTH WORLDS: the reset re-asks before it sets the dial, so the world the
-  // next state names is not known yet.
+  // and the Médiathèque's delete dialog.
   // THE SCHEDULER'S ANSWER WITH THEM: the dialog's warning reads whether a search is scheduled.
-  refillFollows = () => {
-    followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
-    void queryClient.prefetchQuery(acquisitionStatusQuery);
-  };
-  refillFollows();
+  followWorlds().forEach((world) => void queryClient.prefetchQuery(followsQuery(world)));
+  void queryClient.prefetchQuery(acquisitionStatusQuery);
   // A FOLLOW IS ADDRESSED BY ITS MEDIUM'S KEY (K3-G1), the one its act carried (served-state P1): the
   // row it names is the one whose own key it is, never the first of a title two media share.
   const isFollowOf = (key: string) => (follow: Follow) => followKeyOf(follow) === key;
@@ -545,19 +529,11 @@ declare global {
     };
     /** The discover deck's cards, read synchronously by the dying engine. */
     __suggestions?: () => Schemas["Suggestion"][];
-    /** The deck's totals by kind, as its first page served them (row 939); null when none came. */
-    __suggestionTotals?: () => Schemas["SuggestionTotals"] | null;
   }
 }
 
 /** The discover deck's cards, read synchronously — filled at install. */
 export let suggestions: Window["__suggestions"];
-/** The deck's totals by kind, read synchronously — filled at install. */
-export let suggestionTotals: Window["__suggestionTotals"];
-/** The deck's reserve, asked for again — filled at install. */
-export let refillSuggestions: (() => void) | undefined;
-/** The follows, asked for again — filled at install. */
-export let refillFollows: (() => void) | undefined;
 /** The follows' verbs — filled at install. */
 export let followActions: Window["__followActions"];
 

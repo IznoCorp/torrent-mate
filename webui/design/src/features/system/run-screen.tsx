@@ -471,7 +471,7 @@ export function RunScreen(): ReactElement {
         </button>
       </div>
       <div className={scrollport()} data-part="viewport">
-        <div className={body()} data-part="run" data-region="run/body">
+        <div className={body()} data-part="run">
           {read.data !== undefined ? <RunBody run={read.data} queue={queue.isError ? undefined : queue.data} /> : null}
           {read.isPending ? <SkeletonLine width="wide" /> : null}
           {missing ? (

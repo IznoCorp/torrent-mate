@@ -49,10 +49,6 @@ export function AccountPage(): ReactElement | null {
   );
   return (
     <>
-      <div className="note" data-part="note">
-        <b>{t("screens.accountPage.noteLead")}</b>
-        {t("screens.accountPage.noteRest")}
-      </div>
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.accountPage.you")}</h2>
       {facts([

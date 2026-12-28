@@ -75,7 +75,6 @@ function settleLanding(fromLayer: boolean, leaving: string, name: string, landin
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error(`data-${name}: the navigation write refused`, error);
-    window.__navEchec = true;
   }
 }
 
@@ -236,13 +235,8 @@ export function landSignedIn(page: string, dials: Record<string, string> = {}): 
 }
 
 /* THE DRAWER. Its entry is pushed so a back closes it, and a refusal of the
-   history write leaves the drawer open rather than the interface stuck.
-
-   IT IS A FUNCTION AS WELL AS A VERB because the harness's named states open
-   the drawer without a tap — `harness/states/frame.ts` composes the state where
-   it is up — and a state driving the interface through a synthetic click would
-   be measuring the registry rather than the drawer. */
-export function openDrawer(): void {
+   history write leaves the drawer open rather than the interface stuck. */
+function openDrawer(): void {
   // ON A DESKTOP THE MENU IS ALREADY THERE, pinned beside the content (DECIDED 2): asking for it
   // unfolds it when it is folded, and raises no layer — there is nothing to close.
   if (isDesktop()) {

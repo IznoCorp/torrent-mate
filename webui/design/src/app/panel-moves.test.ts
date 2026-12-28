@@ -3,10 +3,7 @@
 // WHAT MAKES THIS NON-VACUOUS. Each case asks first and moves second, so a counter that
 // never moved, or one that moved on every read, both fail a case: the first that must
 // still open, or one of those that must not.
-import { describe, expect, it, vi } from "vitest";
-
-const walk = vi.hoisted(() => ({ naming: false }));
-vi.mock("./page-switch", () => ({ walk }));
+import { describe, expect, it } from "vitest";
 
 import { askPanel, interfaceMoved, stillAsked, watchLandings } from "./panel-moves";
 import { createStore } from "./store";
@@ -38,19 +35,5 @@ describe("a deferred panel open", () => {
     expect(stillAsked(asked)).toBe(true);
     store.write({ page: "lib" });
     expect(stillAsked(asked)).toBe(false);
-  });
-
-  it("is kept through a named state's own closes and pages", () => {
-    const store = createStore();
-    watchLandings(store);
-    const asked = askPanel();
-    walk.naming = true;
-    try {
-      interfaceMoved();
-      store.write({ page: "trackers" });
-    } finally {
-      walk.naming = false;
-    }
-    expect(stillAsked(asked)).toBe(true);
   });
 });

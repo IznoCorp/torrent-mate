@@ -1,7 +1,7 @@
 // THE BOTTOM SLOT — the place above the tab bar, and who may fill it.
 //
 // It is a PLACE rather than a box, and that is deliberate: its occupants
-// position themselves against the phone frame, so a wrapper element would be
+// position themselves against `.device`, so a wrapper element would be
 // markup this lot has no licence to add — the rendering of every part is
 // validated (mission of 2026-08-19) and a conversion moves no pixel. What this
 // module owns is the LIST: which things may sit above the bar, in what order,

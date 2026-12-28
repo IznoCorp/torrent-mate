@@ -120,12 +120,6 @@ let held: string[] = [];
 // WHERE EACH CARD THAT LEFT STOOD, until it comes back: a rejection undone hands its card back to its place.
 let departed = new Map<string, readonly string[]>();
 
-/** Forgets the ids the positions were written against: for a driven state, which drops them all. */
-export function forgetHeldReserve(): void {
-  held = [];
-  departed = new Map();
-}
-
 /** The spent positions: a Set MUTATED IN PLACE, as every writer of it does; a write bumps the store. */
 const spentPositions = () => store.read().state.sugGone as Set<number>;
 
@@ -171,7 +165,8 @@ export function followReserve(client: QueryClient, key: readonly unknown[]): voi
   const accountHash = hashKey(accountQuery.queryKey);
   // WHO THE POSITIONS ARE OF, past a sign-out: the same account signing back in keeps them.
   let signedIn: string | undefined;
-  forgetHeldReserve();
+  held = [];
+  departed = new Map();
   client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const { queryHash, state } = event.query;

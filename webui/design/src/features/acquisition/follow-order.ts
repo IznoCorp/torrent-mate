@@ -9,6 +9,8 @@
 // (the next release, `nextAirDate`, a follow with none last). The two dates are
 // BK8: the maquette carries them in its follows seed.
 import { URGENCY } from "./follow-vocabulary";
+import { letterMarks, monthMarks, NO_MARKS, type ScrollMarks } from "../../lib/scroll-marks";
+import { compareTitles } from "../../lib/title-order";
 import { titleMatches } from "./title-search";
 import type { Follow } from "./types";
 
@@ -67,14 +69,14 @@ export function followsInView(follows: readonly Follow[], search: string): Follo
 }
 
 /**
- * Compares two titles by French collation.
+ * Compares two titles as a French shelf files them, their article aside.
  *
  * @param left One follow.
  * @param right The other.
  * @returns The comparison.
  */
 function byTitle(left: Follow, right: Follow): number {
-  return left.title.localeCompare(right.title, "fr");
+  return compareTitles(left.title, right.title);
 }
 
 /**
@@ -126,4 +128,18 @@ const COMPARE: Record<FollowSort, (left: Follow, right: Follow) => number> = {
  */
 export function orderFollows(follows: readonly Follow[], filter: FollowFilter, sort: FollowSort): Follow[] {
   return follows.filter((follow) => followKept(follow, filter)).sort(COMPARE[sort]);
+}
+
+/**
+ * Where each landmark starts in the follows as a sort orders them.
+ *
+ * @param ordered The follows, in the order drawn.
+ * @param sort The sort in force.
+ * @returns Letters for a title, months for a date; none for « Urgence », whose groups have no such landmark.
+ */
+export function followMarks(ordered: readonly Follow[], sort: FollowSort): ScrollMarks {
+  if (sort === "az" || sort === "za") return letterMarks(ordered.map((follow) => follow.title));
+  if (sort === "added") return monthMarks(ordered.map((follow) => follow.addedAt || null));
+  if (sort === "nextRelease") return monthMarks(ordered.map((follow) => follow.nextAirDate));
+  return NO_MARKS;
 }

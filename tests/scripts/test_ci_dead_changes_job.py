@@ -2,7 +2,7 @@
 
 `changes` is not a required check. When it died, the jobs of `ci.yml` that need it were
 skipped, and `coverage-merge` went green doing nothing: both satisfy a required check.
-`harness-full.yml` had the same hole (torrent-mate#1075). `changes` now writes `read` in
+`changes` now writes `read` in
 its last step, and every job that filters its steps on it runs and fails without it.
 """
 

@@ -8,13 +8,7 @@ one arm, one file. It asks two questions of the same markup: whether an
 attribute's NAME is a word this codebase speaks, and whether what a NAMING
 attribute SAYS is.
 
-WHICH ATTRIBUTES, AND WHY THE LIST IS NOT HERE. `markup_text.NAMING_ATTRIBUTES`
-holds it, and the markup guard reads the same constant to hold a different
-question — every value a rule SELECTS must be emitted somewhere. `data-tone`
-was coined by one wave and was in neither list, so a French tone value passed
-this gate while ten harness rules selected `danger` with nothing to refuse a
-rename. A contract with two copies of its list is a contract that drifts, so
-there is one copy and both guards read it.
+WHICH ATTRIBUTES: `NAMING_ATTRIBUTES`, below.
 
 A NAMING value is a structural name — `library/body`, `card/overview`,
 `primary`, `danger` — and it obeys the rule a name obeys: split on `/` and `-`,
@@ -25,12 +19,7 @@ here, and the name half still reads every NAME.
 
 AND IT READS THE IMPERATIVE SHAPES. A node the engine BUILDS carries no
 `data-part="…"` text anywhere: it is created, given its attributes by
-assignment, then appended. The markup guard was taught those two shapes
-deliberately, in the same commit as the anchor they carry; this arm was not,
-and three values — `selection/bar`, `harness/panel`, `episode/popover` — were
-read by nothing. The count said 463 and a literal count over the same corpus
-said 443 literal plus 3 imperative, so the shortfall was visible only to
-someone who went looking for it.
+assignment, then appended.
 """
 
 from __future__ import annotations
@@ -40,7 +29,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from markup_text import NAMING_ATTRIBUTES
 from nofrench_lexicon import (
     walk,
     MAQUETTE,
@@ -52,6 +40,26 @@ from nofrench_lexicon import (
     read,
     relative,
     split_identifier,
+)
+
+# THE NAMING ATTRIBUTES — the `data-*` whose VALUES are names someone chose, not
+# data the app stores or displays. `card/overview`, `library/body`, `primary`,
+# `danger`, `left` are vocabulary; a page id, a route, a title and a folder are
+# addresses, and an address is not this list's business. The state attributes
+# (`data-pressing`, `data-feedback`, `data-arrival`, `data-lanes`,
+# `data-virtualised`) are written by the gesture modules and the windowed lists,
+# and read by the stylesheet.
+NAMING_ATTRIBUTES = (
+    "data-part",
+    "data-region",
+    "data-tone",
+    "data-action",
+    "data-side",
+    "data-pressing",
+    "data-feedback",
+    "data-arrival",
+    "data-virtualised",
+    "data-lanes",
 )
 
 # The ADDRESS attributes, named here so that adding an attribute forces the
@@ -114,8 +122,7 @@ def named_values(source: str) -> list[tuple[int, str, str]]:
     Five shapes: the three declarative ones and the two imperative ones. A
     COMPUTED value names no literal — `data-tone="${TONS[row.tone]}"` is a
     table lookup at run time, and reading its text as a name would refuse
-    the interpolation itself as a foreign word — so it is skipped whole,
-    exactly as the markup guard skips a computed emission.
+    the interpolation itself as a foreign word — so it is skipped whole.
 
     Args:
         source: One file's text.

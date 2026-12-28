@@ -2,14 +2,12 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The CONTRACT says the field is required and nullable on a download, and the
 // causes are the server's own fourteen; the LAYER serves it null on every entry at rest — never absent — and
-// carries what a named state poses, on the entry and on the running rung of its acquisition's ladder, and on that
-// rung alone.
+// carries the record on the entry it is posed on, and on that one alone.
 import { beforeEach, describe, expect, it } from "vitest";
 import contract from "../../../../contract/openapi.json";
 import { routes } from "./handlers";
 import { resolve, settled } from "./router";
 import { resetMockState } from "./state";
-import { poseReplacementWithheld } from "./handlers/posed-withheld";
 import { trackerDials } from "./trackers-state";
 
 type Answer = { status: number; payload: any };
@@ -40,22 +38,12 @@ describe("the layer's held-back replacement", () => {
     for (const entry of downloads) expect(entry.replacementWithheld).toBeNull();
   });
 
-  it("is served on the entry a named state poses it on, and on that one alone", () => {
+  it("is served on the entry it is posed on, and on that one alone", () => {
     const [first, second] = (call("GET", "/acquisition/downloads").payload.downloads as any[]).map((entry) => entry.infoHash);
     const dials = trackerDials;
     dials.poseEntry(first, { replacementWithheld: POSED });
     const served = call("GET", "/acquisition/downloads").payload.downloads as any[];
     expect(served.find((entry) => entry.infoHash === first).replacementWithheld).toEqual(POSED);
     expect(served.find((entry) => entry.infoHash === second).replacementWithheld).toBeNull();
-  });
-
-  it("is served on the running « téléchargement » rung of the invented acquisition posed, and on no other card", () => {
-    poseReplacementWithheld("An Invented Show", POSED);
-    const inFlight = call("GET", "/acquisition/to-handle", true).payload.inFlight as any[];
-    const posed = inFlight.find((card) => card.title === "An Invented Show");
-    const rungs = posed.ladder.filter((rung: any) => rung.replacementWithheld !== undefined);
-    expect(rungs.map((rung: any) => [rung.rung, rung.state, rung.replacementWithheld])).toEqual([["downloading", "now", POSED]]);
-    const others = inFlight.filter((card) => card !== posed).flatMap((card) => card.ladder ?? []);
-    expect(others.some((rung: any) => rung.replacementWithheld !== undefined)).toBe(false);
   });
 });
