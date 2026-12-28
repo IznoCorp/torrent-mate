@@ -172,7 +172,7 @@ export function accept(client: QueryClient, show: OffCatalogueShow, files: reado
   dialog?.open({
     heading: say("confirm.heading", { count: files.length }),
     body: [
-      { type: "paragraph", runs: [{ text: where, strong: true }] },
+      { type: "paragraph", runs: [{ text: say("confirm.where", { where }), strong: true }] },
       { type: "paragraph", runs: [{ text: say("confirm.effect") }] },
     ],
     actions: [

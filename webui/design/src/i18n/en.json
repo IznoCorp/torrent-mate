@@ -2744,7 +2744,8 @@
           "heading_other": "Confirm {{count}} files?",
           "effect": "No file is touched. These numbers are held to be right and will not be asked again.",
           "act": "Yes, they are right",
-          "cancel": "Cancel"
+          "cancel": "Cancel",
+          "where": "About: {{where}}."
         },
         "correcting": "Renaming…",
         "corrected": "Renamed: “{{name}}”.",

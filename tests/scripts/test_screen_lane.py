@@ -28,6 +28,7 @@ DESTROYING = frozenset(
         "abandonJourney",
         "askReplacement",
         "continueStagedMedia",
+        "correctEpisode",
         "cutCrossSeed",
         "deleteAccount",
         "deleteFollow",
@@ -55,6 +56,7 @@ DESTROYING = frozenset(
         "runPipeline",
         "setAccountAccess",
         "setEpisodeAside",
+        "undoEpisodeCorrection",
         "unresolveDecision",
         "updateConfigurationFile",
         "updateSecrets",
@@ -64,6 +66,7 @@ DESTROYING = frozenset(
 # State marks, searches, creations, pauses and the caller's own settings.
 HARMLESS = frozenset(
     {
+        "acceptOffCatalogue",
         "cancelQueuedAct",
         "changeOwnPassword",
         "createAccount",

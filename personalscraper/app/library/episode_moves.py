@@ -369,6 +369,6 @@ def carry_out(
     for move in rename.moves:
         journal.record(op=OP_MOVE, path=rename.root / move.old, actor=actor, detail=f"{move.old} -> {move.new}")
     if done.nfo_written and rename.nfo_place is not None:
-        journal.record(op=OP_METADATA_REFRESH, path=rename.nfo_place, actor=actor, detail="episode corrected by hand")
+        journal.record(op=OP_METADATA_REFRESH, path=rename.nfo_place, actor=actor, detail=f"{video.old} -> {video.new}")
     if rename.root / video.old.parent != target:
         _drop_if_empty(rename.root / video.old.parent)

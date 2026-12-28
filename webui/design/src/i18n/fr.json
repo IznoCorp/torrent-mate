@@ -2744,7 +2744,8 @@
           "heading_other": "Confirmer {{count}} fichiers ?",
           "effect": "Aucun fichier n'est touché. Ces numéros sont tenus pour justes et ne seront plus demandés.",
           "act": "Oui, ils sont justes",
-          "cancel": "Annuler"
+          "cancel": "Annuler",
+          "where": "Concerne : {{where}}."
         },
         "correcting": "Renommage en cours…",
         "corrected": "Renommé : « {{name}} ».",
