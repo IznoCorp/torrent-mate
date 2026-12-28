@@ -1,0 +1,59 @@
+// The YEAR of a film no source dates, as its journey's panel asks it.
+//
+// DECLARED TO THE PANEL'S CONTRACT beside what draws it, as a role's name is: the panel knows no film, this file adds
+// the kind and registers its drawing. The act that sends it is an ordinary panel action (`journey-year`), which reads
+// what was typed here.
+import { useTranslation } from "react-i18next";
+import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
+import { FIRST_FILM_YEAR, lastFilmYear } from "../../lib/film-year";
+import { filmYearField, filmYearForm } from "./variants";
+
+declare module "../../ui/panel/contract" {
+  interface PanelBlockMap {
+    filmYear: { journeyId: string };
+  }
+}
+
+/** The digits of a year. */
+const YEAR_DIGITS = 4;
+
+/**
+ * The field the year is typed in.
+ *
+ * @param props The block: the journey the year is for.
+ * @returns The labelled field.
+ */
+function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap["filmYear"] }) {
+  const { t } = useTranslation();
+  return (
+    <label className={filmYearForm()}>
+      {t("panels.journey.yearLabel")}
+      <input
+        // KEYED BY THE JOURNEY: the panel reuses its nodes from one journey to the next, and a typed year must never
+        // follow the reader to another film.
+        key={block.journeyId}
+        className={filmYearField()}
+        data-part="journey/film-year"
+        data-film-year={block.journeyId}
+        inputMode="numeric"
+        maxLength={YEAR_DIGITS}
+        placeholder={`${FIRST_FILM_YEAR} – ${lastFilmYear()}`}
+        autoComplete="off"
+      />
+    </label>
+  );
+}
+
+registerBlock("filmYear", (block) => <FilmYearBlock block={block} />);
+
+/**
+ * What the reader has typed as a film's year.
+ *
+ * @param journeyId The film's journey.
+ * @returns The text typed, or the empty string.
+ */
+export function typedFilmYear(journeyId: string): string {
+  const field = document.querySelector<HTMLInputElement>(
+    `#sheetin [data-part="journey/film-year"][data-film-year="${CSS.escape(journeyId)}"]`);
+  return field?.value ?? "";
+}

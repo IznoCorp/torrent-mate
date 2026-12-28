@@ -11,6 +11,7 @@ import re
 from typing import TYPE_CHECKING
 
 from personalscraper.i18n import t
+from personalscraper.text_utils import canonical_name
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -95,7 +96,8 @@ class DirNaming:
         if not title:
             log.debug("dir_naming_fix_skipped", reason="no <title> in NFO", dir=ctx.media_dir.name)
             return []
-        canonical = f"{title} ({year})" if year else title
+        # AS THE SCRAPE NAMES A FOLDER: a title's « : » or « / » is no part of a name on disk.
+        canonical = canonical_name(f"{title} ({year})" if year else title)
         if ctx.media_dir.name == canonical:
             return []
         new_dir = ctx.media_dir.parent / canonical

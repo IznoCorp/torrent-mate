@@ -1,0 +1,147 @@
+// A film no source dates is dated from its card: the act that asks its year, the field, and what sending it says.
+//
+// WHAT MAKES THIS NON-VACUOUS. The sheet's blocks and the tab's feet are read over a served card: relaunched as it was,
+// the film was refused for ever, and no act of the application could date it.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { QueueCard } from "../../lib/engine-queue";
+import type { Action, PanelCache } from "../../ui/panel/contract";
+
+const world = vi.hoisted(() => ({
+  verbs: new Map<string, (subject: string, element?: HTMLElement) => Promise<void> | void>(),
+  toasts: [] as string[],
+  sent: [] as unknown[],
+  typed: "",
+  rights: true,
+  refusal: null as unknown,
+  held: false,
+}));
+
+vi.mock("../../lib/shell-doors", () => ({
+  icons: new Proxy({}, { get: (_, name) => String(name) }),
+  bridge: { back: () => undefined },
+  panel: { redraw: () => undefined }, screens: undefined, redraw: () => undefined,
+  toast: { show: ({ message }: { message: string }) => world.toasts.push(message) },
+}));
+vi.mock("../../lib/store-access", () => ({
+  useUiState: () => ({ phase: "ready", scen: "" }),
+  useStoreContent: () => 0,
+  store: { read: () => ({ state: { scen: "" } }), touch: () => undefined },
+}));
+vi.mock("../../lib/account", async (original) => ({
+  ...(await original<typeof import("../../lib/account")>()),
+  heldRights: () => ({ forbidden: [], holds: () => world.rights, holdsAny: () => world.rights, id: "account-1" }),
+}));
+vi.mock("../../lib/verbs", () => ({
+  registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => Promise<void>) => world.verbs.set(name, run),
+}));
+vi.mock("../../lib/query-client", async (original) => {
+  const real = await original<typeof import("../../lib/query-client")>();
+  return { ...real, send: async (method: string, address: string, body: unknown) => {
+    world.sent.push([method, address, body]);
+    if (world.held) return real.HELD;
+    if (world.refusal !== null) throw world.refusal;
+    return { queued: false, runUid: "run-1" };
+  } };
+});
+vi.mock("./journey-reblock", () => ({ watchForReblock: () => undefined }));
+
+const { producerFor } = await import("../../ui/panel/contract");
+await import("./panel-journey");
+const { installJourneyVerbs } = await import("./journey-verbs");
+const { filmYearOf, lastFilmYear } = await import("../../lib/film-year");
+
+const TITLE = "An Invented Title";
+const UNDATED = { code: "step.verify.blocked", params: { name: TITLE, checks: ["nfo_valid"], missing: "year" } };
+const CARD = {
+  title: TITLE, acquisitionId: "acquisition-41", journeyId: "journey-41", mediaId: "medium-41", ids: { tmdb: 41 },
+  kind: "movie", poster: null, failedStep: "verify", failedReason: UNDATED,
+  ladder: [{ rung: "identified", state: "blocked", at: 1790000000, reason: "step_error", resumes: "hand" }],
+} as unknown as QueueCard;
+
+/** The blocks of the journey's sheet over the card. */
+function blocksOver(card: Record<string, unknown> = {}) {
+  const served = { ...CARD, ...card };
+  const cache: PanelCache = {
+    held: <Result>(key: readonly unknown[]) => {
+      if (String(key[0]) === "/api/v1/acquisition/journeys") return served.ladder as Result;
+      if (String(key[0]) === "/api/v1/acquisition/to-handle") return { arrivals: [], inFlight: [], blocked: [served], takeable: [] } as Result;
+      return undefined;
+    },
+  };
+  return (producerFor("ladder")!("acquisition-41", cache)?.blocs ?? []).flatMap((block) => (block == null ? [] : [block]));
+}
+
+/** The verbs the sheet offers. */
+function verbsOver(card?: Record<string, unknown>): string[] {
+  const block = blocksOver(card).find((one) => one.type === "actions") as unknown as { actions: (Action | null)[] };
+  return block.actions.flatMap((act) => Object.keys(act?.target ?? {}).slice(0, 1));
+}
+
+/** Types a year and sends it, as the panel's act does. */
+async function sendTyped(typed: string): Promise<void> {
+  world.typed = typed;
+  vi.stubGlobal("CSS", { escape: (value: string) => value });
+  vi.stubGlobal("document", { querySelector: () => ({ value: world.typed }) });
+  await world.verbs.get("journey-year")?.(TITLE, { dataset: { journeyId: "journey-41" } } as unknown as HTMLElement);
+  vi.unstubAllGlobals();
+}
+
+beforeEach(async () => {
+  world.toasts.length = 0;
+  world.sent.length = 0;
+  world.rights = true;
+  world.refusal = null;
+  world.held = false;
+  await i18next.changeLanguage("fr");
+  installJourneyVerbs({ refetchQueries: async () => undefined } as never);
+});
+
+describe("the journey of a film no source dates", () => {
+  it("asks its year, and sends it in place of the relaunch that would be refused again", () => {
+    expect(blocksOver()).toContainEqual({ type: "filmYear", journeyId: "journey-41" });
+    expect(verbsOver()).toContain("journey-year");
+    expect(verbsOver()).not.toContain("journey-requeue");
+  });
+
+  it("asks nothing of a film refused for another cause, which is relaunched", () => {
+    const card = { failedReason: { ...UNDATED, params: { name: TITLE, checks: ["video_present"] } } };
+    expect(blocksOver(card).some((block) => block.type === "filmYear")).toBe(false);
+    expect(verbsOver(card)).toContain("journey-requeue");
+  });
+
+  it("draws no field for an account that may not send it", () => {
+    world.rights = false;
+    expect(blocksOver().some((block) => block.type === "filmYear")).toBe(false);
+  });
+});
+
+describe("the year typed", () => {
+  it("is sent on the card's own journey, and said taken", async () => {
+    await sendTyped(" 2019 ");
+    expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/year", { year: 2019 }]]);
+    expect(world.toasts).toEqual([i18next.t("verbs.journey.yearAsked")]);
+  });
+
+  it.each(["", "19", "1887", "20x9", "99999"])("is refused before anything leaves when no film can have it: « %s »", async (typed) => {
+    await sendTyped(typed);
+    expect(world.sent).toEqual([]);
+    expect(world.toasts).toEqual([i18next.t("verbs.journey.yearInvalid", { first: 1888, last: lastFilmYear() })]);
+  });
+
+  it("is said asked, never kept, while nothing reached the server", async () => {
+    world.held = true;
+    await sendTyped("2019");
+    expect(world.toasts).toEqual(["Enregistrement de l'année demandé — en attente du réseau."]); // french-ok: the catalogue's own words
+  });
+
+  it("says why the server refused it", async () => {
+    world.refusal = { status: 409, title: "", detail: "", code: "journey.year_not_awaited" };
+    await sendTyped("2019");
+    expect(world.toasts).toEqual([i18next.t("refusals.journey.year_not_awaited")]);
+  });
+
+  it("goes from 1888 to next year", () => {
+    expect([filmYearOf("1888"), filmYearOf(String(lastFilmYear())), filmYearOf(String(lastFilmYear() + 1))]).toEqual([1888, lastFilmYear(), null]);
+  });
+});

@@ -191,7 +191,7 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
         ),
         (
             StepReason(StepReasonCode.VERIFY_BLOCKED, {"name": "X", "checks": ["nfo_valid", "poster_present"]}),
-            "X: blocked by verification — nfo_valid, poster_present",
+            "X: blocked by verification — points not met: nfo_valid, poster_present",
         ),
         (
             StepReason(StepReasonCode.ENFORCE_INCOHERENT, {"name": "X", "check": "genre_coherence"}),

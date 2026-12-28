@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { routes } from "./handlers";
 import { posePlexNotFound } from "./handlers/plex-question";
 import { resolve, settled } from "./router";
-import { resetMockState } from "./state";
+import { mockState, resetMockState } from "./state";
+import { keyOfJourney } from "./held-card";
+import { acquisitionKey } from "../lib/arrival-slots";
 import { todoCards } from "../lib/arrival-slots";
 
 type Answer = { status: number; payload: any };
@@ -55,6 +57,14 @@ function unfiledCard(): any {
  */
 function ask(journeyId: string, verb: string, body?: unknown): Answer {
   return call("POST", `/acquisition/journeys/${encodeURIComponent(journeyId)}/${verb}`, body);
+}
+
+/** A card of « À traiter » whose film no source dates, posed on one a tunnel carries. */
+function undatedCard(): any {
+  const card = mockState().blocked.find((one) => acquisitionKey(one) === keyOfJourney(unfiledCard().journeyId)) as any;
+  card.failedStep = "verify";
+  card.failedReason = { code: "step.verify.blocked", params: { name: card.title, checks: ["nfo_valid"], missing: "year" } };
+  return unfiledCard();
 }
 
 /** A refusal's status and code. */
@@ -109,5 +119,18 @@ describe("resolvePlexMatch's refusals", () => {
 describe("dismissClosure's refusals", () => {
   it("answers journey.not_closed for a journey that is not closed", () => {
     expect(refusal(ask(unfiledCard().journeyId, "closure/seen"))).toEqual([409, "journey.not_closed"]);
+  });
+});
+
+describe("the year of a film no source dates", () => {
+  it("is taken once, and the card no longer asks it", () => {
+    const { journeyId } = undatedCard();
+
+    expect(ask(journeyId, "year", { year: 2019 }).status).toBe(200);
+    expect(refusal(ask(journeyId, "year", { year: 2019 }))).toEqual([409, "journey.year_not_awaited"]);
+  });
+
+  it.each([1887, 0, new Date().getUTCFullYear() + 2, "abcd", undefined])("is refused outside what a film can have: %s", (year) => {
+    expect(refusal(ask(undatedCard().journeyId, "year", { year }))).toEqual([400, "request.invalid"]);
   });
 });

@@ -4,6 +4,7 @@ Instantiates the Verifier, processes movies and TV shows, and
 converts VerifyResult lists to StepReport.
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -176,6 +177,7 @@ def verify_one(
     fix: bool = True,
     *,
     event_bus: EventBus,
+    on_renamed: Callable[[Path, Path], None] | None = None,
 ) -> VerifyResult:
     """Verify one staged medium: the verify step's kernel for a tunnel.
 
@@ -190,6 +192,7 @@ def verify_one(
         dry_run: If True, preview without modifying files.
         fix: If True, attempt automatic corrections.
         event_bus: The bus the item's events go to.
+        on_renamed: Told the folder before and after a fix renamed it, before anything else is checked.
 
     Returns:
         The medium's verify result; ``media_path`` is where it is after a fix renamed it.
@@ -202,7 +205,9 @@ def verify_one(
     # Sandbox guard (a no-op in prod): a tunnel bypasses run_verify's, so the kernel judges its folder.
     assert_all_within_sandbox(config, path)
     staging = config.paths.staging_dir
-    verifier = Verifier(settings=settings, patterns=PATTERNS, config=config, dry_run=dry_run, fix=fix)
+    verifier = Verifier(
+        settings=settings, patterns=PATTERNS, config=config, dry_run=dry_run, fix=fix, on_renamed=on_renamed
+    )
     if path.parent == staging / folder_name(find_by_file_type(config, FileType.MOVIE)):
         result = verifier.verify_movie(path)
     elif path.parent == staging / folder_name(find_by_file_type(config, FileType.TVSHOW)):

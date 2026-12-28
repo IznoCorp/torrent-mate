@@ -98,3 +98,19 @@ describe("the « Relancer » foot « À traiter » draws on a failed step", () =
     expect(carriedBy(markup, "journey-abandon")).toHaveLength(3);
   });
 });
+
+describe("the foot of a film no source dates", () => {
+  it("opens the journey its year is typed in, in place of « Relancer »", async () => {
+    held.blocked = [{
+      ...card(6, "tunnel-6"), kind: "movie", failedStep: "verify",
+      failedReason: { code: "step.verify.blocked", params: { name: TITLE, checks: ["nfo_valid"], missing: "year" } },
+    }];
+    const { TodoTab } = await import("./todo-tab");
+    await i18next.changeLanguage("fr");
+    const markup = renderToStaticMarkup(createElement(TodoTab));
+
+    expect(markup).toContain('data-journey="wanted-6"');
+    expect(markup).toContain(i18next.t("screens.acquisition.todoYearFoot"));
+    expect(markup).not.toContain("data-journey-requeue");
+  });
+});
