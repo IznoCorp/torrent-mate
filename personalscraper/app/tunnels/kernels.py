@@ -87,6 +87,7 @@ from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -738,8 +739,12 @@ class EngineKernels:
                 params={"folder": result.folder_taken},
             )
         if result.action == "error":
-            if not tunnel.filed:
-                self._follow(folder, result.media_path)
+            self._follow(folder, result.media_path)
+            if tunnel.filed and result.media_path != folder:
+                # RENAMED BEFORE IT FAILED: on the former path, a relaunch would find no folder and close the journey
+                # over a correction half made.
+                tunnel.filed_path = str(result.media_path)
+                self._refresh_index(folder, result.media_path, result.media_type)
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
@@ -780,7 +785,24 @@ class EngineKernels:
             tunnel.filed_path = str(result.media_path)
             self._refresh_index(folder, result.media_path, result.media_type)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
+        self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
+        """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+        Args:
+            tunnel: The tunnel; a filed medium's torrents keep what was recorded at its filing.
+            chosen: What a person chose, or ``None`` when no one did.
+            result: The scrape's result.
+        """
+        if chosen is None or tunnel.filed:
+            return
+        from personalscraper.dispatch import record_folder_medium  # noqa: PLC0415
+
+        provenance = self._provenance
+        if provenance is not None:
+            record_folder_medium(provenance, result.media_type, result.media_path, chosen.provider, chosen.provider_id)
 
     def _scraped(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice | None, left: bool) -> ScrapeResult:
         """Scrape the folder, what is recorded of it following each rename at once.
@@ -1108,12 +1130,16 @@ class EngineKernels:
         Raises:
             RungRefused: Another folder bears the right name: the two are not merged.
         """
+        from personalscraper.naming_patterns import PATTERNS  # noqa: PLC0415
+        from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415
         from personalscraper.verify.film_year import date_film, dated_name, film_year  # noqa: PLC0415
 
         year, former = typed_year(tunnel), former_years(tunnel)
         if year is None:
             return folder
-        date_film(folder, year, instead_of=former)
+        # STILL THE APPLICATION'S SHEET once dated, or corrected into another film the folder would keep it.
+        with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
+            date_film(folder, year, instead_of=former)
         named = folder.with_name(dated_name(folder, year, former))
         if named == folder or film_year(folder) != str(year):
             return folder

@@ -22,6 +22,7 @@ from unittest.mock import MagicMock
 from personalscraper.naming_patterns import PATTERNS, NamingPatterns
 from personalscraper.scraper.tv_service import TvServiceMixin
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
+from personalscraper.written_files import WrittenFiles
 
 
 class _TestTvMixin(TvServiceMixin, TvServiceNfoMixin):
@@ -30,6 +31,7 @@ class _TestTvMixin(TvServiceMixin, TvServiceNfoMixin):
 
 def _make_mixin(*, dry_run: bool = False, patterns: NamingPatterns | None = None) -> _TestTvMixin:
     mixin = _TestTvMixin.__new__(_TestTvMixin)
+    mixin._written = WrittenFiles(None)
     mixin.dry_run = dry_run
     mixin._tvdb = MagicMock()  # type: ignore[assignment]
     mixin._tmdb = MagicMock()  # type: ignore[assignment]

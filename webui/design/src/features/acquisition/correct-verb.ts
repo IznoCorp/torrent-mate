@@ -22,6 +22,7 @@ import { registerVerb } from "../../lib/verbs";
 import { screens, toast } from "../../lib/shell-doors";
 import { stagedMediaAddress } from "../../lib/queue";
 import { sayQueued } from "../../lib/queued-acts";
+import { folderTitle } from "../../lib/titles";
 import { queuedAct } from "./verb-outcome";
 import type { Decisions } from "./decision-queries";
 import type { SettledDecision } from "./types";
@@ -74,7 +75,7 @@ async function correct(client: QueryClient, decisionId: string): Promise<void> {
     }
     // IT WAITS ITS TURN: there is no decision to open yet; its outcome says when there is.
     const queued = queuedAct(answered);
-    if (queued !== null) return sayQueued("enqueue_staged", decision.folder, queued);
+    if (queued !== null) return sayQueued("enqueue_staged", folderTitle(decision.folder), queued);
     // THE PENDING DECISION IS IN THE CACHE BEFORE THE SCREEN READS IT, so the
     // screen opens on its candidates rather than on « no medium identified ».
     await client.refetchQueries({ queryKey: ["/api/v1/decisions/"] });

@@ -141,6 +141,7 @@ from personalscraper.lock import is_index_held, is_library_folder_held
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
 from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span, may_hold_episodes
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent import TorrentItem
@@ -501,6 +502,7 @@ class EpisodeCorrections:
         records: Callable[[], AbstractContextManager[FiledRecords]],
         torrents: Callable[[], Sequence[TorrentItem] | None],
         bus: EventBus,
+        written: WrittenFiles,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Hold what the acts go through; nothing is opened yet.
@@ -517,6 +519,7 @@ class EpisodeCorrections:
             torrents: Lists every torrent of the client, whoever's; ``None`` when no client is configured. It raises
                 when the client does not answer.
             bus: The process's bus, where a correction is published.
+            written: The record of the files the application writes, which the corrected NFO enters.
             clock: The epoch clock.
         """
         self._queue = queue
@@ -525,6 +528,7 @@ class EpisodeCorrections:
         self._store = store
         self._deletion = deletion
         self._journal = journal
+        self._written = written
         self._records = records
         self._torrents = torrents
         self._bus = bus
@@ -633,6 +637,8 @@ class EpisodeCorrections:
                 mark=mark,
             )
             corrections.done(correction_id, self._clock())
+            if place is not None and nfo is not None:
+                self._written.note(place)
             self._deletion._drain_outbox()
         log.info("app.library.episode_corrected", correction=correction_id, files=len(plan.rename.moves))
         self._told(plan.rename)

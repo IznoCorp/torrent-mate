@@ -15,7 +15,10 @@ guard the call defensively so a non-conforming writer can never break the step.
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from personalscraper.core.identity import MediaRef
 
 
 class StagingProvenanceWriter(Protocol):
@@ -57,6 +60,14 @@ class StagingProvenanceWriter(Protocol):
         and re-points ``current_path`` onto the scraped folder (which is where the item now
         lives once the release directory has been flattened away). No-op when the folder
         holds nothing tracked. Advisory: never raises.
+        """
+        ...
+
+    def set_scraped_ref(self, staging_path: str, ref: MediaRef) -> None:
+        """Record which medium the folder at *staging_path* holds, when a person said so.
+
+        Beside the medium its torrents were grabbed for, never over it: that one names the acquisition.
+        No-op when the folder holds nothing tracked. Advisory: never raises.
         """
         ...
 

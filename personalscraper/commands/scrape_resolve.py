@@ -238,6 +238,7 @@ def scrape_resolve(
             # that left the folder/video/episodes unrenamed and the pipeline's
             # ``verify`` step blocking dispatch (product-intent §méthode; the
             # resolve-but-never-dispatch loop the operator reported).
+            from personalscraper.dispatch import record_folder_medium  # noqa: PLC0415
             from personalscraper.scraper.orchestrator import Scraper  # noqa: PLC0415
             from personalscraper.scraper.run import _open_provenance_store  # noqa: PLC0415
 
@@ -262,6 +263,15 @@ def scrape_resolve(
                     scrape_result = scraper.scrape_movie_forced(staging_path, provider_id)
                 else:
                     scrape_result = scraper.scrape_tvshow_forced(staging_path, provider, provider_id)
+
+                # THE MEDIUM CHOSEN IS THE FOLDER'S AS SOON AS ITS SHEET SAYS SO, whatever fails after: read again from
+                # what the torrent was grabbed for, the next run would take the choice back.
+                if prov_resolve is not None and (scrape_result.nfo_written or not scrape_result.error):
+                    if str(scrape_result.media_path) != str(staging_path):
+                        prov_resolve.provenance.move_path(str(staging_path), str(scrape_result.media_path))
+                    record_folder_medium(
+                        prov_resolve.provenance, media_kind, scrape_result.media_path, provider, provider_id
+                    )
 
                 if scrape_result.error or scrape_result.action == "error":
                     detail = scrape_result.error or scrape_result.action

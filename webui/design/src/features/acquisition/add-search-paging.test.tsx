@@ -14,13 +14,15 @@ import { gathered, kindAsked, nextOffset, searchKey, searchParameters, SEARCH_PA
 import { pausedSearch, SEARCH_PAUSE_MS } from "./typed-query";
 import type { SearchResults } from "./types";
 
-const asked = { q: "star" as string | undefined, addKind: "Tout" };
+const asked = {
+  q: "star" as string | undefined, addKind: "Tout", mode: undefined as string | undefined, resolveTarget: null as string | null,
+};
 
-vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({ q: asked.q, mode: undefined }) }));
+vi.mock("@tanstack/react-router", () => ({ useSearch: () => ({ q: asked.q, mode: asked.mode }) }));
 vi.mock("../../lib/store-access", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/store-access")>()),
   useStoreContent: () => 0,
-  useUiState: () => ({ addKind: asked.addKind, recent: [] }),
+  useUiState: () => ({ addKind: asked.addKind, recent: [], resolveTarget: asked.resolveTarget }),
 }));
 vi.mock("./add-footer", () => ({ AddFooter: () => null }));
 
@@ -114,6 +116,18 @@ describe("the add screen over a search's answer", () => {
   beforeEach(() => {
     asked.q = "star";
     asked.addKind = "Tout";
+  });
+
+  // A decision's folder is a path on the real server: the notice named the disk's folder, not the film.
+  it("names the medium to identify by its title, never by its path", async () => {
+    asked.mode = "identify";
+    asked.resolveTarget = "/medias/staging/001-MOVIES/Winter Harbour (2021)";
+    const html = await screenOver([page(1, 1)]);
+    asked.mode = undefined;
+    asked.resolveTarget = null;
+    expect(html).not.toContain("/medias");
+    // french-ok: the interpolation placeholder the sentence names
+    expect(words(html)).toContain(i18next.t("screens.add.identifyTitle", { titre: "Winter Harbour" }));
   });
 
   // The « ajouté à votre liste » message covered the search field and the type switch (film journey of 2026-12-26).

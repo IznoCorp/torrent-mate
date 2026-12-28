@@ -39,13 +39,14 @@ const held = vi.hoisted(() => ({
   param: "",
   written: [] as Record<string, unknown>[],
   added: [] as unknown[][],
+  said: [] as string[],
 }));
 
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: Verb) => void held.verbs.set(name, run),
 }));
 vi.mock("../../lib/shell-doors", () => ({
-  toast: { show: () => undefined },
+  toast: { show: ({ message }: { message: string }) => void held.said.push(message) },
   panel: { close: () => undefined },
   screens: { add: (...args: unknown[]) => void held.added.push(args), resolution: () => undefined },
   bridge: { back: () => undefined },
@@ -86,7 +87,7 @@ vi.mock("./decision-queries", () => ({
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: held.param }) }));
 
-const { searchNameOf, resolveMedium } = await import("./resolution-verbs");
+const { searchNameOf, sayResolved, resolveMedium } = await import("./resolution-verbs");
 const { ResolutionScreen } = await import("./resolution-screen");
 
 /** A candidate, as the server serves one. */
@@ -120,6 +121,7 @@ beforeEach(async () => {
   held.param = RELEASE;
   held.written.length = 0;
   held.added.length = 0;
+  held.said.length = 0;
   await i18next.changeLanguage("fr");
 });
 
@@ -312,5 +314,51 @@ describe("« Chercher manuellement »", () => {
     held.state = { resolveTarget: RELEASE, resolveMedium: MEDIUM };
     held.verbs.get("manual")?.(RELEASE);
     expect(resolveMedium()).toBe(MEDIUM);
+  });
+});
+
+// « Corriger » OPENS THE SCREEN ON THE DECISION'S FOLDER, which the server serves as a path: the heading was the path,
+// the search was pre-filled with it and found nothing, and the outcome repeated it.
+describe("the screen « Corriger » opens on a staged film", () => {
+  const PATH = "/Volumes/Staging/001-MOVIES/The Silent Quarry (2018)";
+  const TITLE = "The Silent Quarry";
+
+  beforeEach(() => {
+    held.param = PATH;
+    held.pending = [{ ...pendingDecision(), folder: PATH }];
+    held.state = { resolveTarget: PATH, resolveMedium: undefined };
+  });
+
+  it("is headed by the title, and says the path nowhere", () => {
+    const markup = renderToStaticMarkup(createElement(ResolutionScreen));
+    expect(/<h2[^>]*><code>([^<]*)<\/code>/.exec(markup)?.[1]).toBe(TITLE);
+    expect(markup).toContain(`aria-label="${TITLE}"`);
+    expect(screenText()).not.toContain("/Volumes");
+    expect(screenText()).not.toContain(i18next.t("screens.resolution.noCandidates"));
+  });
+
+  it("searches the title, for the folder it is about", () => {
+    held.verbs.get("manual")?.(PATH);
+    expect(held.added).toEqual([[TITLE, "identify"]]);
+    expect(held.written.at(-1)).toMatchObject({ resolveTarget: PATH });
+  });
+
+  it.each(["identified", "continued", "refused"] as const)("says what it came to by the title (%s)", (outcome) => {
+    sayResolved(outcome, PATH, "The Loud Quarry");
+    expect(held.said).toHaveLength(1);
+    expect(held.said[0]).toContain(TITLE);
+    expect(held.said[0]).not.toContain("/");
+  });
+
+  it("says by the title that nothing waits on it", async () => {
+    await held.verbs.get("leave")?.(PATH);
+    expect(held.said.join(" ")).toContain(TITLE);
+    expect(held.said.join(" ")).not.toContain("/");
+  });
+
+  it("leaves a title that holds a slash as it is", () => {
+    held.param = "Night/Day";
+    held.pending = [];
+    expect(renderToStaticMarkup(createElement(ResolutionScreen))).toContain("<code>Night/Day</code>");
   });
 });

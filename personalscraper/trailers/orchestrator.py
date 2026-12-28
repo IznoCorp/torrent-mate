@@ -51,6 +51,7 @@ from personalscraper.trailers.state import (
     TrailerStatus,
     make_state_key,
 )
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -714,8 +715,10 @@ class TrailersOrchestrator:
             item, key, TrailerOutcome("downloaded", item_result=("downloaded", "downloaded"), clear_state=True), counts
         )
 
+        written = WrittenFiles(self._config.app_db_path)
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
         if result.output_path is not None:
+            written.note(result.output_path)
             _db_path = self._config.indexer.db_path
             resolved = disk_id_for_path(result.output_path, _db_path)
             if resolved is not None:
@@ -731,7 +734,8 @@ class TrailersOrchestrator:
         # Propagate the trailer URL into the NFO <trailer> tag so Plex / Kodi can
         # display the remote trailer as a fallback. Silently skip when no NFO.
         if item.nfo_path is not None:
-            nfo_ok = write_trailer_url_to_nfo(item.nfo_path, url)
+            with written.rewriting(item.nfo_path):
+                nfo_ok = write_trailer_url_to_nfo(item.nfo_path, url)
             if not nfo_ok:
                 log.warning(
                     "placement.nfo_update_failed",

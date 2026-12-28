@@ -61,7 +61,7 @@ import { Markup } from "../../ui/markup";
 import { bridge, panel, redraw, replaceAddress } from "../../lib/shell-doors";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
-import { baseTitle } from "../../lib/titles";
+import { baseTitle, folderTitle } from "../../lib/titles";
 import { askedIdRead, BY_PARAMETER } from "./by-id-search";
 import { ByIdentifier } from "./by-identifier";
 import { resultCard } from "./result-card";
@@ -202,7 +202,7 @@ export function AddScreen() {
                   // french-ok: the INTERPOLATION placeholder, named by
                   // `identifyTitle` in fr.json — renaming this half alone
                   // leaves « Identifier « {{titre}} » » on screen.
-                  titre: baseTitle(resolveTarget ?? ""),
+                  titre: baseTitle(folderTitle(resolveTarget ?? "")),
                 })}
               </b>
               {t("screens.add.identifyBody")}
