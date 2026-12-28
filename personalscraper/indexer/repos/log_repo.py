@@ -31,28 +31,6 @@ def _set_row_factory(conn: sqlite3.Connection) -> None:
     conn.row_factory = sqlite3.Row
 
 
-def _row_to_scan_run(row: sqlite3.Row) -> ScanRunRow:
-    """Convert a ``sqlite3.Row`` from ``scan_run`` to a :class:`ScanRunRow`.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.
-
-    Returns:
-        Populated :class:`ScanRunRow` instance.
-    """
-    return ScanRunRow(
-        id=row["id"],
-        generation=row["generation"],
-        mode=row["mode"],
-        disk_filter=row["disk_filter"],
-        started_at=row["started_at"],
-        finished_at=row["finished_at"],
-        last_path=row["last_path"],
-        status=row["status"],
-        stats_json=row["stats_json"],
-    )
-
-
 # ---------------------------------------------------------------------------
 # scan_run table operations
 # ---------------------------------------------------------------------------
@@ -169,23 +147,6 @@ def update_scan_run_status(
     if updated:
         log.info("indexer.scan.update_run_status", id=id, status=status)
     return updated
-
-
-def get_scan_run_by_id(conn: sqlite3.Connection, id: int) -> ScanRunRow | None:
-    """Fetch a scan run row by its primary key.
-
-    Args:
-        conn: Open SQLite connection.
-        id: Primary key value.
-
-    Returns:
-        :class:`ScanRunRow` if found, ``None`` otherwise.
-    """
-    _set_row_factory(conn)
-    row = conn.execute("SELECT * FROM scan_run WHERE id = ?", (id,)).fetchone()
-    if row is None:
-        return None
-    return _row_to_scan_run(row)
 
 
 # ---------------------------------------------------------------------------

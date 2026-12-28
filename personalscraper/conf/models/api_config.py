@@ -9,9 +9,9 @@ ranking share one source of truth.
 
 import math
 from pathlib import Path
-from typing import Final
+from typing import ClassVar
 
-from pydantic import ConfigDict, Field, JsonValue, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from personalscraper.conf.models._base import _StrictModel
 from personalscraper.conf.models._duration import parse_duration
@@ -28,7 +28,6 @@ __all__ = [
     "FcmConfig",
     "FcmWebConfig",
     "MetadataConfig",
-    "MetadataDefaults",
     "MetadataEpisodeScrapingPolicy",
     "MetadataPriorities",
     "MetadataProviderConfig",
@@ -66,37 +65,18 @@ class MetadataProviderConfig(_StrictModel):
     enabled: bool = True
 
 
-#: Marks an accepted field that no code reads: the settings catalogue leaves it out, so that Réglages never shows
-#: an order that changes nothing. The field stays in its model, a file still holding it is not refused.
-_UNREAD: Final[dict[str, JsonValue]] = {"unread": True}
-
-
 class MetadataPriorities(_StrictModel):
     """Per-use-case provider priority ordering.
 
-    Each field maps provider name → priority (lower = higher priority). Only ``episode_scraping`` is read (by the
-    TV scraper); the others are accepted and ignored, which is why the settings catalogue does not list them.
-    """
-
-    movie_scraping: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
-    series_scraping: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
-    episode_scraping: dict[str, int] = Field(default_factory=dict)
-    recommendations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
-    notations: dict[str, int] = Field(default_factory=dict, json_schema_extra=_UNREAD)
-
-
-class MetadataDefaults(_StrictModel):
-    """Default settings for metadata scraping.
-
     Attributes:
-        language: Preferred language code (e.g. "fr-FR").
-        fallback_language: Fallback when primary language is unavailable.
-        prefer_local_title: Use localized titles when available.
+        episode_scraping: The order of the providers an episode is fetched from (lower = first).
     """
 
-    language: str = "fr-FR"
-    fallback_language: str = "en-US"
-    prefer_local_title: bool = True
+    retired_keys: ClassVar[frozenset[str]] = frozenset(
+        {"movie_scraping", "series_scraping", "recommendations", "notations"}
+    )
+
+    episode_scraping: dict[str, int] = Field(default_factory=dict)
 
 
 class MetadataEpisodeScrapingPolicy(_StrictModel):
@@ -182,14 +162,14 @@ class MetadataConfig(_StrictModel):
     Attributes:
         providers: Per-provider enable/disable toggles.
         priorities: Per-use-case priority ordering.
-        defaults: Language and title preferences.
         episode_scraping_policy: Provider-lock and rename-on-unmatched contract.
         season_pack_policy: Whole-season single-file (Integrale) handling.
     """
 
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"defaults"})
+
     providers: dict[str, MetadataProviderConfig] = Field(default_factory=dict)
     priorities: MetadataPriorities = Field(default_factory=MetadataPriorities)
-    defaults: MetadataDefaults = Field(default_factory=MetadataDefaults)
     episode_scraping_policy: MetadataEpisodeScrapingPolicy = Field(default_factory=MetadataEpisodeScrapingPolicy)
     season_pack_policy: MetadataSeasonPackPolicy = Field(default_factory=MetadataSeasonPackPolicy)
 
@@ -703,17 +683,13 @@ class TrackerConfig(_StrictModel):
             Every list must be a subset of ``providers.keys()`` —
             references to unknown trackers are rejected at validation
             time so the runtime never silently skips a typo.
-        max_total_results: Global cap on results across all trackers.
-        max_per_tracker: Cap on results from any single tracker.
-        timeout_per_tracker: Per-tracker HTTP timeout in seconds.
     """
+
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"max_total_results", "max_per_tracker", "timeout_per_tracker"})
 
     providers: dict[str, TrackerProviderConfig] = Field(default_factory=dict)
     priority: list[str] = Field(default_factory=list)
     priority_by_media_type: dict[str, list[str]] = Field(default_factory=dict)
-    max_total_results: int = Field(default=50, ge=0)
-    max_per_tracker: int = Field(default=30, ge=0)
-    timeout_per_tracker: int = Field(default=15, gt=0)
 
     @model_validator(mode="after")
     def _validate_priority_by_media_type(self) -> "TrackerConfig":
@@ -736,10 +712,6 @@ class TrackerConfig(_StrictModel):
 # ---------------------------------------------------------------------------
 
 
-#: Keys of ``notify.json5`` that are no longer read: the removed Telegram channel's.
-_RETIRED_NOTIFY_KEYS: Final = frozenset({"telegram", "acquire_notify_enabled"})
-
-
 class NotifyProviderConfig(_StrictModel):
     """Per-notifier toggle in notify.json5.
 
@@ -757,23 +729,10 @@ class NotifyConfig(_StrictModel):
         healthchecks: Healthchecks ping configuration.
     """
 
+    #: The removed Telegram channel's.
+    retired_keys: ClassVar[frozenset[str]] = frozenset({"telegram", "acquire_notify_enabled"})
+
     healthchecks: NotifyProviderConfig = Field(default_factory=NotifyProviderConfig)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_retired_keys(cls, data: object) -> object:
-        """Drop the keys of the removed Telegram channel, which overlays written before it still hold.
-
-        Args:
-            data: The raw section.
-
-        Returns:
-            The section without the retired keys; anything else, an unknown key included, is left to
-            validation.
-        """
-        if not isinstance(data, dict):
-            return data
-        return {key: value for key, value in data.items() if key not in _RETIRED_NOTIFY_KEYS}
 
 
 # ---------------------------------------------------------------------------

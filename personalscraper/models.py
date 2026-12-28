@@ -20,7 +20,7 @@ class FailedItem:
     """Per-item failure record used in ``StepReport.failed_items``.
 
     Replaces the legacy ``tuple[str, str, str]`` shape so the field round-trips
-    through ``event_to_envelope`` / ``event_from_envelope`` (the decoder handles
+    through ``event_to_envelope`` (a decoder handles
     nested dataclasses but not positional ``tuple[T1, T2, T3]`` annotations).
 
     Attributes:

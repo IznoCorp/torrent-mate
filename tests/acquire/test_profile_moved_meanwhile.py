@@ -30,6 +30,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from tests._follows import seeded
+from tests.fixtures.acquire_rows import remove_follow_row
 
 DISC = ProfileOverride(sources=frozenset({"BluRay"}))
 REFUSED = SearchVerdict(
@@ -258,7 +259,7 @@ def test_a_medium_followed_again_from_the_command_line_starts_with_the_profile(s
         "UPDATE followed_series SET quality_profile_json = ? WHERE id = 1", (quality_profile_to_json(asked),)
     )
     store.follow._conn.commit()
-    store.follow.mark_removed(1, now=10)
+    remove_follow_row(store, 1, now=10)
 
     store.follow.refollow(1)
 

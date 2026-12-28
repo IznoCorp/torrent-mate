@@ -56,11 +56,10 @@ All keys sit under `trailers` in `config/trailers.json5` and are strict (an unkn
 
 ### trailers.circuit_breakers
 
-Two independent breakers, so that a YouTube outage never trips the TMDB breaker the scraper uses, and the reverse.
+The breaker of the YouTube calls, apart from the TMDB breaker the scraper uses.
 
 | Service | `errors_threshold` | `cooldown_sec` |
 | --- | --- | --- |
-| `tmdb_videos` | 5 | 1800 (30 min) |
 | `youtube` | 5 | 3600 (60 min) |
 
 ### trailers.youtube_api

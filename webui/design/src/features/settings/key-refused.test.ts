@@ -12,7 +12,7 @@ const trakt = (outcome: RecommendationSource["outcome"]): RecommendationSource[]
   { provider: "trakt", outcome, httpStatus: outcome === "refused" ? 403 : null, at: 1_786_347_600 },
 ];
 const SWITCH = { file: "metadata", key: "metadata.providers.trakt.enabled", type: "boolean", raw: true } as Setting;
-const PRIORITY = { file: "metadata", key: "metadata.priorities.notations.trakt", type: "number", raw: 1 } as Setting;
+const PRIORITY = { file: "metadata", key: "metadata.priorities.episode_scraping.trakt", type: "number", raw: 1 } as Setting;
 
 describe("refusingSecret", () => {
   it("names the source on the secret it refuses", () => {

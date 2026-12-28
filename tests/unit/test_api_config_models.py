@@ -78,12 +78,6 @@ class TestRankingConfig:
 class TestMetadataConfig:
     """MetadataConfig model tests."""
 
-    def test_defaults(self) -> None:
-        """Default MetadataConfig has expected language defaults."""
-        cfg = MetadataConfig()
-        assert cfg.defaults.language == "fr-FR"
-        assert cfg.defaults.fallback_language == "en-US"
-
     def test_providers_parsed(self) -> None:
         """Providers dict is parsed correctly."""
         data = {"providers": {"tmdb": {"enabled": True}, "tvdb": {"enabled": False}}}
@@ -148,12 +142,6 @@ class TestSandboxCategories:
 
 class TestTrackerConfig:
     """TrackerConfig model tests."""
-
-    def test_defaults(self) -> None:
-        """Default TrackerConfig has expected caps."""
-        cfg = TrackerConfig()
-        assert cfg.max_total_results == 50
-        assert cfg.timeout_per_tracker == 15
 
     def test_priority_list(self) -> None:
         """Priority list is ordered."""

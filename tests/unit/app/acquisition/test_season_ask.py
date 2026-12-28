@@ -29,6 +29,7 @@ from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from tests.fixtures.acquire_rows import remove_follow_row
 from tests.unit.app.acquisition.follow_world import ALICE, BOB, DAVE, MEMBER, NOW, OWNER, FollowWorld, actor
 from tests.unit.app.library.world import FixtureIndex, catalogued
 
@@ -263,7 +264,7 @@ def test_a_removed_follow_asked_one_season_starts_with_the_profile(world: Follow
     _hold_show(world)
     chosen = ChosenProfile(override=ProfileOverride(sources=frozenset({"BluRay"})), subtitles_accepted=True)
     world.follows.set_profile(actor(ALICE), SHOW, chosen)
-    assert world.store.follow.mark_removed(row, now=NOW)
+    remove_follow_row(world.store, row, now=NOW)
 
     world.seasons.ask(actor(ALICE), SHOW, 1)
 

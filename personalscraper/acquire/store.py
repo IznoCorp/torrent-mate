@@ -748,30 +748,6 @@ class _FollowSubStore:
         ).fetchall()
         return [_row_to_followed(r) for r in rows]
 
-    def mark_removed(self, followed_id: int, *, now: int) -> bool:
-        """Mark a row removed and inactive: its last requester is gone or its request ended.
-
-        Writes ``removed_at`` and ``active = 0`` together (the projection of DESIGN § 2.4
-        for a removed row), in one transaction. The row, its wanted rows and its history
-        stay. A row already removed keeps its first stamp. The row this call removes keeps no
-        requester's ask (``left_ask_json``): only ``save_follow`` is given one to keep.
-
-        Args:
-            followed_id: Rowid of the ``followed_series`` row.
-            now: Unix epoch seconds of the removal.
-
-        Returns:
-            ``True`` when this call removed the row, ``False`` when it was already removed
-            or does not exist.
-        """
-        with _write_tx(self._conn):
-            cursor = self._conn.execute(
-                "UPDATE followed_series SET removed_at = ?, active = 0, left_ask_json = NULL "
-                "WHERE id = ? AND removed_at IS NULL",
-                (now, followed_id),
-            )
-        return cursor.rowcount > 0
-
     def end_request(self, followed_id: int, *, now: int) -> bool:
         """End a one-off request whose season is closed, deciding and writing in ONE statement.
 
@@ -963,7 +939,7 @@ class _FollowSubStore:
         provenance must stay readable — and a ``wanted`` row always belongs to a
         follow (``followed_id`` is NOT NULL since 038): so a follow still holding
         such a row is not deleted but marked removed (``removed_at`` set,
-        ``active = 0``, as :meth:`mark_removed` does), which every list of the
+        ``active = 0``), which every list of the
         follows already leaves out. A follow holding no row at all is deleted
         outright, its requesters with it.
 
@@ -1667,26 +1643,6 @@ class _SeedSubStore:
             """
         ).fetchall()
         return [_row_to_seed(r) for r in rows if is_same_or_under(r["dispatched_path"], path)]
-
-    def list_open(self) -> list[SeedObligation]:
-        """Return every obligation that is neither satisfied nor released.
-
-        Returns:
-            The open :class:`SeedObligation` rows, oldest id first.
-        """
-        self._conn.row_factory = sqlite3.Row
-        rows = self._conn.execute(
-            """
-            SELECT id, info_hash, source_tracker, dispatched_path,
-                   min_seed_time_s, min_ratio, added_at,
-                   satisfied_at, breached_at, released_at, absent_since, seed_rule,
-                   satisfied_by, observed_ratio, observed_seed_time_s, observed_at, seeding_since
-            FROM seed_obligation
-            WHERE satisfied_at IS NULL AND released_at IS NULL
-            ORDER BY id
-            """
-        ).fetchall()
-        return [_row_to_seed(r) for r in rows]
 
     def list_unreleased(self) -> list[SeedObligation]:
         """Return every obligation whose ``released_at`` is still NULL, met or not.

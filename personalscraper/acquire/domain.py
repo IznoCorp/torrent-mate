@@ -392,8 +392,7 @@ class AiredEpisode:
     """A TV episode with a KNOWN air date — aired OR announced (episode-states D1).
 
     Emitted by :func:`~personalscraper.acquire.airing.poll_known` (all known
-    dates) and, filtered to the aired subset, by
-    :func:`~personalscraper.acquire.airing.poll_aired`. Only episodes with NO
+    dates). Only episodes with NO
     parseable date (unscheduled / TBA / malformed) are excluded. The name is kept
     (a rename would be pure churn); ``air_date`` carries the aired-vs-future
     distinction, compared against ``today`` by the caller.

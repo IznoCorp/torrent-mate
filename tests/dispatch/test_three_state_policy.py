@@ -43,6 +43,7 @@ from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests._provider_ids import same_identity, seed_entry
+from tests.fixtures.acquire_rows import file_journey
 
 
 @pytest.fixture(autouse=True)
@@ -757,7 +758,7 @@ class TestTvMergeBreachScope:
             store.provenance.upsert_grab(
                 info_hash, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="season", grabbed_at=1
             )
-            store.provenance.set_dispatch(info_hash, dispatch_path=str(existing_dir), dispatched_at=2)
+            file_journey(store, info_hash, dispatch_path=str(existing_dir), dispatched_at=2)
         staging_dir = tmp_path / "staging" / folder
         for rel, content in staged.items():
             (staging_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -831,7 +832,7 @@ class TestTvMergeBreachScope:
 
         assert action == "merged"
         assert breaches == []
-        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+        assert [row.breached_at for row in acquire_store.seed.list_unreleased()] == [None]
 
     def test_a_merge_that_only_rewrites_sidecars_breaches_nothing(
         self,
@@ -854,7 +855,7 @@ class TestTvMergeBreachScope:
 
         assert action == "merged"
         assert breaches == []
-        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+        assert [row.breached_at for row in acquire_store.seed.list_unreleased()] == [None]
 
     def test_replacing_an_episode_its_owed_torrent_seeds_from_waits_and_breaches_nothing(
         self,
@@ -870,7 +871,7 @@ class TestTvMergeBreachScope:
 
         assert action == "skipped"
         assert breaches == []
-        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+        assert [row.breached_at for row in acquire_store.seed.list_unreleased()] == [None]
         _tv.merge.assert_not_called()  # type: ignore[attr-defined]
 
     def test_replacing_an_episode_whose_owed_torrent_seeds_its_own_copy_merges_and_breaches_nothing(
@@ -892,7 +893,7 @@ class TestTvMergeBreachScope:
 
         assert action == "merged"
         assert breaches == []
-        assert [row.breached_at for row in acquire_store.seed.list_open()] == [None]
+        assert [row.breached_at for row in acquire_store.seed.list_unreleased()] == [None]
 
     def test_the_merge_goes_through_by_itself_once_the_obligation_is_met(
         self,
@@ -957,7 +958,7 @@ class TestTvMergeBreachScope:
 
         assert action == "skipped"
         assert breaches == []
-        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
+        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_unreleased()}
         assert stamped == {"s01hash": False, "metHash": False}
 
     def test_an_owed_season_the_merge_does_not_touch_is_never_breached_nor_waited_on(
@@ -989,7 +990,7 @@ class TestTvMergeBreachScope:
 
         assert action == "merged"
         assert breaches == []
-        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_open()}
+        stamped = {row.info_hash: row.breached_at is not None for row in acquire_store.seed.list_unreleased()}
         assert stamped == {"s01hash": False, "s02hash": False}
 
     def test_an_owed_season_whose_torrent_the_client_lists_nowhere_keeps_the_merge_waiting(

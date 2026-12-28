@@ -311,7 +311,7 @@ def test_seed_sweep_writes_satisfied_at_and_prints_one_json_line(tmp_path, test_
             "backfill_skipped": 0,
             "backfill_error": False,
         }
-        assert store.seed.list_open() == []
+        assert [row.satisfied_at is not None for row in store.seed.list_unreleased()] == [True]
         assert [type(e) for e in events] == [SeedObligationSatisfied]
     finally:
         store.close()
@@ -326,7 +326,7 @@ def test_seed_sweep_under_a_scope_leaves_another_instances_torrent_alone(tmp_pat
     result, store, events, _ = _invoke_sweep(tmp_path, test_config, [item], scoped=True)
     try:
         assert result.exit_code == 0, result.output
-        assert [o.info_hash for o in store.seed.list_open()] == ["aaaa"]
+        assert [o.info_hash for o in store.seed.list_unreleased()] == ["aaaa"]
         assert events == []
     finally:
         store.close()

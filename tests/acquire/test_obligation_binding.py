@@ -261,7 +261,7 @@ class _Client:
 
     def __init__(self, ratio: float, hours: float) -> None:
         """Hold the torrent's figures."""
-        self.item = SimpleNamespace(hash="feed0960", ratio=ratio, seeding_time_s=int(hours * _HOUR))
+        self.item = SimpleNamespace(hash="feed0960", ratio=ratio, seeding_time_s=int(hours * _HOUR), error_code=None)
 
     def get_by_hashes(self, hashes: set[str]) -> list[SimpleNamespace]:
         """Return the torrent when asked."""

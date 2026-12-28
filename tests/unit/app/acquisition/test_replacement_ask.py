@@ -31,6 +31,7 @@ from personalscraper.app.acquisition.held_films import HeldFilm
 from personalscraper.app.acquisition.model import AcquisitionKey, QualityFloor
 from personalscraper.app.acquisition.owned_copy import ProfileInForce
 from personalscraper.app.errors import AppConflict, AppForbidden, AppUnavailable, RefusalCode
+from tests.fixtures.acquire_rows import file_journey
 from tests.unit.app.acquisition.follow_world import ALICE, GRACE, HEIDI, NOW, FollowWorld, actor
 
 FILM = AcquisitionKey.parse("tmdb:603")
@@ -101,7 +102,7 @@ def _want(world: FollowWorld, followed_id: int) -> WantedItem:
 def _file_the_copy(world: FollowWorld) -> None:
     """Record the held copy's releases: one provenance filing and one obligation row under its folder."""
     world.store.provenance.upsert_grab(HELD_HASH, followed_id=None, media_ref=FILM.ref(), kind="movie", grabbed_at=1)
-    world.store.provenance.set_dispatch(HELD_HASH, dispatch_path=str(FOLDER), dispatched_at=2)
+    file_journey(world.store, HELD_HASH, dispatch_path=str(FOLDER), dispatched_at=2)
     world.store.seed.add(
         SeedObligation(
             info_hash=FILED_HASH,
@@ -276,7 +277,7 @@ class TestAWantWhoseReleaseIsTheCopyInPlace:
         world.store.provenance.upsert_grab(
             HELD_HASH, followed_id=followed_id, media_ref=FILM.ref(), kind="movie", grabbed_at=1
         )
-        world.store.provenance.set_dispatch(HELD_HASH, dispatch_path=str(FOLDER), dispatched_at=2)
+        file_journey(world.store, HELD_HASH, dispatch_path=str(FOLDER), dispatched_at=2)
 
         _ask(world)
 

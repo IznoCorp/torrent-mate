@@ -24,6 +24,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import file_journey
 
 REF = MediaRef(tmdb_id=603)
 NEW_HASH = "c" * 40
@@ -94,7 +95,7 @@ def _land(store: ConcreteAcquireStore, fid: int) -> None:
         fid: The follow.
     """
     store.provenance.upsert_grab(NEW_HASH, followed_id=fid, media_ref=REF, kind="movie", grabbed_at=2)
-    store.provenance.set_dispatch(NEW_HASH, dispatch_path="/library/Film (1999)", dispatched_at=3)
+    file_journey(store, NEW_HASH, dispatch_path="/library/Film (1999)", dispatched_at=3)
 
 
 def _flag(store: ConcreteAcquireStore, fid: int) -> bool:

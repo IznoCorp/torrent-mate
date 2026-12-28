@@ -36,7 +36,7 @@ All of them live in `personalscraper.core.event_bus`.
   - The dispatch is synchronous, on the emitter's thread: a subscriber returns fast or hands its work to a thread of its
     own (the Redis publisher, the Plex subscriber and the push relay all do).
   - A subscriber must not subscribe to the type it emits: the recursion would be caught by the same isolation and logged.
-- **`event_to_dict`, `event_to_envelope`, `event_from_envelope`**: the serialisation helpers (see below).
+- **`event_to_dict`, `event_to_envelope`**: the serialisation helpers (see below).
 - **`current_correlation_id`**: a `ContextVar[str | None]` read when an event is constructed.
 - **`current_pipeline_run_uid`** and `current_run_uid()`: a second `ContextVar`, bound only by `Pipeline.run()` to the
   run's own `pipeline_run.run_uid`. A standalone single-step command does not bind it, so its stages stamp `NULL` rather
@@ -54,7 +54,7 @@ The catalogue defines exactly 82 production event classes. The count is pinned b
 `tests/fixtures/event_samples.py`.
 
 `personalscraper.events` imports every producer module of the engine, so that the classes register before any
-`event_from_envelope` call: the pipeline, dispatch, verify, trailers, indexer, circuit-breaker, registry and acquisition
+reader of the registry: the pipeline, dispatch, verify, trailers, indexer, circuit-breaker, registry and acquisition
 modules. The catalogue sits below the application layer and imports nothing from `personalscraper.app`: the classes of
 the `personalscraper.app` packages register when `personalscraper.app.services` (or the package that defines them) is
 imported, which every process that can emit them does.
@@ -209,8 +209,8 @@ A subscriber that persists or relays events needs a deterministic JSON shape:
 
 `event_to_dict(event)` is the flat payload (the fields and the five base fields, no discriminator): use it for logging.
 `event_to_envelope(event)` is `{"_type": "<ClassName>", "data": {<payload>}}`: use it when the receiver rebuilds the
-class. `event_from_envelope(envelope)` looks the `_type` up in the registry and rebuilds the instance from the
-annotations; an unknown `_type` raises `KeyError`, so a process must have imported the module that defines the class.
+class. No production code decodes one: the round-trip tests do, with `tests/fixtures/event_decoder.py`, which looks the
+`_type` up in the registry and rebuilds the instance from its annotations.
 The class name is part of the wire contract: renaming an event, or removing a field a subscriber reads, is a breaking
 change.
 

@@ -79,8 +79,5 @@
       // movie: ["c411", "v3x"],
       // tv:    ["c411", "v3x"],
     },
-    max_total_results: 50,
-    max_per_tracker: 30,
-    timeout_per_tracker: 15,
   },
 }

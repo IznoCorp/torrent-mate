@@ -274,17 +274,6 @@ class WatchHelpers:
                     refused.add(info_hash)
         return dataclasses.replace(state, cross_seed_dispatched=state.cross_seed_dispatched - refused)
 
-    def publish_pending(self, fires_at: float | None, active_downloads: int, now: float) -> None:
-        """Write the pending run for the web to read; nothing without an acquire store.
-
-        Args:
-            fires_at: When the debounced run fires, if armed.
-            active_downloads: How many downloads still run.
-            now: The cycle's epoch.
-        """
-        if self._store is not None:
-            self._store.watch.set_pending_run(fires_at=fires_at, active_downloads=active_downloads, now=now)
-
     def record_success(self, now: float) -> None:
         """Store a successful run's epoch; nothing without an acquire store.
 

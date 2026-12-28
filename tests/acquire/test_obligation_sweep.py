@@ -67,7 +67,7 @@ class FakeClient:
 
 def _item(info_hash: str, *, seeding_time_s: int | None, ratio: float = 0.0) -> SimpleNamespace:
     """Build a TorrentItem-shaped object with the fields the sweep reads."""
-    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio)
+    return SimpleNamespace(hash=info_hash, seeding_time_s=seeding_time_s, ratio=ratio, error_code=None)
 
 
 def _add(store: ConcreteAcquireStore, info_hash: str = "aaaa", *, path: str | None = None, added_at: int = _NOW) -> int:
@@ -359,7 +359,7 @@ def test_satisfied_and_released_rows_are_never_rewritten(store: ConcreteAcquireS
     assert store.seed.mark_absent(oid, 60) == 0
     row = _row(store, oid)
     assert (row["satisfied_at"], row["released_at"], row["absent_since"]) == (10, 30, None)
-    assert store.seed.list_open() == []
+    assert store.seed.list_unreleased() == []
 
 
 # -- 7: the production consequence -----------------------------------------------------------

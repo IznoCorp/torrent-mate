@@ -134,7 +134,7 @@ def _seed_disk_and_file(conn: sqlite3.Connection, *, mount_path: str, rel_path: 
             unreachable_strikes=0,
         ),
     )
-    path_id = disk_repo.insert_path(
+    path_id = disk_repo.upsert_path(
         conn,
         PathRow(id=0, disk_id=disk_id, rel_path=rel_path, dir_mtime_ns=None, last_walked_at=None),
     )
