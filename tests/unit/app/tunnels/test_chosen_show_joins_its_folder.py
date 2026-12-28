@@ -1,4 +1,4 @@
-"""A show a person identified joins the folder its medium already has in the staging, never one that bears its name only.
+"""A show a person identified joins the folder its medium has in the staging, never one that bears its name only.
 
 Real folders, the real scrape and the real records: only the provider and the artwork are stood in for.
 """
