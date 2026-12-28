@@ -147,12 +147,6 @@ class _ProvenanceSpy:
         self.ingests.append((info_hash, ingest_path))
         self.ingest_run_uids.append(run_uid)
 
-    def set_current_path(self, info_hash: str, *, path: str) -> None:  # pragma: no cover - unused here
-        pass
-
-    def set_dispatch(self, info_hash: str, *, dispatch_path: str, dispatched_at: int) -> None:  # pragma: no cover
-        pass
-
 
 def test_ingest_records_provenance_hash_to_folder(
     fake_qbit: FakeQBitClient,

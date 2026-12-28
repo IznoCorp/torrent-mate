@@ -345,18 +345,13 @@ class Dispatcher:
         return _tv.dispatch_tvshow(self, show_dir, category_id, disk_lock=disk_lock, precedence=precedence)
 
     # ------------------------------------------------------------------
-    # Delegator methods (kept so ``_move_new`` and tests still work)
+    # Delegator methods (kept so ``_move_new`` and tests read them by name)
     # ------------------------------------------------------------------
 
     @staticmethod
     def _replace(source: Path, dest: Path) -> bool:
         """Delegate to ``_movie.replace``."""
         return _movie.replace(source, dest)
-
-    @staticmethod
-    def _merge(source: Path, dest: Path) -> bool:
-        """Delegate to ``_tv.merge``."""
-        return _tv.merge(source, dest)
 
     @staticmethod
     def _rsync(

@@ -1,7 +1,7 @@
 """Regression test — Sub-phase 3.1 pre-investigation.
 
 ``StepReport.failed_items`` was a ``list[tuple[str, str, str]]`` field. The
-positional-tuple shape is not handled by ``_decode_field_value`` (which only
+positional-tuple shape is not handled by ``decode_field_value`` (which only
 supports variadic ``tuple[T, ...]``), so the envelope round-trip in Sub-phase
 3.1 would fail any time a trailer step produced a non-empty list. The field
 is now ``list[FailedItem]`` with a ``__post_init__`` coercion accepting the
@@ -17,8 +17,9 @@ import dataclasses
 import json
 import typing
 
-from personalscraper.core.event_bus import _decode_field_value, event_to_dict
+from personalscraper.core.event_bus import event_to_dict
 from personalscraper.models import FailedItem, StepReport
+from tests.fixtures.event_decoder import decode_field_value
 
 
 def test_step_report_coerces_legacy_3_tuple_to_failed_item() -> None:
@@ -65,7 +66,7 @@ def test_step_report_failed_items_envelope_roundtrip() -> None:
     raw = json.loads(json.dumps(encoded))
 
     hints = typing.get_type_hints(StepReport)
-    decoded = _decode_field_value(raw["failed_items"], hints["failed_items"])
+    decoded = decode_field_value(raw["failed_items"], hints["failed_items"])
 
     assert decoded == report.failed_items
     assert all(isinstance(entry, FailedItem) for entry in decoded)

@@ -124,10 +124,6 @@ class FollowSubStore(Protocol):
         """Return every ``followed_series`` row, any scope and state, ordered by id."""
         ...
 
-    def mark_removed(self, followed_id: int, *, now: int) -> bool:
-        """Mark a row removed and inactive; ``True`` when this call did it."""
-        ...
-
     def end_request(self, followed_id: int, *, now: int) -> bool:
         """End a closed one-off request in one conditional statement; ``True`` when this call did it."""
         ...
@@ -537,10 +533,6 @@ class SeedSubStore(Protocol):
         OR a descendant of *path* (boundary-safe LIKE with ESCAPE).
         Only returns obligations where ``released_at IS NULL``.
         """
-        ...
-
-    def list_open(self) -> list[SeedObligation]:
-        """Return every obligation neither satisfied nor released."""
         ...
 
     def list_unreleased(self) -> list[SeedObligation]:
@@ -1350,18 +1342,6 @@ class ProvenanceSubStore(Protocol):
         """Record the staging folder at ingest (no-op if untracked)."""
         ...
 
-    def set_current_path(self, info_hash: str, *, path: str) -> None:
-        """Keep the live folder path in sync across a sort/rename (no-op if untracked)."""
-        ...
-
-    def set_scraped(self, info_hash: str, *, scraped_ref: MediaRef | None, scraped_at: int) -> None:
-        """Record the identity actually scraped (no-op if untracked)."""
-        ...
-
-    def set_dispatch(self, info_hash: str, *, dispatch_path: str, dispatched_at: int) -> None:
-        """Record the final destination at dispatch (no-op if untracked)."""
-        ...
-
     def hashes_under(self, folder: str) -> list[str]:
         """Resolve a staging folder → the info-hashes of the OPEN rows it holds."""
         ...
@@ -1414,10 +1394,6 @@ class ProvenanceSubStore(Protocol):
 
     def path_ref_index(self) -> dict[str, MediaRef]:
         """Snapshot ``{current_path: media_ref}`` for tracked, identified rows (#30)."""
-        ...
-
-    def list_journeys(self, limit: int = 200) -> list[ProvenanceRow]:
-        """Return provenance rows most-recent first (F1 journey view; fail-soft)."""
         ...
 
     def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:

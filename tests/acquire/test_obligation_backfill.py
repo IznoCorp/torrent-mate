@@ -39,6 +39,7 @@ from personalscraper.conf.models.api_config import (
 from personalscraper.core.delete_permit import ALLOW, FilingBreak
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import file_journey
 
 _NOW = 1_800_000_000
 _ADDED = datetime.fromtimestamp(_NOW - 7_200)
@@ -151,7 +152,7 @@ def _sweep(store: ConcreteAcquireStore, client: FakeClient, now: int = _NOW) -> 
 def _filed(store: ConcreteAcquireStore, info_hash: str, folder: Path) -> None:
     """Record in the provenance a torrent grabbed, then filed into *folder*."""
     store.provenance.upsert_grab(info_hash, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=7)
-    store.provenance.set_dispatch(info_hash, dispatch_path=str(folder), dispatched_at=9)
+    file_journey(store, info_hash, dispatch_path=str(folder), dispatched_at=9)
 
 
 def _rows(store: ConcreteAcquireStore) -> list[sqlite3.Row]:

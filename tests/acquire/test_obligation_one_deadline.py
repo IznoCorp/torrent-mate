@@ -68,7 +68,11 @@ class _Client:
         Returns:
             The torrent, or nothing.
         """
-        return [SimpleNamespace(hash=_HASH, seeding_time_s=self.seeding_time_s, ratio=0.0)] if _HASH in hashes else []
+        return (
+            [SimpleNamespace(hash=_HASH, seeding_time_s=self.seeding_time_s, ratio=0.0, error_code=None)]
+            if _HASH in hashes
+            else []
+        )
 
 
 def _folder(tmp_path: Path) -> Path:

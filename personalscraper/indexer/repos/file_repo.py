@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from personalscraper.indexer.schema import MediaFileRow, MediaStreamRow
+from personalscraper.indexer.schema import MediaFileRow
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.file")
@@ -56,43 +56,6 @@ def _row_to_file(row: sqlite3.Row) -> MediaFileRow:
         enriched_at=row["enriched_at"],
         miss_strikes=row["miss_strikes"],
         deleted_at=row["deleted_at"],
-    )
-
-
-def _row_to_stream(row: sqlite3.Row) -> MediaStreamRow:
-    """Convert a ``sqlite3.Row`` from ``media_stream`` to a :class:`MediaStreamRow`.
-
-    Args:
-        row: A row fetched with ``conn.row_factory = sqlite3.Row``.
-
-    Returns:
-        Populated :class:`MediaStreamRow` instance.
-    """
-    keys = row.keys()
-
-    def _opt_bool(name: str) -> bool | None:
-        if name not in keys:
-            return None
-        v = row[name]
-        return None if v is None else bool(v)
-
-    return MediaStreamRow(
-        id=row["id"],
-        file_id=row["file_id"],
-        idx=row["idx"],
-        kind=row["kind"],
-        codec=row["codec"],
-        lang=row["lang"],
-        channels=row["channels"],
-        width=row["width"],
-        height=row["height"],
-        duration_ms=row["duration_ms"],
-        bitrate=row["bitrate"],
-        hdr_format=row["hdr_format"] if "hdr_format" in keys else None,
-        is_atmos=_opt_bool("is_atmos"),
-        is_default=_opt_bool("is_default"),
-        forced=_opt_bool("forced"),
-        format=row["format"] if "format" in keys else None,
     )
 
 
@@ -180,69 +143,3 @@ def find_by_path_and_filename(conn: sqlite3.Connection, path_id: int, filename: 
     if row is None:
         return None
     return _row_to_file(row)
-
-
-# ---------------------------------------------------------------------------
-# media_stream table operations
-# ---------------------------------------------------------------------------
-
-
-def insert_stream(conn: sqlite3.Connection, row: MediaStreamRow) -> int:
-    """Insert a new stream metadata row and return the assigned rowid.
-
-    Args:
-        conn: Open SQLite connection.
-        row: :class:`MediaStreamRow` to insert.  The ``id`` field is ignored.
-
-    Returns:
-        The ``rowid`` (= ``id``) of the newly inserted row.
-
-    Raises:
-        sqlite3.IntegrityError: If the ``(file_id, idx)`` pair is not unique.
-    """
-    cursor = conn.execute(
-        """
-        INSERT INTO media_stream (
-            file_id, idx, kind, codec, lang, channels, width, height, duration_ms, bitrate,
-            hdr_format, is_atmos, is_default, forced, format
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            row.file_id,
-            row.idx,
-            row.kind,
-            row.codec,
-            row.lang,
-            row.channels,
-            row.width,
-            row.height,
-            row.duration_ms,
-            row.bitrate,
-            row.hdr_format,
-            None if row.is_atmos is None else int(row.is_atmos),
-            None if row.is_default is None else int(row.is_default),
-            None if row.forced is None else int(row.forced),
-            row.format,
-        ),
-    )
-    rowid: int = cursor.lastrowid  # type: ignore[assignment]
-    log.info("indexer.file.insert_stream", file_id=row.file_id, idx=row.idx, kind=row.kind, rowid=rowid)
-    return rowid
-
-
-def get_streams_for_file(conn: sqlite3.Connection, file_id: int) -> list[MediaStreamRow]:
-    """Fetch all stream rows associated with a file, ordered by stream index.
-
-    Args:
-        conn: Open SQLite connection.
-        file_id: FK of the owning file row.
-
-    Returns:
-        List of :class:`MediaStreamRow` instances, possibly empty.
-    """
-    _set_row_factory(conn)
-    rows = conn.execute(
-        "SELECT * FROM media_stream WHERE file_id = ? ORDER BY idx",
-        (file_id,),
-    ).fetchall()
-    return [_row_to_stream(r) for r in rows]

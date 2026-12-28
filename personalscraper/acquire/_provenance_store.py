@@ -344,33 +344,6 @@ class _ProvenanceSubStore:
             (ingest_path, ingest_path, ingested_at, run_uid, info_hash.lower()),
         )
 
-    def set_current_path(self, info_hash: str, *, path: str) -> None:
-        """Keep ``current_path`` live across a sort/rename (UPDATE-only)."""
-        self._safe_write(
-            "UPDATE staging_provenance SET current_path = ? WHERE info_hash = ?",
-            (path, info_hash.lower()),
-        )
-
-    def set_scraped(self, info_hash: str, *, scraped_ref: MediaRef | None, scraped_at: int) -> None:
-        """Record the identity actually scraped (audit; UPDATE-only)."""
-        self._safe_write(
-            "UPDATE staging_provenance SET scraped_ref_json = ?, scraped_at = ?, "
-            "status = 'scraped' WHERE info_hash = ?",
-            (
-                _media_ref_to_json(scraped_ref) if scraped_ref is not None else None,
-                scraped_at,
-                info_hash.lower(),
-            ),
-        )
-
-    def set_dispatch(self, info_hash: str, *, dispatch_path: str, dispatched_at: int) -> None:
-        """Record the final destination at dispatch (UPDATE-only)."""
-        self._safe_write(
-            "UPDATE staging_provenance SET dispatch_path = ?, dispatched_at = ?, "
-            "status = 'dispatched' WHERE info_hash = ?",
-            (dispatch_path, dispatched_at, info_hash.lower()),
-        )
-
     # -- path-keyed writes (pipeline steps work on folders, not hashes) ---------
 
     def hashes_under(self, folder: str) -> list[str]:
@@ -618,23 +591,6 @@ class _ProvenanceSubStore:
         except Exception as exc:  # noqa: BLE001 — fail-soft: a read error is a miss, never a crash
             log.warning("acquire.provenance.read_failed", error=str(exc))
             return None
-
-    def list_journeys(self, limit: int = 200) -> list[ProvenanceRow]:
-        """Return provenance rows, most-recent (``grabbed_at``) first (F1 journey view).
-
-        Read-only + fail-soft: an empty list on any error. The web journey endpoint
-        joins each row's follow title on top of this snapshot.
-        """
-        try:
-            self._conn.row_factory = sqlite3.Row
-            rows = self._conn.execute(
-                "SELECT * FROM staging_provenance ORDER BY grabbed_at DESC, rowid DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
-            return [_row_to_provenance(r) for r in rows]
-        except Exception as exc:  # noqa: BLE001 — fail-soft: a read error yields the empty list
-            log.warning("acquire.provenance.list_journeys_failed", error=str(exc))
-            return []
 
     def list_stuck(self, older_than: int, exists_fn: Callable[[str], bool], limit: int = 500) -> list[ProvenanceRow]:
         """Return in-flight items stuck past *older_than* whose folder still exists (F4, fail-soft).

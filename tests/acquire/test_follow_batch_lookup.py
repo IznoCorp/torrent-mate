@@ -16,6 +16,7 @@ from personalscraper.acquire.domain import FollowedSeries, FollowKind
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
+from tests.fixtures.acquire_rows import remove_follow_row
 
 
 @pytest.fixture
@@ -90,7 +91,7 @@ def test_an_unknown_medium_gets_an_empty_list_among_known_ones(store: ConcreteAc
 def test_removed_and_request_rows_are_returned_for_the_caller_to_judge(store: ConcreteAcquireStore) -> None:
     """Like the single lookup, the batch returns every row; whether one stands is the caller's rule."""
     removed = _follow(store, MediaRef(tmdb_id=7), "Gone", "movie")
-    store.follow.mark_removed(removed, now=2)
+    remove_follow_row(store, removed, now=2)
 
     (rows,) = store.follow.find_all_by_refs([(MediaRef(tmdb_id=7), "movie")])
 

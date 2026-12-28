@@ -343,7 +343,7 @@ class TestParseMediaDetails:
 
         The golden ``series_extended.json`` carries 13 ``seasons[*]`` entries
         for 6 real seasons (one record per number × order type: official, dvd,
-        …). The old parser kept them all, so ``poll_aired`` fetched every
+        …). The old parser kept them all, so the detection fetched every
         season twice and the §5 completeness matrix showed every episode
         « en double voire triple » (operator report, session 3).
         """

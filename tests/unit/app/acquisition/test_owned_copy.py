@@ -27,6 +27,7 @@ from personalscraper.app.acquisition.owned_copy import OwnedCopy, OwnedCopyReade
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.acquisition_reads import OwnedCopyModel
+from tests.fixtures.acquire_rows import remove_follow_row
 
 FILM = MediaRef(tmdb_id=603)
 ONE = Path("/library/disk1/Film (1999)")
@@ -191,7 +192,7 @@ class TestTheReader:
         """
         followed = store.follow.add(FollowedSeries(media_ref=FILM, title="Film", added_at=1, kind="movie"))
         store.follow.set_replace_owned(followed)
-        assert store.follow.mark_removed(followed, now=5)
+        remove_follow_row(store, followed, now=5)
         reader = _reader(store, _Held(ONE), {ONE: ReplacementSeedDuty(SEED_DUTY_NONE, None)})
 
         copy = reader.owned_copy(FILM)

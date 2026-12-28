@@ -11,7 +11,7 @@ Notes).
 
 The module is eagerly imported by :mod:`personalscraper.events` so
 ``Event.__init_subclass__`` registers ``ItemDispatched`` before any
-consumer calls ``event_from_envelope``.
+consumer reads it.
 """
 
 from __future__ import annotations

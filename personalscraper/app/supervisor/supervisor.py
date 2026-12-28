@@ -521,11 +521,6 @@ class Supervisor:
             scheduler=scheduler,
         )
 
-    @property
-    def holds_lease(self) -> bool:
-        """Whether this supervisor held the lease at its last tick."""
-        return self._holding
-
     def attach_components(self, looks: Looks) -> None:
         """Give the supervisor the component looks its loop ticks; without them it watches nothing.
 
