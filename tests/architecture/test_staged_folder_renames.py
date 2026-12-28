@@ -34,6 +34,7 @@ _OTHERS: dict[str, str] = {
     "scraper/existing_validator.py::_replace": "a video",
     "scraper/existing_validator_repair.py::_dedup_and_move_root_episode": "a video into its season",
     "scraper/rename_service.py::_merge_dirs": "the merge itself: its callers are the ones within merging_folder",
+    "scraper/rename_service.py::_move_into": "the rename itself, handed to rename_folder",
     "scraper/rename_service.py::_rename_dir_case_safe": "the rename itself, handed to rename_folder",
     "scraper/rename_service.py::_rename_filed": "a library folder: its records follow in its own transaction",
     "sorter/sorter.py::_place_item": "an item into its category, whose records the sort moves",

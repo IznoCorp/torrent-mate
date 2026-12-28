@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.folder_renames import merging_folder, rename_folder
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_extras_path, is_sample_path
+from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 
 if TYPE_CHECKING:
@@ -35,6 +39,108 @@ _FOLDER_PATTERN = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
 _SXXEXX_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
 _EPISODE_STRICT_RE = re.compile(r"^S\d{2}E\d{2}(?:-E\d{2,})? - .+\.\w+$")
 _EPISODE_FALLBACK_RE = re.compile(r"^S\d{2}E0*(\d+) - Episode 0*\1\.\w+$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class JoinsStaged:
+    """What lets a show a person identified join the folder its medium already has in the staging (:func:`_join`).
+
+    Attributes:
+        ids: The provider ids the person gave it, by NFO field (``tvdb_id``); its own sheet is not written yet.
+        enter: Holds the other folder until the scrape ends; raises when another journey works on it, nothing moved.
+    """
+
+    ids: Mapping[str, str]
+    enter: Callable[[Path], None]
+
+
+def _names_in_both(folder: Path, other: Path) -> list[str]:
+    """The videos and the subtitles whose name two shows' folders both hold, at any depth.
+
+    Which episode each is, or whether they are one file twice, the name does not say.
+
+    Args:
+        folder: A folder.
+        other: Another.
+
+    Returns:
+        Their names as *folder* spells them, sorted; samples aside.
+
+    Raises:
+        OSError: A folder cannot be listed whole.
+    """
+
+    def named(show: Path) -> dict[str, str]:
+        """Read the names of one folder, by the one spelling two of them are compared in."""
+        return {
+            fold_text(file.name): file.name
+            for file in _listed_files(show)
+            if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS | SUBTITLE_EXTENSIONS
+            and not is_sample_path(file.relative_to(show))
+        }
+
+    there = named(other)
+    return sorted(name for key, name in named(folder).items() if key in there)
+
+
+def _move_into(folder: Path, place: Path) -> None:
+    """Move a folder whole to a place nothing holds: one rename, done or not done.
+
+    Args:
+        folder: The folder.
+        place: Its new path, on the same disk.
+
+    Raises:
+        OSError: The place is taken, or the rename failed: the folder is where it was.
+    """
+    if os.path.lexists(place):
+        raise FileExistsError(errno.EEXIST, "the place is taken", str(place))
+    folder.rename(place)
+
+
+def _join(current: Path, target: Path, joins: JoinsStaged, result: ScrapeResult) -> bool:
+    """Put a show's folder whole, as the release it is, inside the folder its medium has in the staging.
+
+    No file is replaced, and none is moved alone: the folder keeps its name and what it holds, one rename puts it
+    there, and the scrape then places its episodes as those of any release's folder.
+
+    Args:
+        current: The folder a person identified.
+        target: The staged folder that bears the show's name.
+        joins: The ids the person gave, and what holds the target.
+        result: Given the refusal, if any.
+
+    Returns:
+        Whether it joined; ``False`` with nothing moved.
+
+    Raises:
+        OSError: A folder cannot be read, or the rename failed: nothing moved.
+    """
+    from personalscraper.process._identity import merge_refusal  # noqa: PLC0415 — process imports this module
+
+    joins.enter(target)
+    names: dict[str, ReasonParam] = {"name": current.name, "newName": target.name}
+    refusal = merge_refusal("tvshow", current, target, joins.ids)
+    if refusal is not None:
+        result.error = f"Merge refused, identity unverified: {refusal}"
+        result.code = StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED
+        result.refusal = StepReason(result.code, names)
+        log.warning("staged_folder_join_refused", source=current.name, dest=target.name, reason=refusal)
+        return False
+    # A folder named as a bonus or a sample one would hide its episodes from every reading of the show.
+    hidden = is_extras_path(Path(current.name, "file")) or is_sample_path(Path(current.name, "file"))
+    place = target / (f"{target.name} - {current.name}" if hidden else current.name)
+    taken = [place.name] if os.path.lexists(place) else _names_in_both(current, target)
+    if taken:
+        result.error = f"Merge refused, both folders hold: {', '.join(taken)}"
+        result.code = StepReasonCode.SCRAPE_JOIN_NAME_TAKEN
+        result.refusal = StepReason(result.code, {**names, "files": taken})
+        log.warning("staged_folder_join_name_taken", source=current.name, dest=target.name, files=taken)
+        return False
+    rename_folder(current, target, lambda old, _new: _move_into(old, place))
+    result.merged = True
+    log.info("staged_folder_joined", source=current.name, dest=target.name)
+    return True
 
 
 def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
@@ -186,6 +292,7 @@ def apply_canonical_dir_rename(
     journal: DestructionPort,
     staging_dir: Path | None = None,
     filings: FiledRecords | None = None,
+    joins: JoinsStaged | None = None,
 ) -> Path:
     """Rename a media directory to its canonical name (case-safe, NFC-aware).
 
@@ -234,6 +341,9 @@ def apply_canonical_dir_rename(
         staging_dir: The staging root: a folder outside it is the library's. ``None`` when there is none (a scraper
             built without a config): every folder is then a staged one.
         filings: What is recorded of a library folder by its path; ``None`` refuses to rename one.
+        joins: For a show a person identified, which joins the target without replacing a file (:func:`_join`): its
+            ids, read when *current* has no sheet of its own, and what holds the target. ``None`` when nobody
+            asserted its identity.
 
     Returns:
         The resulting directory path — the new path on a successful rename/merge,
@@ -271,6 +381,9 @@ def apply_canonical_dir_rename(
                 result.folder_taken = canonical_name
                 log.warning("library_folder_name_taken", source=current.name, dest=canonical_name)
                 return current
+            elif joins is not None:
+                if not _join(current, new_path, joins, result):
+                    return current
             else:
                 refusal = merge_refusal(media_type, current, new_path)
                 if refusal is not None:
