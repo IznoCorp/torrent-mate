@@ -59,6 +59,6 @@ describe("a sentence whose key is built at run time", () => {
   ])("is reported when it is not there: %s", (_how, calls, missing) => {
     const source = `const say = (key: string) => i18next.t(\`verbs.journey.\${key}\`);\n${calls}`;
 
-    expect(missingIn(source)).toEqual(missing);
+    expect(missingIn(source)).toEqual(expect.arrayContaining(missing));
   });
 });

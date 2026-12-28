@@ -103,8 +103,9 @@ export function reasonInWords(reason: StepReason): string {
   // A DISK IS NAMED AS SYSTÈME NAMES IT, never by its id where it has a name.
   if (typeof reason.params.disk === "string") values.disk = diskName(reason.params.disk);
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
-  // STOPPED BY A HAND, named where the server knows whose.
-  const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By` : reason.code;
+  // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
+  const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
+    : asksYear(reason) ? `${reason.code}Undated` : reason.code;
   return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
 }
 
@@ -124,6 +125,19 @@ export function reasonInWords(reason: StepReason): string {
 export function knownReasonInWords(reason: StepReason): string | null {
   if (reason.code === DESTINATION_REFUSED) return i18next.t("screens.run.dispatchOutsideSandbox");
   return i18next.exists(`reasons.${reason.code}`) ? reasonInWords(reason) : null;
+}
+
+/** What a refused verification says is missing when a person can supply it: the film's year. */
+const MISSING_YEAR = "year";
+
+/**
+ * Whether a step refused a film for a year no source gives: the year is typed, a relaunch changes nothing.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where the year is what is asked.
+ */
+export function asksYear(reason: StepReason | null | undefined): boolean {
+  return reason?.params?.missing === MISSING_YEAR;
 }
 
 /** The code of a journey stopped on purpose: its step did not fail. */
@@ -182,6 +196,7 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
 export function shortReasonInWords(reason: StepReason): string | null {
   const group = `reasons.short.${reason.code}`;
   const cause = typeof reason.params.cause === "string" ? reason.params.cause : "";
+  if (asksYear(reason)) return i18next.t(`${group}.undated`);
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
   return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;

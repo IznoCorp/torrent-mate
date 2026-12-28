@@ -151,6 +151,16 @@ describe("the episodes the catalogue does not know", () => {
     expect(links.map((one) => one.slice(1, 3))).toEqual([["tvdb", "501"], ["tmdb", "77"]]);
   });
 
+  it("draws the acts on a whole show apart from each other, never touching", () => {
+    const html = drawn([show(file(12), file(13, { season: 2 }))], { accepted: [show(file(14), file(15))] });
+    const groups = [...html.matchAll(/<div class="([^"]*)" data-part="off-catalogue\/show-acts">(.*?)<\/div>/g)];
+    expect(groups).toHaveLength(2);
+    for (const [, look, acts] of groups) {
+      expect(look).toMatch(/\bgap-\d/);
+      expect(acts.match(/<button/g)).toHaveLength(2);
+    }
+  });
+
   it("says how many shows are not compared, and lists what was said right", () => {
     expect(drawn([])).not.toContain("off-catalogue/uncompared");
     const html = drawn([], { accepted: [show(file(12), file(13))], uncompared: 3 });

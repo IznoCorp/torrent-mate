@@ -11,17 +11,19 @@
 // forgotten — its files are still on the machine — but it waits for nobody's
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
+import type { MediumCardFoot } from "./card-markup";
+import { asksYear } from "../../lib/reasons";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
-import { offeredFeet } from "./act-rights";
+import { actOffered, offeredFeet } from "./act-rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
 import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
-import { lostSeedCards, outageCards, setAsideCards, todoCards } from "../../lib/arrival-slots";
+import { lostSeedCards, outageCards, setAsideCards, todoCards, ladderIdOf } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
 import { TODO_SEARCH_KEY, TodoPills, todoFilterInForce, todoSortInForce } from "./todo-pills";
 import { useResumedMessage } from "./resumed";
@@ -112,7 +114,10 @@ export function TodoTab(): ReactElement {
     // pick: such a card offers « Relancer » and no « Résoudre ».
     if (cause === "step")
       return offeredFeet([
-        ...ofJourney(card, { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
+        // A FILM NO SOURCE DATES is unblocked by its year, typed in its journey: relaunched as it is, it is refused again.
+        ...ofJourney<MediumCardFoot>(card, asksYear(card.failedReason) && actOffered("journey-year", card, rights)
+          ? { label: t("screens.acquisition.todoYearFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
+          : { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.

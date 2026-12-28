@@ -288,3 +288,12 @@ export const decisionHeadingPlace = cva("mb-3");
  * line: it informs, it asks nothing.
  */
 export const deckSourceLine = cva("text-2 text-muted-foreground pt-4 px-7 pb-0");
+
+/** The label and the field of a film's year, in its journey's panel. */
+export const filmYearForm = cva("flex flex-col gap-2 mt-6 text-3 text-muted-foreground");
+
+/** The field a film's year is typed in. */
+export const filmYearField = cva(
+  "w-full min-w-0 rounded-3 border border-border bg-background text-foreground text-6 py-4 px-5 "
+    + "[font-family:inherit] outline-none focus-visible:outline-2 focus-visible:outline-primary",
+);

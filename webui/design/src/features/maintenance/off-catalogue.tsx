@@ -3,6 +3,7 @@
 // THE FACT, WITHOUT A JUDGMENT (B-475): the file, where it is, the number it bears, and what the catalogue holds near
 // it. Under each, the one answer: it is right. A whole season or show is answered at once, since one
 // show counted otherwise by its provider may hold hundreds.
+import { showActs } from "./variants";
 import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -138,12 +139,14 @@ function ShowFiles({ show, open }: { show: OffCatalogueShow; open: boolean }): R
       <p className={factDetail()}>{say("catalogueHolds", { provider: show.ref.provider.toUpperCase(), seasons: holds.join(", ") })}</p>
       {show.catalogueReadAt === null
         ? null : <p className={factDetail()}>{say("catalogueReadAt", { date: dayOf(show.catalogueReadAt) })}</p>}
-      <SheetLink title={show.title} of={show.ref} />
-      {seasons.length > 1 ? (
-        <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, show.files, show.title)}>
-          {say("rightShow", { count: show.files.length })}
-        </button>
-      ) : null}
+      <div className={showActs()} data-part="off-catalogue/show-acts">
+        <SheetLink title={show.title} of={show.ref} />
+        {seasons.length > 1 ? (
+          <button type="button" className={ANSWER} disabled={held} onClick={() => accept(client, show, show.files, show.title)}>
+            {say("rightShow", { count: show.files.length })}
+          </button>
+        ) : null}
+      </div>
       {seasons.map((season) => (
         <SeasonFiles key={season} show={show} season={season} files={show.files.filter((file) => file.season === season)} />
       ))}
@@ -164,12 +167,14 @@ function AcceptedShow({ show }: { show: OffCatalogueShow }): ReactElement {
   const { files } = show;
   return (
     <Disclosure data-part="off-catalogue/accepted" summary={say("showLine", { title: show.title, count: files.length })}>
-      <SheetLink title={show.title} of={show.ref} />
-      {files.length > 1 ? (
-        <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, files)}>
-          {say("takeBackShow", { count: files.length })}
-        </button>
-      ) : null}
+      <div className={showActs()} data-part="off-catalogue/show-acts">
+        <SheetLink title={show.title} of={show.ref} />
+        {files.length > 1 ? (
+          <button type="button" className={ANSWER} disabled={held} onClick={() => takeBack(client, show, files)}>
+            {say("takeBackShow", { count: files.length })}
+          </button>
+        ) : null}
+      </div>
       <ol className={factList()}>
         {files.slice(0, drawn).map((file) => (
           <li key={file.id} className={factRow()}>

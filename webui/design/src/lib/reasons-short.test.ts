@@ -32,6 +32,13 @@ describe("the short form of a reason", () => {
     expect(shortReasonInWords({ code: UNVERIFIED, params: { name: NAME, cause } })).toBe(words);
   });
 
+  it("says the year is what is missing where a refused verification asks it, and how to answer in full", () => {
+    const reason = { code: "step.verify.blocked" as const, params: { name: NAME, checks: ["nfo_valid"], missing: "year" } };
+    expect(shortReasonInWords(reason)).toBe("l'année du film est inconnue"); // french-ok: the words of the catalogue
+    expect(reasonInWords(reason).replace(/\u00a0/g, " "))
+      .toBe(`${NAME} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.`); // french-ok: the words of the catalogue
+  });
+
   it("names the checks a verification refused for", () => {
     const said = shortReasonInWords({ code: "step.verify.blocked", params: { name: NAME, checks: ["nfo_valid"] } });
     expect(said).toBe("points non remplis, fiche complète (titre, et année pour un film)"); // french-ok: the words of the catalogue
