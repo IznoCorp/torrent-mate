@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 _QUERY_APOSTROPHES = re.compile("['\u2018\u2019\u02bc`\u00b4]")
 
 #: A dollar standing for an « s » in a word (« pa$ », « Ke$ha »), never beside an amount (« $5 », « US$100 »).
-_DOLLAR_AS_S = re.compile(r"(?<=[^\W\d_])\$(?!\d)|\$(?=[^\W\d_])")
+DOLLAR_AS_S = re.compile(r"(?<=[^\W\d_])\$(?!\d)|\$(?=[^\W\d_])")
 
 #: What is neither a letter, a digit nor a space: a release name writes a separator there.
 _PUNCTUATION = re.compile(r"[^\w\s]|_")
@@ -69,7 +69,7 @@ def _plain_letters(title: str) -> str:
         « Le Cœur a ses raisons d'été » → ``Le Coeur a ses raisons d'ete``.
     """
     letters: list[str] = []
-    for letter in unicodedata.normalize("NFC", _DOLLAR_AS_S.sub("s", title).translate(_LIGATURES)):
+    for letter in unicodedata.normalize("NFC", DOLLAR_AS_S.sub("s", title).translate(_LIGATURES)):
         base = unicodedata.normalize("NFD", letter)[0]
         letters.append(base if base.isascii() and base.isalpha() else letter)
     return "".join(letters)
@@ -201,4 +201,4 @@ def search_spellings(
     return kept
 
 
-__all__ = ["build_glued_search_query", "build_search_query", "search_spellings"]
+__all__ = ["DOLLAR_AS_S", "build_glued_search_query", "build_search_query", "search_spellings"]

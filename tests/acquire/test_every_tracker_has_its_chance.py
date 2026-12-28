@@ -234,3 +234,32 @@ def test_a_dollar_inside_a_word_reaches_the_tracker_as_an_s() -> None:
         "US 100",
         "5 a Day",
     ]
+
+
+@pytest.mark.parametrize(
+    ("title", "query", "release"),
+    [
+        ("$5 a Day", "5 a Day 2026", "5.A.Day.2026.MULTi.1080p.WEB.H264-ONE"),
+        ("$9.99", "9 99 2026", "9.99.2026.MULTi.1080p.WEB.H264-ONE"),
+        ("US$100", "US 100 2026", "US.100.2026.MULTi.1080p.WEB.H264-ONE"),
+        ("Le Casse a 100$", "Le Casse a 100 2026", "Le.Casse.A.100.2026.MULTi.1080p.WEB.H264-ONE"),
+    ],
+)
+def test_an_amount_in_a_title_is_found_and_taken(title: str, query: str, release: str) -> None:
+    """The filter still read « $5 » as « s5 »: the release the query found was refused as another film."""
+    verdict = _search(title, _Tracker("c411", {query: release}), item=FILM)
+
+    assert [one.title for one, _score in verdict.ranked] == [release]
+
+
+@pytest.mark.parametrize(
+    ("title", "query", "release"),
+    [
+        ("$5 a Day", "5 a Day 2026", "6.A.Day.2026.MULTi.1080p.WEB.H264-ONE"),
+        ("US$100", "US 100 2026", "US.200.2026.MULTi.1080p.WEB.H264-ONE"),
+        ("$", "$ 2026", "Havre.Calme.2026.MULTi.1080p.WEB.H264-ONE"),
+    ],
+)
+def test_the_sign_read_apart_takes_no_other_film(title: str, query: str, release: str) -> None:
+    """Another amount is another film, and a title of the sign alone still names something."""
+    assert _search(title, _Tracker("c411", {query: release}), item=FILM).ranked == ()

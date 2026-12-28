@@ -41,6 +41,8 @@ from personalscraper.app.tunnels.kernels import EngineKernels, RungRefused
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
+    FiledRelease,
+    FilingUnit,
     IllegalMove,
     Rung,
     Tunnel,
@@ -57,6 +59,7 @@ from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
+from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.decision_writer import DecisionWriter
@@ -1319,6 +1322,78 @@ def _left_episodes(service: DecisionService, store: AppStore, db_path: Path, fol
     return decision_id
 
 
+_SILO_NFO = '<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>'
+
+
+def _shows_on_disk(config: Config, tmp_path: Path) -> Config:
+    """The config with one disk, there, that holds the shows and always has the room.
+
+    Args:
+        config: The config.
+        tmp_path: The test's directory.
+
+    Returns:
+        It.
+    """
+    if shutil.which("rsync") is None:
+        pytest.skip("rsync not available on this system")
+    disk = tmp_path / "disk_a"
+    config = config.model_copy(
+        update={
+            "disks": [DiskConfig(id="disk_a", path=disk, categories=[CID.TV_SHOWS])],
+            "thresholds": config.thresholds.model_copy(
+                update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
+            ),
+        }
+    )
+    (disk / config.category(CID.TV_SHOWS).folder_name).mkdir(parents=True)
+    return config
+
+
+def _run_to_the_library(store: AppStore, config: Config, monkeypatch: pytest.MonkeyPatch, *tunnel_ids: str) -> None:
+    """Run journeys from their scrape to a real dispatch, the providers and the verification stood in for.
+
+    Args:
+        store: The store.
+        config: The config.
+        monkeypatch: Pytest's monkeypatch fixture.
+        *tunnel_ids: The journeys, in the order they run.
+    """
+
+    def scrape(path: Path, *_: object) -> ScrapeResult:
+        """Name the folder after the show and leave its NFO."""
+        path = path.rename(path.with_name("Silo (2023)"))
+        (path / "tvshow.nfo").write_text(_SILO_NFO)
+        return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
+
+    run = "personalscraper.scraper.run"
+    monkeypatch.setattr(f"{run}.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
+    monkeypatch.setattr(f"{run}.scrape_item_forced", scrape)
+    monkeypatch.setattr(f"{run}.scrape_item", scrape)
+    monkeypatch.setattr(
+        "personalscraper.verify.run.verify_one",
+        lambda path, *a, **k: VerifyResult(media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid"),
+    )
+    engine = EngineKernels(
+        config=config,
+        settings=Settings(),
+        event_bus=EventBus(),
+        registry=MagicMock(),
+        torrent_client=None,
+        acquire=None,
+        filings=store.tunnels,
+        destruction=RecordingJournal(),
+    )
+    kernels = {
+        rung: kernel for rung, kernel in engine.by_rung().items() if rung in (Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)
+    }
+    for tunnel_id in tunnel_ids:
+        run_tunnel(
+            TunnelId(tunnel_id),
+            TunnelRunContext(store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False),
+        )
+
+
 class TestEveryJourneyLeftIsTakenUp:
     """« Laisser tel quel » sets every journey of a show's folder aside: each act that answers it takes up each."""
 
@@ -1403,59 +1478,12 @@ class TestEveryJourneyLeftIsTakenUp:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Left, then associated by hand, then filed: E01 was recorded under E02's release, its journey set aside."""
-        if shutil.which("rsync") is None:
-            pytest.skip("rsync not available on this system")
-        disk = tmp_path / "disk_a"
-        config = config.model_copy(
-            update={
-                "disks": [DiskConfig(id="disk_a", path=disk, categories=[CID.TV_SHOWS])],
-                "thresholds": config.thresholds.model_copy(
-                    update={"min_free_space_staging_gb": 0, "min_free_space_disk_gb": 0.0}
-                ),
-            }
-        )
-        (disk / config.category(CID.TV_SHOWS).folder_name).mkdir(parents=True)
+        config = _shows_on_disk(config, tmp_path)
         folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo S01"  # the scrape names it after the show
         decision_id = _left_episodes(service, store, db_path, folder)
         service.resolve(_SYSTEM, str(decision_id), "tvdb", 371572)
 
-        def scrape(path: Path, *_: object) -> ScrapeResult:
-            """Stand in for the providers: the forced scrape names the folder and leaves the show's NFO."""
-            path = path.rename(path.with_name("Silo (2023)"))
-            (path / "tvshow.nfo").write_text('<tvshow><uniqueid type="tvdb" default="true">371572</uniqueid></tvshow>')
-            return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
-
-        run = "personalscraper.scraper.run"
-        monkeypatch.setattr(f"{run}.open_scrape_context", lambda *a, **k: nullcontext(MagicMock()))
-        monkeypatch.setattr(f"{run}.scrape_item_forced", scrape)
-        monkeypatch.setattr(
-            "personalscraper.verify.run.verify_one",
-            lambda path, *a, **k: VerifyResult(
-                media_path=path, media_type="tvshow", category=CID.TV_SHOWS, status="valid"
-            ),
-        )
-        engine = EngineKernels(
-            config=config,
-            settings=Settings(),
-            event_bus=EventBus(),
-            registry=MagicMock(),
-            torrent_client=None,
-            acquire=None,
-            filings=store.tunnels,
-            destruction=RecordingJournal(),
-        )
-        kernels = {
-            rung: kernel
-            for rung, kernel in engine.by_rung().items()
-            if rung in (Rung.SCRAPE, Rung.VERIFY, Rung.DISPATCH)
-        }
-        for tunnel_id in ("episode-2", "episode-1"):
-            run_tunnel(
-                TunnelId(tunnel_id),
-                TunnelRunContext(
-                    store.tunnels, kernels, config.paths.data_dir, EventBus(), writer_running=lambda: False
-                ),
-            )
+        _run_to_the_library(store, config, monkeypatch, "episode-2", "episode-1")
 
         filed = store.tunnels.filed_of(AcquisitionKey.of(MediaRef(tvdb_id=371572), "show").wire)
         assert {one.unit.episode: (one.tunnel_id, one.info_hash, one.release_name) for one in filed} == {
@@ -1464,6 +1492,75 @@ class TestEveryJourneyLeftIsTakenUp:
         for tunnel_id, *_ in _LEFT_EPISODES:
             ended = _tunnel(store, tunnel_id)
             assert (ended.state, ended.set_aside, ended.block_reason) == (TunnelState.DONE, False, None), tunnel_id
+
+    def test_a_later_episode_filing_the_folder_judges_each_file_left_at_its_own_choice(
+        self,
+        service: DecisionService,
+        store: AppStore,
+        db_path: Path,
+        config: Config,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Two left, a third sorted in with a clean scrape: no answer, no resolve, and it files the whole folder.
+
+        Every file was recorded under the third's release, chosen last: the library's better E01, chosen between,
+        was overwritten by the staged one, and the two journeys stayed set aside over a folder that was gone.
+        """
+        config = _shows_on_disk(config, tmp_path)
+        folder = config.paths.staging_dir / "002-TVSHOWS" / "Silo S01"
+        _left_episodes(service, store, db_path, folder)  # chosen at 100 and 200
+        (folder / "Season 01" / "Silo.S01E03.mkv").write_bytes(b"\x00" * 16)
+        third = Tunnel(
+            id=TunnelId("episode-3"),
+            created_at=1500,
+            updated_at=1500,
+            info_hash="9" * 40,
+            release_name="Silo.S01E03.1080p.WEB-THREE",
+            chosen_at=300,
+            staging_path=str(folder),
+        )
+        store.tunnels.save(third)
+        library = tmp_path / "disk_a" / config.category(CID.TV_SHOWS).folder_name / "Silo (2023)"
+        (library / "Season 01").mkdir(parents=True)
+        (library / "tvshow.nfo").write_text(_SILO_NFO)
+        better = library / "Season 01" / "Silo.S01E01.mkv"
+        better.write_bytes(b"the better copy in place")
+        assert config.indexer.db_path is not None
+        with closing(MediaIndex(config.indexer.db_path, event_bus=EventBus())) as index:
+            index.add(
+                IndexEntry(
+                    name="Silo (2023)", disk="disk_a", category=CID.TV_SHOWS, path=str(library), media_type="tvshow"
+                )
+            )
+        show = AcquisitionKey.of(MediaRef(tvdb_id=371572), "show").wire
+        holder = TunnelId("in-place")
+        store.tunnels.save(Tunnel(id=holder, created_at=1, updated_at=1, state=TunnelState.DONE))
+        store.tunnels.record_filed(
+            FiledRelease(
+                FilingUnit(show, 1, 1), holder, "c" * 40, "Silo.S01E01.2160p-HELD", chosen_at=200, filed_at=210
+            )
+        )
+
+        _run_to_the_library(store, config, monkeypatch, "episode-3")
+
+        assert not folder.exists()
+        assert better.read_bytes() == b"the better copy in place"
+        filed = {
+            one.unit.episode: (one.tunnel_id, one.release_name, one.chosen_at) for one in store.tunnels.filed_of(show)
+        }
+        assert filed == {
+            1: ("in-place", "Silo.S01E01.2160p-HELD", 200),
+            2: ("episode-2", "Silo.S01E02.1080p.WEB-TWO", 200),
+            3: ("episode-3", "Silo.S01E03.1080p.WEB-THREE", 300),
+        }
+        outranked, placed = _tunnel(store, "episode-1"), _tunnel(store, "episode-2")
+        assert (outranked.state, outranked.closure_reason, outranked.closure_winner) == (
+            TunnelState.CLOSED,
+            ClosureReason.SUPERSEDED,
+            "Silo.S01E01.2160p-HELD",
+        )
+        assert (placed.state, placed.set_aside, placed.block_reason) == (TunnelState.DONE, False, None)
 
 
 def test_a_reopen_of_a_folder_left_at_a_name_an_older_film_was_filed_from_stays_on_it(

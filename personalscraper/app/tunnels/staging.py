@@ -420,6 +420,18 @@ class StagedShown:
     folder_id: int | None
 
 
+def _on_its_folder(tunnel: Tunnel) -> bool:
+    """Whether the folder a tunnel names is its own now: on its way with it, or left on it by a person.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is.
+    """
+    return tunnel.carries_staged_folder or tunnel.holds_set_aside
+
+
 def _folder_id(folder: Path) -> int | None:
     """What the disk knows a folder by (its inode), whatever it is called or moved to on that disk.
 
@@ -533,7 +545,7 @@ class StagedMedia:
         staged = self._find(media_id)
         latest = self._store.tunnels.by_staging_path(str(staged.folder))
         # One that holds it set aside is its tunnel too: taken up while the act waits, it is the same medium still.
-        tunnel = latest if latest is not None and (latest.carries_staged_folder or latest.holds_set_aside) else None
+        tunnel = latest if latest is not None and _on_its_folder(latest) else None
         return StagedShown(
             media_id=media_id,
             title=_title_from_folder(staged.folder.name),
@@ -544,7 +556,7 @@ class StagedMedia:
         )
 
     def sharing(self, tunnel_id: TunnelId) -> tuple[TunnelId, ...]:
-        """The tunnels on their way with the folder a tunnel carries: the episodes of one show share it.
+        """The tunnels of the folder a tunnel carries, or holds set aside: the episodes of one show share it.
 
         Args:
             tunnel_id: The tunnel.
@@ -553,10 +565,21 @@ class StagedMedia:
             It first, then the others.
         """
         tunnel = self._store.tunnels.get(tunnel_id)
-        if tunnel is None or not tunnel.carries_staged_folder or tunnel.staging_path is None:
+        if tunnel is None or not _on_its_folder(tunnel) or tunnel.staging_path is None:
             return (tunnel_id,)
         others = self._store.tunnels.on_staging_path(tunnel.staging_path)
-        return (tunnel_id, *(one.id for one in others if one.id != tunnel_id and one.carries_staged_folder))
+        return (tunnel_id, *(one.id for one in others if one.id != tunnel_id and _on_its_folder(one)))
+
+    def elsewhere(self, folder_id: int | None) -> bool:
+        """Whether a folder that is not where an act was confirmed is in the staging still, under another name.
+
+        Args:
+            folder_id: What the disk knew it by when the act was confirmed.
+
+        Returns:
+            Whether it is; ``False`` when it was not read then.
+        """
+        return folder_id is not None and any(_folder_id(child) == folder_id for _entry, child in self._folders())
 
     def already_sent(self, folder_id: int | None) -> bool:
         """Whether an unsorted item is among the films or the shows now: sending it to identification moved it there.
@@ -606,7 +629,7 @@ class StagedMedia:
         # Another tunnel of its folder files it whole: the records say that this one's release is in place.
         if tunnel is not None and (tunnel.filed or self._store.tunnels.filed_by(tunnel.id)):
             raise MediumFiled(f"staged medium {media_id} was filed by its tunnel")
-        if tunnel is not None and tunnel.carries_staged_folder and tunnel.staging_path is not None:
+        if tunnel is not None and _on_its_folder(tunnel) and tunnel.staging_path is not None:
             media_id = staging_media_id(tunnel.staging_path, self._config.paths.staging_dir)
         staged = self._find(media_id)
         if videos is not None:
@@ -816,15 +839,17 @@ class StagedMedia:
         with self._store.immediate():
             # The first move out of a held name takes the held folder away; a later one is another folder's.
             held = self._held_at(staged.folder)
-            taken = held if held is not None and held.folder_taken_by is None else None
+            taken = [one for one in self._store.tunnels.on_staging_path(str(staged.folder)) if one.holds_set_aside]
+            if held is not None and held.folder_taken_by is None and all(one.id != held.id for one in taken):
+                taken.append(held)
             self._store.tunnels.record_reclassification(
                 Reclassification(
                     medium=medium, media_id=new_id, from_path=str(staged.folder), to_path=str(target), at=self._now()
                 )
             )
-            if taken is not None:
-                taken.folder_taken(medium, self._now())
-                self._store.tunnels.save(taken)
+            for one in taken:
+                one.folder_taken(medium, self._now())
+                self._store.tunnels.save(one)
         try:
             self._move(staged.folder, target, media_id)
         except StagingMoveFailed:
@@ -835,9 +860,9 @@ class StagedMedia:
             else:
                 with self._store.immediate():
                     self._store.tunnels.undo_reclassification(medium)
-                    if taken is not None:
-                        taken.folder_returned(self._now())
-                        self._store.tunnels.save(taken)
+                    for one in taken:
+                        one.folder_returned(self._now())
+                        self._store.tunnels.save(one)
             raise
         self._grabs.move_path(str(staged.folder), str(target))
         self._announce_moved(media_id)
@@ -881,8 +906,9 @@ class StagedMedia:
             held = self._held_at(origin)
             # Only the move out of the held name undone puts the held folder back: not a step before it.
             if held is not None and held.folder_taken_by == record.medium:
-                held.folder_returned(self._now())
-                self._store.tunnels.save(held)
+                for one in self._taken_with(held):
+                    one.folder_returned(self._now())
+                    self._store.tunnels.save(one)
         self._announce_moved(media_id)
         log.info("app.tunnels.staging.restored", media_id=media_id, account_id=actor.account_id)
         return Restored(media_id=media_id_for(origin.relative_to(self._config.paths.staging_dir).as_posix()))
@@ -1321,10 +1347,11 @@ class StagedMedia:
             return
         with self._store.immediate():
             self._store.tunnels.forget_reclassifications(record.medium)
-            for tunnel in self._holds().values():
-                if tunnel.folder_taken_by == record.medium:
-                    tunnel.folder_returned(self._now())
-                    self._store.tunnels.save(tunnel)
+            for held in self._holds().values():
+                if held.folder_taken_by == record.medium:
+                    for tunnel in self._taken_with(held):
+                        tunnel.folder_returned(self._now())
+                        self._store.tunnels.save(tunnel)
 
     def _release_hold(self, folder: Path) -> None:
         """Record gone a held folder removed at the name it is held under: that name is held no longer.
@@ -1337,10 +1364,10 @@ class StagedMedia:
             folder: The folder removed, where it was.
         """
         tunnel = self._held_at(folder)
-        if tunnel is None or tunnel.folder_taken_by is not None:
-            return
-        self._record_folder_left(tunnel)
-        # The journeys left with it on that folder hold it no longer either: none is taken up on a later one.
+        if tunnel is not None and tunnel.folder_taken_by is None:
+            self._record_folder_left(tunnel)
+        # Every journey left on that folder holds it no longer, whichever tunnel was the latest on it: none is
+        # taken up on a later folder of that name.
         for other in self._store.tunnels.on_staging_path(str(folder)):
             if other.holds_set_aside:
                 self._record_folder_left(other)
@@ -1357,9 +1384,25 @@ class StagedMedia:
         record = self._store.tunnels.reclassification_to(str(folder))
         if record is None:
             return
-        for tunnel in self._holds().values():
-            if tunnel.folder_taken_by == record.medium:
-                self._record_folder_left(tunnel)
+        for held in self._holds().values():
+            if held.folder_taken_by == record.medium:
+                for tunnel in self._taken_with(held):
+                    self._record_folder_left(tunnel)
+
+    def _taken_with(self, held: Tunnel) -> list[Tunnel]:
+        """The tunnels whose folder a reclassification took away with *held*, itself among them.
+
+        Args:
+            held: The tunnel holding the name, its folder taken away.
+
+        Returns:
+            Them.
+        """
+        return [
+            one
+            for one in self._store.tunnels.on_staging_path(str(held.staging_path))
+            if one.folder_taken_by == held.folder_taken_by and one.folder_left_at is None
+        ]
 
     def _holds(self) -> dict[str, Tunnel]:
         """The folders the closed tunnels hold now.

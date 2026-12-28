@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from personalscraper.acquire._query import DOLLAR_AS_S
 from personalscraper.acquire.cost_limits import NO_COST_LIMITS, CostLimits
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.profile_override import refused_by_override
@@ -1154,8 +1155,9 @@ def _contradicts_the_film(release_name: str, parsed_title: str, known_titles: Se
 def _title_words(title: str) -> list[str]:
     """Split a title into comparable words: lower case, no accent, no punctuation.
 
-    ``$`` reads as ``s`` (« L'amour n'a pa$ de prix » is released as
-    ``L.Amour.N.A.Pas.De.Prix``); ligatures are spelled out
+    ``$`` inside a word reads as ``s`` (« L'amour n'a pa$ de prix » is released as
+    ``L.Amour.N.A.Pas.De.Prix``), and beside an amount is a sign like any other
+    (« $5 a Day » is released as ``5.A.Day``); ligatures are spelled out
     (:data:`_LIGATURES`) and accents folded (« Tombé du ciel » is released as
     ``Tombe.Du.Ciel``); every other non-alphanumeric character separates
     words, as rapidfuzz's ``default_process`` does. A number written as a word,
@@ -1170,7 +1172,10 @@ def _title_words(title: str) -> list[str]:
     """
     from rapidfuzz import utils  # noqa: PLC0415 — local import keeps module load light
 
-    folded = unicodedata.normalize("NFKD", title.replace("$", "s").translate(_LIGATURES))
+    # A title of signs alone keeps its « $ » as a word: with no word left it would match every release.
+    has_words = any(letter.isalnum() for letter in title)
+    spelled = DOLLAR_AS_S.sub("s", title) if has_words else title.replace("$", "s")
+    folded = unicodedata.normalize("NFKD", spelled.translate(_LIGATURES))
     folded = "".join(c for c in folded if not unicodedata.combining(c))
     words = _FRENCH_TEENS.sub(r"dix\1", str(utils.default_process(folded))).split()
     return [_NUMBER_WORDS.get(word) or _DIGIT_ORDINAL.sub(r"\1", word) for word in words]

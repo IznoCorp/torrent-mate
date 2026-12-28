@@ -416,8 +416,17 @@ class HandActs:
             return self._perform(actor, act, begin)
         except AppRefusal as exc:
             if exc.code in _HELD:
-                self._stop(act.tunnel_id if act.verb is not ActVerb.ABANDON_JOURNEY else None)
+                self._stop_at_its_turn(request)
                 raise ActHeld from exc
+            if (
+                exc.code is RefusalCode.MEDIA_NOT_FOUND
+                and act.verb is not ActVerb.ENQUEUE_STAGED
+                and self._staged.elsewhere(act.confirmed.get("folder_id"))
+            ):
+                # It is in the staging still, under a name nobody confirmed: nothing is done, and it is not said done.
+                exc = AppConflict(
+                    "The medium was moved since it was confirmed.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED
+                )
             if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb is not ActVerb.ENQUEUE_STAGED:
                 # What was to go is gone already, or left the staging by hand: there is nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
@@ -652,6 +661,26 @@ class HandActs:
             for uid in self._running_uids(sharing):
                 mark_killed(self._data_dir, uid)
                 log.info("app.acts.tunnel_stops_at_its_next_step", tunnel_id=sharing, uid=uid)
+
+    def _stop_at_its_turn(self, request: RunRequest) -> None:
+        """Stop the tunnels that hold a staged act at its turn, and record them as its own stops.
+
+        One that began to run since the act was queued was never written on it: taken back, the act left that
+        tunnel stopped.
+
+        Args:
+            request: The act's request, running.
+        """
+        act = request.hand_act
+        if act.verb is ActVerb.ABANDON_JOURNEY or act.tunnel_id is None:
+            return
+        with self._store.immediate():
+            stops = self._would_stop(act.tunnel_id)
+            if stops:
+                stopped = sorted(stops.union(act.confirmed.get("stopped") or ()))
+                request.stops_also(stopped)
+                self._store.runs.save(request)
+            self._stop(act.tunnel_id)
 
     def _let_go(self, actor: Actor, request: RunRequest) -> None:
         """Set going again the tunnels an act had stopped: the act does not take their medium after all.

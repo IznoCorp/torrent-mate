@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Final
 
@@ -742,6 +742,19 @@ class RunRequest:
             return False
         self.options_json = asked.options_json
         return True
+
+    def stops_also(self, stopped: list[str]) -> None:
+        """Record the tunnels a running act stopped at its turn: those it sets going again when it is taken back.
+
+        Args:
+            stopped: Every tunnel it stopped.
+
+        Raises:
+            RunRequestStateError: If this act is not running.
+        """
+        self._require(RequestState.RUNNING, "record the stops of")
+        act = self.hand_act
+        self.options_json = _canonical(replace(act, confirmed={**act.confirmed, "stopped": stopped}))
 
     def wait(self, reason: WaitReason) -> None:
         """Record why it still waits: it stays ``queued``.
