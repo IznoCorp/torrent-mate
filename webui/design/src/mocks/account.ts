@@ -18,12 +18,3 @@ const renamed = new WeakMap<object, string>();
 export function accountName(): string {
   return renamed.get(mockState()) ?? ACCOUNT.name;
 }
-
-/**
- * Renames the account until the layer is next reset.
- *
- * @param name The new name.
- */
-export function renameAccount(name: string): void {
-  renamed.set(mockState(), name);
-}

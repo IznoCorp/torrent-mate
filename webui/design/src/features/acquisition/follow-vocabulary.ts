@@ -214,34 +214,6 @@ export function cadenceSentence(cron: string): string {
 }
 
 /**
- * The next slot the cron will fire, phrased as the cadence sentence phrases
- * its hours. A card says nothing about the next search when the expression
- * cannot be read, rather than inventing one.
- *
- * @param cron The expression, as the scheduler returns it.
- * @param now The moment the next slot is counted from.
- * @returns The hour, or null when the expression cannot be read.
- */
-export function nextSearchTime(cron: string, now: Date): string | null {
-  const matched = DAILY_CRON.exec(String(cron).trim());
-  if (!matched) return null;
-  const minute = Number(matched[1]);
-  const hours = matched[2]
-    .split(",")
-    .map(Number)
-    .sort((left, right) => left - right);
-  const hour = now.getHours();
-  const minuteNow = now.getMinutes();
-  const next =
-    hours.find((candidate) => candidate > hour || (candidate === hour && minute > minuteNow)) ??
-    hours[0];
-  return i18next.t("surfaces.clock.timeOfDay", {
-    hour: next,
-    minute: String(minute).padStart(2, "0"),
-  });
-}
-
-/**
  * The clock time of the next search the server states, in the browser's local time.
  *
  * @param instant The ISO 8601 instant with its offset, as `nextSearch` carries it.

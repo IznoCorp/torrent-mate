@@ -33,7 +33,7 @@ import { gestureOf, holdingOf, replacesEarlier, settledBy } from "./write-holdin
 /**
  * Lets a read CANCELLED by the cache's own reset pass in silence.
  *
- * Clearing the cache (`__go`'s reset, a sign-out) cancels every read in flight,
+ * Clearing the cache (a sign-out) cancels every read in flight,
  * and an act still waiting on one would otherwise throw the cancellation at the
  * page: whatever cleared it has moved the interface on, so the act opens
  * nothing and says nothing. Any other failure is left to surface.
@@ -65,10 +65,7 @@ export function createQueryClient(): QueryClient {
         // three attempts late — so a named error state would render its
         // skeleton for as long as the retries took.
         retry: false,
-        // NO REFRESH ON FOCUS. The oracle drives 83 named states in one
-        // browser context; a focus-triggered refresh would put a request in
-        // flight during a measurement, which is the one thing the settle
-        // signal cannot be asked to absorb after the fact.
+        // NO REFRESH ON FOCUS: `lib/foreground-refresh.ts` decides when a return refreshes.
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
       },
@@ -84,8 +81,7 @@ export function createQueryClient(): QueryClient {
 
 /* THE CACHE THE BOOT CREATED, for code that is not a component and cannot ask
    `useQueryClient()` — a verb answering a tap. Filled once by the boot; read at
-   call time through the live binding. The harness publishes the same object as
-   `window.__queries`. */
+   call time through the live binding. */
 export let sharedQueryClient: QueryClient | undefined;
 
 /**

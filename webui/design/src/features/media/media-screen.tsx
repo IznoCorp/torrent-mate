@@ -77,8 +77,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
   useStoreContent((c) => c.version);
   // FROM THE CACHE. This read was `useWorld()?.follows`, and the world stopped
   // holding them when the queue converted — so the sheet had been quietly
-  // reporting « not followed » for everything, which the oracle cannot see
-  // because no named state opens a sheet for a title the operator follows.
+  // reporting « not followed » for everything.
   const follows = readFollows() as Follow[];
   const reference = useEngineDrawing();
   const { t } = useTranslation();
@@ -369,9 +368,6 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
               the trackers feature's block, for whoever may see the trackers. */}
           {crossSeed(provider, id, kind)}
 
-          <div className="note" data-part="note">
-            <b>{t("screens.media.noteTitle")}</b> {t("screens.media.noteBody")}
-          </div>
         </div>
       </div>
     </section>

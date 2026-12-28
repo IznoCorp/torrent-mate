@@ -55,7 +55,6 @@ function openTopic(rubric: string): void {
     entryPosed();
   } catch (error) {
     console.error("entering a settings rubric: navigation write failed", error);
-    window.__navEchec = true;
   }
 }
 

@@ -32,7 +32,7 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"]];
  * THE REFUSAL IS SAID, NOT THROWN. The confirming action is a promise nothing awaits, and a refusal
  * is a plain problem body: left to escape, it surfaced as an unhandled rejection a browser prints as
  * « Object », with the folder still on the disk and the reader told nothing (an account without the
- * pipeline's right confirming a dialog another account opened, the way a harness walk meets it).
+ * pipeline's right confirming a dialog another account opened).
  *
  * @param title The folder.
  * @param mediaId The staged medium the tapped card named.
@@ -71,7 +71,7 @@ async function deleteFolder(title: string, mediaId: string | null): Promise<void
  * @param mediaId The staged medium the tapped card named; null where it named none — its case is
  *   unknown, and nothing is read.
  */
-export function openDeleteConfirm(title: string, mediaId: string | null): void {
+function openDeleteConfirm(title: string, mediaId: string | null): void {
   const words = mediaId === null
     ? Promise.resolve(UNKNOWN_WORDS)
     : read<{ case: string }>(stagedMediaAddress(mediaId, "copies"))

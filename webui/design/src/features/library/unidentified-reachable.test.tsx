@@ -20,7 +20,6 @@ vi.mock("../../lib/store-access", () => ({ useUiState: () => ui, useStoreContent
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({}) }));
 vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 vi.mock("./queries", () => ({
-  registerListingPaging: () => undefined,
   useLibraryCategories: () => ({ data: [] }),
   useLibraryListing: () => ({ data: { pages: [PAGE] }, hasNextPage: true, isFetchingNextPage: false, isError: false }),
 }));

@@ -504,7 +504,7 @@ export function cardPanelAddress(
  * @param medium The medium, as the list holds it.
  * @returns The body's `data-panel`.
  */
-export function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "mediaId" | "ids" | "k" | "kind" | "panel">): string {
+function cardBodyAddress(medium: Pick<MediumCard, "title" | "journeyId" | "acquisitionId" | "mediaId" | "ids" | "k" | "kind" | "panel">): string {
   const cardAddress = cardPanelAddress(medium);
   // A FOLDER'S PANEL IS ADDRESSED BY ITS STAGED MEDIUM (served-state P2); one not staged yet, by its card.
   // french-ok: a panel ADDRESS kind, a contract value the delegation and R46 read

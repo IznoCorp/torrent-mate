@@ -270,7 +270,7 @@ jobs:
       # `--locked` already refuses a drifted lock at install; this names the failure on its own line.
       - run: uv lock --check
         if: needs.changes.outputs.python == 'true'
-      - run: ruff check personalscraper/ tests/ scripts/ webui/harness/
+      - run: ruff check personalscraper/ tests/ scripts/
         if: needs.changes.outputs.python == 'true'
       - run: ruff format --check personalscraper/ tests/
         if: needs.changes.outputs.python == 'true'
@@ -548,26 +548,11 @@ jobs:
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: ./.github/actions/locked-install
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-      # The renaming tool reads JS/TS through `scripts/source-spans.mjs`, which
-      # requires `webui/design/node_modules/typescript`. Without it, 13 of the 16
-      # tests in `tests/scripts/test_rename_identifiers.py` SKIP here — and that
-      # tool is the one about to be pointed at 35 000 lines of `legacy.js`, so
-      # its proof has to be exercised where the gate is, not only on a developer
-      # machine that happens to have run `npm ci`. Installing the ONE package
-      # into an empty prefix keeps this to seconds instead of the
-      # maquette's full dependency tree (same version as its lockfile).
+      # Several tests run a script of the repository under node.
       - uses: actions/setup-node@v7
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
           node-version: "22"
-      - name: Install the TypeScript compiler the renaming tool parses through
-        if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
-        run: |
-          mkdir -p /tmp/tsonly webui/design/node_modules
-          cd /tmp/tsonly
-          npm install --no-save --no-fund --no-audit typescript@6.0.3
-          cp -R /tmp/tsonly/node_modules/typescript "$GITHUB_WORKSPACE/webui/design/node_modules/"
-          node -e "console.log('typescript', require('$GITHUB_WORKSPACE/webui/design/node_modules/typescript/package.json').version)"
       - uses: actions/download-artifact@v8
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
         with:
@@ -749,10 +734,9 @@ jobs:
       - run: npm run stamp-operation-rights && cd ../.. && git diff --exit-code contract/openapi.json
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
-      # THE BUILD THAT SHIPS (`--mode app`): no mock layer, no harness, no phone frame.
+      # THE BUILD THAT SHIPS (`--mode app`): no mock layer.
       # Built on every change to what it is built from, and read by the check that
-      # refuses any of the three in the bundle — the switchover's subtraction, proven
-      # on each pull request instead of on the day.
+      # refuses it in the bundle.
       - run: npm run build:app
         if: needs.changes.outputs.maquette == 'true'
         working-directory: webui/design
@@ -879,7 +863,7 @@ jobs:
     #
     # `always()` IS KEPT DELIBERATELY: without it a skipped `test` would skip
     # this job too, and a skipped required check can sit in « expected » for
-    # ever — the trap this file already records above `harness-contracts`. So
+    # ever. So
     # the job runs and its steps stand down, which is a green check that
     # honestly did nothing rather than a red one blaming the wrong thing.
     #

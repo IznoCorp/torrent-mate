@@ -168,7 +168,6 @@ export function reopenAddressedPanel(
     else entry.open(subject);
   } catch (error) {
     console.error("reopening the addressed panel failed", error);
-    window.__navEchec = true;
     return false;
   } finally {
     walk.driven = drivenBefore;

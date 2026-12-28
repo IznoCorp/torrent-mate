@@ -2,7 +2,7 @@
 //
 // Everything on this machine is green, and a screen that can only be green
 // cannot be judged: the operator has no way of knowing what they would see the
-// day something stops. So a named state replays a fault — declared, never
+// day something stops. So the store's `fault` replays one — declared, never
 // passed off as read from the system.
 //
 // A stopped SERVICE and an overdue SCHEDULER are two different sentences. A

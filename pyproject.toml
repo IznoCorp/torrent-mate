@@ -146,16 +146,14 @@ ignore = ["D104"]  # D104=__init__ docstring
 # of no arm — CLAUDE.md says docstrings are mandatory on all MODULES too. Three
 # files were missing one; they have one now, and the rule is enforced.
 
-# `scripts/` and the maquette harness were linted by NOTHING —
-# not `make lint`, not the pre-push hook, not CI — while CLAUDE.md says docstrings are
+# `scripts/` was linted by NOTHING — not `make lint`, not the pre-push hook, not CI — while CLAUDE.md says docstrings are
 # mandatory on all functions and methods. They are in scope now, and the rules their
 # existing code breaks are DECLARED here rather than the whole scope being ignored: a
-# new file in those trees is held to everything else from its first line, and this
+# new file there is held to everything else from its first line, and this
 # list can only shrink.
 [tool.ruff.lint.per-file-ignores]
 # The living tools keep D103: a new script is held to it from its first line.
 "scripts/*.py" = ["D205", "E501", "E701", "E702", "F401", "F405", "F841", "I001", "B023", "B904", "B905", "BLE001", "C901", "PLC0415", "S608", "RUF100"]
-"webui/harness/*.py" = ["D103", "D205", "D301", "D107", "E501", "E701", "E702", "E741", "F401", "I001", "B023", "B904", "B905", "BLE001", "C901", "PLC0415", "UP031", "RUF100"]
 "webui/*.py" = ["B904", "C901", "PLC0415"]
 
 # BLE, S608, PLC0415, B, C901, RUF100 and UP are held on `personalscraper/app/`, `personalscraper/http_v1/` and

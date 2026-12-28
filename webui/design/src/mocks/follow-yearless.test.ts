@@ -1,4 +1,4 @@
-// The dial a named state turns to show a follow nothing dates: the list serves `year: null` for that one follow.
+// The dial a test turns to show a follow nothing dates: the list serves `year: null` for that one follow.
 import { afterEach, describe, expect, it } from "vitest";
 import { mockDials, mockState, resetMockState } from "./state";
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_NAME, AppServer, assert_the_app_document
+from tests.app_e2e.conftest import OWNER_EMAIL, OWNER_NAME, AppServer
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -24,7 +24,6 @@ def test_the_profile_shows_the_signed_in_account(app_server: AppServer, signed_i
     profile = page.locator('[data-part="flux"]').first
     profile.get_by_text(OWNER_NAME, exact=True).wait_for()
     assert profile.get_by_text(OWNER_EMAIL, exact=True).is_visible()
-    assert_the_app_document(page)
 
 
 def test_the_roster_lists_the_owner(app_server: AppServer, signed_in_page: Page) -> None:
@@ -38,7 +37,6 @@ def test_the_roster_lists_the_owner(app_server: AppServer, signed_in_page: Page)
     rows.first.wait_for()
     assert rows.count() == 1
     assert OWNER_EMAIL in rows.first.inner_text()
-    assert_the_app_document(page)
 
 
 def test_a_role_row_holds_its_words_in_its_middle(app_server: AppServer, signed_in_page: Page) -> None:

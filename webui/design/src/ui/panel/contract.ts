@@ -200,7 +200,7 @@ export function rendererFor(kind: string): BlockRenderer | null {
  */
 export function refuseBlock(block: { type: string }): never {
   // ENGLISH, and deliberately not in `fr.json`: this is a tool message. It
-  // reaches a developer console and the rule harness, never a reader of the
+  // reaches a developer console, never a reader of the
   // interface, so it is not a translatable string — the same reason
   // `console.error` calls in the shell are English.
   throw new Error("unknown panel block: " + block.type);
@@ -439,7 +439,7 @@ export function registeredProducers(): string[] {
  */
 export function refuseProducer(kind: string): never {
   // ENGLISH, and deliberately not in `fr.json`, for the reason `refuseBlock`
-  // gives: a tool message reaches a developer console and the rule harness,
+  // gives: a tool message reaches a developer console,
   // never a reader of the interface.
   throw new Error("unknown panel producer: " + kind);
 }

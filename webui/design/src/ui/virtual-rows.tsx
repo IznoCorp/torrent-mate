@@ -19,14 +19,13 @@
 // `@tanstack/react-virtual` is the one rule 1 admits: it is HEADLESS — the
 // registry's own description is « Headless UI for virtualizing scrollable
 // elements in React » — so it returns measurements and renders nothing, and
-// every drawing decision stays in the stylesheet where the oracle can read it.
+// every drawing decision stays in the stylesheet.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 // SPACERS, NOT ABSOLUTE POSITIONING, and this is the decision that keeps the
 // rendering still. The usual shape puts every item at computed coordinates
 // inside a relative container, which would re-derive `.gallery`'s CSS grid and
-// `.sec`'s flex column in JavaScript and take that layout out of the oracle's
-// field. Instead the window is rendered in place and two spacers stand in for
+// `.sec`'s flex column in JavaScript. Instead the window is rendered in place and two spacers stand in for
 // what is not, so the grid lays the visible rows out exactly as it always did.
 //
 // ─────────────────────────────────────────────────────────────────────────────
@@ -194,7 +193,7 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
   });
 
   // THE SPACERS ARE THEMSELVES ITEMS, AND THE CONTAINER PUTS A GAP BESIDE EACH.
-  // Measured, at 33 oracle divergences of exactly +16px: the un-windowed list
+  // Measured, exactly +16px: the un-windowed list
   // has N rows and N-1 gaps, three children make it N+1. Each spacer gives one
   // gap back, and a spacer with nothing to displace is not rendered at all —
   // a zero-height child still brings its gap with it.
@@ -222,7 +221,7 @@ export function VirtualRows(properties: VirtualRowsProperties): ReactElement {
     // THE RESET LIVES HERE, NOT IN AN EFFECT OF ITS OWN, and that is not
     // tidiness. It WAS its own effect, declared after this one — so on mount
     // React ran them in order, this one filled the container and the reset then
-    // emptied it. Measured: 17 oracle divergences and a page 310px tall where it
+    // emptied it. Measured: a page 310px tall where it
     // is 3 557. Two effects that must happen in an order are one effect.
     if (lastDraw.current !== properties.drawKey) {
       lastDraw.current = properties.drawKey;

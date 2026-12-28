@@ -48,7 +48,6 @@ export function AcquisitionTabs(): ReactElement {
       tabs={tabs}
       selected={drawnTab(String(state.acqTab), rights)}
       attribute="data-acqtab"
-      data-region="acquisition/tabs"
       trailing={
         <button className={moreButton()} aria-label={t("screens.acquisition.moreLabel")} data-more>
           <Icon paths={icons.more} />

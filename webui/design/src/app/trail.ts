@@ -67,7 +67,6 @@ export function writeTrail(kept: TrailStop[], pages: string[], from: number): bo
   } catch (error) {
     // ENGLISH, and not in `fr.json`: a console message is a tool message.
     console.error("writeTrail: writing the navigation failed", error);
-    window.__navEchec = true;
     return false;
   }
 }

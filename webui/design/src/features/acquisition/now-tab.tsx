@@ -33,8 +33,8 @@ export function NowTab(): ReactElement {
   // rendered two hooks more than the pass before, and React logged #310 on the
   // console each time a non-ready state gave way to a loaded one (B-320).
   //
-  // WHICH WORLD. The prototype carries two and the harness switches between
-  // them; the key carries it, so a surface never reads the other one's cards.
+  // WHICH WORLD. The mock layer carries two;
+  // the key carries it, so a surface never reads the other one's cards.
   const scenario = state.scen === "loaded" ? "loaded" : "";
   const { data: queue, error: queueError, isError } = useAcquisitionQueue(scenario);
   // REFUSED AND HOLDING NOTHING: a refused REFETCH keeps the cache's data (`isError` stays true), and that data stays drawn.
@@ -45,7 +45,7 @@ export function NowTab(): ReactElement {
   // WHY THE AUTOMATIC TRIGGER IS OFF, if it is (row 403): a complete download it alone would take waits.
   const off = useTriggerOff();
 
-  // A REFUSED READ IS SAID WHATEVER THE PHASE: only the harness sets the error phase, so a real refusal
+  // A REFUSED READ IS SAID WHATEVER THE PHASE: nothing served sets the error phase, so a real refusal
   // would otherwise leave the loading face.
   // A READ THAT HAS NOT ANSWERED IS NOT AN EMPTY ANSWER: the loading face, never « nothing is on its way ».
   if (state.phase !== "ready" || queueRefused || queue === undefined) {
@@ -55,7 +55,6 @@ export function NowTab(): ReactElement {
         <div
           className={body()}
           data-part="surface/body"
-          data-region="acquisition/body"
         >
           {state.phase === "error" || queueRefused ? (
             <SurfaceError subject={t("screens.acquisition.errorNow")} failure={queueError ?? undefined} />
@@ -105,12 +104,7 @@ export function NowTab(): ReactElement {
       <div
         className={body()}
         data-part="surface/body"
-        data-region="acquisition/body"
       >
-        <div className="note" data-part="note">
-          <b>{t("screens.acquisition.nowNoteLead")}</b>
-          {t("screens.acquisition.nowNoteRest")}
-        </div>
         {inflight.length === 0 ? (
           <Markup
             className={emptyNote()}

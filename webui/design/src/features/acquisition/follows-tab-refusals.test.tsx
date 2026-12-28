@@ -1,5 +1,5 @@
-// What a follow's card says when its last search kept nothing, one test per sentence, each from the follow its named
-// state poses (`harness/states/search-refusals.ts`, row 857).
+// What a follow's card says when its last search kept nothing, one test per sentence, each from its
+// own invented follow (`mocks/refused-follow-samples.ts`, row 857).
 //
 // WHAT MAKES THIS NON-VACUOUS. Before row 857 a search whose releases all lacked French audio, and a search the
 // trackers answered with nothing, both read « Cherché, rien trouvé. » or « Aucune release conforme au profil. »: the
@@ -13,7 +13,7 @@ import {
   REFUSED_SHOW_SEARCHED_AT,
   refusedFollow,
   type RefusedFollow,
-} from "../../mocks/handlers/posed-refusals";
+} from "../../mocks/refused-follow-samples";
 import { momentOf } from "../../lib/clock";
 import type { Follow } from "./types";
 
@@ -50,7 +50,7 @@ vi.mock("../../lib/account", async (importOriginal) => {
   };
 });
 
-/** The tab's markup with the follow a named state poses, or the follow given, alone. */
+/** The tab's markup with a sample follow, or the follow given, alone. */
 async function markupOf(which: RefusedFollow | Follow): Promise<string> {
   const { FollowsTab } = await import("./follows-tab");
   held.follows = [
@@ -59,7 +59,7 @@ async function markupOf(which: RefusedFollow | Follow): Promise<string> {
   return renderToStaticMarkup(createElement(FollowsTab));
 }
 
-/** The tab's visible text with the follow a named state poses, or the follow given, whitespace folded. */
+/** The tab's visible text with a sample follow, or the follow given, whitespace folded. */
 async function textOf(which: RefusedFollow | Follow): Promise<string> {
   return (await markupOf(which))
     .replace(/<[^>]*>/g, " ")

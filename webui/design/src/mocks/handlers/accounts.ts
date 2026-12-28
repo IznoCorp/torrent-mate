@@ -1,7 +1,7 @@
 // The accounts and their roles — the roster « Comptes » manages and the
 // reassign chooser reads (§ 17; demands F, G, H).
 //
-// INVENTED beside the owner (`../identity`): read only while a named state
+// INVENTED beside the owner (`../identity`): read only while a test
 // dials a manager or turns the invented accounts on.
 //
 // THE GUARDS ARE THE SERVER'S, and each answers with its code (gap G-1):

@@ -10,8 +10,7 @@
 // draws are read again at once, the others when their screen opens.
 //
 // `visibilitychange` AND NOT `focus`, as the worker's update check listens: a phone's application is
-// never focused in between. AND ONLY AFTER AN ABSENCE: a glance at a notification reads nothing, and
-// a browser context that never hides its page (the harness's) never meets this.
+// never focused in between. AND ONLY AFTER AN ABSENCE: a glance at a notification reads nothing.
 import type { QueryClient } from "@tanstack/react-query";
 
 /** How long a screen stays hidden before its return reads everything again. */

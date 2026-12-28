@@ -81,8 +81,7 @@ export function useWindowGeometry(
       //
       // THE RECTANGLE, and not `offsetHeight`, which ROUNDS to an integer. The
       // line height here is 203.34375; rounding it shortened every windowed page
-      // by four tenths of a pixel — twelve oracle divergences across the four
-      // library states, from a change made to exclude that 3% scale.
+      // by four tenths of a pixel.
       const rows = [...node.querySelectorAll(
         ":scope > *:not([data-part='window/spacer']):not([data-pressing])")];
       let height = 0;

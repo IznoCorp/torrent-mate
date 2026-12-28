@@ -20,9 +20,6 @@
 #   the memory pressure is normal, the free memory above the class's floor,
 #   and the one-minute load under capacity − its cost
 #
-# and, for the classes that use the served copy (`browser`, `rule`), when no
-# other such run is admitted: there is one served copy per machine.
-#
 # PLEX IS FOLLOWED ON ITS OWN SIGNAL, NOT A CALIBRATED SHARE (2026-10-01).
 # Nobody has the time to measure what a transcode costs under rising load;
 # Plex says itself whether it keeps up. Each `<TranscodeSession>` of
@@ -46,16 +43,11 @@
 #
 # A HEAD HELD OFF FOR A REASON OF ITS OWN DOES NOT STOP WHAT THAT REASON DOES NOT
 # CONCERN (2026-12-24). Strict first-in first-out stopped eight to fourteen small
-# demands behind a browser waiting for the served copy, or for memory a test does
-# not need. A head the budget refuses says why in a marker of its own, `held/<ticket>`
+# demands behind a browser waiting for memory a test does not need. A head the budget refuses says why in a marker of its own, `held/<ticket>`
 # (never in `queue/`, whose every name is read as a pid): the reason, its class, its
 # memory floor, the second it was first refused for that reason and the second it was
 # first refused for memory. The marker follows the head's reason, whatever it is, until
-# the head is admitted, withdrawn or dead. Two reasons let a later waiter pass it, and
-# only these two:
-#   copy    a `test` or a `build` passes: it never takes the served copy, and the
-#           moment the copy is free the head's reason changes and the queue is
-#           strict again, so this needs no bound;
+# the head is admitted, withdrawn or dead. One reason lets a later waiter pass it:
 #   memory  a waiter whose memory floor is strictly lower passes, for at most
 #           HEAVY_PASS_SECONDS (900) from the head's FIRST refusal for memory, which
 #           no change of reason resets (a passer takes cores, the head turns to the
@@ -285,12 +277,10 @@ reserves() {
 # --- What the admitted runs hold ---------------------------------------------
 
 # Its loop variables are not `entry` nor `marker`: those name this run's own.
-# Sets admitted_cores, served_copy_holder, stopped_run (the run the Plex loop
-# stopped) and latest_run (the most recent admitted run still running);
+# Sets admitted_cores, stopped_run (the run the Plex loop stopped) and latest_run (the most recent admitted run still running);
 # removes the entries of runs gone.
 admitted() {
     admitted_cores=0
-    served_copy_holder=""
     stopped_run=""
     latest_run=""
     latest_since=-1
@@ -314,18 +304,7 @@ admitted() {
             latest_since=${since:-0}
             latest_run=${other##*/}
         fi
-        case "$(sed -n 2p "$other")" in
-            browser|rule) served_copy_holder=$(sed -n 1p "$other") ;;
-        esac
     done
-    # A run under the previous script, from a checkout older than the budget,
-    # holds its lock directory instead: it counts as a browser run, until no
-    # checkout runs that script.
-    legacy="$HOME_DIR/holder"
-    if [ -d "$legacy" ] && kill -0 "$(cat "$legacy/pid" 2>/dev/null || echo 0)" 2>/dev/null; then
-        admitted_cores=$(add "$admitted_cores" 1.5)
-        served_copy_holder=$(cat "$legacy/who" 2>/dev/null || echo "an older heavy.sh")
-    fi
 }
 
 # --- What the machine measures -----------------------------------------------
@@ -431,11 +410,11 @@ case "$2" in -*) usage ;; esac
 WHO=$1
 shift
 
-# Each class's cost in cores, measured: a harness run of two rules about 1.5,
-# `pytest -n 2` about 2, a build about 3. And the browsers (main executables,
+# Each class's cost in cores, measured: a run of two browsers about 1.5,
+# `pytest -n 2` about 2, a build about 3. `rule` is a browser run with a lower
+# memory floor; the script that builds tm-design runs under it. And the browsers (main executables,
 # as `weigh` counts them) a class may hold at once before the watcher stops it:
-# 6 for a `browser` or a `rule` run (a harness run's rules side by side, a rule
-# may hold Chromium and WebKit), 4 for a `test` run (one per worker, with room),
+# 6 for a `browser` or a `rule` run, 4 for a `test` run (one per worker, with room),
 # 2 for a `build` (a build starts none; two is a margin, not a budget).
 case "$RUN_CLASS" in
     browser) CLASS_COST=1.5; CLASS_FLOOR_MB=4096; CLASS_MAX_BROWSERS=6 ;;
@@ -475,11 +454,6 @@ room_fits() {
     refuse() {
         [ -z "$refused_by" ] && { refused_by=$1; refusal=$2; }
     }
-    case "$RUN_CLASS" in
-        browser|rule)
-            [ -n "$served_copy_holder" ] && refuse copy "the served copy is $served_copy_holder's"
-            ;;
-    esac
     case "$(printf '%s' "$plex_status" | plex_decision "$stopped_run" "$latest_run")" in
         admit) ;;
         *)
@@ -701,23 +675,15 @@ trap 'release; exit 130' INT TERM
 trap release EXIT
 
 # Whether the ticket named $1 may be passed by this run: its marker says it is held off for
-# the served copy and this run is a `test` or a `build`, or for memory and this run's floor is
-# strictly lower, not past PASS_SECONDS. Every other reason, a missing or unreadable marker,
+# memory and this run's floor is strictly lower, not past PASS_SECONDS. Every other reason, a missing or unreadable marker,
 # and a bound spent, say no.
 may_pass() {
     reason=$(sed -n 1p "$HELD/$1" 2>/dev/null)
-    case "$reason" in
-        copy)
-            case "$RUN_CLASS" in test|build) return 0 ;; esac
-            ;;
-        memory)
-            held_floor=$(sed -n 3p "$HELD/$1" 2>/dev/null)
-            memory_since=$(sed -n 5p "$HELD/$1" 2>/dev/null)
-            case "$held_floor$memory_since" in *[!0-9]*|"") return 1 ;; esac
-            [ "$FREE_FLOOR_MB" -lt "$held_floor" ] && [ "$(( $(date +%s) - memory_since ))" -le "$PASS_SECONDS" ] && return 0
-            ;;
-    esac
-    return 1
+    [ "$reason" = memory ] || return 1
+    held_floor=$(sed -n 3p "$HELD/$1" 2>/dev/null)
+    memory_since=$(sed -n 5p "$HELD/$1" 2>/dev/null)
+    case "$held_floor$memory_since" in *[!0-9]*|"") return 1 ;; esac
+    [ "$FREE_FLOOR_MB" -lt "$held_floor" ] && [ "$(( $(date +%s) - memory_since ))" -le "$PASS_SECONDS" ]
 }
 
 # Removes the markers whose ticket is gone or whose process is dead, like a dead ticket. A

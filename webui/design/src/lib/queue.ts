@@ -146,7 +146,7 @@ export function everyCard(
   ];
 }
 
-/** The world the harness's dial names — the key the queue and the staging are cached under carry it. */
+/** The world the store's `scen` names — the key the queue and the staging are cached under carry it. */
 export function currentWorld(): string {
   return String(store?.read().state.scen ?? "") === "loaded" ? "loaded" : "";
 }
@@ -385,7 +385,7 @@ export const queueKey = (scenario: string) => [
 /**
  * What is sitting in staging: stuck, moving, settled.
  *
- * @param scenario Which world, as the harness's own dial names it.
+ * @param scenario Which world, as the store's `scen` names it.
  * @returns The query, its cards already in the engine's names.
  */
 export function useStaging(scenario: string) {
@@ -395,7 +395,7 @@ export function useStaging(scenario: string) {
 /**
  * The staging read, as `useStaging` and a cold journey both ask it.
  *
- * @param scenario Which world, as the harness's own dial names it.
+ * @param scenario Which world, as the store's `scen` names it.
  * @returns The query function, its answer in the three lists.
  */
 function stagingRead(scenario: string): () => Promise<Staging> {
@@ -409,7 +409,7 @@ function stagingRead(scenario: string): () => Promise<Staging> {
 /**
  * What is waiting to be acquired, and what already went.
  *
- * @param scenario Which world, as the harness's own dial names it.
+ * @param scenario Which world, as the store's `scen` names it.
  * @returns The query, its cards already in the engine's names.
  */
 export function useAcquisitionQueue(scenario: string) {
@@ -729,7 +729,6 @@ function sayRefused(refusal: unknown): void {
  */
 export function installQueueActions(queryClient: QueryClient): void {
   heldClient = queryClient;
-  queueLists = queueNow;
 
   const scenarioNow = () =>
     String((store?.read().state.scen ?? "") === "loaded" ? "loaded" : "");
@@ -986,7 +985,5 @@ declare global {
   }
 }
 
-/** The queue's lists — filled at install, published by the harness as `window.__queue`. */
-export let queueLists: typeof queueNow | undefined;
 /** The queue's four verbs — filled at install. */
 export let queueActions: Window["__queueActions"];

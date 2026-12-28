@@ -9,7 +9,7 @@ import type { ReactElement } from "react";
 import { VirtualRows } from "../../ui/virtual-rows";
 import { Skeletons, SurfaceError } from "../../ui/state-surfaces";
 import { LIBRARY_WINDOW } from "./types";
-import { registerListingPaging, useLibraryCategories, useLibraryListing } from "./queries";
+import { useLibraryCategories, useLibraryListing } from "./queries";
 import { rowsIn } from "./category-filter";
 import { listingOrder } from "./sorting";
 import { useStoreContent, useUiState } from "../../lib/store-access";
@@ -65,10 +65,8 @@ export function LibraryList(): ReactElement {
   // WHY THE WATCHER WAS WRONG, and it is a distinction no observer can make: a
   // driven state applies a lens and THEN seeds a selection, two writes in a
   // sequence, which from here is indistinguishable from a reader changing the
-  // lens with rows ticked. Driving every named state in one page, in order —
-  // which is what the oracle does — the lens moved from « rec » to « cat » and
-  // the seeded ticks were wiped before anything drew them: a named state called
-  // « mode sélection » with nothing selected in it. The control that changes the
+  // lens with rows ticked. Two writes in a row, the lens moved from « rec » to « cat » and
+  // the seeded ticks were wiped before anything drew them. The control that changes the
   // question is the one place that knows the reader asked.
   // THE KEY IS THE DRAWING, AND THE ROWS ARE THE WINDOW'S OWN BUSINESS.
   //
@@ -98,8 +96,8 @@ export function LibraryList(): ReactElement {
   // before it on the skeleton, on the error surface and on an empty list. So
   // repainting on every draw would destroy and rebuild a node the legacy left
   // alone — and that node lives in `#device`, beside the settings save bar.
-  // THE LIST'S OWN READ SAYS WHETHER IT IS OUT OR FAILED (row 651). The harness's phase is a dial a
-  // named state turns, held at « ready » on every served build: read alone, a first read still out
+  // THE LIST'S OWN READ SAYS WHETHER IT IS OUT OR FAILED (row 651). The store's phase is a dial,
+  // held at « ready » on every served build: read alone, a first read still out
   // or refused fell to the empty library under a count of nothing. The dial still rules when turned;
   // at rest the query does. A LATER page that fails keeps the rows held: its own foot says so.
   const phase =
@@ -125,16 +123,6 @@ export function LibraryList(): ReactElement {
     if (listing.isFetchingNextPage || listing.isError || !listing.hasNextPage) return;
     void listing.fetchNextPage();
   };
-
-  // THE LIST'S OWN « one more page », handed to the door a named state asks
-  // through. Registered rather than reconstructed: the query's definition lives
-  // in one place, and this is the function that already holds it. Registering
-  // is not asking — invariant 5 is about a READ issued from an effect, and
-  // nothing is read here.
-  useEffect(() => {
-    registerListingPaging(() => void listing.fetchNextPage());
-    return () => registerListingPaging(null);
-  });
 
   useEffect(() => {
     const foot = footRef.current;

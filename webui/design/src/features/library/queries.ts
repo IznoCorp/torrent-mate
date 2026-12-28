@@ -122,70 +122,6 @@ export function useLibraryIncomplete() {
   return useQuery(libraryIncompleteQuery);
 }
 
-// What the list registers when it is on screen, and null when it is not.
-let askListingForOneMore: (() => void) | null = null;
-
-/**
- * Records the list's own « one more page », or takes it back.
- *
- * @param ask The function, or null when the list leaves.
- */
-export function registerListingPaging(ask: (() => void) | null): void {
-  askListingForOneMore = ask;
-}
-
-/**
- * Installs the door a named state asks one more page through.
- *
- * WHY IT EXISTS. `lib-error-more` names a state the interface really has — the
- * list loaded, and then the next page did not — and it cannot be reached by
- * setting a flag any more: the failure belongs to the layer, and the layer only
- * fails a page somebody asks for. Driving the scenario alone leaves the list
- * whole and the error nowhere.
- *
- * IT WAITS, AND THE WAITING IS HERE RATHER THAN IN THE STATE. Three things have
- * to be true before « one more » means anything: the list must be mounted, it
- * must have registered its own function, and the FIRST page must have landed —
- * asking for one more than nothing does nothing at all, silently, which is
- * exactly how the state looked reached while showing no error. Putting that in
- * the state left the same wait to be written again for the next surface.
- *
- * A NAMED STATE IS NOT A JOURNEY, which is why this is a door rather than a
- * scripted scroll: the state says « ask for one more » and the layer answers
- * with the failure the scenario armed, from a known cache.
- *
- * @param queryClient The cache the listing lives in.
- */
-export function installLibraryPaging(queryClient: QueryClient): void {
-  libraryNextPage = () => {
-    let framesLeft = 60;
-    const attempt = () => {
-      const listing = queryClient
-        .getQueryCache()
-        .getAll()
-        .find((query) => query.queryKey[0] === "/api/v1/library/items");
-      const landed =
-        ((listing?.state.data as { pages?: unknown[] } | undefined)?.pages ?? []).length > 0;
-      if (askListingForOneMore !== null && landed) {
-        askListingForOneMore();
-        return;
-      }
-      if (--framesLeft > 0) requestAnimationFrame(attempt);
-    };
-    attempt();
-  };
-}
-
-declare global {
-  interface Window {
-    /** Asks the listing for one more page. Registered by the list, read by a named state. */
-    __libraryNextPage?: () => void;
-  }
-}
-
-/** Asks the listing for one more page — filled at install. */
-export let libraryNextPage: Window["__libraryNextPage"];
-
 /** What the deletion did to one medium: it went, or it was kept and why (operator ruling R2). */
 export type LibraryDeletion = Schemas["LibraryDeletion"];
 
@@ -225,7 +161,6 @@ function isFilesOf(queryClient: QueryClient, query: Query, gone: MediaRef[]): bo
  * WHY IT HAD TO MOVE. `actionDelete` filtered `world.lib`, and the world stopped
  * holding the library the moment the listing converted — so deleting removed
  * nothing at all, silently, on a surface whose whole subject is what is there.
- * No named state deletes, so the oracle could not see it.
  *
  * NO ROW LEAVES BEFORE THE LAYER SAYS IT WENT (operator ruling R2, 2026-10-05).
  * The deletion answers medium by medium, and a medium it KEPT — a tracker still

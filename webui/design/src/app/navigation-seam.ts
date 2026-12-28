@@ -18,10 +18,9 @@
 // the feature's own derivation over the query cache (§13: one derivation per
 // question), which answers correctly at whatever instant it is called.
 //
-// IT OUTLIVED THE ENGINE, and three readers keep it: `app/redraw.ts` refuses a
-// page id the table does not hold (the not-found page), `harness/drive.ts`
-// publishes the page ids as `window.__pages`, and `app/shell.tsx` fills it at
-// boot.
+// IT OUTLIVED THE ENGINE, and two readers keep it: `app/redraw.ts` refuses a
+// page id the table does not hold (the not-found page), and `app/shell.tsx`
+// fills it at boot.
 import i18next from "../i18n";
 import { NAVIGATION, NOT_FOUND_ROW, rowFor } from "./navigation";
 

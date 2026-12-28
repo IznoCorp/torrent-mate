@@ -196,7 +196,7 @@ export function draftPair(
   });
 }
 
-/** The dial a named state turns to reach a publication no verb produces at once. */
+/** The dial a test turns to reach a publication no verb produces at once. */
 export type PublicationDials = {
   posePublication: (infoHash: string, tracker: string, status: Status, discardable?: boolean) => void;
 };

@@ -2,8 +2,8 @@
 """Project filter in front of the global auto-format hook.
 
 This repository's Markdown, JSON and YAML are not prettier-shaped: BUGS.md and the
-register are parsed by scripts, openapi.json and the harness baselines are generated
-with their own shape, and a reflow buries a wave's real change. Those extensions are
+register are parsed by scripts, openapi.json is generated
+with its own shape, and a reflow buries a wave's real change. Those extensions are
 left untouched.
 
 AND NEITHER IS ANYTHING GIT DOES NOT TRACK (B-387). The formatter rewrote a `.py`

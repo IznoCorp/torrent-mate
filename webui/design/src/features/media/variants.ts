@@ -74,9 +74,7 @@ export const heroImage = cva(
     // THE GRADIENT IS ONE LITERAL, however long, AND IT HAS TO BE. Split
     // across `+` concatenation, no single string held the whole class name and
     // TAILWIND'S SCANNER NEVER SAW IT — the `::after` came out with no
-    // background at all. The oracle stayed green through it: it measures the
-    // element's own computed style and its rectangle, and a missing
-    // pseudo-element changes neither. R26 caught it, by reading
+    // background at all. It was caught by reading
     // `getComputedStyle(bg, '::after')`. A gate proves what it reads.
     "after:content-[''] after:absolute after:inset-0 after:z-[2] " +
     "after:[background:linear-gradient(to_bottom,transparent_0%,transparent_34%,color-mix(in_oklab,var(--color-background)_45%,transparent)_66%,color-mix(in_oklab,var(--color-background)_88%,transparent)_87%,var(--color-background)_100%)]",
@@ -120,8 +118,8 @@ export const heroText = cva("hero relative isolate -mt-[62px] py-0 px-7");
  *
  * The title's box is as wide as the hero (`-mx-7 px-7`, the text keeps the hero text's
  * padding) so the scrim fills it with `inset-x-0`: a pseudo-element reaching past the
- * box would count in the title's `scrollWidth`, and the harness's R6 reads that as a
- * truncated title.
+ * box would count in the title's `scrollWidth`, as a
+ * truncated title does.
  */
 export const heroTitle = cva(
   "ht relative my-0 -mx-7 px-7 text-8 font-semibold leading-[1.12] tracking-[-0.025em] text-balance " +

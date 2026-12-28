@@ -15,8 +15,8 @@
 // gesture that stays silent and nobody knows why.
 //
 // WHY IT WRITES AN ATTRIBUTE RATHER THAN ANIMATING. Rule 1 — what is
-// declarative lives in the stylesheet, therefore in the design reference,
-// therefore under the oracle. This module decides WHEN a gesture is
+// declarative lives in the stylesheet, therefore in the design reference.
+// This module decides WHEN a gesture is
 // acknowledged; `styles/base.css` decides what that looks like, and reduced
 // motion is a designed state there rather than a branch here (invariant 14).
 // Motion written in JavaScript leaves the field of measurement.
