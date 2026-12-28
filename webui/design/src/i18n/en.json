@@ -5840,6 +5840,7 @@
         "root_videos_kept_one": "{{name}}: {{count}} video at the root, none removed without a proven merge",
         "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
         "merge_identity_unverified": "{{name}}: not merged into the folder already holding its name, their identity could not be verified",
+        "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
         "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
         "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",

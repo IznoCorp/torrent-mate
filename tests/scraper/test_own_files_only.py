@@ -445,6 +445,32 @@ def test_a_release_folder_holding_an_image_the_application_wrote_goes(
     assert not release.exists()
 
 
+@pytest.mark.parametrize("name", ["tvshow.nfo", "tvshow.nfo.former", ".plexmatch", "poster.jpg"])
+@pytest.mark.parametrize("ours", [True, False])
+def test_a_joined_show_s_folder_goes_only_when_all_it_still_holds_is_ours(
+    written: WrittenFiles, show: Path, test_config: Config, name: str, ours: bool
+) -> None:
+    """A show joined whole to another leaves its sheet, its hint and its images: ours go, a person's keep the folder."""
+    joined = show / "Shw (2025)"
+    joined.mkdir()
+    (joined / "tvshow.nfo").write_text(_SHOW_SHEET)
+    if ours:
+        written.note(joined / "tvshow.nfo")
+    if name == "tvshow.nfo.former":
+        set_sheet_aside(joined / "tvshow.nfo")
+    elif name != "tvshow.nfo":
+        (joined / name).write_bytes(b"content")
+        if ours:
+            written.note(joined / name)
+        (joined / "tvshow.nfo").unlink()
+
+    removed = _cleanup_empty_release_dirs(
+        show, staging_dir=test_config.paths.staging_dir, journal=RecordingJournal(), written=written
+    )
+
+    assert (removed, joined.exists()) == ((1, False) if ours else (0, True))
+
+
 @pytest.mark.parametrize("target", ["tvshow.nfo", "Saison 01"])
 def test_a_release_folder_holding_a_link_stays(
     written: WrittenFiles, show: Path, test_config: Config, target: str
