@@ -77,8 +77,8 @@ overwritten. One that an earlier correction wrote, letter for letter, as the jou
 becomes the NFO of a video that has none. It is put back when the act fails.
 
 A NUMBER TWO FILES BORE: the others that bore it when the file was corrected are kept with the correction, and do not
-hold its undo, which puts back what was there. One that came since does, and so does a name that is taken. A file the undo
-of another correction put back did not come since.
+hold its undo, which puts back what was there. One that came since does, and so does a name that is taken. The file an
+undo of another correction put back did not come since.
 
 THE FORMER NFO'S TEXT is kept as long as an undo is possible: through 4 to 8. It goes at 9, at 10 (closing says so
 before) and thirty days after a whole correction. An NFO that came after the correction describes the corrected episode:

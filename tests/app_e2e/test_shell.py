@@ -43,9 +43,11 @@ def test_the_menu_says_the_branch_and_commit_a_deploy_stamped(
     assert block.locator("p").nth(2).inner_text() == _SHA[:9]
 
 
-def test_only_a_control_that_can_be_pressed_answers_the_pointer(signed_in_page: Page) -> None:
+def test_only_a_control_that_can_be_pressed_answers_the_pointer(app_server: AppServer, signed_in_page: Page) -> None:
     """Under the pointer an enabled button changes; a disabled one stays as faded as it was."""
     page = signed_in_page
+    page.goto(app_server.origin + "/")
+    page.locator('[data-part="shell/header"]').wait_for()
     page.evaluate(
         """() => {
           const probe = document.createElement("div");
