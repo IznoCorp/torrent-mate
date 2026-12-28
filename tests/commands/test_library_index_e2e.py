@@ -369,6 +369,29 @@ def test_index_error_exits_nonzero(tmp_path, test_config) -> None:
     assert result.exit_code != 0
 
 
+def test_a_trial_over_two_disks_ends_well_and_writes_nothing(tmp_path, test_config) -> None:
+    """Every disk is walked, past the walk's own checkpoints, and the index is byte for byte as it was."""
+    db_path = make_synthetic_db(tmp_path)
+    for name in ("drive_a", "drive_b"):
+        _create_disk_with_files(tmp_path / name, n_files=120)
+        _pre_seed_disk(db_path, name, tmp_path / name)
+
+    def rows() -> list[str]:
+        """Everything the index holds."""
+        conn = sqlite3.connect(str(db_path))
+        try:
+            return list(conn.iterdump())
+        finally:
+            conn.close()
+
+    before = rows()
+    result = _run_index(["--mode", "full", "--dry-run"], test_config, db_path)
+
+    assert result.exit_code == 0, result.output
+    assert json_from_result(result)["files_walked"] == 240
+    assert rows() == before
+
+
 def _drifted(db_path: Path) -> list[int]:
     """The disks whose index no longer agrees with its fingerprint, as the diagnosis reads them."""
     from personalscraper.indexer.reconcile import detect_merkle_drift

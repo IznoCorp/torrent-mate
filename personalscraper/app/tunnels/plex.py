@@ -9,9 +9,9 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 - another guid, or a title Plex displays that is neither the held one nor the original one:
   ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
 - an item Plex lists with no provider guid yet: it waits as below, then ``plex_match``;
-- for a show, the match is the show's, which Plex knew before this filing: each episode the tunnel carries
-  and the folder holds must be among the files Plex lists for it. One that is not is waited for as an
-  unknown folder is; its title in Plex is its own business and is not compared;
+- for a show, the match is the show's, which Plex knew before this filing: the file of each episode the
+  tunnel carries must be among the files Plex lists for it, by its path: the file it replaced, or a copy in
+  another folder, is not it. One not listed is waited for as an unknown folder is; what Plex titles it is not compared;
 - Plex does not know the folder yet: the tunnel waits on the rung
   (:class:`~personalscraper.app.tunnels.steps.RungWaiting`), asked again by the lift watch, for
   :data:`PLEX_WAIT_S` from its entry; then ``plex_match``;

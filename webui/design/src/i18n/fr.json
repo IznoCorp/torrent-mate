@@ -1674,6 +1674,7 @@
       },
       "triggeredBy": "déclenchement : {{trigger}}",
       "dryRun": "à blanc",
+      "result": "Résultat",
       "steps": "Étapes",
       "step": {
         "ingest": "Copie dans la zone de tri",
@@ -3542,7 +3543,9 @@
       "result": {
         "fact": "{{label}} : {{value}}",
         "more": "Le reste du résultat est dans le passage.",
+        "moreHere": "Le reste du résultat est dans le journal brut, ci-dessous.",
         "untold": "La commande a rendu un résultat technique : il est dans le passage.",
+        "untoldHere": "La commande a rendu un résultat technique : il est dans le journal brut, ci-dessous.",
         "seeOthers_one": "Voir {{count}} de plus",
         "seeOthers_other": "Voir les {{count}} autres",
         "seeLines_one": "Voir {{count}} ligne de plus",
@@ -3665,7 +3668,7 @@
           "release_orphans_count": "Versions sans aucun fichier",
           "season_count_drift_count": "Saisons au compte d'épisodes faux",
           "enrich_stale": "Fichiers modifiés depuis leur dernière lecture",
-          "drifted_disks": "Disques changés depuis la dernière indexation",
+          "drifted_disks": "Disques dont l'index a changé depuis leur dernière indexation",
           "nfo_missing_count": "Fiches sans NFO valide",
           "broken_links": "Lignes de l'index rattachées à rien",
           "disks_checked": "Disques vérifiés",
@@ -3729,7 +3732,8 @@
           "rescraped": "Médias qui seraient complétés",
           "corrected": "Médias qui seraient corrigés",
           "span_repaired": "Fichiers de plusieurs épisodes dont le dernier serait complété",
-          "rebound": "Fichiers qui seraient rattachés à leur épisode au lieu de la série"
+          "rebound": "Fichiers qui seraient rattachés à leur épisode au lieu de la série",
+          "files_not_found": "Fichiers introuvables aux indexations précédentes, encore comptés comme possédés"
         },
         "reasons": {
           "no_dispatch_path": "sans dossier connu",
@@ -3767,7 +3771,14 @@
           "passesLeft_one": "retiré de la médiathèque si la prochaine indexation complète ne le retrouve pas",
           "passesLeft_other": "retiré de la médiathèque après {{count}} autres indexations complètes sans le retrouver",
           "others_one": "et {{count}} autre",
-          "others_other": "et {{count}} autres"
+          "others_other": "et {{count}} autres",
+          "didRemove": "dossier vide supprimé : {{name}}",
+          "wouldRemove": "dossier vide qui serait supprimé : {{name}}",
+          "didRename": "« {{from}} » renommé en « {{to}} »",
+          "wouldRename": "« {{from}} » serait renommé en « {{to}} »",
+          "disksAway_one": "disque non branché, ses dossiers n'ont pas été vérifiés : {{disks}}",
+          "disksAway_other": "disques non branchés, leurs dossiers n'ont pas été vérifiés : {{disks}}",
+          "checkUnread": "n'a pas pu être lu : rien n'a été compté. Relancez le diagnostic"
         },
         "check": {
           "integrity_check": {
@@ -3803,8 +3814,8 @@
             "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
           },
           "merkle_drift": {
-            "name": "Disques inchangés depuis l'indexation",
-            "found": "disques changés depuis la dernière indexation : {{count}}. Indexez la médiathèque"
+            "name": "Index inchangé depuis la dernière indexation",
+            "found": "disques dont l'index a changé depuis leur dernière indexation : {{count}}. Une indexation complète les remet d'accord"
           },
           "canonical_provider_populated": {
             "name": "Fournisseur de référence des fiches",
@@ -3812,7 +3823,7 @@
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
-            "found": "dossiers absents, ou disque non branché : {{count}}"
+            "found": "dossiers absents des disques : {{count}}"
           },
           "nfo_missing": {
             "name": "NFO des médias",

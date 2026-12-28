@@ -9,7 +9,7 @@ import i18next from "../../lib/unit-words";
 
 vi.mock("../../lib/shell-doors", () => ({ toast: { show: vi.fn() }, panel: { redraw: vi.fn() }, dialog: undefined }));
 
-import { resultInWords } from "./command-result";
+import { resultInWords } from "../../lib/command-result";
 import { CommandOutcomeView } from "./panel-outcome";
 import { RealRunView } from "./panel-run-for-real";
 
@@ -109,6 +109,42 @@ describe("the things a result names", () => {
     expect(open).toContain("Film 7<");
     expect(open).not.toContain("Film 8<");
     expect(folded).toContain("Film 24<");
+  });
+});
+
+describe("a diagnosis that could not read everything", () => {
+  const line = (key: string, params = {}) => i18next.t(`panels.maintenance.result.check.${key}`, params);
+
+  it("names the disk away, and counts no missing folder when it found none", () => {
+    const text = said({ checks: [{ check: "phantom_paths", status: "warn", count: 0, disks: ["Films"] }] });
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.disksAway", { count: 1, disks: "Films" }));
+    expect(text).not.toContain(line("phantom_paths.found", { count: 0 }));
+    const both = said({ checks: [{ check: "phantom_paths", status: "warn", count: 2, disks: ["Films"] }] });
+    expect(both).toContain(line("phantom_paths.found", { count: 2 }));
+    expect(both).toContain("Films");
+  });
+
+  it("says a store it could not read, never that it holds nothing", () => {
+    const text = said({ checks: [{ check: "index_outbox_failed", status: "warn", count: null, unread: true }] });
+    expect(text).toContain(i18next.t("panels.maintenance.result.entry.checkUnread"));
+    expect(text).not.toContain(line("index_outbox_failed.found", { count: 0 }));
+  });
+});
+
+describe("a validation's corrections", () => {
+  const corrected = [
+    { title: "Un film", year: 2001, removed: ["Extras/vide"], renamed: [] },
+    { title: "Autre 2002", year: null, removed: [], renamed: [{ from: "Autre 2002", to: "Autre (2002)" }] },
+  ];
+  const entry = (key: string, params: Record<string, string>) => i18next.t(`panels.maintenance.result.entry.${key}`, params);
+
+  it("are named by a trial as what would be done, and by the real run as done", () => {
+    const [trial, real] = [said({ apply: false, corrected }), said({ apply: true, corrected })];
+    for (const [text, tense] of [[trial, "would"], [real, "did"]] as const) {
+      expect(text).toContain(entry(`${tense}Remove`, { name: "Extras/vide" }));
+      expect(text).toContain(entry(`${tense}Rename`, { from: "Autre 2002", to: "Autre (2002)" }));
+    }
+    expect(trial).not.toContain(entry("didRemove", { name: "Extras/vide" }));
   });
 });
 

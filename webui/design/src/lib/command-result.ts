@@ -7,10 +7,10 @@
 //
 // THE THINGS THEMSELVES, NOT ONLY THEIR COUNT. « 25 recommandations » and a file's path on the server told nothing of
 // what to improve (dev, 2026-12-27): a list is read entry by entry, each with what is said of it. What is long is
-// bounded where it is drawn (`command-output.tsx`), never here.
+// bounded where it is drawn (`ui/result-view.tsx`), never here.
 import i18next from "i18next";
-import { sizeOf } from "../../lib/byte-size";
-import { momentOf } from "../../lib/clock";
+import { sizeOf } from "./byte-size";
+import { momentOf } from "./clock";
 
 /** The fields the panel says otherwise: the outcome's own sentence, or the run's page. */
 const SAID_ELSEWHERE = new Set(["dry_run", "apply", "status", "mode", "scan_run_id", "rebuild", "no_enqueue"]);
@@ -108,12 +108,30 @@ function nameOf(entry: unknown): string | null {
 }
 
 /**
+ * What a correction did to a medium's folder, or would do.
+ *
+ * @param entry The medium, with the empty folders taken out and the names changed.
+ * @param trial Whether the run was a trial, which changes nothing.
+ * @returns One line for each.
+ */
+function correctionsOf(entry: Named, trial: boolean): string[] {
+  const tense = trial ? "would" : "did";
+  const removed = Array.isArray(entry.removed) ? entry.removed : [];
+  const renamed = Array.isArray(entry.renamed) ? entry.renamed : [];
+  return [
+    ...removed.map((name) => said(`${tense}Remove`, { name })),
+    ...renamed.filter(isObject).map(({ from, to }) => said(`${tense}Rename`, { from, to })),
+  ];
+}
+
+/**
  * What a list's entry says of the thing it names.
  *
  * @param entry The entry.
+ * @param trial Whether the run was a trial, which changes nothing.
  * @returns Its lines, none for a bare name.
  */
-function notesOf(entry: unknown): string[] {
+function notesOf(entry: unknown, trial: boolean): string[] {
   if (!isObject(entry)) return [];
   const notes: string[] = [];
   const size = typeof entry.size_bytes === "number" ? sizeOf(entry.size_bytes) : null;
@@ -133,6 +151,7 @@ function notesOf(entry: unknown): string[] {
   if (failing !== "") notes.push(said("failing", { checks: failing }));
   const toImprove = checksInWords(entry.to_improve);
   if (toImprove !== "") notes.push(said("toImprove", { checks: toImprove }));
+  notes.push(...correctionsOf(entry, trial));
   if (Array.isArray(entry.notes)) notes.push(...entry.notes.filter((one) => typeof one === "string"));
   return notes;
 }
@@ -150,6 +169,22 @@ const labelOf = (key: string, trial: boolean): string =>
   i18next.t(trial && i18next.exists(`${WORDS}.trial.${key}`) ? `${WORDS}.trial.${key}` : `${WORDS}.fields.${key}`);
 
 /**
+ * What a check found. WHAT IT COULD NOT READ IS SAID AS SUCH, never as a count of zero, and a disk away by its name.
+ *
+ * @param check The check, its count, the disks it could not read, and whether it could read nothing.
+ * @returns Its lines.
+ */
+function foundBy(check: Named): string[] {
+  if (check.unread === true) return [said("checkUnread")];
+  const disks = Array.isArray(check.disks) ? check.disks : [];
+  const count = Number(check.count ?? 0);
+  return [
+    ...(count > 0 || disks.length === 0 ? [i18next.t(`${WORDS}.check.${String(check.check)}.found`, { count })] : []),
+    ...(disks.length > 0 ? [said("disksAway", { count: disks.length, disks: disks.join(", ") })] : []),
+  ];
+}
+
+/**
  * The diagnosis' checks: what is to be looked at first and in full, then what is in order.
  *
  * @param checks The checks, each a name, a status and what it counted.
@@ -162,7 +197,7 @@ function checksTold(checks: unknown[]): Told {
     fact(i18next.t(`${WORDS}.fields.${key}`), held.length),
     held.map((one) => ({
       name: name(one),
-      notes: noted ? [i18next.t(`${WORDS}.check.${String(one.check)}.found`, { count: Number(one.count ?? 0) })] : [],
+      notes: noted ? foundBy(one) : [],
     })),
   )];
   return {
@@ -214,13 +249,13 @@ function told(key: string, value: unknown, trial: boolean): Told {
     if (key === "errors" && value.length === 0) return NOTHING;
     const counted = countedEntries(value);
     if (counted !== null) return { blocks: [factBlock(label, counted.entries)], untold: counted.untold };
-    return { blocks: [factBlock(fact(label, value.length), entriesOf(value))], untold: false };
+    return { blocks: [factBlock(fact(label, value.length), entriesOf(value, trial))], untold: false };
   }
   const held = value as Named;
   // A COUNT AND ITS FIRST THINGS: the command names the first of many, and the count says them all.
   if (typeof held.count === "number" && Array.isArray(held.first)) {
     if (held.count === 0) return alone(fact(label, 0));
-    const entries = entriesOf(held.first);
+    const entries = entriesOf(held.first, trial);
     const others = held.count - entries.length;
     if (others > 0) entries.push({ name: said("others", { count: others }), notes: [] });
     return { blocks: [factBlock(fact(label, held.count), entries)], untold: false };
@@ -241,27 +276,38 @@ function told(key: string, value: unknown, trial: boolean): Told {
  * The entries of a list a person can recognise.
  *
  * @param list The list.
+ * @param trial Whether the run was a trial, which changes nothing.
  * @returns One entry per thing that has a name.
  */
-function entriesOf(list: unknown[]): ResultEntry[] {
+function entriesOf(list: unknown[], trial: boolean): ResultEntry[] {
   return list.flatMap((one) => {
     const name = nameOf(one);
-    return name === null ? [] : [{ name, notes: notesOf(one) }];
+    return name === null ? [] : [{ name, notes: notesOf(one, trial) }];
   });
 }
+
+/**
+ * The sentence standing for what has no words, saying where the raw output is.
+ *
+ * @param onPage Whether it is read on the run's page, which holds the raw output itself.
+ * @returns Its block.
+ */
+const untoldBlock = (onPage: boolean): ResultBlock => factBlock(i18next.t(`${WORDS}.${onPage ? "untoldHere" : "untold"}`));
 
 /**
  * Says one result.
  *
  * @param result The JSON object a command printed.
+ * @param onPage Whether it is read on the run's page, which holds the raw output itself.
  * @returns Its blocks; the sober sentence alone when no field has words.
  */
-function blocksOf(result: Named): ResultBlock[] {
+function blocksOf(result: Named, onPage: boolean): ResultBlock[] {
   const trial = result.dry_run === true || result.apply === false;
   const fields = Object.entries(result).map(([key, value]) => told(key, value, trial));
   const blocks = fields.flatMap((field) => field.blocks);
-  if (blocks.length === 0) return [factBlock(i18next.t(`${WORDS}.untold`))];
-  return fields.some((field) => field.untold) ? [...blocks, factBlock(i18next.t(`${WORDS}.more`))] : blocks;
+  if (blocks.length === 0) return [untoldBlock(onPage)];
+  return fields.some((field) => field.untold)
+    ? [...blocks, factBlock(i18next.t(`${WORDS}.${onPage ? "moreHere" : "more"}`))] : blocks;
 }
 
 /**
@@ -297,9 +343,10 @@ const opened = (line: string): number => (line.match(/[{[]/g)?.length ?? 0) - (l
  * payload cut by the output's cap): from there to the line that closes it, the sober sentence stands for it.
  *
  * @param output What the command wrote.
+ * @param onPage Whether it is read on the run's page, which holds the raw output itself.
  * @returns What a person reads, in the order written.
  */
-export function resultBlocks(output: string): ResultBlock[] {
+export function resultBlocks(output: string, onPage = false): ResultBlock[] {
   const blocks: ResultBlock[] = [];
   const lines = output.split("\n");
   for (let at = 0; at < lines.length; at += 1) {
@@ -312,11 +359,11 @@ export function resultBlocks(output: string): ResultBlock[] {
     }
     const result = parsed(line);
     if (result !== null) {
-      blocks.push(...blocksOf(result));
+      blocks.push(...blocksOf(result, onPage));
       continue;
     }
     for (let open = opened(line); open > 0 && at < lines.length - 1; open += opened(lines[at])) at += 1;
-    blocks.push(factBlock(i18next.t(`${WORDS}.untold`)));
+    blocks.push(untoldBlock(onPage));
   }
   return blocks;
 }

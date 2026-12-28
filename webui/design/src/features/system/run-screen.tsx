@@ -22,6 +22,8 @@ import { type AcquisitionQueue, useAcquisitionQueue } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { reasonInWords, runErrorDetail, runErrorInWords } from "../../lib/reasons";
 import { commandName } from "../../lib/command-name";
+import { splitOutput } from "../../lib/command-log";
+import { ResultView } from "../../ui/result-view";
 import { durationInWords, whenItRan } from "./run-list";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import {
@@ -162,6 +164,9 @@ const LATE_STATUSES = new Set(["success", FAILED, BLOCKED]);
 /** The kind of the only run that handles media: a pipeline passage. */
 const PIPELINE = "pipeline";
 
+/** The kind of a command run from « Maintenance ». */
+const MAINTENANCE = "maintenance";
+
 /**
  * Whether a passage left something « À traiter » holds: a step blocked or failed, or a medium counted blocked.
  *
@@ -279,6 +284,8 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
   const duration = durationInWords(run.durationS, t);
   const failure = runErrorInWords(run);
   const detail = runErrorDetail(run);
+  // A COMMAND'S RESULT IS READ HERE IN WORDS TOO: its panel leads to this page, which only held the raw line.
+  const result = run.kind === MAINTENANCE && !going ? splitOutput(run.outputTail ?? null).written : null;
   const ended = passageOutcome(run) ?? { word: outcomeWord(run.outcome), tone: OUTCOME_TONE[RUNNING] };
   return (
     <>
@@ -292,7 +299,7 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
         <span className={runFacts()}>
           {[
             <span data-part="run/trigger">
-              {run.kind === "maintenance" && run.command
+              {run.kind === MAINTENANCE && run.command
                 ? t("screens.system.runCommand", { command: commandName(run.command) })
                 : t("screens.run.triggeredBy", {
                     trigger: t(`screens.system.trigger.${run.trigger}`, {
@@ -336,6 +343,15 @@ export function RunBody({ run, queue }: { run: RunDetail; queue?: AcquisitionQue
       {/* A RUN'S OPTIONS ARE NEVER PRINTED AS RECORDED: raw JSON with the engine's own keys is no sentence
           (row 845). A passage's medium is said above, from `subject`; what else they hold the server does not
           word yet, so the line is absent. */}
+
+      {result !== null ? (
+        <div className={headedGroup()}>
+          <h2 className={sectionHeading()} data-part="heading">
+            {t("screens.run.result")}
+          </h2>
+          <ResultView output={result} onPage data-part="run/result" />
+        </div>
+      ) : null}
 
       {run.steps.length + ahead.length > 0 ? (
         <div className={headedGroup()}>

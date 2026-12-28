@@ -1,8 +1,6 @@
 // What a run's output is parted into, over text as the real logger writes it (`personalscraper/logger.py`, escapes stripped).
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("../../lib/engine-drawing", () => ({ posterArtwork: () => null, useEngineDrawing: () => ({ icons: {} }) }));
-const { splitOutput } = await import("./command-output");
+import { describe, expect, it } from "vitest";
+import { splitOutput } from "./command-log";
 
 const RULE = "─".repeat(21);
 /** One exception as the logger draws it, its closing blank line included. */

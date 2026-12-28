@@ -5,9 +5,9 @@
 // since a trial's list is what a real deletion is confirmed on.
 import type { ReactElement, ReactNode } from "react";
 import i18next from "i18next";
-import { Disclosure } from "../../ui/disclosure";
-import { resultBlocks, type ResultBlock, type ResultEntry } from "./command-result";
-import { resultEntry, resultFact, resultList, resultNote, resultPlace, resultText } from "./variants";
+import { Disclosure } from "./disclosure";
+import { resultBlocks, type ResultBlock, type ResultEntry } from "../lib/command-result";
+import { resultEntry, resultFact, resultList, resultNote, resultPlace, resultText } from "./variants/result";
 
 /** How many things of one list, or lines of the command's own, are drawn before the fold. */
 const SHOWN = 8;
@@ -75,9 +75,18 @@ function drawBlock(block: ResultBlock, at: number): ReactElement {
  * What a command wrote of its own, in the reader's words.
  *
  * @param props.output What it wrote, its log parted.
+ * @param props.onPage Whether it is drawn on the run's page, which scrolls itself and holds the raw output below.
  * @param props.data-part The part, for the rules that read it.
  * @returns The result.
  */
-export function ResultView({ output, "data-part": part }: { output: string; "data-part": string }): ReactElement {
-  return <div className={resultPlace()} data-part={part} tabIndex={0}>{resultBlocks(output).map(drawBlock)}</div>;
+export function ResultView({ output, onPage = false, "data-part": part }: {
+  output: string;
+  onPage?: boolean;
+  "data-part": string;
+}): ReactElement {
+  return (
+    <div className={resultPlace({ onPage })} data-part={part} tabIndex={onPage ? undefined : 0}>
+      {resultBlocks(output, onPage).map(drawBlock)}
+    </div>
+  );
 }

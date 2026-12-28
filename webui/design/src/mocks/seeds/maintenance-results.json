@@ -61,7 +61,10 @@
         {
           "check": "phantom_paths",
           "status": "warn",
-          "count": 2
+          "count": 2,
+          "disks": [
+            "Archives"
+          ]
         },
         {
           "check": "repair_queue_backlog",
@@ -213,7 +216,27 @@
     "facts": {
       "apply": false,
       "validated_ok": 24,
-      "corrected": [],
+      "corrected": [
+        {
+          "title": "Harbor Lights",
+          "year": 2011,
+          "removed": [],
+          "renamed": [
+            {
+              "from": "Harbor Lights: Trailer.mp4",
+              "to": "Harbor Lights Trailer.mp4"
+            }
+          ]
+        },
+        {
+          "title": "Paper Kingdom",
+          "year": 2019,
+          "removed": [
+            "Season 02"
+          ],
+          "renamed": []
+        }
+      ],
       "problems": [
         {
           "title": "Harbor Lights",
@@ -235,10 +258,7 @@
           "to_improve": []
         }
       ]
-    },
-    "lines": [
-      "Supprimerait : /Volumes/Séries/Paper Kingdom (2019)/Season 02"
-    ]
+    }
   },
   "library-index": {
     "outcome": "success",

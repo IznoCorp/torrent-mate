@@ -18,12 +18,15 @@ const invalidated: unknown[] = [];
 let closed = 0;
 let refusal: unknown = null;
 let answer: unknown;
+/** What the server's answer waits for: at once unless a test holds it. */
+let network: Promise<void> = Promise.resolve();
 const addressed: string[] = [];
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   send: async (method: string, address: string) => {
     addressed.push(`${method} ${address}`);
+    await network;
     if (refusal !== null) throw refusal;
     return answer;
   },
@@ -152,6 +155,30 @@ describe("abandoning a tunnel error", () => {
     expect(addressed).toEqual([]);
     expect(said).toEqual([i18next.t("verbs.acquisition.abandon.failed", { title: "Lucky" })]);
     expect(invalidated).toEqual([]);
+  });
+
+  it("is sent once while the server has not answered, and can be asked again once it has", async () => {
+    let arrives = () => undefined as void;
+    network = new Promise((settle) => { arrives = settle; });
+    tap("Lucky", "staged-Lucky");
+    const sure = opened[0].actions.find((action) => action.tone === "danger");
+    void sure?.run?.();
+    // THE SAME CONFIRMATION TAPPED TWICE, then the act tapped again on the card, which opens none.
+    void sure?.run?.();
+    tap("Lucky", "staged-Lucky");
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(addressed).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    expect(said).toEqual([i18next.t("message.underWay", { act: i18next.t("verbs.acquisition.abandon.confirm") })]);
+    // Another card's own act is not held by it.
+    tap("Other", "staged-Other");
+    expect(opened).toHaveLength(2);
+
+    arrives();
+    await new Promise((settle) => setTimeout(settle, 20));
+    expect(said.at(-1)).toBe(i18next.t("verbs.acquisition.abandon.done", { title: "Lucky" }));
+    tap("Lucky", "staged-Lucky");
+    expect(opened).toHaveLength(3);
   });
 
   it("sends nothing and says it failed for an act no card drew", async () => {
