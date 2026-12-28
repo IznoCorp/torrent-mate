@@ -7,7 +7,7 @@ import type { ReactElement, ReactNode } from "react";
 import i18next from "i18next";
 import { Disclosure } from "./disclosure";
 import { resultBlocks, type ResultBlock, type ResultEntry } from "../lib/command-result";
-import { resultEntry, resultFact, resultList, resultNote, resultPlace, resultText } from "./variants/result";
+import { resultBlock, resultEntry, resultFact, resultList, resultNote, resultPlace, resultText } from "./variants/result";
 
 /** How many things of one list, or lines of the command's own, are drawn before the fold. */
 const SHOWN = 8;
@@ -64,7 +64,7 @@ const drawLines = (lines: string[]) => <p className={resultText()}>{lines.join("
 function drawBlock(block: ResultBlock, at: number): ReactElement {
   if (block.kind === "text") return <Bounded key={at} items={block.lines} words="seeLines" draw={drawLines} />;
   return (
-    <div key={at} data-part="maintenance/result-fact">
+    <div key={at} className={resultBlock()} data-part="maintenance/result-fact">
       <p className={resultFact()}>{block.text}</p>
       {block.entries.length === 0 ? null : <Bounded items={block.entries} words="seeOthers" draw={drawEntries} />}
     </div>

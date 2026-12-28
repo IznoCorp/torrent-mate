@@ -7,8 +7,11 @@ export const resultPlace = cva("result-place [overflow-wrap:anywhere] text-1 tex
   defaultVariants: { onPage: false },
 });
 
+/** One fact and the things it counts, set off from the fact before. */
+export const resultBlock = cva("result-block mt-4 first:mt-0");
+
 /** One fact of a result. */
-export const resultFact = cva("result-fact mt-2 first:mt-0 font-medium");
+export const resultFact = cva("result-fact m-0 font-medium");
 
 /** The things a fact counts: the bar beside each marks it, so no bullet. */
 export const resultList = cva("result-list list-none m-0 p-0");
