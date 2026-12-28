@@ -486,11 +486,11 @@ def test_the_az_order_follows_the_title_the_card_says(tmp_path: Path) -> None:
     [
         ("Le Kid", "K"),
         ("La La Land", "L"),
-        ("Les Évadés", "E"),
-        ("L'Âge de glace", "A"),
-        ("L\u2019Armée des ombres", "A"),
-        ("Un prophète", "P"),
-        ("Des hommes et des dieux", "H"),
+        ("Les \u00c9lus", "E"),
+        ("L'\u00c2ge d'or", "A"),
+        ("L\u2019Atlantide", "A"),
+        ("Un Long Dimanche", "L"),
+        ("Des Racines", "R"),
         ("Lego", "L"),
         ("Une", "U"),
         ("Un + une", "U"),
@@ -507,15 +507,16 @@ def test_a_title_is_filed_under_the_letter_after_its_french_article(title: str, 
 
 
 def test_the_az_order_files_a_title_under_the_word_its_article_opens(tmp_path: Path) -> None:
-    """« Le Kid » stands between « Jaws » and « Lego »: 237 of the 1 031 titles in production stood under L."""
+    """« Le Kid » stands between « Jaws » and « Lego », never among the L."""
     index = FixtureIndex(tmp_path / "library.db")
-    for number, title in enumerate(("Lego", "Le Kid", "Jaws", "L'Âge de glace", "Zodiac"), start=1):
+    golden_age = "L'\u00c2ge d'or"
+    for number, title in enumerate(("Lego", "Le Kid", "Jaws", golden_age, "Zodiac"), start=1):
         index.movie_file(index.item(title, tmdb=str(number)), f"films/{number}")
     with LibraryIndex(index.path).reader() as reader:
         got = reader.page(categories=frozenset(), query=None, order=ListingOrder.AZ, reversed_=False, page=0)
     index.conn.close()
 
-    assert [item.title for item in got.items] == ["L'Âge de glace", "Jaws", "Le Kid", "Lego", "Zodiac"]
+    assert [item.title for item in got.items] == [golden_age, "Jaws", "Le Kid", "Lego", "Zodiac"]
 
 
 @pytest.mark.parametrize("reversed_", [False, True])

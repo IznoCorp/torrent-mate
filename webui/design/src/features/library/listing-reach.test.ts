@@ -45,15 +45,15 @@ describe("the index of the listing", () => {
 
 describe("the pages read around the rows on screen", () => {
   it("are those of the screen, never the ones before it", () => {
-    expect(farPages([470, 500], 24, 1031)).toEqual([19, 20]);
+    expect(farPages([470, 500], 24, 1000)).toEqual([19, 20]);
   });
 
   it("leave out the rows held from the top, and stop at the end", () => {
-    expect(farPages([0, 30], ROWS_PER_PAGE * 2, 1031)).toEqual([]);
-    expect(farPages([1030, 1031], 24, 1031)).toEqual([42]);
+    expect(farPages([0, 30], ROWS_PER_PAGE * 2, 1000)).toEqual([]);
+    expect(farPages([999, 1000], 24, 1000)).toEqual([41]);
   });
 
   it("are every one a wide screen draws", () => {
-    expect(farPages([470, 580], 24, 1031)).toEqual([19, 20, 21, 22, 23, 24]);
+    expect(farPages([470, 580], 24, 1000)).toEqual([19, 20, 21, 22, 23, 24]);
   });
 });

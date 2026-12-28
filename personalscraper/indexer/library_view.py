@@ -563,7 +563,9 @@ def fold(text: str) -> str:
 
 # A French article opening a title, folded: « Le Kid » is filed under K, as a library's shelf is.
 # What follows must be a word: « Un + une » keeps its first one.
-_LEADING_ARTICLE: Final[re.Pattern[str]] = re.compile(r"^(?:(?:les?|la|une?|des)\s+|l\s*['\u2019]\s*)(?=\w)")
+_LEADING_ARTICLE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:(?:les?|la|une?|des)\s+|l\s*[\u0027\u2019]\s*)(?=\w)"  # french-ok: the articles themselves, matched in a title
+)
 
 
 def french_key(title: str) -> tuple[str, str]:

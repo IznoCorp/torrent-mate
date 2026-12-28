@@ -1,8 +1,8 @@
 // REACHING A ROW THE PAGES HAVE NOT COME TO.
 //
 // The listing is read page after page as the reader scrolls, so a letter far down it
-// stands beyond every row held. Loading the pages before it would load the library:
-// 1 031 titles are 43 reads. So once a landmark beyond the held rows is asked for, the
+// stands beyond every row held. Loading the pages before it would load the library,
+// one read for every 24 titles. So once a landmark beyond the held rows is asked for, the
 // list is drawn at its WHOLE length — the count is known — and only the pages on screen
 // are read. The rows held from the top keep their place and their read.
 //
