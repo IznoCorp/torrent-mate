@@ -46,6 +46,20 @@ export function targetOf(season: string, typed: string, file: OffCatalogueFile):
 }
 
 /**
+ * Whether the new names are being read, from the last key typed.
+ *
+ * THE WAIT BEFORE THE READ COUNTS: « Renommer » is closed through it too, and a tap on it met no word saying why.
+ *
+ * @param target What the form says as it is typed; null while a number is missing.
+ * @param settled Whether the typing has stopped.
+ * @param fetching Whether the server is being asked.
+ * @returns True while a preview is on its way.
+ */
+export function isReading(target: Target | null, settled: boolean, fetching: boolean): boolean {
+  return target !== null && (!settled || fetching);
+}
+
+/**
  * What the correction would do, or why it cannot be done.
  *
  * @param props.preview The server's answer.
@@ -90,6 +104,7 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
   const target = targetOf(season, settled, file);
   const { data: preview, error, isFetching } = useCorrectionPreview(file.id, target);
   // WHAT IS SHOWN IS OF WHAT IS TYPED: a preview a key behind the field never opens the act.
+  const reading = isReading(targetOf(season, typed, file), settled === typed, isFetching);
   const ready = target !== null && settled === typed && !isFetching && preview !== undefined && preview.block === null;
   return (
     <form className={creationForm()} data-part="off-catalogue/form" noValidate onSubmit={(event) => {
@@ -116,7 +131,7 @@ export function CorrectionForm({ show, file }: { show: OffCatalogueShow; file: O
         {file.lastEpisode > file.episode
           ? <p className={fieldHint()}>{say("form.several", { count: file.lastEpisode - file.episode + 1 })}</p> : null}
       </div>
-      {target !== null && isFetching ? <p className={fieldHint()} aria-live="polite">{say("reading")}</p> : null}
+      {reading ? <p className={fieldHint()} aria-live="polite">{say("reading")}</p> : null}
       {error !== null && !isFetching ? <p className={fieldError()} role="alert">{failureWords(error) ?? say("unread")}</p> : null}
       {target !== null && preview !== undefined && !isFetching ? <PreviewLines preview={preview} /> : null}
       <button type="submit" className={actionButton({ kind: "cardFoot", tone: "solid" })} disabled={!ready || held}>

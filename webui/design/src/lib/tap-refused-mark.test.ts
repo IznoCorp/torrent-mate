@@ -87,3 +87,28 @@ describe("the pressed state of a tap", () => {
     expect(lift()).toBe(false);
   });
 });
+
+// The page drawn again under a finger that is down: what the browser clicks is no longer what was pressed.
+describe("a click that reaches another control than the one pressed", () => {
+  /** A button of the page, standing at a height. */
+  const button = (verb: string, y: number) => {
+    const one = {
+      tagName: "BUTTON", dataset: { [verb]: "x" }, parentElement: null, isConnected: true, y, clicks: 0,
+      matches: (asked: string) => asked.includes("button"), closest: () => null,
+      getAttribute: () => null, hasAttribute: () => false,
+      getBoundingClientRect: () => ({ x: 0, y: one.y }), click: () => void (one.clicks += 1),
+    };
+    return one;
+  };
+
+  it("is given to the one pressed, and refused to the one that took its place", () => {
+    const pressed = button("journeyYear", 700);
+    const other = button("journeyRequeue", 750);
+    send("pointerdown", { isPrimary: true, button: 0, pointerType: "touch", width: 20, height: 20, clientX: 200, clientY: 700, target: pressed });
+    pressed.y = 750;
+    other.y = 700;
+    send("pointerup");
+    expect(send("click", { detail: 1, target: other })).toBe(true);
+    expect([pressed.clicks, other.clicks]).toEqual([1, 0]);
+  });
+});
