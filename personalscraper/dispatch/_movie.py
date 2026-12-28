@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from personalscraper.dispatch._item import (
     replace_transfer,
 )
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
+from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
@@ -213,21 +215,41 @@ def replace(
     # Phase 1: Transfer (critical — must succeed). rsync's exit 0 alone is no proof: the source is
     # deleted in phase 3, so the copy is measured against it first, like the move and the merge.
     # A new copy left half written by an interrupted attempt is taken up again, as the move of a new medium does
-    # (Dispatcher._move_new): made equal to the source, a file longer than its source dropped first.
-    resume = tmp_new.exists()
-    if resume:
-        dropped = _transfer.drop_overlong_files(source, tmp_new)
-        log.warning("orphan_tmp_resumed", path=str(tmp_new), overlong_dropped=dropped)
-    if not _transfer.rsync(
-        source, tmp_new, delete=resume, resume=resume, capability=capability
-    ) or not _transfer.verify_transfer(source, tmp_new):
+    # (Dispatcher._move_new), for the files proven to come from this source; the rest of it goes.
+    with ExitStack() as held:
         try:
-            if tmp_new.exists():
-                _transfer.force_rmtree(tmp_new)
+            hold = held.enter_context(holding_copy(tmp_new, resumes=True))
+            resume = hold.keep_what_is_of(source)
         except OSError as e:
-            log.warning("replace_tmp_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
-        return False
+            # Another rsync still writes there, or the leftover cannot be cleaned: the library's copy stays.
+            log.error("replace_not_started", dest=str(dest), error=str(e), exc_info=True)
+            return False
+        # Never --delete on a resume: the stage holds nothing else, and on a disk that spells accents its own way
+        # (HFS+) rsync would delete the half it is about to resume.
+        if not _transfer.rsync(source, tmp_new, resume=resume, capability=capability) or not _transfer.verify_transfer(
+            source, tmp_new
+        ):
+            try:
+                if tmp_new.exists():
+                    _transfer.force_rmtree(tmp_new)
+            except OSError as e:
+                log.warning("replace_tmp_cleanup_failed", path=str(tmp_new), error=str(e), exc_info=True)
+            return False
+        return _swap_in(source, dest, tmp_new, tmp_old)
 
+
+def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
+    """Phases 2 and 3 of :func:`replace`: put the verified new copy in the old one's place.
+
+    Args:
+        source: Source directory, removed once its copy is in place.
+        dest: Destination directory to replace.
+        tmp_new: The new copy, whole.
+        tmp_old: Where the original is parked during the swap.
+
+    Returns:
+        True if successful.
+    """
     # Phase 2: Atomic swap (critical — rollback on failure)
     try:
         if dest.exists():

@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+from contextlib import ExitStack
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +30,7 @@ from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, See
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
 from personalscraper.dispatch._types import DispatchError, DispatchResult, ExistingCopyUnknown, FilingPrecedencePort
+from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs
 from personalscraper.dispatch.filing_progress import announce_turn
@@ -446,62 +448,89 @@ class Dispatcher:
             True if successful.
         """
         tmp_dir = dispatch_tmp_dir(dest)
-        # dest is this call's own copy only once the stage became it: before, a dest that exists is a
-        # library folder the disk scan missed, and os.rename refusing it must not lead to its deletion.
-        renamed = False
-
-        try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-
-            # A stage left by an interrupted attempt (a restart mid-copy) is resumed, not deleted:
-            # deleting it restarted a 151 GB copy from zero (row 408). The NTFS flags carry --no-times,
-            # so the stage's mtimes never match and a plain rsync would send every file again whole:
-            # resume=True (--append-verify) skips the complete files and appends only the missing end of
-            # the partial one. --delete makes the stage equal to the source, and a file longer than its
-            # source (which --append-verify leaves alone) is dropped first, so no file of another
-            # version ends up in the media folder.
-            resume = tmp_dir.exists()
-            if resume:
-                dropped = _transfer.drop_overlong_files(source, tmp_dir)
-                log.warning("orphan_tmp_resumed", path=str(tmp_dir), overlong_dropped=dropped)
-
-            # Stage: rsync to temporary directory
-            if not self._rsync(source, tmp_dir, delete=resume, resume=resume, capability=capability):
-                if tmp_dir.exists():
-                    _transfer.force_rmtree(tmp_dir)
-                return False
-
-            # Commit: atomic rename to final destination
-            os.rename(tmp_dir, dest)
-            renamed = True
-
-            # Verify and clean source
-            if self._verify_transfer(source, dest):
-                announce_filed()
-                # The verified dest is the only whole copy once the source removal starts: a removal
-                # that fails leaves the item filed, never sends dest to the failure cleanup below.
-                try:
-                    _transfer.force_rmtree(source)
-                except OSError as e:
-                    log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
-                return True
-
-            # Verification failed -- remove dest to restore clean state
-            log.error("transfer_verify_failed", source=source.name)
+        with ExitStack() as held:
             try:
-                if dest.exists():
-                    _transfer.force_rmtree(dest)
-                    log.info("failed_dest_cleaned", dest=str(dest))
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                # A stage left by an interrupted attempt (a restart mid-copy) is resumed, not deleted: deleting it
+                # restarted a 151 GB copy from zero (row 408). What it holds is kept only when proven to come from
+                # this source, and nobody else writes it: a file of another version, or of another release of the
+                # same size, never ends up in the media folder.
+                hold = held.enter_context(holding_copy(tmp_dir, resumes=True))
+                resume = hold.keep_what_is_of(source)
+            except OSError as e:
+                log.error("move_not_started", dest=str(dest), error=str(e), exc_info=True)
+                return False
+            return _commit_new(self, source, dest, tmp_dir, resume=resume, capability=capability)
+
+
+def _commit_new(
+    dispatcher: Dispatcher,
+    source: Path,
+    dest: Path,
+    tmp_dir: Path,
+    *,
+    resume: bool,
+    capability: FilesystemCapability,
+) -> bool:
+    """Copy a new medium into its stage and commit it (:meth:`Dispatcher._move_new`), the stage held.
+
+    Args:
+        dispatcher: The dispatcher.
+        source: Source directory.
+        dest: Destination directory (should not exist).
+        tmp_dir: The stage.
+        resume: Whether the stage holds the start of this very copy.
+        capability: Filesystem capability for the destination volume.
+
+    Returns:
+        True if successful.
+    """
+    # dest is this call's own copy only once the stage became it: before, a dest that exists is a
+    # library folder the disk scan missed, and os.rename refusing it must not lead to its deletion.
+    renamed = False
+
+    try:
+        # Stage: rsync to temporary directory. The NTFS flags carry --no-times, so the stage's mtimes never
+        # match and a plain rsync would send every file again whole: resume=True (--append-verify) skips the
+        # complete files and appends only the missing end of the partial one. Never --delete: the stage holds
+        # nothing else, and on a disk that spells accents its own way (HFS+) rsync would delete the half it is
+        # about to resume.
+        if not dispatcher._rsync(source, tmp_dir, resume=resume, capability=capability):
+            if tmp_dir.exists():
+                _transfer.force_rmtree(tmp_dir)
+            return False
+
+        # Commit: atomic rename to final destination
+        os.rename(tmp_dir, dest)
+        renamed = True
+
+        # Verify and clean source
+        if dispatcher._verify_transfer(source, dest):
+            announce_filed()
+            # The verified dest is the only whole copy once the source removal starts: a removal
+            # that fails leaves the item filed, never sends dest to the failure cleanup below.
+            try:
+                _transfer.force_rmtree(source)
+            except OSError as e:
+                log.warning("move_source_cleanup_failed", path=str(source), error=str(e), exc_info=True)
+            return True
+
+        # Verification failed -- remove dest to restore clean state
+        log.error("transfer_verify_failed", source=source.name)
+        try:
+            if dest.exists():
+                _transfer.force_rmtree(dest)
+                log.info("failed_dest_cleaned", dest=str(dest))
+        except OSError as cleanup_err:
+            log.warning("failed_dest_cleanup_failed", dest=str(dest), error=str(cleanup_err))
+        return False
+    except OSError as e:
+        log.error("move_failed", error=str(e), exc_info=True)
+        # Clean up only what this call created: the stage, and dest once the stage became it
+        for path in (tmp_dir, dest) if renamed else (tmp_dir,):
+            try:
+                if path.exists():
+                    _transfer.force_rmtree(path)
             except OSError as cleanup_err:
-                log.warning("failed_dest_cleanup_failed", dest=str(dest), error=str(cleanup_err))
-            return False
-        except OSError as e:
-            log.error("move_failed", error=str(e), exc_info=True)
-            # Clean up only what this call created: the stage, and dest once the stage became it
-            for path in (tmp_dir, dest) if renamed else (tmp_dir,):
-                try:
-                    if path.exists():
-                        _transfer.force_rmtree(path)
-                except OSError as cleanup_err:
-                    log.warning("move_cleanup_failed", path=str(path), error=str(cleanup_err))
-            return False
+                log.warning("move_cleanup_failed", path=str(path), error=str(cleanup_err))
+        return False

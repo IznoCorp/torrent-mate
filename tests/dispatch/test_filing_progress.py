@@ -512,7 +512,7 @@ def test_a_copy_killed_at_its_timeout_leaves_no_reader_behind(tmp_path: Path, mo
         assert kwargs["timeout"] == 3600
         raise subprocess.TimeoutExpired(cmd, 3600)
 
-    monkeypatch.setattr(_transfer.subprocess, "run", _times_out)
+    monkeypatch.setattr(_transfer, "run_rsync", _times_out)
     source = _tree(tmp_path / "src", {"film.mkv": 10})
 
     assert not _filed(_Board(), lambda: _transfer.rsync(source, tmp_path / "dst"), total=10)
@@ -538,7 +538,7 @@ def _command(monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], object]]:
         seen.append((cmd, kwargs["stdout"]))
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    monkeypatch.setattr(_transfer.subprocess, "run", run)
+    monkeypatch.setattr(_transfer, "run_rsync", run)
     return seen
 
 

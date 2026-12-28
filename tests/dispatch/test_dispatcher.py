@@ -50,6 +50,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch._types import ExistingCopyUnknown
+from personalscraper.dispatch.copy_hold import holding_copy, run_rsync
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir, replace_tmp_dirs
 from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
@@ -533,11 +534,13 @@ class TestReplace:
         dest.mkdir(parents=True)
         (dest / "film.mkv").write_bytes(b"old")
         tmp_new, _ = replace_tmp_dirs(dest)
-        tmp_new.mkdir()
+        with holding_copy(tmp_new, resumes=True) as hold:
+            hold.keep_what_is_of(source)
+            tmp_new.mkdir()
         (tmp_new / "film.mkv").write_bytes(film[:25_000])
         (tmp_new / "extra.txt").write_text("not in the source")
         sent: list[int] = []
-        real_run = subprocess.run
+        real_run = run_rsync
 
         def run_with_stats(cmd, **kwargs):
             proc = real_run([*cmd[:-2], "--stats", *cmd[-2:]], **kwargs)
@@ -545,7 +548,7 @@ class TestReplace:
             sent.append(int("".join(ch for ch in match.group(1) if ch.isdigit())))
             return proc
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run", side_effect=run_with_stats):
+        with patch("personalscraper.dispatch._transfer.run_rsync", side_effect=run_with_stats):
             assert d._replace(source, dest) is True
 
         assert [p.name for p in dest.iterdir()] == ["film.mkv"]
@@ -951,7 +954,7 @@ class TestMoveNew:
         mock_settings: MagicMock,
         tmp_path: Path,
     ) -> None:
-        """An existing .tmp_dispatch_* stage is resumed, then renamed to dest: no stage remains."""
+        """An existing .tmp_dispatch_* stage goes, or is resumed, then dest is in place: no stage remains."""
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
 
@@ -986,7 +989,7 @@ class TestMoveNew:
         Regression (row 408): tm-design-follow restarted the dev supervisor mid-dispatch, the
         requeued tunnel found its stage, logged ``orphan_tmp_found`` and removed it, so a 151 GB
         rsync restarted from zero. rsync already resumes (``--inplace --partial``); the stage must
-        reach it intact, with ``--delete`` so a file the source no longer holds does not linger.
+        reach it intact, once its record says it was copied from this source.
         """
         idx = MediaIndex(tmp_path / "index.db", event_bus=EventBus())
         d = Dispatcher(test_config, mock_settings, idx, event_bus=EventBus())
@@ -996,13 +999,15 @@ class TestMoveNew:
         source.mkdir()
         (source / "file.mkv").write_bytes(b"\x00" * 1024)
         tmp_dir = dispatch_tmp_dir(dest)
-        tmp_dir.mkdir(parents=True)
+        with holding_copy(tmp_dir, resumes=True) as hold:
+            hold.keep_what_is_of(source)
+            tmp_dir.mkdir(parents=True)
         (tmp_dir / "file.mkv").write_bytes(b"\x00" * 512)
         seen: dict[str, object] = {}
 
         def mock_rsync(src, dst, **kwargs):
             seen["partial"] = (dst / "file.mkv").exists()
-            seen["delete"] = kwargs.get("delete")
+            seen["resume"] = kwargs.get("resume")
             (dst / "file.mkv").write_bytes(b"\x00" * 1024)
             return True
 
@@ -1010,7 +1015,7 @@ class TestMoveNew:
             result = d._move_new(source, dest)
 
         assert result is True
-        assert seen == {"partial": True, "delete": True}
+        assert seen == {"partial": True, "resume": True}
         assert (dest / "file.mkv").stat().st_size == 1024
 
     @pytest.mark.skipif(shutil.which("rsync") is None, reason="needs the rsync binary")
@@ -1038,7 +1043,9 @@ class TestMoveNew:
             (source / name).write_bytes(data)
         dest = tmp_path / "dest" / "movies" / "Movie (2024)"
         stage = dispatch_tmp_dir(dest)
-        stage.mkdir(parents=True)
+        with holding_copy(stage, resumes=True) as hold:
+            hold.keep_what_is_of(source)
+            stage.mkdir(parents=True)
         (stage / "full.bin").write_bytes(payload["full.bin"])
         (stage / "half.bin").write_bytes(payload["half.bin"][:25_000])
         (stage / "short.bin").write_bytes(os.urandom(30_000))
@@ -1046,7 +1053,7 @@ class TestMoveNew:
         long_ago = 1_000_000_000 * 10**9
         os.utime(stage / "full.bin", ns=(long_ago, long_ago))
         sent: list[int] = []
-        real_run = subprocess.run
+        real_run = run_rsync
 
         def run_with_stats(cmd, **kwargs):
             proc = real_run([*cmd[:-2], "--stats", *cmd[-2:]], **kwargs)
@@ -1055,7 +1062,7 @@ class TestMoveNew:
             return proc
 
         with (
-            patch("personalscraper.dispatch._transfer.subprocess.run", side_effect=run_with_stats),
+            patch("personalscraper.dispatch._transfer.run_rsync", side_effect=run_with_stats),
             patch.object(d, "_verify_transfer", return_value=True),
         ):
             result = d._move_new(source, dest)
@@ -1167,7 +1174,7 @@ class TestRsync:
         dst = tmp_path / "dst"
         src.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             result = d._rsync(src, dst)
 
@@ -1188,7 +1195,7 @@ class TestRsync:
         dst = tmp_path / "dst"
         src.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=23, stderr="partial transfer")
             result = d._rsync(src, dst)
 
@@ -1208,7 +1215,7 @@ class TestRsync:
         dst = tmp_path / "dst"
         src.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.side_effect = subprocess.TimeoutExpired(cmd="rsync", timeout=3600)
             result = d._rsync(src, dst)
 
@@ -1228,7 +1235,7 @@ class TestRsync:
         dst = tmp_path / "dst"
         src.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             d._rsync(src, dst, delete=True)
 
@@ -1249,7 +1256,7 @@ class TestRsync:
         dst = tmp_path / "dst"
         src.mkdir()
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             d._rsync(src, dst)
 
@@ -1273,7 +1280,7 @@ class TestRsync:
         dst.mkdir()
         backup = dst / ".merge_backup"
 
-        with patch("personalscraper.dispatch._transfer.subprocess.run") as mock_run:
+        with patch("personalscraper.dispatch._transfer.run_rsync") as mock_run:
             mock_run.return_value = MagicMock(returncode=0)
             d._rsync_merge(src, dst, backup)
 
@@ -2243,7 +2250,7 @@ class TestDispatcherResolvesCapabilityForRsyncArgv:
             return MagicMock(returncode=0, stderr="")
 
         with (
-            patch("personalscraper.dispatch._transfer.subprocess.run", side_effect=_fake_run) as mock_run,
+            patch("personalscraper.dispatch._transfer.run_rsync", side_effect=_fake_run) as mock_run,
             patch.object(d, "_verify_transfer", return_value=True),
         ):
             ok = d._move_new(source, dest, capability=cap)
