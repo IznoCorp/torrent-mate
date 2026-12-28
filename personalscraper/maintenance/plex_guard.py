@@ -104,7 +104,7 @@ _PLEXMATCH_TMDB = re.compile(r"^\s*tmdbid\s*:\s*(\d+)\s*$", re.IGNORECASE | re.M
 _PLEXMATCH_TVDB = re.compile(r"^\s*tvdbid\s*:", re.IGNORECASE | re.MULTILINE)
 
 
-def _norm_path(path: str) -> str:
+def norm_path(path: str) -> str:
     """Fold a path for comparison: NFC + casefold.
 
     The indexer stores NFC while macFUSE/NTFS directories can surface NFD
@@ -468,7 +468,7 @@ def _plex_item_for(
     wanted = str(target.dispatch_path)
     if not wanted:
         return None
-    wanted_norm = _norm_path(wanted)
+    wanted_norm = norm_path(wanted)
 
     section = client.section_for(target.dispatch_path)
     if section is None:
@@ -477,7 +477,7 @@ def _plex_item_for(
         items = client.section_show_items(section) if target.kind == "show" else client.section_items(section)
         for item in items:
             for path in [*item.files, *item.locations]:
-                path_index.setdefault(_norm_path(path), item)
+                path_index.setdefault(norm_path(path), item)
         if not items:
             # An empty listing is the fail-soft shape of every failure
             # (unreachable, 401, unparseable): remember it so the same

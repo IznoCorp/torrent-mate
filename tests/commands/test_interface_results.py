@@ -120,3 +120,38 @@ def test_a_diagnosis_that_warns_is_warned_and_hands_its_checks(tmp_path: Path, m
     assert outcome == "warned", output
     facts = json.loads(next(line for line in output.splitlines() if line.startswith('{"')))
     assert {"check": "no_stuck_scan_run", "status": "warn", "count": 1} in facts["checks"]
+
+
+def test_a_check_that_could_not_read_says_so_and_names_the_disk() -> None:
+    """A disk away and an unreadable store are told apart from a count of zero."""
+    from personalscraper.commands.library.doctor import CheckResult, CheckStatus, DoctorReport
+
+    facts = DoctorReport(
+        checks=[
+            CheckResult(name="phantom_paths", status=CheckStatus.WARN, message="", count=0, disks=("Films",)),
+            CheckResult(name="index_outbox_failed", status=CheckStatus.WARN, message="", unread=True),
+        ]
+    ).for_interface()
+    assert facts["checks"] == [
+        {"check": "phantom_paths", "status": "warn", "count": 0, "disks": ["Films"]},
+        {"check": "index_outbox_failed", "status": "warn", "count": None, "unread": True},
+    ]
+
+
+def test_the_diagnosis_hands_the_disk_away_and_the_store_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two checks fill what the page words."""
+    from unittest.mock import patch
+
+    from personalscraper.commands.library.doctor import _check_index_outbox_failed, _check_phantom_paths
+    from personalscraper.indexer.reconcile import PathMissingScan
+
+    conn = sqlite3.connect(":memory:")
+    away = PathMissingScan(missing=[], unverified_disks=["Films"])
+    with patch("personalscraper.indexer.reconcile.scan_path_missing", return_value=away):
+        assert _check_phantom_paths(conn).disks == ("Films",)
+    locked = sqlite3.OperationalError("database is locked")
+    with patch("personalscraper.indexer.outbox._drain.lost_failed_rows", side_effect=locked):
+        assert _check_index_outbox_failed(conn).unread
+    conn.close()

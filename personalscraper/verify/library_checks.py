@@ -24,6 +24,7 @@ from __future__ import annotations
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -39,11 +40,13 @@ from personalscraper.indexer.repos import item_repo
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.nfo_utils import parse_title_year
+from personalscraper.text_utils import sanitize_filename
 from personalscraper.verify.checker import MediaChecker
 from personalscraper.verify.checks.base import (
     CheckContext,
     CheckResult,
     CheckStage,
+    FixAction,
     IndexableCheck,
     IndexContext,
     Severity,
@@ -101,6 +104,39 @@ class ValidationItem:
             raise ValueError("status='valid' must have empty errors and fixes_applied")
         if self.status == "issues" and not (self.errors or self.warnings):
             raise ValueError("status='issues' requires non-empty errors or warnings")
+
+
+@dataclass
+class Correction:
+    """What a run corrected in one medium's folder, or would correct when it applies nothing.
+
+    Attributes:
+        title: The medium, as its folder names it before the run.
+        year: Its year, when the folder says one.
+        removed: The empty folders taken out, each by its path inside the medium's.
+        renamed: The folder or files renamed, each its name before and after.
+    """
+
+    title: str
+    year: int | None
+    removed: list[str] = field(default_factory=list)
+    renamed: list[tuple[str, str]] = field(default_factory=list)
+
+    def add(self, check: str, actions: list[FixAction], media_dir: Path) -> None:
+        """Take in what one check's fix did.
+
+        Args:
+            check: The check.
+            actions: What its fix did, or would do.
+            media_dir: The medium's folder as the fix met it.
+        """
+        for action in actions:
+            if check == "no_empty_dirs":
+                self.removed.append(str(action.old_path.relative_to(media_dir)))
+            else:
+                # A file's trial names no new path: its safe name is the one the rename gives it.
+                new = action.new_path.name if action.new_path else sanitize_filename(action.old_path.name)
+                self.renamed.append((action.old_path.name, new))
 
 
 @dataclass
@@ -264,6 +300,7 @@ def validate_library(
     apply: bool = False,
     only: frozenset[str] | None = None,
     deletions: list[str] | None = None,
+    corrections: list[Correction] | None = None,
     unread: list[Unread] | None = None,
     run_uid: str | None = None,
     journal: DestructionPort | None = None,
@@ -285,6 +322,8 @@ def validate_library(
             byte-identical to the pre-filter behavior.
         deletions: When given, receives the folders the ``no_empty_dirs`` fix removes — those it
             would remove unless the run fixes and applies, with or without ``fix``.
+        corrections: When given, receives what the fixes did to each medium, or would do unless the run fixes
+            and applies, with or without ``fix``; a medium left with another defect is among them.
         unread: When given, receives the disks and folders the walk could not read.
         run_uid: The ``pipeline_run`` uid of the run that asked the fixes, written on every journal
             row so a row can be tied to its run; ``None`` outside a run (a command typed by hand).
@@ -379,7 +418,8 @@ def validate_library(
                 # governed by _LIBRARY_FIX_POLICY. Fixes run per failed check so
                 # we can bind each FixAction back to its originating check name
                 # for the remaining_errors filter (legacy used check NAMES).
-                if errors and (fix or deletions is not None):
+                correction = Correction(title=title, year=year)
+                if errors and (fix or deletions is not None or corrections is not None):
                     ctx = CheckContext(
                         media_dir=media_dir,
                         media_type="tvshow" if is_series else "movie",
@@ -399,11 +439,11 @@ def validate_library(
                         for c in checks:
                             if c.passed or not c.fixable or c.name not in _LIBRARY_FIX_POLICY:
                                 continue
-                            # Without ``fix`` the report still names what the fix would delete, by
-                            # the fix's own selection; its renames delete nothing and are not run.
-                            if not fix and c.name != "no_empty_dirs":
-                                continue
+                            # Without ``fix`` the report still names what the fixes would do, by their own
+                            # selection: the context is then a dry run, and nothing moves.
+                            met = ctx.media_dir
                             actions = apply_fixes(ctx, [c], _LIBRARY_FIX_POLICY)
+                            correction.add(c.name, actions, met)
                             if deletions is not None and c.name == "no_empty_dirs":
                                 deletions.extend(str(a.old_path) for a in actions)
                             if not fix or not actions:
@@ -441,6 +481,9 @@ def validate_library(
                                     media_dir = a.new_path
                                     ctx.media_dir = media_dir
                     except OSError as exc:
+                        # WHAT LANDED BEFORE IT IS STILL SAID: the folder deleted is gone whatever failed after.
+                        if corrections is not None and (correction.removed or correction.renamed):
+                            corrections.append(correction)
                         log.warning(
                             "library_fix_error",
                             media_dir=str(media_dir),
@@ -464,6 +507,9 @@ def validate_library(
                         )
                         issues_count += 1
                         continue
+
+                if corrections is not None and (correction.removed or correction.renamed):
+                    corrections.append(correction)
 
                 # Determine final status
                 remaining_errors = [e for e in errors if e not in fixed_error_names]

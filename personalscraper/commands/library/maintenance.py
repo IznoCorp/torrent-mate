@@ -402,7 +402,7 @@ def library_validate(
         personalscraper library-validate --from-index
     """
     from personalscraper.io_utils import write_json
-    from personalscraper.verify.library_checks import validate_from_index, validate_library
+    from personalscraper.verify.library_checks import Correction, validate_from_index, validate_library
 
     console = state["console"]
     if list_checks:
@@ -425,6 +425,7 @@ def library_validate(
         raise typer.Exit(0)
     only = frozenset(check) if check else None
     deletions: list[str] = []
+    corrections: list[Correction] = []
     unread: list[Unread] = []
     if only is not None:
         from personalscraper.verify.checks.base import CheckStage
@@ -517,6 +518,7 @@ def library_validate(
                 apply=apply,
                 only=only,
                 deletions=deletions,
+                corrections=corrections,
                 unread=unread,
                 # The maintenance runner's run (see library-clean); none when typed by hand.
                 run_uid=os.environ.get("PERSONALSCRAPER_RUN_UID") or None,
@@ -534,7 +536,17 @@ def library_validate(
             {
                 "apply": fix and apply,
                 "validated_ok": result.valid_count,
-                "corrected": [{"title": one.title, "year": one.year} for one in result.items if one.status == "fixed"],
+                # EVERY CORRECTION, the trial's as the real run's, and that of a medium another defect keeps among
+                # the problems: a folder deleted or renamed is said wherever its medium ends.
+                "corrected": [
+                    {
+                        "title": one.title,
+                        "year": one.year,
+                        "removed": one.removed,
+                        "renamed": [{"from": old, "to": new} for old, new in one.renamed],
+                    }
+                    for one in corrections
+                ],
                 "problems": [
                     {"title": one.title, "year": one.year, "checks": one.errors, "to_improve": one.warnings}
                     for one in result.items
@@ -542,8 +554,11 @@ def library_validate(
                 ],
             }
         )
-        if not (fix and apply):
-            echo_trial([would_delete(folder) for folder in deletions], unread)
+        # The corrections above name each folder; « nothing » is said only over none, by a trial.
+        if fix and apply or corrections:
+            echo_unread(unread)
+        else:
+            echo_trial([], unread)
         return
 
     console.print(

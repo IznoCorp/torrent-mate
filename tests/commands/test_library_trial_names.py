@@ -192,6 +192,57 @@ def test_library_validate_trial_names_what_the_real_run_deletes(tmp_path: Path, 
     assert _gone(before, _tree(movies)) == [str(movie / "empty"), str(movie / "outer" / "inner")]
 
 
+def test_a_validation_says_the_corrections_it_would_make_then_those_it_made(
+    tmp_path: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the page the trial and the real run name the same corrections, a medium left with another defect included."""
+    monkeypatch.setenv("PERSONALSCRAPER_RUN_UID", "run-1")
+    config, movies = _media_config(tmp_path, test_config)
+    half, unnamed = movies / "Half (2007)", movies / "Named 2006"
+    (half / "outer" / "empty").mkdir(parents=True)
+    unnamed.mkdir()
+    for folder in (half, unnamed):
+        (folder / "film.mkv").write_bytes(b"x")
+    (unnamed / "Named 2006.nfo").write_text("<movie><title>Named</title><year>2006</year></movie>", encoding="utf-8")
+    unsafe = half / "trailer: one.txt"
+    unsafe.write_text("t", encoding="utf-8")
+
+    def facts(dry_run: bool) -> dict[str, Any]:
+        """Run it, and read its one line of facts.
+
+        Args:
+            dry_run: The trial, or the real run.
+
+        Returns:
+            The facts.
+        """
+        output = _run(config, "library-validate", dry_run=dry_run)
+        # Named once: neither a path of the server's under the facts, nor « nothing » over them.
+        assert _named(output, "would_delete") == []
+        assert "Nothing would be deleted" not in output
+        payload: dict[str, Any] = json.loads(next(line for line in output.splitlines() if line.startswith("{")))
+        return payload
+
+    expected = [
+        {
+            "title": "Half",
+            "year": 2007,
+            "removed": ["outer/empty"],
+            "renamed": [{"from": unsafe.name, "to": "trailer one.txt"}],
+        },
+        {"title": "Named 2006", "year": None, "removed": [], "renamed": [{"from": "Named 2006", "to": "Named (2006)"}]},
+    ]
+    before = _tree(movies)
+    assert facts(True)["corrected"] == expected
+    assert _tree(movies) == before
+
+    real = facts(False)
+    assert real["corrected"] == expected
+    assert (movies / "Named (2006)").is_dir() and not unnamed.exists() and not (half / "outer" / "empty").exists()
+    # Both still have another defect: they are among the problems too, with what remains.
+    assert [one["title"] for one in real["problems"]] == ["Half", "Named 2006"]
+
+
 def test_library_fix_nfo_trial_names_what_the_real_run_rewrites(tmp_path: Path, test_config: Config) -> None:
     """The NFO cut and the earlier backup replaced; a backup newly written destroys nothing."""
     config, movies = _media_config(tmp_path, test_config)

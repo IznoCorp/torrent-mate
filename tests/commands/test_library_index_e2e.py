@@ -369,6 +369,86 @@ def test_index_error_exits_nonzero(tmp_path, test_config) -> None:
     assert result.exit_code != 0
 
 
+def _drifted(db_path: Path) -> list[int]:
+    """The disks whose index no longer agrees with its fingerprint, as the diagnosis reads them."""
+    from personalscraper.indexer.reconcile import detect_merkle_drift
+
+    conn = sqlite3.connect(str(db_path))
+    try:
+        return detect_merkle_drift(conn)
+    finally:
+        conn.close()
+
+
+def test_a_full_index_clears_the_drift_the_diagnosis_tells_to_index_for(tmp_path, test_config) -> None:
+    """A file retired after its three passes changed the index: the pass that retired it says so and is agreed with."""
+    db_path = make_synthetic_db(tmp_path)
+    mount = tmp_path / "drive_a"
+    _create_disk_with_files(mount, n_files=3)
+    _pre_seed_disk(db_path, "drive_a", mount)
+    _full_scan(db_path, test_config)
+    (mount / "test_001.mkv").unlink()
+
+    for _ in range(3):
+        _full_scan(db_path, test_config)
+
+    assert _drifted(db_path) == []
+
+    # A drift left by anything else goes at the next full index too, as the diagnosis says it does.
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE disk SET merkle_root = '0000000000000000'")
+    conn.commit()
+    conn.close()
+    assert _drifted(db_path) != []
+    _full_scan(db_path, test_config)
+    assert _drifted(db_path) == []
+
+
+def test_a_pass_that_reads_files_in_detail_keeps_an_agreed_fingerprint_and_hides_no_drift(
+    tmp_path, test_config
+) -> None:
+    """What the enrichment itself writes is no drift; a drift that stood before it is still there after."""
+    from personalscraper.indexer.repair import _refresh_disk_merkle
+
+    db_path = make_synthetic_db(tmp_path)
+    mount = tmp_path / "drive_a"
+    _create_disk_with_files(mount, n_files=3)
+    _pre_seed_disk(db_path, "drive_a", mount)
+    _full_scan(db_path, test_config)
+
+    # A file the walk found and could not hash stands out of the fingerprint until this pass hashes it.
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE media_file SET oshash = NULL, enriched_at = NULL WHERE filename = 'test_001.mkv'")
+    _refresh_disk_merkle(conn, 1)
+    conn.commit()
+    conn.close()
+    assert _drifted(db_path) == []
+    assert _run_index(["--mode", "enrich"], test_config, db_path).exit_code == 0
+    assert _drifted(db_path) == []
+
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE disk SET merkle_root = '0000000000000000'")
+    conn.commit()
+    conn.close()
+    assert _run_index(["--mode", "enrich"], test_config, db_path).exit_code == 0
+    assert _drifted(db_path) != []
+
+
+def test_a_trial_names_the_files_already_missed(tmp_path, test_config) -> None:
+    """A trial counts no miss, and says those the earlier passes counted: never « 0 » over a file being waited for."""
+    db_path = make_synthetic_db(tmp_path)
+    mount = tmp_path / "drive_a"
+    _create_disk_with_files(mount, n_files=3)
+    _pre_seed_disk(db_path, "drive_a", mount)
+    _full_scan(db_path, test_config)
+    (mount / "test_001.mkv").unlink()
+    _full_scan(db_path, test_config)
+
+    for args in (["--mode", "full", "--dry-run"], ["--mode", "quick"]):
+        missed = json_from_result(_run_index(args, test_config, db_path))["files_not_found"]
+        assert missed == {"count": 1, "first": [{"title": "test_001.mkv", "passes_left": 2}]}, args
+
+
 # ── 7. Events ──
 
 

@@ -450,6 +450,18 @@ def test_an_episode_plex_lists_is_verified_whatever_its_title_there(world: _Worl
     assert world.run() is TunnelRunOutcome.DONE
 
 
+@pytest.mark.parametrize(
+    "listed", ["Saison 01/S01E13 - Old.avi", "../../Other disk/Inception/Saison 01/S01E13 - Copy.mkv"]
+)
+def test_another_file_of_the_same_episode_does_not_verify_the_one_filed(world: _World, listed: str) -> None:
+    """Plex still lists the file replaced, or a copy in another folder: the file filed is waited for."""
+    _filed_episode(world, in_plex=("S01E12 - Before.mkv",))
+    files = [*world.plex.items["42"].files, str((world.folder / listed).resolve())]
+    world.plex.items["42"] = PlexItem("42", "Inception", ["tvdb://81189"], files, [str(world.folder)])
+
+    assert world.run() is TunnelRunOutcome.WAITING
+
+
 def test_an_episode_deleted_before_its_check_is_not_waited_for(world: _World) -> None:
     """Nothing of it is left in the library: there is nothing Plex could show."""
     _filed_episode(world, in_plex=("S01E12 - Before.mkv",))

@@ -32,7 +32,7 @@ read by the card and the correction), what is held (``held_title``, ``held_key``
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -54,6 +54,7 @@ from personalscraper.maintenance.plex_guard import (
     STATE_PLEX_ERROR,
     PlexGuardFinding,
     check_folder,
+    norm_path,
 )
 
 if TYPE_CHECKING:
@@ -194,18 +195,6 @@ def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]
     return finding.state != STATE_PLEX_ERROR, finding.rating_key
 
 
-def _episodes_named(names: Iterable[str]) -> set[tuple[int, int]]:
-    """Read the episodes file names cover, by the marker the filing reads.
-
-    Args:
-        names: The names, or paths, of media files.
-
-    Returns:
-        The ``(season, episode)`` pairs.
-    """
-    return {pair for name in names for pair in covered_episodes(Path(name).name, marked_only=True)}
-
-
 def _episodes_unseen(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding) -> list[tuple[int, int]]:
     """Find the episodes a tunnel filed that Plex does not list for the show it matched.
 
@@ -223,12 +212,14 @@ def _episodes_unseen(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding) ->
         carried = {(tunnel.season, tunnel.episode)}
     if not carried:
         return []
-    on_disk = _episodes_named(
-        path.name
-        for path in folder.rglob("*")
-        if path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and path.is_file()
-    )
-    return sorted((carried & on_disk) - _episodes_named(finding.plex_files))
+    # THE FILE ITSELF, not its number: Plex may still list the file this one replaced, or a copy in another folder.
+    listed = {norm_path(name) for name in finding.plex_files}
+    unseen: set[tuple[int, int]] = set()
+    for path in folder.rglob("*"):
+        video = path.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and path.is_file()
+        if video and norm_path(str(path)) not in listed:
+            unseen |= carried & set(covered_episodes(path.name, marked_only=True))
+    return sorted(unseen)
 
 
 def _require_episodes(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, held: _Held, *, within: bool) -> None:

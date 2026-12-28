@@ -75,6 +75,8 @@ class CheckResult:
         detail: Optional diagnostic detail (counts, sample rows, etc.).
         count: How many things the check found, for a reader that words them itself; ``None`` when
             the finding has no count.
+        disks: The disks the check could not read, by name.
+        unread: Whether what the check reads could not be read at all: nothing was counted.
     """
 
     name: str
@@ -82,6 +84,8 @@ class CheckResult:
     message: str
     detail: str = ""
     count: int | None = None
+    disks: tuple[str, ...] = ()
+    unread: bool = False
 
     def as_dict(self) -> dict[str, str]:
         """Serialise to a plain dict for JSON output.
@@ -134,12 +138,20 @@ class DoctorReport:
         return 0 if self.overall_status in (CheckStatus.OK, CheckStatus.SKIP) else FINDINGS_EXIT
 
     def for_interface(self) -> dict[str, object]:
-        """The report as the interface words it: codes and counts, no sentence.
+        """The report as the interface words it: codes, counts and disks' names, no sentence.
 
         Returns:
-            Dict with the ``checks`` alone, each a name, a status and what it counted.
+            Dict with the ``checks`` alone, each a name, a status and what it counted; the disks it could not
+            read, and that it read nothing, when so.
         """
-        return {"checks": [{"check": c.name, "status": c.status.value, "count": c.count} for c in self.checks]}
+        return {
+            "checks": [
+                {"check": c.name, "status": c.status.value, "count": c.count}
+                | ({"disks": list(c.disks)} if c.disks else {})
+                | ({"unread": True} if c.unread else {})
+                for c in self.checks
+            ]
+        }
 
     def as_dict(self) -> dict[str, object]:
         """Serialise to a plain dict for JSON output.
@@ -440,6 +452,7 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
             name="index_outbox_failed",
             status=CheckStatus.WARN,
             message=t("cli_library.doctor.index_outbox.failed_unread", error=str(exc)),
+            unread=True,
         )
     count = len(lost)
     if not count:
@@ -656,7 +669,12 @@ def _check_phantom_paths(conn: sqlite3.Connection) -> CheckResult:
         if missing:
             unverified = f"{unverified}; {t('cli_library.doctor.phantom.found', number=len(missing))}"
         return CheckResult(
-            name="phantom_paths", status=CheckStatus.WARN, message=unverified, detail=detail, count=len(missing)
+            name="phantom_paths",
+            status=CheckStatus.WARN,
+            message=unverified,
+            detail=detail,
+            count=len(missing),
+            disks=tuple(found.unverified_disks),
         )
     if not missing:
         return CheckResult(name="phantom_paths", status=CheckStatus.OK, message=t("cli_library.doctor.phantom.none"))

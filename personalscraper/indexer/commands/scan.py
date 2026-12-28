@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from personalscraper.indexer.scanner import ScanRunResult
+    from personalscraper.indexer.schema import DiskRow
 
 log = get_logger("indexer.cli")
 
@@ -50,6 +51,49 @@ def incomplete_run_exit(result: ScanRunResult) -> int:
     if result.unfinished_disk_ids and not result.budget_exhausted:
         return INCOMPLETE_EXIT
     return 0
+
+
+def _disks_agreeing(conn: sqlite3.Connection, disks: Sequence[DiskRow], overrides: dict[str, str]) -> set[int]:
+    """The disks whose index is as its stored fingerprint says.
+
+    Args:
+        conn: Open connection on the index.
+        disks: The disks a run is about.
+        overrides: The operator's file system overrides, by disk label.
+
+    Returns:
+        Their ids; a disk never fingerprinted is among them, having nothing to disagree with.
+    """
+    from personalscraper.indexer.reconcile import detect_merkle_drift  # noqa: PLC0415
+
+    return {disk.id for disk in disks} - set(detect_merkle_drift(conn, fs_type_overrides=overrides))
+
+
+def _refresh_fingerprints(conn: sqlite3.Connection, disk_ids: set[int], overrides: dict[str, str]) -> None:
+    """Take the fingerprint of the index anew for disks whose index is known to be up to date.
+
+    A full walk left the fingerprint of the disk's first scan, and what the run itself then changed (a file retired, a
+    file read in detail) was a drift the diagnosis reported for ever, whatever was indexed again.
+
+    Args:
+        conn: Open connection on the index.
+        disk_ids: The disks.
+        overrides: The operator's file system overrides, by disk label.
+    """
+    from personalscraper.indexer.repair import _refresh_disk_merkle  # noqa: PLC0415
+
+    for disk_id in sorted(disk_ids):
+        try:
+            _refresh_disk_merkle(conn, disk_id, overrides)
+        except sqlite3.Error as exc:
+            log.warning(
+                "indexer.cli.index.fingerprint_failed",
+                disk_id=disk_id,
+                error=str(exc),
+                error_type=type(exc).__name__,
+            )
+    if conn.in_transaction:
+        conn.commit()
 
 
 def library_index_command(
@@ -291,6 +335,12 @@ def library_index_command(
                 gen_row = conn.execute("SELECT MAX(scan_generation) FROM media_file").fetchone()
                 next_gen: int = (gen_row[0] or 0) + 1
 
+                # A walk reads the disk itself; any other pass only adds to what the index held, so it
+                # vouches for the disks whose index agreed with its fingerprint before it.
+                fs_type_overrides = indexer_cli.build_fs_type_overrides(cfg.disks)
+                walks = scan_mode in (ScanMode.full, ScanMode.quick, ScanMode.incremental)
+                agreeing = set() if dry_run or walks else _disks_agreeing(conn, filtered_disks, fs_type_overrides)
+
                 # --- Run scan (dry_run wraps writes in a rolled-back savepoint) ---
                 if dry_run:
                     conn.execute("SAVEPOINT _dry_run")
@@ -333,7 +383,7 @@ def library_index_command(
                             # remount, NULL on unmount) — so the scanner's per-disk
                             # ``ctx.fs_type_overrides.get(disk.label)`` lookup can never
                             # diverge from the transfer layer after a mount_path change.
-                            fs_type_overrides=indexer_cli.build_fs_type_overrides(cfg.disks),
+                            fs_type_overrides=fs_type_overrides,
                             event_bus=event_bus,
                             # DESIGN §4.1/§5 — pass the loaded config so the
                             # full-mode branch runs the item stage (pass 1) exactly
@@ -495,12 +545,11 @@ def library_index_command(
                 # drift.apply_soft_deletes).  Skipped on dry_run, on
                 # verify mode (which by contract does NOT soft-delete),
                 # and on quick mode (no strikes accumulated this walk).
-                soft_deleted = 0
-                files_not_found: dict[str, object] = {"count": 0, "first": []}
-                if not dry_run and scan_mode in (ScanMode.full, ScanMode.incremental):
-                    from personalscraper.indexer.drift import apply_soft_deletes, pending_misses  # noqa: PLC0415
+                from personalscraper.indexer.drift import apply_soft_deletes, pending_misses  # noqa: PLC0415
 
-                    n_strikes = int(cfg.indexer.scan.n_strikes_for_softdelete)
+                soft_deleted = 0
+                n_strikes = int(cfg.indexer.scan.n_strikes_for_softdelete)
+                if not dry_run and scan_mode in (ScanMode.full, ScanMode.incremental):
                     for d in filtered_disks:
                         try:
                             soft_deleted += apply_soft_deletes(conn, d.id, n_strikes)
@@ -513,9 +562,10 @@ def library_index_command(
                             )
                     if soft_deleted:
                         conn.commit()
-                    # A FILE NOT FOUND IS STILL OWNED until the threshold: the run says how many are in that wait,
-                    # where it used to say 0 and the page went on showing them as owned with no reason given.
-                    files_not_found = pending_misses(conn, [d.id for d in filtered_disks], n_strikes)
+                # A FILE NOT FOUND IS STILL OWNED until the threshold: the run says how many are in that wait, where it
+                # used to say 0 and the page went on showing them as owned with no reason given. READ WHATEVER THE
+                # RUN: a trial, or a pass that counts no miss, still names those the earlier ones counted, never « 0 ».
+                files_not_found = pending_misses(conn, [d.id for d in filtered_disks], n_strikes)
 
                 # --- Retire ghost items (full mode, post soft-delete) ---
                 # An item whose folder is gone and whose files are all
@@ -571,6 +621,11 @@ def library_index_command(
                 # --- Drain outbox ---
                 drained = drain_if_present(conn, cfg.indexer)
                 log.debug("indexer.cli.index.outbox_drained", count=drained)
+
+                # --- Take the fingerprint of what this run left ---
+                if not dry_run:
+                    walked = {d.id for d in filtered_disks} - set(result.unfinished_disk_ids) if walks else agreeing
+                    _refresh_fingerprints(conn, walked, fs_type_overrides)
 
                 # --- Print JSON summary to stdout ---
                 summary = {
