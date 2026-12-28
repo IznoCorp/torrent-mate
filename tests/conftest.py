@@ -273,6 +273,22 @@ def _clean_structlog_contextvars() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _nobody_follows_the_renames() -> Iterator[None]:
+    """End every test with no process-wide listener of the staged folders' renames.
+
+    Building an application context sets one on that context's stores: a later test of the same worker would move
+    records in the stores of another.
+
+    Yields:
+        None, with no listener after the test.
+    """
+    from personalscraper.core.folder_renames import follow_every_rename
+
+    yield
+    follow_every_rename(None)
+
+
+@pytest.fixture(autouse=True)
 def _restore_cli_state() -> Iterator[None]:
     """End every test with the CLI's process-wide ``state`` as it began.
 

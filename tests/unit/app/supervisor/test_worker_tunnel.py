@@ -966,7 +966,7 @@ def test_a_kill_in_the_work_after_filing_ends_the_tunnel_done(
         monkeypatch.setattr(f"personalscraper.dispatch.post_maintenance.{name}", maintenance_step(name))
     monkeypatch.setattr(
         "personalscraper.subscribers.dispatch_reconcile.build_post_dispatch_reconcile_subscriber",
-        lambda bus, acquire, on_their_way: reconcile,
+        lambda bus, acquire, on_their_way, carried_torrents: reconcile,
     )
     _verifying(monkeypatch)
     monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", dispatch_one)
@@ -1259,7 +1259,7 @@ def test_a_block_after_filing_is_resumed_after_the_filing(
     reconcile = SimpleNamespace(settle=lambda: None, close=closing)
     monkeypatch.setattr(
         "personalscraper.subscribers.dispatch_reconcile.build_post_dispatch_reconcile_subscriber",
-        lambda bus, acquire, on_their_way: reconcile,
+        lambda bus, acquire, on_their_way, carried_torrents: reconcile,
     )
     monkeypatch.setattr(
         "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", lambda *a, **k: None

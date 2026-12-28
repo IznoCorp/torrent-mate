@@ -1336,8 +1336,8 @@ class ProvenanceSubStore(Protocol):
     """Advisory writer + reader for the ``staging_provenance`` registry (F0).
 
     All writes are best-effort (never raise); reads are fail-soft (``None`` on
-    error). ``upsert_grab`` is the ONLY row-creator (follow-driven grabs); the
-    setters are UPDATE-only no-ops when untracked (a manual/direct grab).
+    error). ``upsert_grab`` opens a follow's journey; ``set_ingest`` records a torrent added by hand, which the
+    reads of a journey leave out; the other setters are UPDATE-only no-ops when untracked.
     """
 
     def upsert_grab(
@@ -1361,7 +1361,7 @@ class ProvenanceSubStore(Protocol):
         ...
 
     def set_ingest(self, info_hash: str, *, ingest_path: str, ingested_at: int, run_uid: str | None = None) -> None:
-        """Record the staging folder at ingest (no-op if untracked)."""
+        """Record the staging folder at ingest, a torrent added by hand included."""
         ...
 
     def hashes_under(self, folder: str) -> list[str]:
@@ -1378,6 +1378,18 @@ class ProvenanceSubStore(Protocol):
 
     def move_path(self, old_path: str, new_path: str) -> None:
         """Re-point the tracked SUBTREE at old_path onto new_path (a directory move)."""
+        ...
+
+    def record_part(self, old_path: str, new_path: str) -> None:
+        """Record that the staged folder *new_path* took a part of *old_path*, which still holds the rest."""
+        ...
+
+    def file_loosely(self, info_hashes: list[str], dispatch_path: str) -> None:
+        """Record that the filing at *dispatch_path* may hold files of these torrents, without it being known."""
+        ...
+
+    def ingest_path_of(self, info_hash: str) -> str | None:
+        """Where the ingest put a torrent, one added by hand included; ``None`` when unknown."""
         ...
 
     def close_path(self, path: str) -> None:
@@ -1428,8 +1440,8 @@ class ProvenanceSubStore(Protocol):
         """Return in-flight items stuck past *older_than* whose folder still exists (F4; fail-soft)."""
         ...
 
-    def prune_stale(self, exists_fn: Callable[[str], bool]) -> int:
-        """Delete rows whose ``current_path`` no longer exists (FS = truth)."""
+    def prune_stale(self, exists_fn: Callable[[str], bool], *, carried: frozenset[str] = frozenset()) -> int:
+        """Delete rows whose ``current_path`` no longer exists, save those still owed or *carried* by a journey."""
         ...
 
 

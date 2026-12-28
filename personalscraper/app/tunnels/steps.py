@@ -90,6 +90,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.renames import JourneysOnFolder, follow_rename
 from personalscraper.app.tunnels.staged_contents import still_holds
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.filing_signal import (
@@ -798,25 +799,23 @@ def _step_error_details(exc: Exception) -> BlockDetails:
     return details
 
 
-def _take_along(tunnel: Tunnel, rung: Rung, folder: Path | None, renamed: Path, ctx: TunnelRunContext) -> None:
-    """Name a folder renamed after the sort on every other tunnel that shares it.
+def _take_along(rung: Rung, folder: Path | None, renamed: Path, ctx: TunnelRunContext) -> None:
+    """Name a folder renamed after the sort on every tunnel that shares it.
 
     The episodes of one show share its folder. One left on the old name shared nothing any more: its
     episode was recorded under the release that filed the folder, and it ended ``files_absent``.
 
     Args:
-        tunnel: The tunnel whose rung renamed the folder, under the folder's lock.
-        rung: The rung; the ingest and the sort put a medium of their own somewhere, and take nobody along.
+        rung: The rung that renamed it, under the folder's lock; the ingest and the sort put a medium of their
+            own somewhere, and take nobody along.
         folder: The folder before, if any.
         renamed: The folder after.
         ctx: The run's context.
     """
-    if rung in (Rung.INGEST, Rung.SORT) or renamed == folder or not isinstance(ctx.tunnels, FiledRecords):
+    if rung in (Rung.INGEST, Rung.SORT) or folder is None:
         return
-    for other in ctx.tunnels.on_staging_path(str(folder)):
-        if other.id != tunnel.id and (other.carries_staged_folder or other.holds_set_aside):
-            other.staging_path = str(renamed)
-            ctx.tunnels.save(other)
+    if isinstance(ctx.tunnels, JourneysOnFolder):
+        follow_rename(folder, renamed, journeys=ctx.tunnels, provenance=None)
 
 
 def _run_followed(
@@ -840,7 +839,7 @@ def _run_followed(
         return run()
     finally:
         if tunnel.staging_path is not None:
-            _take_along(tunnel, rung, folder, Path(tunnel.staging_path), ctx)
+            _take_along(rung, folder, Path(tunnel.staging_path), ctx)
 
 
 def _end_left_beside(tunnel: Tunnel, rung: Rung, ctx: TunnelRunContext) -> None:
@@ -943,7 +942,7 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             _announce_block(tunnel, ctx)
             return TunnelRunOutcome.BLOCKED
         if moved is not None:
-            _take_along(tunnel, rung, medium, moved, ctx)
+            _take_along(rung, medium, moved, ctx)
             medium = moved
             tunnel.staging_path = str(moved)
         tunnel.pass_rung(ctx.now())
