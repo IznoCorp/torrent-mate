@@ -67,6 +67,7 @@ from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState, reporting_filings
+from personalscraper.dispatch.filing_signal import FilingStopped, stoppable_before_the_copy
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import (
@@ -1449,6 +1450,49 @@ def test_a_supersede_holds_its_disk_lock_only_when_handed_it(
     assert transfer.lock_dir_existed == [disk_lock]
     assert held_at_index_write == {"disk1": disk_lock}
     assert _disk_is_held(data_dir, "disk1") is False
+
+
+@pytest.mark.parametrize("in_place", [True, False])
+def test_a_stop_asked_while_it_waited_for_its_disk_files_nothing(
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+    in_place: bool,
+) -> None:
+    """The stop is read once the disk is held: the library's copy is not superseded, a new medium is not moved."""
+    name = "Dune (2021)"
+    if in_place:
+        _seed_existing_movie(char_config, char_db_path, char_disks, name)
+    source = _make_media_dir(tmp_path / "staging_src", name, {"new.mkv": b"y" * 4096})
+    data_dir = char_config.paths.data_dir
+    transfer = _ProbingTransfer(data_dir, "disk1")
+    moved: list[Path] = []
+
+    def move_new(src: Path, _dest: Path, capability: object = None) -> bool:
+        moved.append(src)
+        return True
+
+    def asked() -> bool:
+        return any(_disk_is_held(data_dir, disk.id) for disk in char_config.disks)
+
+    index = MediaIndex(char_db_path, event_bus=EventBus())
+    dispatcher = Dispatcher(
+        char_config, Settings(), index, event_bus=EventBus(), destruction=AppDestructionJournal(char_config.app_db_path)
+    )
+    monkeypatch.setattr(dispatcher, "_move_new", move_new)
+    spec = _spec(existing_action="replaced", transfer_fn=transfer)
+    try:
+        with stoppable_before_the_copy(asked), pytest.raises(FilingStopped):
+            _dispatch_item(dispatcher, source, CID.MOVIES, spec, disk_lock=True)
+    finally:
+        index.close()
+
+    assert (transfer.held, moved) == ([], [])
+    assert (source / "new.mkv").is_file()
+    assert not asked()
 
 
 def test_a_new_media_move_holds_the_picked_disk_lock(

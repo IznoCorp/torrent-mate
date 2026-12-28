@@ -62,7 +62,7 @@ from personalscraper.dispatch._types import (
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
-from personalscraper.dispatch.filing_signal import announce_filing_complete
+from personalscraper.dispatch.filing_signal import announce_filing_complete, stop_if_asked
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import (
@@ -1073,6 +1073,9 @@ def _hold_destination(
         hold_disk: Takes the disk's lock, calling what it is given if it has to wait; ``None`` for a filing
             that takes none.
         hold_folder: Takes the folder's lock, inside the disk's; ``None`` for a filing that takes none.
+
+    Raises:
+        FilingStopped: A stop was asked while a lock was waited for: nothing was written.
     """
     from personalscraper.dispatch._movie import _disk_root_for  # noqa: PLC0415 — idem _dispatch_item_holding
 
@@ -1081,9 +1084,12 @@ def _hold_destination(
     total = round(item_size_gb * 1024**3)
     if hold_disk is not None:
         hold_disk(disk_id, lambda: announce_destination(disk_id, folder, total=total, waits=True))
+        # The wait may last as long as another medium's copy: what was asked meanwhile keeps this one unfiled.
+        stop_if_asked()
     announce_destination(disk_id, folder, total=total, waits=False)
     if hold_folder is not None:
         hold_folder(dest)
+        stop_if_asked()
 
 
 def _dispatch_item(

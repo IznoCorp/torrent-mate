@@ -69,11 +69,13 @@ export function QueuedActs({
               <span className={factName({ wraps: true })}>{act.title}</span>
               <span className={factValue()}><Chip tone={TONES[state]} label={t(`acts.state.${state}`)} /></span>
               <span className={factDetail()}>{lineWords(act)}</span>
+              {/* TWO ACCOUNTS MAY ASK THE SAME ACT: the line that is not the reader's own says so, before « Annuler ». */}
+              {act.mine ? null : <span className={factDetail()} data-part="queued-acts/by-another">{t("acts.byAnother")}</span>}
               {act.cancellable ? (
                 <div className={factDetail()}>
                   <div className={factActions()}>
                     <button type="button" className={actionButton({ kind: "panelAction", tone: "plain" })}
-                      data-queued-act-cancel={act.uid} aria-label={t("acts.cancelLabel", { title: act.title })}>
+                      data-queued-act-cancel={act.uid} aria-label={t(act.mine ? "acts.cancelLabel" : "acts.cancelLabelOther", { title: act.title })}>
                       {t("acts.cancel")}
                     </button>
                   </div>

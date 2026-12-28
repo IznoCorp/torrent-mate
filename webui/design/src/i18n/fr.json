@@ -4605,6 +4605,7 @@
       "enqueue_staged": "« {{title}} » envoyé à l'identification : il attend dans « À traiter ».",
       "abandon_journey": "« {{title}} » abandonné : le média reste rangé.",
       "nothingLeft": "« {{title}} » : il n'y avait plus rien à faire.",
+      "nothingLeftStaged": "« {{title}} » n'est plus dans la zone de tri : rangé ou retiré entre-temps, il n'y avait plus rien à faire.",
       "kept": "« {{title}} » est gardé. {{reason}}",
       "refused": "« {{title}} » : demande refusée, rien n'a été fait. {{reason}}",
       "refusedSaid": "« {{title}} » : demande refusée. {{reason}}",
@@ -4614,6 +4615,8 @@
     },
     "cancel": "Annuler",
     "cancelLabel": "Annuler la demande sur « {{title}} »",
+    "cancelLabelOther": "Annuler la demande d'un autre compte sur « {{title}} »",
+    "byAnother": "Demandé par un autre compte",
     "cancelled": "« {{title}} » : demande annulée, rien n'a été fait.",
     "cancelRefused": "L'annulation a été refusée."
   },

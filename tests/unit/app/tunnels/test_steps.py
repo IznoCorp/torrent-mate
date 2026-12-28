@@ -41,6 +41,7 @@ from personalscraper.app.tunnels.steps import (
     run_tunnel,
 )
 from personalscraper.core.event_bus import Event, EventBus
+from personalscraper.dispatch.filing_signal import stop_if_asked
 from personalscraper.lock import acquire_tunnel_lock, any_tunnel_active, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
@@ -1072,6 +1073,34 @@ class TestAKillAtABoundary:
         tunnel = _read(store)
         assert (tunnel.state, tunnel.rung, tunnel.rungs[-1].state) == (TunnelState.RUNNING, Rung.SORT, RungState.DONE)
         assert not any_tunnel_active(tunnel_locks_dir_for(data_dir))
+
+    def test_a_kill_asked_while_the_dispatch_waits_for_its_disk_files_nothing(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """Asked inside the dispatch, before its copy: ``killed`` on that rung, no folder filed."""
+        _queued(store)
+        context = _context(store, kernels, data_dir)
+        asked: list[bool] = []
+
+        def dispatch_waiting(_tunnel: Tunnel, _medium: Path | None) -> Path | None:
+            asked.append(True)
+            stop_if_asked()
+            raise AssertionError("the copy began")
+
+        killed = TunnelRunContext(
+            tunnels=context.tunnels,
+            kernels={**context.kernels, Rung.DISPATCH: dispatch_waiting},
+            data_dir=data_dir,
+            event_bus=context.event_bus,
+            clock=_Clock(),
+            killed=lambda: bool(asked),
+            writer_running=lambda: False,
+        )
+
+        assert run_tunnel(TunnelId("tunnel-1"), killed) is TunnelRunOutcome.KILLED
+
+        tunnel = _read(store)
+        assert (tunnel.state, tunnel.rung, tunnel.filed_path) == (TunnelState.RUNNING, Rung.DISPATCH, None)
 
     def test_the_kill_wins_over_the_pause(self, store: AppStore, kernels: _Kernels, data_dir: Path) -> None:
         """Both stand at a boundary: the climb stops ``killed``, never only ``paused``."""

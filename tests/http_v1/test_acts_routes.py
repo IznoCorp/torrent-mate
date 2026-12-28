@@ -250,15 +250,38 @@ class TestAQueuedDeletion:
         assert first["act"] == second["act"]
         assert len(_acts(client)) == 1
 
-    @pytest.mark.parametrize("change", ["another_file", "a_subtitle", "another_video", "another_folder"])
+    @pytest.mark.parametrize(
+        "change",
+        [
+            "another_file",
+            "a_subtitle",
+            "another_video",
+            "another_folder",
+            "a_note",
+            "a_picture",
+            "an_edited_nfo",
+            "same_name_and_size",
+        ],
+    )
     def test_what_changed_since_is_refused_and_nothing_goes(
         self, v1_client: Callable[..., TestClient], test_config: Config, shelf: _Shelf, change: str
     ) -> None:
         """A file, a video or a folder filed while it waited: refused at its turn, nothing deleted, and it is said."""
+        (shelf.folder / "movie.nfo").write_text("<movie><plot>one</plot></movie>")
+        for name in ("movie.nfo", "movie.mkv"):
+            os.utime(shelf.folder / name, (1_000, 1_000))
         client = v1_client(rights=_DELETE)
         with shelf.held():
             [answer] = _delete(client, _FILM)
-        if change == "another_file":
+        if change == "a_note":
+            (shelf.folder / "my notes.txt").write_text("written by hand")
+        elif change == "a_picture":
+            (shelf.folder / "photo of the premiere.jpg").write_bytes(b"1")
+        elif change == "an_edited_nfo":
+            (shelf.folder / "movie.nfo").write_text("<movie><plot>two</plot></movie>")
+        elif change == "same_name_and_size":
+            (shelf.folder / "movie.mkv").write_bytes(b"z")
+        elif change == "another_file":
             (shelf.folder / "director notes.pdf").write_bytes(b"kept by hand")
         elif change == "a_subtitle":
             (shelf.folder / "movie.fr.srt").write_bytes(b"1")
@@ -581,6 +604,31 @@ class TestAStagedMediumItsTunnelCarries:
         carried.stops(client, staging)
         assert _run(client, staging, response.json()["act"]) == 0
         assert not carried.folder.exists()
+
+    @pytest.mark.parametrize(("method", "suffix"), [("POST", "/discard"), ("DELETE", "")])
+    def test_behind_a_batch_run_it_waits(
+        self, v1_client: Callable[..., TestClient], staging: Config, method: str, suffix: str
+    ) -> None:
+        """No tunnel carries it, the run may be copying it: 202, nothing moves; once the run ended the act runs."""
+        client = v1_client(rights=_CONTROL)
+        entry = next(one for one in staging.staging_dirs if one.file_type == "movie" and one.role is None)
+        folder = staging.paths.staging_dir / folder_name(entry) / "Heat (1995)"
+        folder.mkdir(parents=True)
+        (folder / "video.mkv").write_bytes(b"x")
+        store = _services(client).app_store
+        batch = RunRequest.ask(RunKind.PIPELINE, RunTrigger.WEB, RunOptions(), AccountId("account-1"), 1000.0)
+        batch.admit(os.getpid(), time.time())
+        store.runs.insert(batch)
+        media_id = media_id_for(f"{folder_name(entry)}/Heat (1995)")
+
+        response = client.request(method, f"/staging/media/{media_id}{suffix}")
+
+        assert response.status_code == 202, response.text
+        assert (folder / "video.mkv").is_file()
+        batch.settle(acts_module.Settlement.SUCCESS, time.time())
+        store.runs.save(batch)
+        assert _run(client, staging, response.json()["act"]) == 0
+        assert not folder.exists()
 
     def test_taken_back_before_the_stop_was_read_the_tunnel_never_knows(
         self, v1_client: Callable[..., TestClient], staging: Config

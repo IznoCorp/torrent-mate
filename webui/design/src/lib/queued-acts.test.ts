@@ -62,6 +62,8 @@ describe("the end of an act", () => {
 
   it.each([
     ["nothing left", ended({ reason: "media.not_found" }), () => say("end.nothingLeft", { title: "Voyage" })],
+    ["gone from the staging, maybe filed", ended({ verb: "discard_staged", reason: "media.not_found" }),
+      () => say("end.nothingLeftStaged", { title: "Voyage" })],
     ["changed since", ended({ outcome: "refused", reason: "library.folders_changed" }),
       () => say("end.refused", { title: "Voyage", reason: say("end.changed") })],
     ["a code no words know", ended({ outcome: "refused", reason: "no.such" }),

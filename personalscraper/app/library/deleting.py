@@ -150,8 +150,8 @@ class ConfirmedDeletion:
         title: Its title.
         folders: The media folders that were to go, as a screen names them.
         paths: Those folders on the disks, in every spelling a dispatch may lock them by.
-        fingerprint: The state of the folders: which there are, every video and every file a deletion would
-            lose for good, and which folder names another medium.
+        fingerprint: The state of the folders: which there are, every file of each with its size and
+            its modification time, and which folder names another medium.
     """
 
     ref: MediaRef
@@ -165,8 +165,9 @@ class ConfirmedDeletion:
 def _state_of(plan: _DeletionPlan) -> str:
     """Name the state of what a medium's deletion touches, so a later look tells whether it is the same.
 
-    What a scrape writes again (a NFO, an artwork) is no part of it: a file that would be lost for good is, a
-    subtitle among them.
+    EVERY FILE IS PART OF IT, its size and its modification time: a text or a picture put there by hand cannot be told
+    from a scrape's own, and a video filed again under the same name and size is not the one confirmed. Refusing a
+    deletion asks for it again; deleting what nobody confirmed gives nothing back. Only macOS's own files are left out.
 
     Args:
         plan: What the deletion touches.
@@ -177,15 +178,7 @@ def _state_of(plan: _DeletionPlan) -> str:
     folders = []
     for _root, folder in plan.targets:
         content = read_folder(folder)
-        files = (
-            None
-            if content is None
-            else [
-                sorted(content.videos.items()),
-                sorted(content.subtitles),
-                sorted(content.others),
-            ]
-        )
+        files = None if content is None else sorted([name, *facts] for name, facts in content.files.items())
         folders.append([unicodedata.normalize("NFC", str(folder)), files])
     state = {
         "item": int(plan.item_id),
@@ -747,7 +740,7 @@ class LibraryDeletion:
         """Delete one medium confirmed earlier, when it is still what the confirmation showed.
 
         NEVER MORE THAN WHAT WAS CONFIRMED: the medium is planned and judged again, before its folders are held
-        and again under their locks. Another entry, another folder, a video or a file more or less, a folder
+        and again under their locks. Another entry, another folder, a file more, less or written again, a folder
         that became another medium's: any difference refuses the whole.
 
         Args:

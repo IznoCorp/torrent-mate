@@ -10,7 +10,7 @@ them apart; the operator then says which of the two it is:
 * « this one is another medium » (:meth:`SameIdFolders.reidentify`): the folder's identity awaits a decision, whose
   choice scrapes it in place. No file is deleted.
 
-BOTH ACTS CARRY THE STATE THEY WERE DECIDED ON (``seen``): a fingerprint of the folders, of every video in them and of
+BOTH ACTS CARRY THE STATE THEY WERE DECIDED ON (``seen``): a fingerprint of the folders, of every file in them and of
 whether each names another medium.
 Folders that changed since refuse the act, before the locks and again under them: a confirmation covers what was
 shown, never what came after.
@@ -246,7 +246,7 @@ def _block(reader: LibraryReader, group: DuplicateGroup, item_id: int, copy: Ind
 
 
 def _fingerprint(group: DuplicateGroup, held: Sequence[_Held]) -> str:
-    """Name the state of a medium's folders: which there are, every video of each, and which are another medium.
+    """Name the state of a medium's folders: which there are, every file of each, and which are another medium.
 
     Args:
         group: The group.
@@ -264,8 +264,7 @@ def _fingerprint(group: DuplicateGroup, held: Sequence[_Held]) -> str:
                 one.block or "",
                 one.another,
                 sorted(indexed_videos(one.copy).items()),
-                sorted(one.content.videos.items()) if one.content is not None else [],
-                list(one.content.others) if one.content is not None else [],
+                sorted([name, *facts] for name, facts in one.content.files.items()) if one.content is not None else [],
             ]
             for one in held
         ),

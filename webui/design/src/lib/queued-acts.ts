@@ -121,7 +121,11 @@ function refusedBecause(code: string | null): string {
 export function endWords(act: QueuedAct): string {
   const { title, verb, reason } = act;
   const state = actState(act);
-  if (state === "done") return say(reason === null ? `end.${verb}` : "end.nothingLeft", { title });
+  if (state === "done") {
+    // GONE FROM THE STAGING IS NOT ALWAYS GONE: a run or a tunnel may have filed it meanwhile.
+    const left = verb === "discard_staged" || verb === "delete_staged" ? "end.nothingLeftStaged" : "end.nothingLeft";
+    return say(reason === null ? `end.${verb}` : left, { title });
+  }
   if (state === "kept") {
     const kept = keptReason({
       reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,

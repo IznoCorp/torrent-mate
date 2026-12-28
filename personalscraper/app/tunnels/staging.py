@@ -34,6 +34,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -667,6 +668,7 @@ class StagedMedia:
             OutsideSandbox: In a sandbox, the folder or the quarantine is outside its roots: nothing moved.
             JournalUnavailable: The journal does not answer: nothing moved.
             IllegalMove: The tunnel carrying it runs: nothing moved.
+            WriterRunning: A run or another writer is at work, or the item is held: nothing moved.
             StagingMoveFailed: The move failed; its tunnel, if any, has ended.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
@@ -674,15 +676,16 @@ class StagedMedia:
         quarantine = self._quarantine_path(media_id)
         self._guard(staged.folder, quarantine)
         self._require_journal()
-        self._end_tunnel(actor, staged.folder)
-        try:
-            self._move(staged.folder, quarantine, media_id)
-        except StagingMoveFailed:
-            # A failed removal of the source leaves the whole copy in the quarantine: it left.
-            if quarantine.exists():
-                self._grabs.close_path(str(staged.folder))
-                self._announce_moved(media_id)
-            raise
+        with self._claimed(staged.folder, "discard"):
+            self._end_tunnel(actor, staged.folder)
+            try:
+                self._move(staged.folder, quarantine, media_id)
+            except StagingMoveFailed:
+                # A failed removal of the source leaves the whole copy in the quarantine: it left.
+                if quarantine.exists():
+                    self._grabs.close_path(str(staged.folder))
+                    self._announce_moved(media_id)
+                raise
         self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Discard staged medium: {staged.folder.name} -> {quarantine}")
         self._release_hold(staged.folder)
@@ -711,6 +714,7 @@ class StagedMedia:
             OutsideSandbox: In a sandbox (preprod), the folder is outside its roots: nothing removed.
             JournalUnavailable: The journal does not answer: nothing removed.
             IllegalMove: The tunnel carrying it runs: nothing removed.
+            WriterRunning: A run or another writer is at work, or the item is held: nothing removed.
             StagingMoveFailed: The removal failed part way, journaled.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` (the staging clone's
                 ceiling) or ``instance.read_only``.
@@ -718,14 +722,19 @@ class StagedMedia:
         staged = self._find(media_id)
         self._guard(staged.folder)
         self._require_journal()
-        self._end_tunnel(actor, staged.folder)
-        try:
-            shutil.rmtree(staged.folder)
-        except OSError as exc:
-            self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
-            self._announce_moved(media_id)
-            log.error("app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc))
-            raise StagingMoveFailed(f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}") from exc
+        with self._claimed(staged.folder, "deletion"):
+            self._end_tunnel(actor, staged.folder)
+            try:
+                shutil.rmtree(staged.folder)
+            except OSError as exc:
+                self._journal.record(staged.folder, f"Delete staged medium, failed part way: {staged.folder.name}")
+                self._announce_moved(media_id)
+                log.error(
+                    "app.tunnels.staging.delete_failed", media_id=media_id, path=str(staged.folder), error=str(exc)
+                )
+                raise StagingMoveFailed(
+                    f"deletion of staged medium {media_id} failed: {exc.__class__.__name__}"
+                ) from exc
         self._grabs.close_path(str(staged.folder))
         journaled = self._journal.record(staged.folder, f"Delete staged medium: {staged.folder.name} at {self._now()}")
         self._release_hold(staged.folder)
@@ -1061,14 +1070,33 @@ class StagedMedia:
             IllegalMove: The tunnel carrying it runs.
             StagingMoveFailed: The move failed.
         """
+        with self._claimed(folder, "reclass"):
+            return self._reclass_held(actor, folder, file_type)
+
+    @contextmanager
+    def _claimed(self, folder: Path, act: str) -> Iterator[None]:
+        """Hold a staged folder's item lock while an act moves or removes it, no writer running.
+
+        A batch run holds no tunnel on the medium it is copying: only the writer read says it is at work.
+
+        Args:
+            folder: The folder.
+            act: What is done to it, for the error.
+
+        Yields:
+            Once, the lock held.
+
+        Raises:
+            WriterRunning: A writer is alive, or the item is held.
+        """
         read_writer = hold.reader(self._store)
         claim = acquire_tunnel_lock(
             folder, lambda: hold.excludes(read_writer()), tunnel_locks_dir_for(Path(self._config.paths.data_dir))
         )
         if claim is None:
-            raise WriterRunning(f"reclass of {folder.name!r} refused: a writer holds the staging")
+            raise WriterRunning(f"{act} of {folder.name!r} refused: a writer holds the staging")
         try:
-            return self._reclass_held(actor, folder, file_type)
+            yield
         finally:
             release_tunnel_lock(claim)
 

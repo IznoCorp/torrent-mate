@@ -4605,6 +4605,7 @@
       "enqueue_staged": "“{{title}}” sent to identification: it waits in “To handle”.",
       "abandon_journey": "“{{title}}” abandoned: the medium stays filed.",
       "nothingLeft": "“{{title}}”: there was nothing left to do.",
+      "nothingLeftStaged": "“{{title}}” is no longer in the staging area: filed or removed meanwhile, there was nothing left to do.",
       "kept": "“{{title}}” is kept. {{reason}}",
       "refused": "“{{title}}”: request refused, nothing was done. {{reason}}",
       "refusedSaid": "“{{title}}”: request refused. {{reason}}",
@@ -4614,6 +4615,8 @@
     },
     "cancel": "Cancel",
     "cancelLabel": "Cancel the request on “{{title}}”",
+    "cancelLabelOther": "Cancel another account's request on “{{title}}”",
+    "byAnother": "Asked by another account",
     "cancelled": "“{{title}}”: request cancelled, nothing was done.",
     "cancelRefused": "The cancellation was refused."
   },

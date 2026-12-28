@@ -33,7 +33,8 @@ back into it announces nothing.
 The pause (``pausePipeline``, the ``pipeline.pause`` sentinel) is read at each rung boundary, before a
 rung is entered: standing, the execution stops ``paused``, the rungs it passed persisted and the next
 one not entered, never mid-rung; the next execution starts at that rung (K4b P21, DESIGN § 2.13). A kill
-asked (``killPipeline``'s mark, read there too) stops it ``killed``, for its worker to block it.
+asked (``killPipeline``'s mark, read there too) stops it ``killed``, for its worker to block it. The dispatch reads
+that mark once more, when the disk and the folder it waited for are its own and before it copies anything.
 
 The kernels are a port (:data:`RungKernels`): the engine's live in
 :mod:`personalscraper.app.tunnels.kernels` and :mod:`personalscraper.app.tunnels.plex`,
@@ -90,7 +91,11 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.core.event_bus import EventBus
-from personalscraper.dispatch.filing_signal import listening_for_complete_filing
+from personalscraper.dispatch.filing_signal import (
+    FilingStopped,
+    listening_for_complete_filing,
+    stoppable_before_the_copy,
+)
 from personalscraper.lock import (
     acquire_tunnel_lock,
     clear_tunnel_wait,
@@ -669,6 +674,29 @@ def _end(
     return TunnelRunOutcome.CLOSED
 
 
+def _leave_inside(
+    tunnel: Tunnel, rung: Rung, early: RungWaiting | FilingStopped, ctx: TunnelRunContext
+) -> TunnelRunOutcome:
+    """Stop the execution inside a rung that did nothing yet: it waits, or a kill was asked before its copy.
+
+    Args:
+        tunnel: The tunnel, inside its rung.
+        rung: The rung.
+        early: What the kernel raised.
+        ctx: The run's context.
+
+    Returns:
+        ``waiting``, the wait saved; ``killed`` for a filing stopped before its copy, which its worker blocks.
+    """
+    if isinstance(early, FilingStopped):
+        log.info("tunnel.killed", tunnel_id=tunnel.id, rung=rung)
+        return TunnelRunOutcome.KILLED
+    tunnel.wait(ctx.now())
+    ctx.tunnels.save(tunnel)
+    log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(early))
+    return TunnelRunOutcome.WAITING
+
+
 def _done(tunnel: Tunnel, ctx: TunnelRunContext) -> TunnelRunOutcome:
     """End the tunnel, saved then announced.
 
@@ -798,15 +826,15 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             return stopped
         _enter(tunnel, rung, ctx)
         try:
-            with listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)):
+            with (
+                listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)),
+                stoppable_before_the_copy(ctx.killed),
+            ):
                 moved = _run_kernel(kernel, tunnel, medium, destination)
         except (RungSuperseded, RungVanished, RungOwned) as ended:  # before RungBlocked's: each is a refusal too
             return _end(tunnel, rung, ended, ctx)
-        except RungWaiting as waiting:
-            tunnel.wait(ctx.now())
-            ctx.tunnels.save(tunnel)
-            log.info("tunnel.waiting", tunnel_id=tunnel.id, rung=rung, why=str(waiting))
-            return TunnelRunOutcome.WAITING
+        except (RungWaiting, FilingStopped) as early:
+            return _leave_inside(tunnel, rung, early, ctx)
         except PlacementChanged as exc:
             # Nothing moved: the next execution places the medium again, under the folder it now names.
             return _refused(tunnel, rung, exc.folder, ctx)
