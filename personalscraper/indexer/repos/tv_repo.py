@@ -19,8 +19,8 @@ def upsert_season(conn: sqlite3.Connection, row: SeasonRow) -> int:
 
     Args:
         conn: Open SQLite connection.
-        row: :class:`SeasonRow` carrying the latest counts/flags. ``id``
-            is ignored on the insert path.
+        row: :class:`SeasonRow` carrying the latest flags. ``id``
+            and ``episode_count`` are ignored on the insert path.
 
     Returns:
         The PK of the inserted-or-updated row.
@@ -32,13 +32,12 @@ def upsert_season(conn: sqlite3.Connection, row: SeasonRow) -> int:
     conn.execute(
         """
         INSERT INTO season (item_id, number, episode_count, has_poster, episodes_with_nfo)
-        VALUES (?, ?, ?, ?, ?)
+        VALUES (?, ?, 0, ?, ?)
         ON CONFLICT(item_id, number) DO UPDATE SET
-            episode_count = excluded.episode_count,
             has_poster = excluded.has_poster,
             episodes_with_nfo = excluded.episodes_with_nfo
         """,
-        (row.item_id, row.number, row.episode_count, row.has_poster, row.episodes_with_nfo),
+        (row.item_id, row.number, row.has_poster, row.episodes_with_nfo),
     )
     season_id_row = conn.execute(
         "SELECT id FROM season WHERE item_id = ? AND number = ?",

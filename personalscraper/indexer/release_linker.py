@@ -32,6 +32,7 @@ from personalscraper.indexer.repos.item_repo import (
     find_id_by_second_folder,
     second_folders,
 )
+from personalscraper.indexer.season_counts import wrong_season_counts
 from personalscraper.logger import get_logger
 
 log = get_logger("indexer.release_linker")
@@ -357,21 +358,7 @@ def recompute_season_episode_counts(conn: sqlite3.Connection) -> int:
     Returns:
         Number of season rows whose ``episode_count`` was updated.
     """
-    cursor = conn.execute(
-        """
-        UPDATE season
-           SET episode_count = (
-               SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id
-           )
-         WHERE episode_count != (
-               SELECT COUNT(*) FROM episode WHERE episode.season_id = season.id
-           )
-        """
-    )
-    updated = cursor.rowcount
-    if updated > 0:
-        log.info("indexer.release_linker.episode_count_recomputed", updated=updated)
-    return updated
+    return len(wrong_season_counts(conn, correct=True))
 
 
 def link_file_to_release(conn: sqlite3.Connection, file_id: int, abs_path: str) -> int | None:

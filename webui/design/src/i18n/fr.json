@@ -2628,6 +2628,54 @@
       "unconfirmed": {
         "library-folder": "suppression du dossier commencée, sa fin n'est pas connue : elle est encore en cours, ou s'est arrêtée en chemin",
         "other": "{{sentence}}, sans confirmation : la fin de l'opération n'est pas connue"
+      },
+      "offCatalogue": {
+        "title": "Épisodes hors catalogue",
+        "explanation": "Les fichiers dont le numéro n'existe pas chez le fournisseur : dites lesquels sont justes.",
+        "count_one": "{{count}} à vérifier",
+        "count_other": "{{count}} à vérifier",
+        "guidance": "Le catalogue du fournisseur ne connaît pas ces numéros. Un fichier peut être juste (le catalogue est en retard, ou compte autrement) ou mal numéroté : vous seul pouvez le dire. Ce qui est juste sort de la liste. Aucun fichier n'est renommé ni supprimé ici.",
+        "errorSubject": "les épisodes hors catalogue",
+        "empty": "Aucun épisode à vérifier : tous les numéros comparés sont connus du catalogue, ou confirmés.",
+        "showLine_one": "{{title}} · {{count}} fichier",
+        "showLine_other": "{{title}} · {{count}} fichiers",
+        "catalogueHolds": "Le catalogue {{provider}} connaît : {{seasons}}.",
+        "seasonHolds_one": "{{season}} ({{count}} épisode)",
+        "seasonHolds_other": "{{season}} ({{count}} épisodes)",
+        "season": "Saison {{number}}",
+        "specials": "Épisodes spéciaux",
+        "episodeOf": "{{season}}, épisode {{number}}",
+        "episodesOf": "{{season}}, épisodes {{first}} à {{last}}",
+        "nearby": "Au plus près dans le catalogue : {{episodes}}",
+        "right": "C'est juste",
+        "rightSeason": "Toute la saison est juste ({{count}})",
+        "rightShow": "Toute la série est juste ({{count}})",
+        "more_one": "Voir {{count}} fichier de plus",
+        "more_other": "Voir les {{count}} fichiers restants",
+        "accepting": "Enregistrement…",
+        "takingBack": "Remise dans la liste…",
+        "accepted_one": "« {{title}} » : {{count}} fichier confirmé, il ne sera plus demandé.",
+        "accepted_other": "« {{title}} » : {{count}} fichiers confirmés, ils ne seront plus demandés.",
+        "takenBack_one": "{{count}} fichier est de nouveau à vérifier.",
+        "takenBack_other": "{{count}} fichiers sont de nouveau à vérifier.",
+        "confirm": {
+          "heading_one": "Confirmer {{count}} fichier ?",
+          "heading_other": "Confirmer {{count}} fichiers ?",
+          "effect": "Aucun fichier n'est touché. Ces numéros sont tenus pour justes et ne seront plus demandés.",
+          "act": "Oui, ils sont justes",
+          "cancel": "Annuler",
+          "where": "Concerne : {{where}}."
+        },
+        "refused": "Le serveur a refusé : rien n'a changé.",
+        "catalogueReadAt": "Catalogue relu le {{date}} : un épisode ajouté depuis n'y est pas encore.",
+        "uncompared_one": "{{count}} série n'est pas comparée : elle n'a pas d'identifiant TVDB ni TMDB, ou son catalogue est vide ou n'a pas encore été lu.",
+        "uncompared_other": "{{count}} séries ne sont pas comparées : elles n'ont pas d'identifiant TVDB ni TMDB, ou leur catalogue est vide ou n'a pas encore été lu.",
+        "sheet": "Voir la fiche",
+        "unknown": "Le serveur n'a pas confirmé : on ne sait pas si c'est fait. Regardez cette liste, relue, avant de recommencer.",
+        "acceptedTitle": "Confirmés justes",
+        "acceptedHint": "Ces numéros ne sont plus demandés. Vous pouvez revenir sur votre réponse.",
+        "takeBack": "Remettre à vérifier",
+        "takeBackShow": "Remettre toute la série à vérifier ({{count}})"
       }
     },
     "settings": {
@@ -3738,6 +3786,7 @@
           },
           "failing": "contrôles non passés : {{checks}}",
           "toImprove": "contrôles à améliorer : {{checks}}",
+          "seasonCount": "saison {{season}} : {{before}} épisodes mémorisés, {{after}} dans l'index",
           "passesLeft_one": "retiré de la médiathèque si la prochaine indexation complète ne le retrouve pas",
           "passesLeft_other": "retiré de la médiathèque après {{count}} autres indexations complètes sans le retrouver",
           "others_one": "et {{count}} autre",
@@ -5024,7 +5073,11 @@
       },
       "to_handle": {
         "title": "À traiter",
-        "body": "{{title}} attend votre décision."
+        "body": "{{title}} attend que vous le débloquiez.",
+        "several": {
+          "title": "À traiter",
+          "body": "{{count}} éléments attendent que vous les débloquiez."
+        }
       }
     },
     "system": {
@@ -5129,7 +5182,7 @@
         },
         "to_handle": {
           "label": "À traiter",
-          "description": "Une acquisition attend votre décision."
+          "description": "Un élément reste arrêté plus de cinq minutes tant que vous ne l'avez pas débloqué : média à identifier, correspondance Plex à vérifier, étape en échec. Une fois par élément ; jamais pour ce qui reprend tout seul."
         }
       },
       "system": {

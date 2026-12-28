@@ -446,26 +446,7 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
         if season_num is None:
             continue
 
-        # Count DISTINCT episodes covered by video files — duplicates of the
-        # same episode and multi-episode spans (« S09E23-24 » covers two) must
-        # not inflate the count. Raw file-count fallback only when no filename
-        # carries a parseable marker (free-form Specials). Counting files
-        # fabricated phantom rows downstream for years: Friends S9 (23 real
-        # episodes) reached « 49 épisodes » from duplicate variants.
-        covered: set[int] = set()
-        video_files = 0
-        nfo_count = 0
-        for f in subdir.iterdir():
-            if f.is_file():
-                ext = f.suffix.lstrip(".").lower()
-                if ext in _VIDEO_EXTENSIONS:
-                    video_files += 1
-                    span = parse_episode_span(f.name)
-                    if span is not None:
-                        covered.update(range(span[0], span[1] + 1))
-                elif ext == "nfo":
-                    nfo_count += 1
-        episode_count = len(covered) if covered else video_files
+        nfo_count = sum(1 for f in subdir.iterdir() if f.is_file() and f.suffix.lower() == ".nfo")
 
         # Check season poster (lives at the show-dir level, not in the season dir).
         poster_name = f"season{season_num:02d}-poster.jpg"
@@ -478,7 +459,7 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
                     id=0,
                     item_id=0,
                     number=season_num,
-                    episode_count=episode_count,
+                    episode_count=0,  # the index's triggers count the rows
                     has_poster=int(has_poster),
                     episodes_with_nfo=nfo_count,
                 ),
