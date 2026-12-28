@@ -663,6 +663,7 @@ class EngineKernels:
             The folder after the scrape renamed it.
 
         Raises:
+            PlacementChanged: Another journey works on the staged folder the medium joins; nothing moved.
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
@@ -774,9 +775,48 @@ class EngineKernels:
         ):
             context.scraper.typed_year = last_year_typed(tunnel)
             if chosen is not None:
-                return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
+                with self._entering_staged() as context.scraper.enter_staged:
+                    return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
             context.reopens = left
             return scrape_item(folder, context)
+
+    @contextmanager
+    def _entering_staged(self) -> Iterator[Callable[[Path], None]]:
+        """Let a scrape join another staged folder, held as the rungs hold theirs until the scrape has ended.
+
+        Yields:
+            What takes a folder's lock, and raises :class:`PlacementChanged` when another journey works on it: nothing
+            moved, and the journey waits for that folder.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.lock import (  # noqa: PLC0415
+            acquire_tunnel_lock,
+            release_tunnel_lock,
+            tunnel_locks_dir_for,
+        )
+
+        held: list[Path] = []
+
+        def enter(folder: Path) -> None:
+            """Hold a staged folder.
+
+            Args:
+                folder: It.
+
+            Raises:
+                PlacementChanged: Another journey works on it.
+            """
+            # No writer to ask about: none starts while this journey runs.
+            lock = acquire_tunnel_lock(folder, lambda: False, tunnel_locks_dir_for(self.config.paths.data_dir))
+            if lock is None:
+                raise PlacementChanged(folder)
+            held.append(lock)
+
+        try:
+            yield enter
+        finally:
+            for lock in held:
+                release_tunnel_lock(lock)
 
     def _decisions(self) -> DecisionRecords | None:
         """The decisions of ``app.db``, which the scrape reads.

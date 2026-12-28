@@ -23,7 +23,7 @@ blocked medium stays staged and asks; nothing is overwritten.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -148,7 +148,11 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
 
 
 def _unproven_identity(
-    read: Callable[[Path], dict[str, Any] | None], verb: str, staging_dir: Path, target_dir: Path
+    read: Callable[[Path], dict[str, Any] | None],
+    verb: str,
+    staging_dir: Path,
+    target_dir: Path,
+    chosen: Mapping[str, Any] | None = None,
 ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
     """Read both sides' provider IDs and say why their identity cannot be proven, if it cannot.
 
@@ -157,6 +161,7 @@ def _unproven_identity(
         verb: ``"Replace"`` or ``"Merge"``, for the reason.
         staging_dir: The incoming staging folder.
         target_dir: The library folder.
+        chosen: The ids a person gave the incoming folder, read when its own NFO carries none.
 
     Returns:
         ``(reason, staging ids, target ids)``: a block reason when a side's NFO cannot be read, a side
@@ -169,6 +174,8 @@ def _unproven_identity(
         except OSError as exc:
             return f"{verb} blocked: the {side}'s NFO cannot be read ({exc}) - identity unverified (§7).", None, None
     staging_ids, target_ids = sides
+    if staging_ids is None and chosen is not None:
+        staging_ids = dict(chosen)
     why = None
     if target_ids is None:
         why = "the library folder carries no provider id"
@@ -295,7 +302,9 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
     return None
 
 
-def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
+def merge_identity_conflict(
+    staging_dir: Path, target_dir: Path, chosen: Mapping[str, Any] | None = None
+) -> str | None:
     """Return a reason when a MERGE would write into a DIFFERENT show, or one not proven the same.
 
     TV counterpart of :func:`replace_identity_conflict`. A merge writes the
@@ -312,13 +321,17 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
         staging_dir: The incoming staging show folder (source of truth for the
             new media's identity).
         target_dir: The existing library show folder the merge would write into.
+        chosen: The provider ids a person identified the incoming folder by, which has no sheet yet; the target's
+            are only ever read from its own.
 
     Returns:
         A block reason for the log and the event payload (the report carries its
         code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``, or ``DISPATCH_IDENTITY_UNVERIFIED``
         when the identity was unproven), or ``None`` to allow the merge.
     """
-    unproven, staging_ids, target_ids = _unproven_identity(_tvshow_nfo_ids, "Merge", staging_dir, target_dir)
+    unproven, staging_ids, target_ids = _unproven_identity(
+        _tvshow_nfo_ids, "Merge", staging_dir, target_dir, chosen
+    )
     if staging_ids is None or target_ids is None:
         log.warning(
             "dispatch.merge_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven

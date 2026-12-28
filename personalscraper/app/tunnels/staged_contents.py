@@ -297,11 +297,38 @@ def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]
     }
 
 
+def _placed_of_its_own(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether the scrape placed an episode only this journey can have brought, when nothing says which it brought.
+
+    A folder dropped whole in the show's place names no episode: what no other journey brought there is its own.
+
+    Args:
+        tunnel: The journey.
+        folder: The show's staged folder.
+        on_folder: Every journey that names the folder, newest first.
+
+    Returns:
+        Whether it did; never for a journey whose episodes are known.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import episodes_at, placed_videos  # noqa: PLC0415 — idem
+
+    if _covered(tunnel):
+        return False
+    # A journey that filed the folder before took its files along: one of the same number there now is not its own.
+    others = [one for one in journeys_on(on_folder) if one.id != tunnel.id]
+    claimed = frozenset[tuple[int, int]]().union(*map(_covered, others))
+    return any(not episodes_at(video) <= claimed for video in placed_videos(folder))
+
+
 def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
     """Whether a filing of a staged show would leave this journey's own files in the staging.
 
     The show's checks pass with any episode the scrape placed, whoever brought it: the journey of an episode that
-    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them.
+    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them. One that
+    brought a placed episode too files it as a pack partly placed does: what stays is a staged folder of its own.
 
     Args:
         tunnel: The journey.
@@ -319,7 +346,9 @@ def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) ->
 
     journeys = [tunnel, *(one for one in on_folder if one.id != tunnel.id)]
     own = _own_releases(tunnel, staged_releases(folder), journeys)
-    return bool(own & releases_left(folder, brought_to(folder, journeys)))
+    if not own & releases_left(folder, brought_to(folder, journeys)):
+        return False
+    return not _placed_of_its_own(tunnel, folder, on_folder)
 
 
 def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:

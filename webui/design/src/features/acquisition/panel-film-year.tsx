@@ -14,6 +14,9 @@ declare module "../../ui/panel/contract" {
   }
 }
 
+/** The panel's act that sends the year. */
+const YEAR_ACT = "[data-journey-year]";
+
 /** The digits of a year. */
 const YEAR_DIGITS = 4;
 
@@ -39,12 +42,25 @@ function FilmYearBlock({ block }: { block: { type: "filmYear" } & PanelBlockMap[
         maxLength={YEAR_DIGITS}
         placeholder={`${FIRST_FILM_YEAR} – ${lastFilmYear()}`}
         autoComplete="off"
+        enterKeyHint="send"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") pressYearSend(block.journeyId);
+        }}
       />
     </label>
   );
 }
 
 registerBlock("filmYear", (block) => <FilmYearBlock block={block} />);
+
+/**
+ * Sends the year as a tap on the panel's own act does: held while it is out, so a second Enter sends nothing.
+ *
+ * @param journeyId The film's journey.
+ */
+export function pressYearSend(journeyId: string): void {
+  document.querySelector<HTMLElement>(`#sheetin ${YEAR_ACT}[data-journey-id="${CSS.escape(journeyId)}"]`)?.click();
+}
 
 /**
  * What the reader has typed as a film's year.
