@@ -36,13 +36,6 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "so a sheet's owned counts do not move",
   },
   {
-    types: ["LibraryEpisodesCorrected"],
-    keys: [SHEETS_KEY],
-    because:
-      "a file renamed as another episode moves what the sheet says is owned, and one said right changes nothing here: "
-      + "the event does not say which it was",
-  },
-  {
     types: ["RunSettled"],
     keys: [SHEETS_KEY],
     // A RE-SCRAPE IS ASKED AND ANSWERED 202, AND ENDS LATER: the verb re-reads the

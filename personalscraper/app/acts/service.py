@@ -1,10 +1,10 @@
 """``HandActs``: an act asked by hand runs at once, or waits its turn; it is never answered « busy ».
 
-Four families of acts meet a conflict while a run, a dispatch or a tunnel holds what they touch: deleting from the
-library, renaming an episode of it, acting on a staged medium, abandoning a journey. Each is tried first, as it always
-was. When the only thing in its way is somebody at work, it joins the queue of the supervisor as a request of kind
-``act`` (:class:`~personalscraper.app.supervisor.model.HandAct`) carrying WHAT WAS CONFIRMED, and its turn comes once
-nothing holds it. Any other refusal is answered at once: waiting would change nothing.
+Three families of acts met a conflict while a run, a dispatch or a tunnel held what they touch: deleting from the
+library, acting on a staged medium, abandoning a journey. Each is tried first, as it always was. When the only thing
+in its way is somebody at work, it joins the queue of the supervisor as a request of kind ``act``
+(:class:`~personalscraper.app.supervisor.model.HandAct`) carrying WHAT WAS CONFIRMED, and its turn comes once nothing
+holds it. Any other refusal is answered at once: waiting would change nothing.
 
 AT ITS TURN AN ACT IS JUDGED AGAIN (:meth:`HandActs.perform`), as the account that asked it stands then: its rights,
 the medium, its folders, what they hold, what they owe. Anything that is not what was confirmed refuses it, touches
@@ -33,7 +33,6 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.errors import AppConflict, AppRefusal, RefusalCode
 from personalscraper.app.library.deleting import ConfirmedDeletion
 from personalscraper.app.library.deletion import KeptReason, MediaDeletion
-from personalscraper.app.library.episode_correction import EpisodeTarget
 from personalscraper.app.library.identity import parse_media_ref, ref_key
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
 from personalscraper.app.supervisor.events import RunSettled
@@ -57,7 +56,6 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.app.accounts.sessions import SessionService
     from personalscraper.app.library.deleting import LibraryDeletion
-    from personalscraper.app.library.episode_correction import CorrectionDone, EpisodeCorrections
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
@@ -79,9 +77,6 @@ MAX_LISTED: Final = 50
 
 #: The refusals that only say somebody is at work: the act waits.
 _HELD: Final = frozenset({RefusalCode.LIBRARY_LOCKED, RefusalCode.JOURNEY_RUNNING})
-
-#: The acts a medium found no more does not end as done: what was asked did not come true by itself.
-_NOT_DONE_WHEN_GONE: Final = frozenset({ActVerb.ENQUEUE_STAGED, ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION})
 
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
 _STOPPED: Final = "killed"
@@ -148,7 +143,6 @@ class HandActs:
         runs: RunService,
         deletion: LibraryDeletion,
         same_id: SameIdFolders,
-        corrections: EpisodeCorrections,
         tunnels: TunnelService,
         staged: StagedMedia,
         sessions: SessionService,
@@ -163,7 +157,6 @@ class HandActs:
             runs: The queue's one enqueue.
             deletion: The library's deletion.
             same_id: The folders of a medium held twice.
-            corrections: The episode files renamed as what they are.
             tunnels: The tunnels' verbs.
             staged: The staged media's verbs.
             sessions: Reads who asked an act, as the account stands at its turn.
@@ -175,7 +168,6 @@ class HandActs:
         self._runs = runs
         self._deletion = deletion
         self._same_id = same_id
-        self._corrections = corrections
         self._tunnels = tunnels
         self._staged = staged
         self._sessions = sessions
@@ -263,76 +255,6 @@ class HandActs:
             target=f"{kind}:{provider}:{provider_id}",
             title=going.title,
             confirmed={"provider": provider, "provider_id": provider_id, "kind": kind, "keep": keep, "seen": seen},
-            paths=going.paths,
-        )
-        return self._queue(actor, act)
-
-    @requires("correctEpisode")
-    def correct_episode(
-        self, actor: Actor, file_id: int, target: EpisodeTarget, *, seen: str
-    ) -> CorrectionDone | QueuedAct:
-        """Rename an episode file as the episode it is, now or once nothing holds its folders.
-
-        Args:
-            actor: Who asks.
-            file_id: The file.
-            target: What it is.
-            seen: The fingerprint of the preview confirmed, which the act's turn compares again.
-
-        Returns:
-            What was done, or the act that waits.
-
-        Raises:
-            AppRefusal: Any refusal of the act but ``library.locked``; nothing is renamed nor queued.
-        """
-        try:
-            return self._corrections.correct(actor, file_id, target, seen=seen, wait_s=DIRECT_WAIT_S)
-        except AppConflict as exc:
-            if exc.code not in _HELD:
-                raise
-        going = self._corrections.going(file_id, target, seen)
-        act = HandAct(
-            verb=ActVerb.CORRECT_EPISODE,
-            # Another number for the same file is another act: it is judged at its turn, never taken for this one.
-            target=f"{file_id}:{target.show}:{target.season}:{target.first}-{target.last}",
-            title=going.title,
-            confirmed={
-                "file_id": file_id,
-                "season": target.season,
-                "first": target.first,
-                "last": target.last,
-                "show": None if target.show is None else list(target.show),
-                "seen": seen,
-            },
-            paths=going.paths,
-        )
-        return self._queue(actor, act)
-
-    @requires("undoEpisodeCorrection")
-    def undo_correction(self, actor: Actor, correction_id: int) -> CorrectionDone | QueuedAct:
-        """Put a corrected episode file back, now or once nothing holds its folders.
-
-        Args:
-            actor: Who asks.
-            correction_id: The correction.
-
-        Returns:
-            What was put back, or the act that waits.
-
-        Raises:
-            AppRefusal: Any refusal of the act but ``library.locked``; nothing is renamed nor queued.
-        """
-        try:
-            return self._corrections.undo(actor, correction_id, wait_s=DIRECT_WAIT_S)
-        except AppConflict as exc:
-            if exc.code not in _HELD:
-                raise
-        going = self._corrections.going_back(correction_id)
-        act = HandAct(
-            verb=ActVerb.UNDO_CORRECTION,
-            target=str(correction_id),
-            title=going.title,
-            confirmed={"correction_id": correction_id},
             paths=going.paths,
         )
         return self._queue(actor, act)
@@ -505,14 +427,10 @@ class HandActs:
                 exc = AppConflict(
                     "The medium was moved since it was confirmed.", code=RefusalCode.LIBRARY_FOLDERS_CHANGED
                 )
-            if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb not in _NOT_DONE_WHEN_GONE:
+            if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb is not ActVerb.ENQUEUE_STAGED:
                 # What was to go is gone already, or left the staging by hand: there is nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
-            if (
-                exc.code is RefusalCode.MEDIA_NOT_FOUND
-                and act.verb is ActVerb.ENQUEUE_STAGED
-                and self._staged.already_sent(act.confirmed["folder_id"])
-            ):
+            if exc.code is RefusalCode.MEDIA_NOT_FOUND and self._staged.already_sent(act.confirmed["folder_id"]):
                 # Another ask sent it meanwhile, which moved it: this one has nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
             if exc.code is RefusalCode.JOURNEY_ENDED:
@@ -521,9 +439,7 @@ class HandActs:
             code = exc.code or RefusalCode.INTERNAL
             # A BREAKDOWN REFUSED NOTHING: it comes once the act began, maybe after files went.
             result = ActResult.INTERRUPTED if code is RefusalCode.INTERNAL else ActResult.REFUSED
-            # WHY A FILE CANNOT BE RENAMED IS NOT IN THE CODE: the reason goes with it, or the end would say nothing.
-            block = exc.params.get("reason") if code is RefusalCode.LIBRARY_CORRECTION_REFUSED else None
-            end = ActEnd(result, code.value, {} if block is None else {"correctionBlock": block})
+            end = ActEnd(result, code.value)
             with self._store.immediate():
                 # Recorded with the letting go: another act taken back from here on no longer counts on this one.
                 self._store.runs.record_outcome(request.uid, end.to_json())
@@ -569,21 +485,6 @@ class HandActs:
                     wait_s=0,
                 )
             )
-        if act.verb is ActVerb.CORRECT_EPISODE:
-            show = None if said["show"] is None else (said["show"][0], said["show"][1])
-            begin()
-            self._corrections.correct(
-                actor,
-                said["file_id"],
-                EpisodeTarget(said["season"], said["first"], said["last"], show),
-                seen=said["seen"],
-                wait_s=0,
-            )
-            return ActEnd(ActResult.DONE)
-        if act.verb is ActVerb.UNDO_CORRECTION:
-            begin()
-            self._corrections.undo(actor, said["correction_id"], wait_s=0)
-            return ActEnd(ActResult.DONE)
         if act.verb is ActVerb.ABANDON_JOURNEY:
             begin()
             with journey_answers():

@@ -73,10 +73,10 @@ from personalscraper.indexer.events import (
     BackfillSkipped,
     BackfillStarted,
     DiskFullWarning,
-    LibraryEpisodesCorrected,
     LibraryItemsDeleted,
     LibraryScanCompleted,
     LibraryScanSkipped,
+    OffCatalogueAnswered,
 )
 from personalscraper.pipeline_events import (
     ItemProgressed,
@@ -114,7 +114,7 @@ __all__ = [
     "FilingProgressed",
     "ItemDispatched",
     "ItemProgressed",
-    "LibraryEpisodesCorrected",
+    "OffCatalogueAnswered",
     "LibraryItemsDeleted",
     "LibraryScanCompleted",
     "LibraryScanSkipped",

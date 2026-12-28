@@ -2352,7 +2352,7 @@ export interface paths {
         };
         /**
          * The episode files the catalogue does not know
-         * @description An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misfiled. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show whose catalogue was never fetched, or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).
+         * @description An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts otherwise) or misnumbered. NOTHING IS JUDGED HERE: each file is served with what the catalogue holds near it. A show with no TVDB nor TMDB id, or whose catalogue was never fetched or is empty, has nothing to be compared with and is left out, and counted (`uncompared`); an episode a person said is right is listed apart (`accepted`).
          */
         get: operations["readOffCatalogue"];
         put?: never;
@@ -2377,106 +2377,6 @@ export interface paths {
          * @description No file is touched. The answer is kept by the show's provider id and the numbers, so a rebuilt index never asks again; `accepted: false` puts them back in the queue. Every file shown under the numbers answered is named as it was shown: 409 `library.folders_changed`, and none is taken, when one is not what is there now, waits no more, or was not named.
          */
         post: operations["acceptOffCatalogue"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/off-catalogue/{fileId}/shows": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The shows a file may belong to
-         * @description The shows of the library whose title holds the text, that have a folder on the file's disk and a catalogue: a correction renames, it never copies from a disk to another. Twenty at most.
-         */
-        get: operations["searchCorrectionShows"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/off-catalogue/{fileId}/correction": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * What a correction would rename
-         * @description Every name the video and its companions (subtitles, NFO, thumbnail) would take, or `block` saying why it cannot be done. Nothing is touched. The episode must be one the catalogue holds: a file that is right under a number the catalogue lacks is accepted instead.
-         */
-        get: operations["previewEpisodeCorrection"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/off-catalogue/{fileId}/correct": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rename a file as the episode it is
-         * @description After a preview that shows every new name. The video and its companions are renamed on their disk, the NFO written again for the episode, the index, the seeding records and Plex follow, the journal keeps each rename. NOTHING IS EVER OVERWRITTEN NOR DELETED, and a step that fails puts everything back. Refused 409 `library.folders_changed` when the files are not the ones `seen` names, 409 `library.correction_refused` with `params.reason` (the preview's `block`), 404 `media.not_found` when the file does not wait any more. While a run or a dispatch holds a folder, `status: queued`: the act waits its turn, and the state `seen` names is compared again then.
-         */
-        post: operations["correctEpisode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/off-catalogue/corrections/{correctionId}/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Put a corrected file back
-         * @description The video, its companions and what its NFO said go back where they were; of a correction that stopped in the middle, what was renamed does. Refused 409 `library.correction_refused` with `params.reason` when a file changed since or its old name was taken, 404 `media.not_found` when no such correction stands. `status: queued` as `correctEpisode`.
-         */
-        post: operations["undoEpisodeCorrection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/library/off-catalogue/corrections/{correctionId}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Close a correction that stopped in the middle
-         * @description For one whose undo is refused for good: every file stays where it is (`stays`), and can be corrected again. No file is touched. Refused 409 `library.folders_changed` when it is whole, `library.locked` while a scan or a correction runs, `library.correction_refused` when the seeding records could not follow; 404 `media.not_found` when no such correction stands.
-         */
-        post: operations["dismissEpisodeCorrection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4584,7 +4484,7 @@ export interface components {
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
          */
-        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.correction_refused" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
+        RefusalCode: "request.invalid" | "request.cross_origin" | "request.key_reused" | "request.in_progress" | "route.unknown" | "run.not_found" | "internal" | "auth.required" | "auth.refused" | "auth.plex_only" | "auth.rate_limited" | "auth.access_disabled" | "auth.account_deleted" | "auth.password_reset" | "right.missing" | "right.not_own" | "instance.read_only" | "instance.forbidden_write" | "account.unknown" | "account.email_invalid" | "account.email_taken" | "account.admin_untouchable" | "account.last_admin" | "account.access_admin_only" | "account.owner_access" | "account.own_access" | "account.delete_admin_only" | "account.owner_delete" | "account.own_delete" | "account.admin_owner_only" | "account.owner_admin" | "role.unknown" | "role.system_immutable" | "role.own_role" | "role.escalation" | "role.name_required" | "role.name_taken" | "role.in_use" | "role.default" | "right.unknown" | "plex.unreachable" | "plex.server_unreachable" | "plex.not_configured" | "plex.token_refused" | "plex.pin_unknown" | "plex.pin_expired" | "session.unknown" | "session.current" | "device.unknown" | "device.token_dead" | "password.current_wrong" | "password.required" | "password.too_short" | "password.too_weak" | "password.held_by_cli" | "password.reset_admin_only" | "password.reset_own" | "media.not_found" | "media.ambiguous" | "media.outside_sandbox" | "provider.unavailable" | "provider.key_refused" | "library.folders_changed" | "library.folder_unreadable" | "library.locked" | "library.obligations_unreadable" | "library.unavailable" | "acquisition.not_found" | "acquisition.not_requester" | "acquisition.follow_shared" | "acquisition.release_unavailable" | "acquisition.season_unknown" | "acquisition.nothing_sought" | "acquisition.store_quarantined" | "acquisition.store_unreadable" | "follow.not_restorable" | "follow.ambiguous" | "follow.paused" | "follow.not_released" | "replacement.film_only" | "replacement.not_held" | "replacement.already_asked" | "replacement.ownership_unknown" | "suggestion.not_found" | "staging.not_in_tunnel" | "staging.not_reclassified" | "staging.place_taken" | "staging.not_enqueueable" | "staging.in_tunnel" | "plex_correction.no_match" | "plex_correction.plex_unreachable" | "plex_correction.identity_not_held" | "plex_correction.ambiguous" | "plex_correction.no_candidate" | "plex_correction.match_refused" | "journey.ended" | "journey.filed" | "journey.not_at_plex" | "journey.not_closed" | "journey.running" | "journey.not_filed" | "journey.nothing_to_confirm" | "tunnel.medium_filed" | "decision.not_found" | "decision.not_pending" | "decision.not_settled" | "decision.started" | "decision.folder_taken" | "decision.medium_gone" | "tracker.not_found" | "tracker.broken_obligation_not_found" | "download.not_found" | "download.client_unavailable" | "cross_seed.not_running" | "cross_seed.duplicate" | "cross_seed.engine_off" | "cross_seed.not_searchable" | "cross_seed.not_uploadable" | "cross_seed.already_published" | "cross_seed.unanswered" | "cross_seed.sheet_changed" | "cross_seed.draft_exists" | "cross_seed.no_draft" | "cross_seed.draft_missing" | "cross_seed.tracker_unavailable" | "maintenance.action_unknown" | "act.unknown" | "act.started" | "maintenance.duplicate" | "maintenance.dry_run_first" | "maintenance.journal_unavailable" | "configuration.file_unknown" | "configuration.invalid" | "configuration.password_in_url" | "tracker.still_failing" | "secret.unknown" | "secret.invalid" | "restart.not_configured";
         /** @description A PLEX SIGN-IN STARTED on the server: its PIN, and Plex's page where the person confirms it (round 4 P-2 = B). */
         StartedPlexSignIn: {
             /** @description the PIN's key, the one `signInWithPlex` takes */
@@ -4650,15 +4550,15 @@ export interface components {
             /** @description the act, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back */
             act: string;
         };
-        /** @description One act asked by hand that waited its turn: a library deletion, the correction of an episode or its undo, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one. */
+        /** @description One act asked by hand that waited its turn: a library deletion, an act on a staged medium, the abandon of a journey. Several asks of one act on one medium by one account are one. */
         QueuedAct: {
             /** @description what names it */
             uid: string;
             /**
-             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`
+             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`
              * @enum {string}
              */
-            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction";
+            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey";
             /** @description the medium */
             title: string;
             /**
@@ -4682,11 +4582,6 @@ export interface components {
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
             /** @description on `kept`, a `LibraryDeletion` reason; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
-            /**
-             * @description on `library.correction_refused`, why the file cannot be renamed, as `EpisodeCorrectionPreview` says it; null otherwise
-             * @enum {string|null}
-             */
-            correctionBlock: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "other_disk" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
             /** @description on `seed_rules_unwritten`: the tracker whose seeding rules are not written */
@@ -4977,8 +4872,6 @@ export interface components {
             name: string;
             /** @description the catalogued episodes nearest to its number */
             nearby: components["schemas"]["CatalogueEpisode"][];
-            /** @description whether its disk is mounted: a correction needs it */
-            reachable: boolean;
             /** @description the season it is filed under, 0 for a special */
             season: number;
             /** @description its size */
@@ -4998,42 +4891,6 @@ export interface components {
             /** @description when the provider's catalogue was last read, Unix-epoch seconds: an episode listed since is not known yet */
             catalogueReadAt: number | null;
         };
-        /** @description a show of the library a misfiled episode may belong to */
-        CorrectionShow: {
-            ref: components["schemas"]["MediaRef"];
-            /** @description what the catalogue holds */
-            seasons: components["schemas"]["CatalogueSeason"][];
-            /** @description its title */
-            title: string;
-            /** @description its year */
-            year: number | null;
-        };
-        /** @description a correction made lately that stands */
-        EpisodeCorrection: {
-            /** @description its name now */
-            after: string;
-            /** @description when, Unix-epoch seconds */
-            at: number;
-            /** @description the video's name before */
-            before: string;
-            /**
-             * @description why it cannot be undone now, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is not there any more, or is another one; `stopped`: a correction of this file was cut in the middle, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots
-             * @enum {string|null}
-             */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "other_disk" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
-            /** @description what its undo names */
-            id: number;
-            /** @description the one it is filed under now */
-            newTitle: string;
-            /** @description the show the file was filed under */
-            title: string;
-            /** @description false when the correction, or its undo, stopped in the middle: the undo takes it to its end */
-            whole: boolean;
-            /** @description the show the file is filed under now; null when it is not known */
-            ref: components["schemas"]["MediaRef"] | null;
-            /** @description of one that stopped in the middle, where each of its files is now, below the disk's root; empty for a whole one, or when none can be seen */
-            stays: string[];
-        };
         /** @description a file of the queue as it was shown: its show, its numbers, its name and its size */
         OffCatalogueEpisode: {
             /** @description its first number */
@@ -5047,56 +4904,6 @@ export interface components {
             name: string;
             /** @description its size, as the queue gave it */
             sizeBytes: number;
-        };
-        /** @description what a correction would do */
-        EpisodeCorrectionPreview: {
-            /**
-             * @description why it cannot be done, null when it can. `disk_unreachable`: its disk is not mounted; `unreadable`: a folder or the NFO cannot be read; `file_changed`: the file is not the one the index knows; `replaced`: the file corrected is not there any more, or is another one; `stopped`: a correction of this file was cut in the middle, and its undo comes first; `other_medium`: the NFO of the show's folder names another show; `name_too_long`: a new name is longer than a disk holds; `unknown_episode`: the catalogue holds no such episode; `episode_held`: the library holds a file of it already; `name_taken`: a file bears one of the names; `shared_name`: another video bears the same name; `other_disk`: the other show has no folder, or several, on the file's disk; `seeding`: a torrent seeds from the file itself; `seeding_unknown`: whether one does cannot be read; `failed`: a step failed and everything was put back; `outside_sandbox`: the folder lies outside this environment's roots
-             * @enum {string|null}
-             */
-            block: "disk_unreachable" | "unreadable" | "file_changed" | "replaced" | "stopped" | "other_medium" | "name_too_long" | "unknown_episode" | "episode_held" | "name_taken" | "shared_name" | "other_disk" | "seeding" | "seeding_unknown" | "failed" | "outside_sandbox" | null;
-            /** @description the title of each episode it is said to be, null where the catalogue has none */
-            episodes: (string | null)[];
-            /** @description the folder it goes to, below the disk's root; empty when it cannot be done */
-            folder: string;
-            /** @description every file renamed, the video first; empty when it cannot be done */
-            renames: {
-                after: string;
-                before: string;
-            }[];
-            /** @description the files of its episode that keep their name: whose they are cannot be told, they name another title, or they are of no kind that goes with a video; empty when it cannot be done */
-            left: string[];
-            /** @description whether its NFO is written again for the episode it becomes */
-            rewritesNfo: boolean;
-            /** @description what `correctEpisode` gives back; empty when it cannot be done */
-            seen: string;
-            /** @description the show the file goes to */
-            title: string;
-            /**
-             * @description why the NFO of the show's folder does not confirm which show it is, null without a doubt; nothing is refused for it. `other_title`: it names another title and no id that decides; `unreadable`: it cannot be read
-             * @enum {string|null}
-             */
-            folderDoubt: "other_title" | "unreadable" | null;
-            /** @description the title that NFO names, on `other_title`; null otherwise */
-            folderNfoTitle: string | null;
-        };
-        /** @description what became of a correction, or of its undo */
-        EpisodeCorrected: {
-            /** @description on `queued`, the act; null otherwise */
-            act: string | null;
-            /** @description on `done`, what an undo names; null otherwise */
-            correction: number | null;
-            /** @description on `done`, how many files were renamed */
-            files: number;
-            /** @description on `done`, its name now */
-            name: string | null;
-            /**
-             * @description `done`, or `queued` when something holds the folders: the act waits its turn (`readQueuedActs`)
-             * @enum {string}
-             */
-            status: "done" | "queued";
-            /** @description on `done`, the show the file is filed under now */
-            title: string | null;
         };
     };
     responses: {
@@ -10191,8 +9998,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        /** @description the corrections made in the last thirty days that stand, the latest first */
-                        corrections: components["schemas"]["EpisodeCorrection"][];
                         /** @description the shows with a file nobody answered */
                         shows: components["schemas"]["OffCatalogueShow"][];
                         /** @description the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back */
@@ -10240,197 +10045,6 @@ export interface operations {
                     "application/json": {
                         /** @description how many were taken */
                         episodes: number;
-                    };
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    searchCorrectionShows: {
-        parameters: {
-            query: {
-                /** @description what the title holds */
-                query: string;
-            };
-            header?: never;
-            path: {
-                /** @description the file, by its `id` in the queue */
-                fileId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description the shows, by title */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CorrectionShow"][];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    previewEpisodeCorrection: {
-        parameters: {
-            query: {
-                /** @description the season it is said to be of, 0 for a special */
-                season: number;
-                /** @description its first episode */
-                episode: number;
-                /** @description its last one, `episode` itself for a single one */
-                lastEpisode: number;
-                /** @description the other show's provider; absent for the show it is filed under */
-                provider?: "tvdb" | "tmdb" | "imdb";
-                /** @description its id there */
-                providerId?: string;
-            };
-            header?: never;
-            path: {
-                /** @description the file, by its `id` in the queue */
-                fileId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description the preview */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EpisodeCorrectionPreview"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    correctEpisode: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the file, by its `id` in the queue */
-                fileId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description its first episode */
-                    episode: number;
-                    /** @description its last one */
-                    lastEpisode: number;
-                    /** @description the show it belongs to; null for the one it is filed under */
-                    ref: components["schemas"]["MediaRef"] | null;
-                    /** @description the season, 0 for a special */
-                    season: number;
-                    /** @description the preview confirmed */
-                    seen: string;
-                };
-            };
-        };
-        responses: {
-            /** @description what was done */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EpisodeCorrected"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    undoEpisodeCorrection: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the correction */
-                correctionId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description what was put back */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EpisodeCorrected"];
-                };
-            };
-            400: components["responses"]["Problem"];
-            401: components["responses"]["Problem"];
-            403: components["responses"]["Problem"];
-            404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            500: components["responses"]["Problem"];
-            503: components["responses"]["Problem"];
-        };
-    };
-    dismissEpisodeCorrection: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Names this write, so that sending it again never applies it twice (the offline outbox re-sends a held write with the key it first carried). Sent again with the same request, the first answer is answered again — its status and its body — and nothing is applied; sent with another request (another body or query on the same method and path), it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`, which the client retries. A key is scoped to the signed-in account and to the method and path, and kept 24 hours. Only an answer that will not change is kept: a success, or a final refusal (400, 404, 405, 409, 410, 415, 422); any other answer (401, 403, 408, 423, 429, a 5xx) keeps nothing, and the retry with the same key applies. Without it, every send applies. The public sign-in doors (signIn, signInWithPlex, startPlexSignIn) take none: they sign no account in to scope it to, and the client never holds one offline. */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description the correction */
-                correctionId: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description what was closed */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description the correction */
-                        correction: number;
                     };
                 };
             };

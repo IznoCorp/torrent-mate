@@ -86,7 +86,6 @@
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
   },
   "library": {
-    "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé.",
     "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
     "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
     "locked": "Le pipeline tient la médiathèque : réessayez à la fin de l'exécution ; rien n'a été supprimé.",

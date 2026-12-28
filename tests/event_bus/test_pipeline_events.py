@@ -166,7 +166,7 @@ def test_event_registry_has_all_v1_events() -> None:
     The ``k7-draft`` feature adds ``CrossSeedDraftChanged`` — a draft kept on a tracker moved (→ 80).
     The ``check-now-grabs`` feature adds ``RunProgressed`` — a running check moved on (→ 81).
     The ``dispatch-progress`` feature adds ``FilingProgressed`` — a copy onto a disk moved on (→ 82).
-    The ``off-catalogue`` feature adds ``LibraryEpisodesCorrected`` — an episode file answered by hand (→ 83).
+    The ``off-catalogue`` feature adds ``OffCatalogueAnswered`` — an episode file answered by hand (→ 83).
     The literal count guards against silent
     additions that bypass the documented event catalog in
     ``docs/reference/event-bus.md``.
@@ -182,7 +182,7 @@ def test_event_registry_has_all_v1_events() -> None:
         f"Expected 83 events (56 existing + the seven tunnel events + PipelineStateChanged + the two E7 events "
         f"+ DownloadRates + TorrentRemoved + RatioAlertRaised + ServiceStateChanged + ConfigurationChanged "
         f"+ CrossSeedSearched + the six writes made by hand + CrossSeedExclusionChanged + CrossSeedDraftChanged "
-        f"+ RunProgressed + FilingProgressed + LibraryEpisodesCorrected), "
+        f"+ RunProgressed + FilingProgressed + OffCatalogueAnswered), "
         f"found {len(_EVENT_CLASS_REGISTRY)}: {sorted(_EVENT_CLASS_REGISTRY)}"
     )
 

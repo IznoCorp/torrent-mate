@@ -243,46 +243,15 @@ one » (`library.folder_unreadable`).
 
 ## The episodes the catalogue does not know
 
-`GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape` for the seven operations) lists
-the episode files whose number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show whose
-catalogue was never read is not listed, and is counted (`uncompared`). Maintenance draws the list under « Épisodes hors
-catalogue », as a fact and never as an error (B-475), with the day the catalogue was last read. A person answers each file:
+`GET /api/v1/library/off-catalogue` (`app/library/off_catalogue.py`, right `library.rescrape`) lists the episode files whose
+number the provider's catalogue lacks, by show, with the catalogue's nearest episodes. A show with no TVDB nor TMDB id, or whose
+catalogue was never read or is empty, is not listed, and is counted (`uncompared`). Maintenance draws the list under
+« Épisodes hors catalogue », as a fact and never as an error (B-475), with the day the catalogue was last read.
 
-- **it is right**: the numbers, by the show's provider id, enter `off_catalogue_accepted` (`app.db`) and the queue never
-  asks them again, whatever file bears them later. The answer names every file as it was shown (name and size) and is refused whole
-  (`library.folders_changed`) when the list changed since. No file is touched. It is listed apart (`accepted`), and can be
-  taken back there;
-- **it is another episode** (another number, season, special or show): `app/library/episode_correction.py` shows every
-  new name, then renames the video and its companions (subtitles, NFO, thumbnail: `app/library/episode_moves.py`), rewrites
-  the episode NFO, and makes the index (`indexer/episode_files.py`), the seeding records, the journal and Plex follow.
-
-What protects a correction: it goes only to an episode the catalogue knows; it carries the fingerprint of its preview and is
-refused when the folder changed; it holds the folder lock of both shows, or waits its turn in the queue of acts; it never
-overwrites a name nor replaces an episode the library holds; it never leaves the file's disk; it is refused while a
-torrent's content is the very file, and while the client cannot say so; a step that fails puts back everything done before
-it. Where the disk supports it (APFS), the rename itself refuses a name somebody bears; elsewhere the name is looked for right
-before. The act is the index's one writer while it renames: a scan holds it back in the queue. A show's folder whose NFO names
-another show by its id is refused, and so is a name longer than 255 bytes; an NFO that names another title and no id that
-decides, or that cannot be read, is said in the preview (`folderDoubt`) and refuses nothing. It deletes no video. A season
-folder it empties is removed, and only when it is empty.
-
-What goes along is of a known kind only: subtitles, NFO, images. A file of the episode under another name (`S01E12.srt`) goes
-with the video when no other video can claim it and it names no other title; everything else of the episode stays and is named
-in the preview (`left`). Any file that is not known to be something else counts as another video (`.divx`, `.iso`,
-`.mkv.part`), and one whose episodes cannot be read (`S01E12-S01E13`, `S01E12E14`) claims every number between its lowest and
-its highest: neither its subtitle nor its episode is taken. Hidden files (macOS's `._`) count for nothing.
-
-Names are compared in one Unicode form: HFS+ lists them decomposed, and the index records them as the disk lists them.
-
-A correction is undone from the same page for thirty days (`episode_correction`, `app.db`): the names and the former NFO come
-back, with the companions that came since. One that cannot be undone says why (the old number has a file again, the file was
-replaced). `app.db` says an act, or its undo (`undo_begun_at`), began before its first rename: one cut in the middle is
-listed as stopped, whatever its age, and the undo takes it to its end, over a scan's second row of the very same file if
-there is one. When that undo is refused for good (the video was replaced), `dismissEpisodeCorrection` closes
-the act after saying where each file is (`stays`): no file is touched, the seeding records name the files where they are, and
-the file can be corrected again. The former NFO is dropped only once it is read back from the disk, and is written again when
-the corrected one is gone. An act refused at its turn in the queue carries its reason (`correctionBlock`). The corrected NFO keeps only the file's own technical facts until the show
-is next rescraped.
+A person says a file is right (`POST /api/v1/library/off-catalogue/accept`): the numbers, by the show's provider id, enter
+`off_catalogue_accepted` (`app.db`) and the queue never asks them again, whatever file bears them later. The answer names every
+file as it was shown (name and size) and is refused whole (`library.folders_changed`) when the list changed since. It is listed
+apart (`accepted`), and can be taken back there. No file is touched. A misnumbered file is not corrected here: it stays in the list.
 
 ## The push of « À traiter »
 

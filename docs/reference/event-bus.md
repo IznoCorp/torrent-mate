@@ -75,8 +75,8 @@ Producers, by module:
 - `personalscraper.verify.events`: `verify.run.run_verify`, once per media item (`VerifyItemDone`, with the error codes).
 - `personalscraper.trailers.events`: the trailers orchestrator, on a download (`TrailerDownloaded`).
 - `personalscraper.indexer.events`: the scanner (`LibraryScanCompleted`, `LibraryScanSkipped`), the free-space guard
-  (`DiskFullWarning`), the ids backfill (`Backfill*`), and the library deletion (`LibraryItemsDeleted`) and
-  the correction of an episode by hand (`LibraryEpisodesCorrected`).
+  (`DiskFullWarning`), the ids backfill (`Backfill*`), the library deletion (`LibraryItemsDeleted`), and
+  the answer given for files the catalogue does not know (`OffCatalogueAnswered`).
 - `personalscraper.core.circuit`: every circuit breaker, on its transitions (`CircuitBreakerOpened`, `Closed`,
   `HalfOpened`). The breaker is built with the bus and the event captures the run's correlation id.
 - `personalscraper.api.metadata.registry._events`: the provider registry (`ProviderFallbackTriggered`,
@@ -117,7 +117,7 @@ The payload fields of every class, generated from the code:
 | `BackfillSkipped` | `personalscraper.indexer.events` | `item_id: int`, `item_title: str`, `reason: str` |
 | `BackfillCompleted` | `personalscraper.indexer.events` | `scope: str`, `scanned: int`, `updated: int`, `skipped: int`, `failed: int`, `ids_added_count: int`, `ratings_added_count: int` |
 | `LibraryItemsDeleted` | `personalscraper.indexer.events` | `media_count: int` |
-| `LibraryEpisodesCorrected` | `personalscraper.indexer.events` | `files: int` |
+| `OffCatalogueAnswered` | `personalscraper.indexer.events` | `files: int` |
 | `CircuitBreakerOpened` | `personalscraper.core.circuit` | `breaker: str`, `failure_count: int`, `last_error_class: str`, `last_error_message: str`, `cooldown_seconds: float \| None` |
 | `CircuitBreakerClosed` | `personalscraper.core.circuit` | `breaker: str` |
 | `CircuitBreakerHalfOpened` | `personalscraper.core.circuit` | `breaker: str` |

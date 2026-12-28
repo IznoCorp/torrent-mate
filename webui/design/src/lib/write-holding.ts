@@ -126,19 +126,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   reidentifyLibraryFolder: {
     method: "POST", template: "/library/duplicates/reidentify", holding: "never", gesture: "screens.library.sameId.another",
   },
-  // A REPLAY DAYS LATER would rename a file on names confirmed for another state, or answer for files seen no more.
-  correctEpisode: {
-    method: "POST", template: "/library/off-catalogue/{fileId}/correct", holding: "never",
-    gesture: "screens.maintenance.offCatalogue.form.act",
-  },
-  undoEpisodeCorrection: {
-    method: "POST", template: "/library/off-catalogue/corrections/{correctionId}/undo", holding: "never",
-    gesture: "screens.maintenance.offCatalogue.undo",
-  },
-  dismissEpisodeCorrection: {
-    method: "POST", template: "/library/off-catalogue/corrections/{correctionId}/dismiss", holding: "never",
-    gesture: "screens.maintenance.offCatalogue.dismiss.act",
-  },
+  // A REPLAY DAYS LATER would answer for files seen no more.
   acceptOffCatalogue: {
     method: "POST", template: "/library/off-catalogue/accept", holding: "never", gesture: "screens.maintenance.offCatalogue.right",
   },

@@ -134,8 +134,8 @@ He ticked the four groups; none is dropped, and they are built in this order (de
 - **B** — the full quality profile per acquisition, follow rules by criterion.
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
-- **D** — finishing: the Système index page, the 22 duplicate groups, the Plex watchlist. The
-  off-catalogue queue is built (Maintenance, « Épisodes hors catalogue »).
+- **D** — finishing: the Système index page, the 22 duplicate groups, the Plex watchlist, the
+  correction act of the off-catalogue queue.
 
 ## 5. Asked by the operator, not yet delivered
 
@@ -310,6 +310,9 @@ are still open.
 
 - **Système as an index page**, like a phone's settings: one line per section with its badge, each
   opening its page. Missing: the page; the split of the sections is his to give.
+- **The correction of an off-catalogue episode**: the queue is built (Maintenance, « Épisodes hors
+  catalogue »: the list, « C'est juste » and its way back); missing: renaming a file to the episode it
+  is, first within its show, then to another show.
 - **The 22 duplicate groups** — « B, mais le noté pour pas l'oublier et on passera en automatique
   dessus en supprimant ce qui respecte le moins les critères de récupération de TorrentMate (format,
   qualité, langue, piste audio, encodage, ...) » (2026-10-03). The tool is built

@@ -6,7 +6,7 @@ const ACTIONS_KEY = ["/api/v1/maintenance/actions"];
 /** The append-only record of what was destroyed, by whom and when. */
 const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 
-/** The episodes the catalogue does not know, and the corrections made lately. */
+/** The episodes the catalogue does not know. */
 const OFF_CATALOGUE_KEY = ["/api/v1/library/off-catalogue"];
 
 /** A destructive command's last trial, read from the history. */
@@ -37,18 +37,18 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
       + "panel it was asked from still open",
   },
   {
-    types: ["LibraryEpisodesCorrected", "LibraryItemsDeleted", "ItemDispatched", "LibraryScanCompleted"],
+    types: ["OffCatalogueAnswered", "LibraryItemsDeleted", "ItemDispatched", "LibraryScanCompleted"],
     keys: [OFF_CATALOGUE_KEY],
     because:
       "an episode answered, deleted, filed or read by a scan enters or leaves the queue of those the catalogue does "
       + "not know, on every screen that shows it",
   },
   {
-    types: ["StagingChanged", "LibraryItemsDeleted", "LibraryEpisodesCorrected"],
+    types: ["StagingChanged", "LibraryItemsDeleted"],
     keys: [DESTRUCTIVE_LOG_KEY],
     because:
-      "a staged folder discarded or deleted a library deletion and an episode renamed are "
-      + "each journaled; a folder moved by hand reads the journal again and finds it as it was",
+      "a staged folder discarded or deleted and a library deletion are each "
+      + "journaled; a folder moved by hand reads the journal again and finds it as it was",
   },
   {
     types: ["ItemDispatched"],

@@ -18,9 +18,7 @@ from personalscraper.scraper.episode_manager import (
     _extract_season_episode,
     create_season_dirs,
     match_episode_files,
-    may_hold_episodes,
     rename_episodes,
-    title_after_episode,
 )
 
 
@@ -823,31 +821,3 @@ class TestRenameOntoTheSameFileKeepsItsSidecars:
 
         assert old_nfo.read_text() == "old stem"
         assert new_nfo.read_text() == "new stem"
-
-
-@pytest.mark.parametrize(
-    ("name", "season", "episode", "may"),
-    [
-        ("S01E12 - A.mkv", 1, 12, True),
-        ("S01E12 - A.mkv", 1, 5, False),
-        ("S01E12-S01E14 - A.1080p.x264.mkv", 1, 13, True),
-        ("S01E12-S01E14 - A.1080p.x264.mkv", 1, 40, False),
-        ("S01E12-S01E14 - A.mkv", 2, 13, False),
-        ("S01E12E14.mkv", 1, 14, True),
-        ("S01E12E14.mkv", 1, 13, False),
-        ("S01E10-05.mkv", 1, 7, True),
-        ("1x01-1x03.mkv", 1, 2, True),
-        ("Season 1 Episode 1 & Episode 3.mkv", 1, 2, True),
-        ("Featurette.mkv", 1, 1, False),
-    ],
-)
-def test_a_name_nobody_reads_for_sure_may_hold_what_it_spans(name: str, season: int, episode: int, may: bool) -> None:
-    """What a name holds for sure is believed; else every number between the lowest and the highest it writes."""
-    assert may_hold_episodes(name, season, [episode]) is may
-
-
-def test_what_follows_the_number_is_the_title() -> None:
-    """The title of a companion is read after its episode, whatever comes before."""
-    assert title_after_episode("Orbit S01E12 - Five") == " - Five"
-    assert title_after_episode("1x12") == ""
-    assert title_after_episode("poster") is None

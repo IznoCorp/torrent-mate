@@ -47,7 +47,7 @@ const now = () => pageNow().getTime() / 1000;
 
 /** What an act says before anything is known of it. */
 const BLANK = {
-  state: "queued", settledAt: null, waitReason: null, outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null,
+  state: "queued", settledAt: null, waitReason: null, outcome: null, reason: null, owedUntil: null, tracker: null,
   foldersDeleted: 0, foldersPartlyDeleted: 0, ref: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 } as const;
 

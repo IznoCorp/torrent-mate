@@ -705,18 +705,6 @@ def tunnel_waits_on_held(waiter: str, tunnel_locks_dir: Path) -> bool:
     return is_tunnel_lock_held(Path(held), tunnel_locks_dir)
 
 
-def is_index_held(index_db: Path) -> bool:
-    """Whether a process writes the library's index: a scan, mostly (non-blocking probe).
-
-    Args:
-        index_db: ``library.db``.
-
-    Returns:
-        ``True`` while the kernel says its writer lock is taken (:func:`personalscraper.indexer.db.indexer_lock`).
-    """
-    return _is_flocked(Path(f"{index_db}.lock"))
-
-
 def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
     """Return ``True`` when a process holds the dispatch lock of one disk (non-blocking probe).
 
@@ -732,22 +720,10 @@ def is_dispatch_disk_lock_held(disk_id: str, data_dir: Path) -> bool:
     Returns:
         ``True`` while that disk is being filed onto.
     """
-    return _is_flocked(data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock")
-
-
-def _is_flocked(lock_file: Path) -> bool:
-    """Whether the kernel says a lock file is held.
-
-    Args:
-        lock_file: The file.
-
-    Returns:
-        ``True`` while it is; ``False`` for one nobody ever took.
-    """
     try:
-        fd = os.open(lock_file, os.O_RDONLY)
+        fd = os.open(data_dir / "locks" / _DISK_LOCKS_SUBDIR / f"{disk_id}.lock", os.O_RDONLY)
     except OSError:
-        # No lock file: nobody ever took this lock.
+        # No lock file: no dispatch ever took this disk's lock.
         return False
     try:
         fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)

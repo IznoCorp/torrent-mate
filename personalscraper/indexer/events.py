@@ -187,8 +187,8 @@ class LibraryItemsDeleted(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
-class LibraryEpisodesCorrected(Event):
-    """What the library says of episodes was corrected by a person: a file is another episode, or is right as it is.
+class OffCatalogueAnswered(Event):
+    """A person answered for files the catalogue does not know: they are right, or are to be asked about again.
 
     Attributes:
         files: How many files it is about.
@@ -202,7 +202,7 @@ __all__ = [
     "LibraryScanCompleted",
     "LibraryScanSkipped",
     "LibraryItemsDeleted",
-    "LibraryEpisodesCorrected",
+    "OffCatalogueAnswered",
     "ScanSkipReason",
     "BackfillStarted",
     "BackfillItemCompleted",

@@ -127,9 +127,6 @@ DESTROYING = (
     "personalscraper/app/library/deleting.py",
     "personalscraper/app/library/copies.py",
     "personalscraper/app/library/rescrape.py",
-    # An episode file renamed with its companions.
-    "personalscraper/app/library/episode_moves.py",
-    "personalscraper/app/library/episode_correction.py",
     "personalscraper/indexer/deletion.py",
     "personalscraper/indexer/outbox/_apply.py",
     "personalscraper/app/supervisor/hold.py",

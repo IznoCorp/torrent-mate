@@ -1,13 +1,12 @@
-"""The episode files the provider's catalogue does not know, listed for a person to say what each one is.
+"""The episode files the provider's catalogue does not know, listed for a person to say which ones are right.
 
-An episode the library holds under a number its show's catalogue lacks is one of two things: right (the catalogue is
-late, or counts otherwise) or misfiled (another number, another season, a special, another show). Nothing here says
-which. :meth:`OffCatalogue.read` lists each file with what the catalogue holds near it; the person says it is right
-(:meth:`OffCatalogue.accept`), and it leaves the queue for good, or corrects it
-(:class:`~personalscraper.app.library.episode_correction.EpisodeCorrections`).
+An episode the library holds under a number its show's catalogue lacks is right (the catalogue is late, or counts
+otherwise) or misnumbered. Nothing here says which. :meth:`OffCatalogue.read` lists each file with what the catalogue
+holds near it; the person says it is right (:meth:`OffCatalogue.accept`), and it leaves the queue for good.
 
-Read from the index and the catalogue the daily refresh stored; no disk and no provider is asked. A show whose
-catalogue was never fetched, or is empty, has nothing to be compared with: none of its files is listed.
+Read from the index and the catalogue the daily refresh stored; no disk and no provider is asked. A show with no
+provider id, or whose catalogue was never fetched or is empty, has nothing to be compared with: it is counted, and none
+of its files is listed.
 """
 
 from __future__ import annotations
@@ -22,14 +21,14 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.catalogue import CatalogueEpisode
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.errors import AppConflict, AppNotFound, RefusalCode
+from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.off_catalogue_repository import AcceptedEpisode
 from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.episode_files import EpisodeFile
-from personalscraper.indexer.events import LibraryEpisodesCorrected
+from personalscraper.indexer.events import OffCatalogueAnswered
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
 from personalscraper.logger import get_logger
 
@@ -42,7 +41,6 @@ log = get_logger("app.library.off_catalogue")
 
 __all__ = [
     "AcceptedEpisode",
-    "CandidateShow",
     "CatalogueEpisode",
     "CatalogueSeason",
     "OffCatalogue",
@@ -55,9 +53,6 @@ __all__ = [
 
 #: How many catalogued episodes are shown near a file.
 NEARBY: Final = 3
-
-#: How many shows a search answers at most.
-MAX_SHOWS: Final = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,25 +134,6 @@ class OffCatalogueQueue:
     shows: tuple[OffCatalogueShow, ...]
     accepted: tuple[OffCatalogueShow, ...]
     uncompared: int
-
-
-@dataclass(frozen=True, slots=True)
-class CandidateShow:
-    """A show of the library a misfiled episode may belong to.
-
-    Attributes:
-        provider: Whose catalogue it is read from.
-        provider_id: Its id there.
-        title: Its title.
-        year: Its year.
-        seasons: What the catalogue holds.
-    """
-
-    provider: str
-    provider_id: str
-    title: str
-    year: int | None
-    seasons: tuple[CatalogueSeason, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,59 +339,8 @@ class OffCatalogue:
         else:
             self._store.off_catalogue.withdraw(episodes)
         log.info("app.library.off_catalogue_answered", files=len(said), accepted=accepted, by=actor.account_id)
-        self._bus.emit(LibraryEpisodesCorrected(files=len(said)))
+        self._bus.emit(OffCatalogueAnswered(files=len(said)))
         return len(said)
-
-    @requires("searchCorrectionShows")
-    def shows(self, actor: Actor, file_id: int, query: str) -> tuple[CandidateShow, ...]:
-        """The shows a file may be moved to: on its disk, with a catalogue, whose title holds what is typed.
-
-        Args:
-            actor: Who searches; authorised by ``@requires``.
-            file_id: The file.
-            query: What is typed.
-
-        Returns:
-            :data:`MAX_SHOWS` at most, by sort title.
-
-        Raises:
-            AppNotFound: ``media.not_found`` when the file does not wait any more.
-            AppUnavailable: ``library.unavailable``.
-        """
-        del actor  # authorised by ``@requires``
-        wanted = fold_text(query.strip())
-        found: list[CandidateShow] = []
-        with open_reader(self._index) as reader:
-            own, file = self.waiting_file(reader, file_id)
-            rows = sorted(
-                (row for row in reader.live_items() if row.kind == "show" and row.item_id != own.row.item_id),
-                key=lambda row: (fold_text(row.title_sort), row.item_id),
-            )
-            for row in rows:
-                names = (row.title, row.original_title or "", row.stored_title or "")
-                if not any(wanted in fold_text(name) for name in names):
-                    continue
-                show = self.show_of(row)
-                if show is None or not self.folders_on(reader, row, file):
-                    continue
-                found.append(CandidateShow(show.provider, show.provider_id, row.title, row.year, show.seasons()))
-                if len(found) == MAX_SHOWS:
-                    break
-        return tuple(found)
-
-    @staticmethod
-    def folders_on(reader: LibraryReader, row: IndexItem, file: EpisodeFile) -> list[str]:
-        """The folders a show has on a file's disk.
-
-        Args:
-            reader: The open index.
-            row: The show.
-            file: The file.
-
-        Returns:
-            Them, as the index spells them.
-        """
-        return [folder for mount, folder in reader.mounted_media_folders(row.item_id) if mount == file.mount_path]
 
     def show_of(self, row: IndexItem) -> ShowOfFile | None:
         """A show with the catalogue its files are judged by.
@@ -432,36 +357,6 @@ class OffCatalogue:
             return None
         return ShowOfFile(row, *key, {(one.season, one.episode): one for one in catalogue})
 
-    def waiting_file(self, reader: LibraryReader, file_id: int) -> tuple[ShowOfFile, EpisodeFile]:
-        """Find one file of the queue.
-
-        Args:
-            reader: The open index.
-            file_id: The file.
-
-        Returns:
-            Its show and itself.
-
-        Raises:
-            AppNotFound: ``media.not_found`` when it does not wait: renamed, gone, known or accepted since.
-        """
-        for show, files in self._waiting(reader):
-            for file in files:
-                if file.file_id == file_id:
-                    return show, file
-        raise AppNotFound("No such file waits.", code=RefusalCode.MEDIA_NOT_FOUND)
-
-    def _waiting(self, reader: LibraryReader) -> _Unknown:
-        """Read the queue.
-
-        Args:
-            reader: The open index.
-
-        Returns:
-            Each show with a file its catalogue does not know and nobody said is right, and those files.
-        """
-        return _kept(self._unknown(reader)[0], self._store.off_catalogue.accepted(), said=False)
-
     def _unknown(self, reader: LibraryReader) -> tuple[_Unknown, int]:
         """Compare every show with its catalogue.
 
@@ -475,12 +370,13 @@ class OffCatalogue:
         rows = {row.item_id: row for row in reader.live_items() if row.kind == "show"}
         by_show: dict[ItemId, list[EpisodeFile]] = {}
         for file in reader.episode_files():
-            if file.item_id in rows:
-                by_show.setdefault(file.item_id, []).append(file)
+            by_show.setdefault(file.item_id, []).append(file)
         found: _Unknown = []
         uncompared = 0
         for item_id, files in by_show.items():
-            show = self.show_of(rows[item_id])
+            # A show with no provider id at all is in no listing, and is counted like the others.
+            row = rows.get(item_id)
+            show = self.show_of(row) if row is not None else None
             if show is None:
                 uncompared += 1
                 continue

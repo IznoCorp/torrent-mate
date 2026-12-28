@@ -26,7 +26,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.acquire.watcher import WatcherDecision, WatcherInput, WatcherOutput, WatcherState
 from personalscraper.api.notify.fcm import PushMessage, PushOutcome, PushResult
 from personalscraper.app.accounts import system_notice
-from personalscraper.app.accounts.actor import RoleKind
+from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Role
 from personalscraper.app.accounts.rights import Right
@@ -62,7 +62,7 @@ from personalscraper.core.sqlite import apply_migrations, db_lock
 from personalscraper.i18n import Language, t
 from personalscraper.indexer import db as indexer_db
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
-from personalscraper.push.dispatch import PushDispatcher
+from personalscraper.push.dispatch import DispatchReport, PushDispatcher, UnconfiguredPush
 from tests.conftest import LoggedEvents
 from tests.integration.acquire.test_cross_seed_service import _SOURCE_HASH, _source_item
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -1323,6 +1323,57 @@ class TestLiftWatch:
         self._boot(cli_runner, config, during)
 
         assert answers == {"c411": True, "v3x": False, "unknown": False}
+
+    def test_the_booted_supervisor_pushes_what_waits_for_a_hand(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An item that stopped is read by the system's own cards and pushed through the relay, once settled."""
+        from personalscraper.app.notifications.to_handle import SETTLE_S, WaitingItem
+        from personalscraper.app.tunnels.read_model import CardReads
+
+        config = self._config(test_config, monkeypatch, tunnels=True)
+        seed = AppStore(config.app_db_path)
+        try:
+            role = Role(
+                id=RoleId("r"), name="r", kind=RoleKind.ORDINARY, rights=frozenset({Right.ACQUISITION_TODO_VIEW})
+            )
+            seed.roles.insert_role(role, now=1.0)
+            seed.accounts.insert_account(_account("asker", "r"))
+        finally:
+            seed.close()
+        waiting: list[WaitingItem] = []
+        readers: list[RoleKind] = []
+
+        def cards(self: object, actor: Actor) -> tuple[WaitingItem, ...]:
+            readers.append(actor.role_kind)
+            return tuple(waiting)
+
+        monkeypatch.setattr(CardReads, "waiting_for_a_hand", cards)
+        pushed: list[tuple[str, str]] = []
+
+        def during(supervisor: Supervisor) -> None:
+            now = time.time()
+            monkeypatch.setattr(supervisor, "_clock", lambda: now)
+            supervisor.tick_to_handle()
+            waiting.append(WaitingItem("j1", "Orbit", "j1", now, frozenset({"asker"})))
+            now += SETTLE_S
+            supervisor.tick_to_handle()
+
+        def deliver(self: object, account_id: str, message: PushMessage) -> DispatchReport:
+            pushed.append((account_id, message.code))
+            return DispatchReport(delivered=1)
+
+        monkeypatch.setattr(UnconfiguredPush, "notify_account", deliver)
+        self._boot(cli_runner, config, during)
+
+        assert set(readers) == {RoleKind.ADMIN}
+        assert pushed == [("asker", "acquisition.to_handle")]
+
+    def test_services_with_no_relay_build_no_push_watch(self, test_config: Config) -> None:
+        """Without a relay there is nothing to push through: no watch, and no read of the cards."""
+        services = MagicMock(push_relay=None)
+
+        assert supervise_command.to_handle_watch(services, test_config) is None
 
     def test_the_tunnels_off_build_no_lift_watch(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch

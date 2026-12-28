@@ -12,9 +12,9 @@ to organize episodes after metadata matching.
 import os
 import re
 import unicodedata
-from collections.abc import Callable, Collection
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
 from personalscraper.logger import get_logger
@@ -158,64 +158,6 @@ def episode_name_span(name: str) -> tuple[int, int, int] | None:
     if numbers != list(range(numbers[0], numbers[-1] + 1)):
         return None
     return covered[0][0], numbers[0], numbers[-1]
-
-
-#: What a name writes its episodes with, once a frame size and a codec are taken out: a season, a number after « E »,
-#: « x » or « episode », and the bare end of a span.
-_LOOSE_NOISE_RE: Final = re.compile(r"\d{3,4}\s*x\s*\d{3,4}|[xh][\s.]?26\d", re.IGNORECASE)
-_LOOSE_SEASON_RE: Final = re.compile(
-    r"s(\d{1,4})(?=[\s._-]*e\d)"
-    r"|(?:saison|season)[\s._-]*(\d{1,4})"  # french-ok: release titles
-    r"|(?<!\d)(\d{1,2})(?=x\d)",
-    re.IGNORECASE,
-)
-_LOOSE_NUMBER_RE: Final = re.compile(
-    r"(?:(?<![a-z])e|(?<=\d)x|[ée]pisode[\s._-]*|\be[\s._-]+)"  # french-ok: release titles
-    r"(\d{1,4})(?:[-–](\d{1,3})(?![\dp]))?",
-    re.IGNORECASE,
-)
-
-
-def may_hold_episodes(name: str, season: int, numbers: Collection[int]) -> bool:
-    """Whether a file may hold one of some episodes, a name nobody can read for sure included.
-
-    For a caller that must not take an episode for free: « S01E12-S01E13 » or « S01E12E14 » names its episodes in a
-    way no span reads, and may hold every one between the lowest and the highest number it writes.
-
-    Args:
-        name: The file's name.
-        season: The season.
-        numbers: The episodes.
-
-    Returns:
-        Whether it may; ``False`` when the name carries no episode, or others only.
-    """
-    from personalscraper.dispatch._item import _covered_episodes  # noqa: PLC0415 — dispatch imports this module
-
-    covered = _covered_episodes(name)
-    if covered is not None:
-        return any((season, number) in covered for number in numbers)
-    plain = _LOOSE_NOISE_RE.sub(" ", name)
-    seasons = {int(next(filter(None, found))) for found in _LOOSE_SEASON_RE.findall(plain)}
-    if seasons and season not in seasons:
-        return False
-    written = [int(one) for found in _LOOSE_NUMBER_RE.findall(plain) for one in found if one]
-    return not written or any(min(written) <= number <= max(written) for number in numbers)
-
-
-def title_after_episode(name: str) -> str | None:
-    """What a name says after its episode's number: its title, and whatever follows.
-
-    Args:
-        name: The name.
-
-    Returns:
-        The rest of the name; ``None`` when no number is read in it.
-    """
-    from personalscraper.dispatch._item import _COVERED_RE, _bare_marker  # noqa: PLC0415 — idem
-
-    marker = _COVERED_RE.search(name) or _bare_marker(name)
-    return None if marker is None else name[marker.end() :]
 
 
 # Season-only patterns (no episode number) — used ONLY for season-pack

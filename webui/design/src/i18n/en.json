@@ -2633,10 +2633,10 @@
       },
       "offCatalogue": {
         "title": "Episodes outside the catalogue",
-        "explanation": "Files whose number does not exist at the provider: to confirm, or to rename.",
+        "explanation": "Files whose number does not exist at the provider: say which ones are right.",
         "count_one": "{{count}} to check",
         "count_other": "{{count}} to check",
-        "guidance": "The provider's catalogue does not know these numbers. A file may be right (the catalogue is late, or counts otherwise) or misnumbered: only you can tell. Nothing is renamed before the new names are shown to you, and nothing is ever deleted.",
+        "guidance": "The provider's catalogue does not know these numbers. A file may be right (the catalogue is late, or counts otherwise) or misnumbered: only you can tell. What is right leaves the list. No file is renamed nor deleted here.",
         "errorSubject": "the episodes outside the catalogue",
         "empty": "No episode to check: every number compared is known to the catalogue, or confirmed.",
         "showLine_one": "{{title}} · {{count}} file",
@@ -2652,8 +2652,6 @@
         "right": "It is right",
         "rightSeason": "The whole season is right ({{count}})",
         "rightShow": "The whole show is right ({{count}})",
-        "another": "It is another episode",
-        "close": "Close the correction",
         "more_one": "Show {{count}} more file",
         "more_other": "Show the {{count}} remaining files",
         "accepting": "Saving…",
@@ -2670,81 +2668,16 @@
           "cancel": "Cancel",
           "where": "About: {{where}}."
         },
-        "correcting": "Renaming…",
-        "corrected": "Renamed: “{{name}}”.",
-        "undoing": "Putting back…",
-        "undone": "Put back: “{{name}}”.",
         "refused": "The server refused: nothing changed.",
-        "reading": "Reading the new names…",
-        "unread": "The new names could not be read: nothing changed.",
-        "goesTo": "Becomes {{title}}: {{episodes}}, in “{{folder}}”.",
-        "rewritesNfo": "Its sheet (NFO) is written again for this new episode.",
-        "form": {
-          "season": "Season in the catalogue",
-          "choose": "Choose a season",
-          "seasonOption": "{{season}} (up to episode {{last}})",
-          "episode": "Episode number",
-          "firstEpisode": "First episode number",
-          "several_one": "This file holds {{count}} episode.",
-          "several_other": "This file holds {{count}} episodes in a row: give the first.",
-          "otherShow": "Title of the other show",
-          "otherShowHint": "Only the shows present on {{disk}} are offered: the file is renamed, never copied from one disk to another.",
-          "noShow": "No show on this disk bears this title.",
-          "chosen": "Other show: {{title}}",
-          "another": "It is another show",
-          "sameShow": "Back to this show",
-          "act": "Rename"
-        },
-        "lately": "Recent corrections",
-        "was": "{{title}} · before: {{name}}",
-        "undo": "Undo the correction",
-        "noUndo": "Cannot be undone now. {{reason}}",
-        "stopped": "This correction, or its undoing, stopped on the way: undoing it puts back everything that is not back yet.",
-        "block": {
-          "disk_unreachable": "Its disk is not connected.",
-          "unreadable": "The folder or the sheet (NFO) cannot be read.",
-          "file_changed": "The file on the disk is no longer the one the application knows: run a scan of the library, then come back.",
-          "unknown_episode": "The catalogue does not know this episode. If the current number is the right one, answer “It is right”.",
-          "episode_held": "The library already has a file for this episode: it is never replaced here.",
-          "name_taken": "A file already bears one of these names: it is never overwritten.",
-          "shared_name": "Another video of the folder bears the same name: whose the subtitles are cannot be told.",
-          "other_disk": "This show does not have a single folder on the file's disk.",
-          "seeding": "A torrent shares this very file: renaming it would cut the sharing.",
-          "seeding_unknown": "The torrent client does not say whether this file is still shared: it is not touched until that is known.",
-          "failed": "A step failed: everything was put back as before.",
-          "outside_sandbox": "This folder does not belong to this environment.",
-          "replaced": "The corrected file is no longer there, or another one replaced it: there is nothing to put back.",
-          "stopped": "A correction of this file stopped in the middle: under “Recent corrections”, undo it, or close it when it no longer can be.",
-          "other_medium": "The sheet (NFO) of this show's folder names another show: nothing is written there.",
-          "name_too_long": "The new name is too long for a disk."
-        },
         "catalogueReadAt": "Catalogue read on {{date}}: an episode added since is not in it yet.",
-        "left_one": "Keeps its name, since nothing says it goes with this video: {{names}}.",
-        "left_other": "Keep their names, since nothing says they go with this video: {{names}}.",
-        "watched": "In Plex, the “watched” state may stay with the old number.",
-        "uncompared_one": "{{count}} show is not compared: its catalogue has not been read yet.",
-        "uncompared_other": "{{count}} shows are not compared: their catalogue has not been read yet.",
+        "uncompared_one": "{{count}} show is not compared: it has no TVDB or TMDB id, or its catalogue is empty or has not been read yet.",
+        "uncompared_other": "{{count}} shows are not compared: they have no TVDB or TMDB id, or their catalogue is empty or has not been read yet.",
         "sheet": "See the sheet",
         "unknown": "The server did not confirm: whether it was done is not known. Look at this list, read again, before trying again.",
         "acceptedTitle": "Confirmed right",
         "acceptedHint": "These numbers are no longer asked about. You can go back on your answer.",
         "takeBack": "Check it again",
-        "takeBackShow": "Check the whole show again ({{count}})",
-        "moreCorrections_one": "See {{count}} more correction",
-        "moreCorrections_other": "See the {{count}} remaining corrections",
-        "dismissing": "Closing the correction…",
-        "dismissed": "Correction closed: no file moved.",
-        "dismiss": {
-          "act": "Leave the files as they are",
-          "heading": "Leave the files where they are?",
-          "effect": "The correction can no longer be undone. No file is renamed nor deleted, and this one can be corrected again.",
-          "stays": "Its files are here:",
-          "unseen": "None of its files can be seen right now."
-        },
-        "doubt": {
-          "other_title": "Careful: the NFO of this show's folder bears another title, “{{title}}”. Check that it is the right show.",
-          "unreadable": "Careful: the NFO of this show's folder cannot be read. Check that it is the right show."
-        }
+        "takeBackShow": "Check the whole show again ({{count}})"
       }
     },
     "settings": {
@@ -4627,9 +4560,7 @@
       "discard_staged": "quarantine",
       "delete_staged": "deletion",
       "enqueue_staged": "sending to identification",
-      "abandon_journey": "abandonment",
-      "correct_episode": "renaming of an episode",
-      "undo_correction": "undoing of a correction"
+      "abandon_journey": "abandonment"
     },
     "wait": {
       "behind_run": "waits for the current run to end",
@@ -4657,9 +4588,7 @@
       "refusedSaid": "“{{title}}”: request refused. {{reason}}",
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
-      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
-      "correct_episode": "“{{title}}”: the episode is renamed.",
-      "undo_correction": "“{{title}}”: the correction is undone, the file is put back."
+      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again."
     },
     "cancel": "Cancel",
     "cancelLabel": "Cancel the request on “{{title}}”",
@@ -4924,8 +4853,7 @@
       "obligations_unreadable": "The seeding obligations cannot be read: nothing is deleted while what a tracker is still owed is unknown.",
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
-      "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
-      "correction_refused": "This file cannot be renamed so: nothing changed."
+      "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done."
     },
     "acquisition": {
       "not_found": "This acquisition is unknown: nothing is followed or requested under this identifier, and the library does not hold it.",

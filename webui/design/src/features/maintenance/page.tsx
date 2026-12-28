@@ -40,7 +40,7 @@ import { riskLabel } from "./risks";
 import { actionLine, actionWords } from "./compose";
 import { JournalList } from "./journal-list";
 import { useRights } from "../../lib/account";
-import { mayCorrect, say as sayOffCatalogue } from "./off-catalogue-acts";
+import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
 import { OFF_CATALOGUE, OffCatalogue, OffCatalogueRow } from "./off-catalogue";
 import { bridge } from "../../lib/shell-doors";
 
@@ -52,7 +52,7 @@ export function MaintenancePage(): ReactElement | null {
   const actions = useMaintenanceActions();
   const MAINT_ACTIONS = actions.data ?? [];
   const journal = useDeletionJournal();
-  const correcting = mayCorrect(useRights());
+  const answering = mayAnswer(useRights());
 
   // A REFUSED READ IS SAID WHATEVER THE PHASE: nothing served sets the error phase, so a real refusal
   // would otherwise leave the page drawn over nothing. The PAGE is the actions' (the rubric menu); the journal is
@@ -85,7 +85,7 @@ export function MaintenancePage(): ReactElement | null {
       {t("screens.maintenance.allCommands")}
     </button>
   );
-  if (state.maintTopic === OFF_CATALOGUE && correcting) {
+  if (state.maintTopic === OFF_CATALOGUE && answering) {
     return (
       <>
         {wayOut}
@@ -125,7 +125,7 @@ export function MaintenancePage(): ReactElement | null {
 
   return (
     <>
-      {correcting ? <OffCatalogueRow /> : null}
+      {answering ? <OffCatalogueRow /> : null}
       {MAINTENANCE_TOPICS.map((entry) => {
         const inside = MAINT_ACTIONS.filter((action) => action.group === entry);
         const destructive = inside.filter(
