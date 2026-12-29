@@ -331,7 +331,7 @@ class Video:
         id: Provider-specific video identifier.
         site: Hosting site ("youtube" or "vimeo").
         key: Video key for constructing embed URLs.
-        type: Video type ("trailer", "teaser", "clip").
+        type: Video type ("trailer", "teaser", "clip"; "other" for a featurette and the rest).
         official: Whether this is an official video.
         size: Video resolution (e.g. 1080).
         iso_639_1: ISO 639-1 language code.
@@ -340,7 +340,7 @@ class Video:
     id: str
     site: Literal["youtube", "vimeo"]
     key: str
-    type: Literal["trailer", "teaser", "clip"] = "trailer"
+    type: Literal["trailer", "teaser", "clip", "other"] = "trailer"
     official: bool = False
     size: int | None = None
     iso_639_1: str = ""

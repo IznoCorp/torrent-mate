@@ -25,6 +25,7 @@ import { read, sharedQueryClient } from "../../lib/query-client";
 import { sizeOf } from "../../lib/byte-size";
 import type { DialogAction, DialogBlock, DialogDescriptor } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
+import { watchCrossSeed } from "./cross-seed-end";
 import { answeredBy, gesture, originOf, refusedWords, say } from "./cross-seed-gesture";
 import { isDraft, issueSentence, type CrossSeedPair } from "./cross-seed-state";
 import { downloadsKey } from "./queries";
@@ -204,7 +205,11 @@ function upload(infoHash: string, tracker: string, sheet: string, act: UploadAct
   if (uploading.has(subject)) return;
   uploading.add(subject);
   const queued = act === "draft" ? "draftQueued" : "uploadQueued";
-  void gesture("POST", publicationPath(infoHash, tracker), { sheet, act }, () => say(queued, { tracker }),
+  void gesture("POST", publicationPath(infoHash, tracker), { sheet, act },
+    () => {
+      watchCrossSeed(infoHash, [tracker]);
+      return say(queued, { tracker });
+    },
     { refusals: "refusedUpload" }).finally(() => uploading.delete(subject));
 }
 

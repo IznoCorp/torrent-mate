@@ -392,7 +392,11 @@ def test_rescrape_library_refuses_an_item_outside_preprod(
 def test_trailer_download_is_refused_outside_preprod(
     preprod: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The orchestrator downloads no trailer to a path outside the roots; it counts an error."""
+    """The orchestrator downloads no trailer to a path outside the roots; it counts an error.
+
+    The guard stands before the downloader is called at all: neither its work folder, nor the second
+    try's, nor the media folder is made, and no other address is tried.
+    """
     from personalscraper.trailers.orchestrator import TrailersOrchestrator
 
     orchestrator = object.__new__(TrailersOrchestrator)
@@ -402,11 +406,11 @@ def test_trailer_download_is_refused_outside_preprod(
     ctx.min_size = 1
     counts = {"error": 0}
     _staging(monkeypatch)
-    orchestrator._download_and_record(
-        MagicMock(title="Film"), "key", tmp_path / "prod-media" / "Film-trailer.mp4", "https://x", ctx, counts
-    )
+    monkeypatch.setattr(orchestrator, "_candidates", lambda *_: iter(["https://x", "https://y"]))
+    orchestrator._fetch(MagicMock(title="Film"), "key", tmp_path / "prod-media" / "Film-trailer.mp4", ctx, counts)
     assert counts["error"] == 1
     orchestrator._downloader.download.assert_not_called()
+    assert not (tmp_path / "prod-media").exists()
 
 
 def test_trailers_purge_refuses_a_trailer_outside_preprod(

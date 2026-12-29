@@ -1,11 +1,9 @@
-"""Two-tier YouTube search for trailer discovery.
+"""The YouTube search of a trailer: every upload answered, with its title and its length.
 
-Primary: YouTube Data API v3 ``search.list`` (requires ``YOUTUBE_API_KEY``).
-Fallback: yt-dlp ``ytsearch1`` (no key, no quota, slower).
-
-Returns the first video URL or ``None`` on failure. The fallback is invoked
-transparently when the primary is unavailable (no key, quota exceeded, or
-HTTP error) — callers do not need to know which tier produced the result.
+Primary: YouTube Data API v3 ``search.list`` (requires ``YOUTUBE_API_KEY``), then ``videos.list`` for the
+lengths. Fallback: yt-dlp's own search (no key, no quota, slower), asked when the primary is unavailable
+(no key, quota exceeded, HTTP error) or found nothing. The caller judges the uploads
+(:mod:`personalscraper.trailers.discovery.upload_judge`).
 """
 
 from __future__ import annotations
@@ -14,6 +12,7 @@ import os
 import re
 import urllib.parse
 from datetime import UTC, datetime
+from html import unescape
 from typing import Any, cast
 
 import requests
@@ -23,11 +22,18 @@ from urllib3.util.retry import Retry as Urllib3Retry
 from personalscraper.core.circuit import CircuitBreaker
 from personalscraper.core.json_ttl_cache import JsonTTLCache
 from personalscraper.logger import get_logger
+from personalscraper.trailers.discovery.upload_judge import Upload
 
 log = get_logger(__name__)
 
 _YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search"
-_WATCH_URL = "https://www.youtube.com/watch?v={video_id}"
+_YOUTUBE_VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+
+#: How many uploads one search reads: the right one is often not the first.
+_SEARCH_SIZE = 6
+
+#: An ISO 8601 length, as ``videos.list`` writes it (``PT2M13S``).
+_ISO_LENGTH = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
 # Timeout for the primary HTTP call (seconds).
 _SEARCH_TIMEOUT_SEC = 10
@@ -83,13 +89,7 @@ class YoutubeSearch:
     """Two-tier YouTube searcher — v3 API primary + yt-dlp ytsearch fallback.
 
     Quota-related configuration (``daily_quota_units``, ``search_list_cost_units``)
-    is exposed as public attributes so callers (e.g. TrailerFinder._youtube_fallback)
-    can construct sibling searchers with the same quota parameters without reaching
-    into private attributes.  Other mutable state (``_api_key``, ``_quota``,
-    ``_breaker``) remains private since it is shared state that callers should not
-    modify directly.
-
-    Public API: ``search()``, ``daily_quota_units``, ``search_list_cost_units``.
+    is public. Public API: ``guard()``, ``search()``.
     """
 
     def __init__(
@@ -121,31 +121,32 @@ class YoutubeSearch:
         # Shared session so the HTTPAdapter retry strategy is reused across calls.
         self._session = _build_youtube_session()
 
-    def search(self, title: str, year: int | None) -> str | None:
-        """Search YouTube for a trailer and return the first video URL.
+    def guard(self) -> None:
+        """Refuse a search while YouTube's breaker is open.
+
+        Raises:
+            CircuitOpenError: It is.
+        """
+        self._breaker.guard()
+
+    def search(self, title: str, year: int | None) -> list[Upload]:
+        """Search YouTube for a trailer and return the uploads it answers.
 
         Two tiers. The primary tier (YouTube Data API v3) is fail-soft:
-        transport, schema, and quota failures return ``None`` and are recorded
+        transport, schema, and quota failures answer nothing and are recorded
         against the circuit breaker / quota counter. The fallback tier (yt-dlp
-        ``ytsearch1`` — used when there is no API key, the breaker is open, quota
+        search — used when there is no API key, the breaker is open, quota
         is exhausted, or the primary found nothing) can RAISE: ``_fallback_search``
         re-raises yt-dlp / transport / OS errors so the strict cache layer can
-        skip caching ``__no_result__``. The breaker is consulted via
+        keep a failure out of the cache. The breaker is consulted via
         ``can_proceed()`` (a bool), so ``CircuitOpenError`` never escapes here.
-
-        Callers must therefore be prepared for the fallback-tier exceptions below.
-        Both in-repo callers already handle them and degrade to "no trailer"
-        rather than letting them escape: ``trailer_finder.find`` catches them and
-        returns ``None`` (skipping its ``__no_result__`` cache write), and the
-        trailers orchestrator wraps its ``search`` call in a broad ``except``.
 
         Args:
             title: Media title to search for.
             year: Release year (substituted into the query format, may be None).
 
         Returns:
-            YouTube watch URL string, or ``None`` on no results / a fail-soft
-            primary-tier failure.
+            The uploads, best first; none when YouTube holds nothing for it.
 
         Raises:
             yt_dlp.utils.DownloadError: yt-dlp download/network failure (fallback tier).
@@ -159,12 +160,12 @@ class YoutubeSearch:
         query = self._query_format.format(title=title, year=year_str).strip()
 
         if self._api_key and self._breaker.can_proceed() and self._has_quota_left():
-            url = self._primary_search(query)
-            if url is not None:
-                return url
-            # Primary returned None (transport, HTTP, schema, or quota error). Log the
+            uploads = self._primary_search(query)
+            if uploads:
+                return uploads
+            # Primary returned nothing (transport, HTTP, schema, or quota error). Log the
             # transition so JSON logs link the primary failure to the fallback attempt.
-            log.info("youtube_fallback_invoked", reason="primary_returned_none", query=query)
+            log.info("youtube_fallback_invoked", reason="primary_returned_nothing", query=query)
         elif not self._api_key:
             log.debug("youtube_fallback_invoked", reason="no_api_key", query=query)
         elif not self._breaker.can_proceed():
@@ -178,7 +179,7 @@ class YoutubeSearch:
     # Primary: YouTube Data API v3
     # ------------------------------------------------------------------
 
-    def _primary_search(self, query: str) -> str | None:
+    def _primary_search(self, query: str) -> list[Upload]:
         """Call YouTube Data API v3 ``search.list`` with transport-error retry.
 
         Transient network errors (connection refused, DNS hiccup, 5xx) are retried
@@ -190,10 +191,11 @@ class YoutubeSearch:
             query: URL-encoded search query string.
 
         Returns:
-            YouTube watch URL for the first result, or ``None`` on any failure.
+            The uploads with their lengths; none on any failure.
         """
         encoded_query = urllib.parse.quote_plus(query)
-        url = f"{_YOUTUBE_SEARCH_URL}?part=snippet&type=video&maxResults=5&q={encoded_query}&key={self._api_key}"
+        asked = f"part=snippet&type=video&maxResults={_SEARCH_SIZE}&q={encoded_query}"
+        url = f"{_YOUTUBE_SEARCH_URL}?{asked}&key={self._api_key}"
         try:
             resp = self._session.get(url, timeout=_SEARCH_TIMEOUT_SEC)
         except requests.RequestException as exc:
@@ -205,7 +207,7 @@ class YoutubeSearch:
                 exc_info=True,
             )
             self._breaker.record_failure(exc)
-            return None
+            return []
 
         # Charge quota once the call reaches the server, even on error paths
         # (Google bills quota even for 403/404 responses on some endpoints).
@@ -219,7 +221,7 @@ class YoutubeSearch:
             )
             # Freeze quota for the day to short-circuit future calls.
             self._mark_quota_exhausted()
-            return None
+            return []
 
         if not resp.ok:
             log.warning(
@@ -234,7 +236,7 @@ class YoutubeSearch:
             http_err = requests.exceptions.HTTPError(f"YouTube primary HTTP {resp.status_code}")
             http_err.response = resp
             self._breaker.record_failure(http_err)
-            return None
+            return []
 
         try:
             data = resp.json()
@@ -249,42 +251,61 @@ class YoutubeSearch:
             # ConnectionError (which the breaker counts) so a sustained outage
             # eventually opens the circuit instead of being retried forever.
             self._breaker.record_failure(requests.exceptions.ConnectionError("YouTube primary returned non-JSON"))
-            return None
+            return []
 
         items = data.get("items") or []
         if not items:
-            return None
+            return []
 
         try:
-            video_id = items[0]["id"]["videoId"]
+            titles = {str(item["id"]["videoId"]): str(item["snippet"]["title"]) for item in items}
         except (KeyError, TypeError) as exc:
-            log.warning(
-                "youtube_primary_missing_video_id",
-                query=query,
-                error=str(exc),
-                exc_info=True,
-            )
+            log.warning("youtube_primary_missing_video_id", query=query, error=str(exc), exc_info=True)
             self._breaker.record_failure(requests.exceptions.ConnectionError("YouTube primary missing videoId"))
-            return None
+            return []
 
         self._breaker.record_success()
-        return _WATCH_URL.format(video_id=video_id)
+        lengths = self._lengths(list(titles))
+        return [Upload(id=key, title=unescape(title), duration_s=lengths.get(key)) for key, title in titles.items()]
+
+    def _lengths(self, video_ids: list[str]) -> dict[str, float]:
+        """Read the lengths of the uploads: a search does not say them.
+
+        Args:
+            video_ids: The uploads.
+
+        Returns:
+            Their lengths in seconds; none when they could not be read.
+        """
+        url = f"{_YOUTUBE_VIDEOS_URL}?part=contentDetails&id={','.join(video_ids)}&key={self._api_key}"
+        try:
+            resp = self._session.get(url, timeout=_SEARCH_TIMEOUT_SEC)
+            self._consume_quota(1)
+            resp.raise_for_status()
+            lengths: dict[str, float] = {}
+            for item in resp.json()["items"]:
+                if (iso := _ISO_LENGTH.fullmatch(item["contentDetails"]["duration"])) is not None:
+                    hours, minutes, seconds = (int(part or 0) for part in iso.groups())
+                    lengths[str(item["id"])] = hours * 3600 + minutes * 60 + seconds
+            return lengths
+        except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+            log.warning(
+                "youtube_primary_lengths_unread", error=_redact_url_key(str(exc)), error_type=type(exc).__name__
+            )
+            return {}
 
     # ------------------------------------------------------------------
-    # Fallback: yt-dlp ytsearch1
+    # Fallback: yt-dlp's search
     # ------------------------------------------------------------------
 
-    def _fallback_search(self, query: str) -> str | None:
-        """Use yt-dlp's ``ytsearch1`` pseudo-URL. No quota, no API key.
+    def _fallback_search(self, query: str) -> list[Upload]:
+        """Use yt-dlp's own search. No quota, no API key.
 
         Args:
             query: Plain-text search query.
 
         Returns:
-            YouTube watch URL for the first result, or ``None`` when the search
-            genuinely returned no results (empty entries list or missing video ID).
-            A ``None`` return means "we asked YouTube and found nothing" — it is
-            safe for the caller to cache this outcome as ``__no_result__``.
+            The uploads, best first; none when YouTube answered none, which may be kept.
 
         Raises:
             yt_dlp.utils.DownloadError: On yt-dlp download / network failure.
@@ -303,10 +324,9 @@ class YoutubeSearch:
                 "youtube_fallback_missing_yt_dlp",
                 query=query,
             )
-            return None
+            return []
 
         opts: dict[str, Any] = {
-            "default_search": "ytsearch1",
             "noplaylist": True,
             "quiet": True,
             "skip_download": True,
@@ -314,7 +334,9 @@ class YoutubeSearch:
         }
         try:
             with yt_dlp.YoutubeDL(cast("Any", opts)) as ydl:
-                info: dict[str, Any] | None = cast("dict[str, Any]", ydl.extract_info(query, download=False))
+                info: dict[str, Any] | None = cast(
+                    "dict[str, Any]", ydl.extract_info(f"ytsearch{_SEARCH_SIZE}:{query}", download=False)
+                )
         except _YtDlpDownloadError as exc:
             # Genuine transport / network failure reported by yt-dlp.  Push the
             # breaker so a sustained outage opens the circuit, then re-raise so
@@ -358,21 +380,13 @@ class YoutubeSearch:
             raise
 
         entries = (info or {}).get("entries") or []
-        if not entries:
-            return None
-
-        first = entries[0]
-        video_id = first.get("id")
-        if not video_id:
-            log.warning(
-                "youtube_fallback_missing_video_id",
-                query=query,
-                entry_keys=list(first.keys()),
-            )
-            return None
-
-        self._breaker.record_success()
-        return _WATCH_URL.format(video_id=video_id)
+        if entries:
+            self._breaker.record_success()
+        return [
+            Upload(id=str(entry["id"]), title=str(entry.get("title") or ""), duration_s=entry.get("duration"))
+            for entry in entries
+            if entry.get("id")
+        ]
 
     # ------------------------------------------------------------------
     # Quota accounting

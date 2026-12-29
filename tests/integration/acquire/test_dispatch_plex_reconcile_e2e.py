@@ -115,7 +115,7 @@ def test_dispatch_triggers_plex_refresh_and_closes_acquisition(store: ConcreteAc
 
     bus = EventBus()
     plex_client = MagicMock()
-    PlexSubscriber(bus, plex_client)
+    PlexSubscriber(bus, plex_client, lambda folder, finding: False)
     PostDispatchReconcileSubscriber(bus, store, _OwnsAll())
     acquired: list[FilmAcquired] = []
     bus.subscribe(FilmAcquired, acquired.append)
@@ -171,7 +171,7 @@ def test_dispatch_without_target_path_skips_plex_but_still_reconciles(store: Con
 
     bus = EventBus()
     plex_client = MagicMock()
-    PlexSubscriber(bus, plex_client)
+    PlexSubscriber(bus, plex_client, lambda folder, finding: False)
     PostDispatchReconcileSubscriber(bus, store, _OwnsAll())
 
     with patch("personalscraper.subscribers.plex.threading.Thread", _SyncThread):

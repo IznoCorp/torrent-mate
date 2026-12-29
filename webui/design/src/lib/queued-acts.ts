@@ -47,12 +47,19 @@ function say(key: string, options?: Record<string, string | number>): string {
  * Remembers the acts just queued, and reads the queue again: an end met without having been seen waiting is said too,
  * the page loaded again meanwhile or not.
  *
+ * AN ACT MAY END BEFORE THE ANSWER THAT NAMES IT LANDS, its end told by an event and said here or by another tab: kept
+ * as owed again, its « supprimé » was said a second time, and « attend son tour » in between.
+ *
  * @param acts The acts the layer answered.
+ * @returns How many of them still have an end to say.
  */
-function remember(acts: readonly (string | null)[]): void {
+function remember(acts: readonly (string | null)[]): number {
   // THE ACT NAMES ITS MEDIUM ITSELF when it ends: no title is kept beside it.
-  for (const act of acts) if (act !== null) keepAsked(act, { kind: "act", title: "" });
+  for (const act of acts) if (act !== null && !askedHere(act)) keepAsked(act, { kind: "act", title: "" });
+  const owed = askedOutcomes();
+  const over = acts.filter((act) => act !== null && (said.has(act) || owed[act] === undefined));
   void sharedQueryClient?.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
+  return acts.length - over.length;
 }
 
 /**
@@ -63,7 +70,7 @@ function remember(acts: readonly (string | null)[]): void {
  * @param act The act the layer queued.
  */
 export function sayQueued(verb: ActVerb, title: string, act: string | null): void {
-  remember([act]);
+  if (remember([act]) === 0) return;
   toast?.show({ message: say("taken", { what: say(`what.${verb}`), title }) });
 }
 
@@ -73,8 +80,8 @@ export function sayQueued(verb: ActVerb, title: string, act: string | null): voi
  * @param acts The acts the layer queued.
  */
 export function sayQueuedMany(acts: readonly (string | null)[]): void {
-  remember(acts);
-  toast?.show({ message: say("takenMany", { count: acts.length }) });
+  const waiting = remember(acts);
+  if (waiting > 0) toast?.show({ message: say("takenMany", { count: waiting }) });
 }
 
 /** The state an act is drawn in: where it stands, or what became of it. */
@@ -213,11 +220,11 @@ export function sayEnds(client: QueryClient, ended: readonly QueuedAct[]): void 
   const mine = ended.filter((act) => act.mine);
   // ONE MESSAGE HOLDS ALL OF THEM: a second one would cover the first before it was read.
   if (mine.length === 0) return;
-  // ONE ASKED ON THIS DEVICE is said once, by the first tab that takes it out of what is owed, whichever learns of it
-  // first; one asked on another is said by every page that saw it wait.
-  const here = mine.map(({ uid }) => uid).filter(askedHere);
-  sayInTurn(() => claimAsked(here, (taken) =>
-    mine.filter(({ uid }) => !here.includes(uid) || taken.includes(uid)).map(endWords).join(" ") || null));
+  // SAID ONCE ON THIS DEVICE, by the first tab that takes it out of what is owed, whichever learns of it first. One not
+  // kept as owed yet, its own answer still on the way or asked on another device, is kept so here: said, it stays said.
+  for (const { uid } of mine) if (!askedHere(uid)) keepAsked(uid, { kind: "act", title: "" });
+  sayInTurn(() => claimAsked(mine.map(({ uid }) => uid), (taken) =>
+    mine.filter(({ uid }) => taken.includes(uid)).map(endWords).join(" ") || null));
 }
 
 /**

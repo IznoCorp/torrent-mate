@@ -165,7 +165,7 @@ def test_trailer_download_publishes_outbox_row_and_drains(tmp_path: Path) -> Non
 
     with (
         patch.object(orch._scanner, "scan_staging", return_value=[scan_item]),
-        patch.object(orch._finder, "find", return_value="https://youtube.com/watch?v=FAKE"),
+        patch.object(orch._finder, "candidates", return_value=["https://youtube.com/watch?v=FAKE"]),
         patch.object(orch._downloader, "download", side_effect=_download_side_effect),
         # Suppress state-store I/O (not what we're testing here).
         patch.object(orch._state_store, "should_skip", return_value=False),
@@ -248,7 +248,7 @@ def test_no_outbox_row_when_trailer_not_under_registered_disk(tmp_path: Path) ->
 
     with (
         patch.object(orch._scanner, "scan_staging", return_value=[scan_item]),
-        patch.object(orch._finder, "find", return_value="https://youtube.com/watch?v=FAKE"),
+        patch.object(orch._finder, "candidates", return_value=["https://youtube.com/watch?v=FAKE"]),
         patch.object(orch._downloader, "download", side_effect=_download_side_effect),
         patch.object(orch._state_store, "should_skip", return_value=False),
         patch.object(orch._state_store, "set"),

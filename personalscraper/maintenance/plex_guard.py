@@ -28,7 +28,9 @@ One caller is not an operator: the Plex subscriber runs :func:`align_dispatched_
 once per dispatched film, because the Movie agent does not read the ``.plexmatch``
 hint (« L'Odyssée », 2026-12-12) and nothing else compares Plex's guid with the
 folder's id right after a dispatch; and :func:`align_dispatched_show` once per
-dispatched show, on the ``tvshow.nfo`` tvdb id, for the same reason.
+dispatched show, on the ``tvshow.nfo`` tvdb id, for the same reason. Those two never replace
+a match a person confirmed, nor one on an item that was in Plex before the filing
+(:class:`Filing`): Plex does not say whether a match was made by hand.
 
 Import direction: maintenance leaf — may import api/ and indexer/; the CLI,
 :func:`check_folder`'s caller (a tunnel's Plex check) and the Plex subscriber import
@@ -90,6 +92,13 @@ STATE_NO_CANDIDATE = "no_candidate"
 STATE_AMBIGUOUS = "ambiguous"
 #: A sandbox (preprod, dev) shares prod's Plex server: it re-matches no item outside its own roots.
 STATE_OUTSIDE_SANDBOX = "outside_sandbox"
+#: After a dispatch: Plex shows another medium on an item it had before the filing, which is left as it is.
+STATE_KEPT = "kept"
+#: After a dispatch: Plex shows another medium, which a person confirmed for this folder.
+STATE_CONFIRMED = "confirmed"
+
+#: What opens the guid Plex gives an item it recognised as nothing.
+_LOCAL_GUID: Final = "local://"
 
 #: Post-dispatch alignment: how often, how far apart, Plex is asked for the
 #: dispatched folder's item. The refresh is asynchronous — Plex scans the folder
@@ -310,6 +319,83 @@ def run_plex_guard(
     return result
 
 
+def provider_guids(finding: PlexGuardFinding) -> list[str]:
+    """The guids of the item Plex lists that name a provider's medium.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+
+    Returns:
+        Them; none for an item not matched yet, or matched to a medium of Plex's own no provider numbers.
+    """
+    return [guid for guid in finding.plex_guids if not guid.startswith(_LOCAL_GUID)]
+
+
+def is_recognised(finding: PlexGuardFinding) -> bool:
+    """Whether Plex matched the item it lists to some medium.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+
+    Returns:
+        ``False`` when what it displays is the file's own name.
+    """
+    own = finding.plex_own_guid
+    return bool(provider_guids(finding)) or bool(own and not own.startswith(_LOCAL_GUID))
+
+
+def brought_since(finding: PlexGuardFinding, since: int) -> bool:
+    """Whether the item Plex lists entered its library with a filing, rather than before it.
+
+    Plex does not say whether a match was made by hand: one on an item that was there before may be.
+
+    Args:
+        finding: The comparison, of an item Plex lists.
+        since: When the filing began, epoch seconds.
+
+    Returns:
+        Whether it did, an item Plex gives no date for included.
+    """
+    if finding.plex_added_at is None or finding.plex_added_at >= since:
+        return True
+    # A NEW FILM MAY TAKE ITS FILE'S DATE for its own: a film kept from before keeps the date of the file replaced.
+    files = [Path(name) for name in finding.plex_files]
+    return len(files) == 1 and files[0].exists() and int(files[0].stat().st_mtime) == finding.plex_added_at
+
+
+@dataclass(frozen=True)
+class Filing:
+    """What tells a match that came with a filing, which may be put right, from one a person may have made.
+
+    Attributes:
+        since: When the filing began, epoch seconds.
+        confirmed: Says whether a person confirmed the match Plex shows on a folder. It raises when it cannot be
+            read: nothing is then sent.
+        new_folder: Whether the filing made the folder.
+    """
+
+    since: int
+    confirmed: Callable[[Path, PlexGuardFinding], bool]
+    new_folder: bool = False
+
+    def may_replace(self, folder: Path, finding: PlexGuardFinding) -> bool:
+        """Whether another match may be sent over the one Plex shows.
+
+        Args:
+            folder: The filed folder.
+            finding: The comparison, of an item Plex lists.
+
+        Returns:
+            ``True`` for an item matched to nothing, and for one this filing brought.
+        """
+        if not is_recognised(finding) or brought_since(finding, self.since):
+            return True
+        # A show too may take the date of its files, which are all this filing's when it made the folder.
+        return self.new_folder and any(
+            int(path.stat().st_mtime) == finding.plex_added_at for path in folder.rglob("*") if path.is_file()
+        )
+
+
 def check_folder(
     client: PlexClient,
     *,
@@ -516,6 +602,7 @@ def _check_target(
     repair: bool,
     resolve: bool = True,
     locate: Callable[[], PlexItem | None] | None = None,
+    filing: Filing | None = None,
 ) -> PlexGuardFinding:
     """Produce one item's verdict.
 
@@ -542,9 +629,11 @@ def _check_target(
         locate: Finds the Plex item without the section listing (the post-dispatch
             show alignment, whose listing would be 53 MB per read). ``None`` keeps
             the path-index join.
+        filing: After a dispatch, what tells which matches may be replaced; ``None`` replaces any
+            (the operator's own ``--repair``).
 
     Returns:
-        The finding. Never raises.
+        The finding. Never raises, but for what *filing* raises.
     """
     base = PlexGuardFinding(
         item_id=target.item_id,
@@ -614,6 +703,10 @@ def _check_target(
         base.state = STATE_MISALIGNED
         return base
 
+    if filing is not None and filing.confirmed(target.dispatch_path, base):
+        base.state = STATE_CONFIRMED
+        return base
+
     # Misaligned: resolve the canonical id to Plex's own candidate. Dry-run
     # reports; repair applies — and only an EXACT resolution (exactly ONE
     # candidate) is ever acted on, because applying the first of several
@@ -631,6 +724,14 @@ def _check_target(
     if not under_own_root(target.dispatch_path):
         log.warning("plex_guard_outside_sandbox", item_id=target.item_id, path=str(target.dispatch_path))
         base.state = STATE_OUTSIDE_SANDBOX
+        return base
+    if filing is not None and candidate.guid == base.plex_own_guid:
+        # ALREADY THE MEDIUM HELD: its provider ids read back after its own guid, and some media have none.
+        if not any(guid.startswith(f"{provider}://") for guid in base.plex_guids):
+            base.state = STATE_ALIGNED
+            return base
+    elif filing is not None and not filing.may_replace(target.dispatch_path, base):
+        base.state = STATE_KEPT
         return base
     if not client.match(item.rating_key, candidate):
         return base
@@ -677,11 +778,12 @@ def movie_tmdb_hint(folder: Path) -> str | None:
 def align_dispatched_movie(
     client: PlexClient,
     folder: Path,
+    filing: Filing,
     *,
     attempts: int = _ALIGN_ATTEMPTS,
     delay: float = _ALIGN_DELAY,
     sleep: Callable[[float], None] = time.sleep,
-) -> str | None:
+) -> PlexGuardFinding | None:
     """Make Plex's match of a just-dispatched film agree with its folder's TMDB id.
 
     The Plex Movie agent does not honour the ``tmdbid`` of ``.plexmatch``: its
@@ -700,37 +802,19 @@ def align_dispatched_movie(
     Args:
         client: Plex client (fail-soft: none of its methods raises).
         folder: The dispatched film folder.
+        filing: What tells a match of this filing's from a person's.
         attempts: Reads of Plex before giving up on ``not_found``.
         delay: Seconds between two reads.
         sleep: Injected for tests.
 
     Returns:
-        The final ``STATE_*``, or ``None`` when the folder carries no movie hint
+        The last finding, or ``None`` when the folder carries no movie hint
         (nothing was asked of Plex).
     """
     tmdb_id = movie_tmdb_hint(folder)
     if tmdb_id is None:
         return None
-    target = _Target(
-        item_id=0,
-        title=folder.name,
-        kind="movie",
-        dispatch_path=folder,
-        external_ids_json=ExternalIds(tmdb=ProviderIds(series_id=tmdb_id)).model_dump_json(),
-    )
-    finding = PlexGuardFinding(item_id=0, title=folder.name, state=STATE_NOT_FOUND)
-    for attempt in range(attempts):
-        # A fresh index per read: the listing changes while Plex scans.
-        finding = _check_target(client, target, {}, set(), set(), repair=True)
-        if finding.state != STATE_NOT_FOUND:
-            break
-        if attempt < attempts - 1:
-            sleep(delay)
-    if finding.state in (STATE_ALIGNED, STATE_REPAIRED):
-        log.info("plex.match_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
-    else:
-        log.warning("plex.match_not_aligned", path=str(folder), tmdb_id=tmdb_id, state=finding.state)
-    return finding.state
+    return _align(client, folder, "movie", tmdb_id, filing, attempts=attempts, delay=delay, sleep=sleep)
 
 
 def show_tvdb_id(folder: Path) -> str | None:
@@ -760,11 +844,12 @@ def show_tvdb_id(folder: Path) -> str | None:
 def align_dispatched_show(
     client: PlexClient,
     folder: Path,
+    filing: Filing,
     *,
     attempts: int = _ALIGN_ATTEMPTS,
     delay: float = _ALIGN_DELAY,
     sleep: Callable[[float], None] = time.sleep,
-) -> str | None:
+) -> PlexGuardFinding | None:
     """Make Plex's match of a just-dispatched show agree with its folder's TVDB id.
 
     The show half of :func:`align_dispatched_movie`: Plex's auto-match of a show goes
@@ -782,35 +867,65 @@ def align_dispatched_show(
     Args:
         client: Plex client (fail-soft: none of its methods raises).
         folder: The dispatched show folder.
+        filing: What tells a match of this filing's from a person's.
         attempts: Reads of Plex before giving up on ``not_found``.
         delay: Seconds between two reads.
         sleep: Injected for tests.
 
     Returns:
-        The final ``STATE_*``, or ``None`` when the folder's NFO carries no tvdb id
+        The last finding, or ``None`` when the folder's NFO carries no tvdb id
         (nothing was asked of Plex).
     """
     tvdb_id = show_tvdb_id(folder)
     if tvdb_id is None:
         return None
+    return _align(client, folder, "show", tvdb_id, filing, attempts=attempts, delay=delay, sleep=sleep)
+
+
+def _align(
+    client: PlexClient,
+    folder: Path,
+    kind: str,
+    held_id: str,
+    filing: Filing,
+    *,
+    attempts: int,
+    delay: float,
+    sleep: Callable[[float], None],
+) -> PlexGuardFinding:
+    """Compare one dispatched folder with the id it holds, and match it to that id where the filing may.
+
+    Args:
+        client: Plex client.
+        folder: The dispatched folder.
+        kind: ``"movie"`` or ``"show"``.
+        held_id: The id held, at the family's canonical provider.
+        filing: What tells a match of this filing's from a person's.
+        attempts: Reads of Plex before giving up on ``not_found``.
+        delay: Seconds between two reads.
+        sleep: Waits between two reads.
+
+    Returns:
+        The last finding.
+    """
+    provider = _PROVIDERS_BY_KIND[kind][0]
+    ids = ProviderIds(series_id=held_id)
+    held = ExternalIds(tmdb=ids) if kind == "movie" else ExternalIds(tvdb=ids)
     target = _Target(
-        item_id=0,
-        title=folder.name,
-        kind="show",
-        dispatch_path=folder,
-        external_ids_json=ExternalIds(tvdb=ProviderIds(series_id=tvdb_id)).model_dump_json(),
+        item_id=0, title=folder.name, kind=kind, dispatch_path=folder, external_ids_json=held.model_dump_json()
     )
+    locate = (lambda: client.show_for_folder(folder)) if kind == "show" else None
     finding = PlexGuardFinding(item_id=0, title=folder.name, state=STATE_NOT_FOUND)
     for attempt in range(attempts):
-        finding = _check_target(
-            client, target, {}, set(), set(), repair=True, locate=lambda: client.show_for_folder(folder)
-        )
+        # A fresh index per read: the listing changes while Plex scans.
+        finding = _check_target(client, target, {}, set(), set(), repair=True, locate=locate, filing=filing)
         if finding.state != STATE_NOT_FOUND:
             break
         if attempt < attempts - 1:
             sleep(delay)
-    if finding.state in (STATE_ALIGNED, STATE_REPAIRED):
-        log.info("plex.match_aligned", path=str(folder), tvdb_id=tvdb_id, state=finding.state)
+    said = {"path": str(folder), f"{provider}_id": held_id, "state": finding.state}
+    if finding.state in (STATE_ALIGNED, STATE_REPAIRED, STATE_CONFIRMED):
+        log.info("plex.match_aligned", **said)
     else:
-        log.warning("plex.match_not_aligned", path=str(folder), tvdb_id=tvdb_id, state=finding.state)
-    return finding.state
+        log.warning("plex.match_not_aligned", plex_title=finding.plex_title, **said)
+    return finding

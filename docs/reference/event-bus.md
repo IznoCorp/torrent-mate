@@ -249,7 +249,7 @@ tokens; `close()` unsubscribes them (idempotent). Whoever builds a subscriber ow
 - **`DebugLogSubscriber`** (`debug_log.py`): subscribes once to `Event` and logs every event at `DEBUG` as
   `event_emitted` with its `event_to_dict` payload. Built by `--verbose`, independently of `--headless`.
 - **`PlexSubscriber`** (`plex.py`): on `ItemDispatched`, asks Plex to scan the dispatched folder and aligns its
-  metadata, on a thread of its own so the dispatch is never held; `close()` waits, for a bounded time, for the work in
+  match, but for one a person may have made ([`plex-api.md`](plex-api.md)), on a thread of its own so the dispatch is never held; `close()` waits, for a bounded time, for the work in
   flight. `build_plex_subscriber` returns `None` without a Plex token. It is wired outside `--headless`, since it makes
   the filed media visible rather than producing output.
 - **`RedisEventPublisher`** (`redis_stream.py`): subscribes to `Event` and relays every event to the Redis stream

@@ -7,14 +7,22 @@ version: 2
 updates:
   # One pull request per ecosystem per week: each group takes every dependency,
   # majors included, so a bump that breaks is read once instead of piling up.
-  - package-ecosystem: "pip"
+  # « uv » and not « pip »: uv.lock is what is installed, and « pip » does not write it.
+  # yt-dlp apart: YouTube outgrows an old one, so its update must merge alone,
+  # whatever another dependency of the week breaks.
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
     groups:
-      pip-weekly:
+      yt-dlp:
+        patterns:
+          - "yt-dlp*"
+      uv-weekly:
         patterns:
           - "*"
+        exclude-patterns:
+          - "yt-dlp*"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

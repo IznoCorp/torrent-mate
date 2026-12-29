@@ -46,6 +46,7 @@ from personalscraper.acquire.service import (
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
 from tests._follows import follow_of, seeded
@@ -258,6 +259,7 @@ def _config() -> MagicMock:
     """
     config = MagicMock()
     config.acquire = AcquireConfig()  # default cadence — Hot/Warm/Cold/30d
+    config.tracker = TrackerConfig()
     return config
 
 
@@ -638,7 +640,7 @@ def test_section_11d_crash_window_never_double_emits_grab_succeeded(store: Concr
         item: WantedItem,
         profile: object,
         *,
-        on_intent: Callable[[str], None] | None = None,
+        on_intent: Callable[[str, str], None] | None = None,
         exclude_hashes: object = frozenset(),
     ) -> GrabOutcome:
         # Mirrors the real orchestrator: reserve the intent hash (M9/D2) BEFORE
@@ -646,7 +648,7 @@ def test_section_11d_crash_window_never_double_emits_grab_succeeded(store: Concr
         # info_hash (a duplicate add is a no-op returning the existing hash,
         # never a new torrent).
         if on_intent is not None:
-            on_intent("aaaa1234")
+            on_intent("aaaa1234", "c411")
         add_calls.append("aaaa1234")
         return GrabOutcome(disposition="success", info_hash="aaaa1234", chosen=chosen, tags=("c411",))
 
@@ -849,7 +851,7 @@ def test_resolve_profile_follow_lookup_passes_floor_to_orchestrator(store: Concr
         item: WantedItem,
         profile: QualityProfile,
         *,
-        on_intent: Callable[[str], None] | None = None,
+        on_intent: Callable[[str, str], None] | None = None,
         exclude_hashes: object = frozenset(),
     ) -> GrabOutcome:
         captured["profile"] = profile

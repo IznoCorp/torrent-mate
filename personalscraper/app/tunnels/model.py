@@ -352,6 +352,16 @@ class Tunnel:
         return self.state is TunnelState.QUEUED and bool(self.rungs) and self.rungs[-1].left_at is None
 
     @property
+    def without_trailer(self) -> bool:
+        """Whether its trailers rung ended without the trailer: its last stay there was left, never done.
+
+        Returns:
+            Whether it did.
+        """
+        last = next((stay for stay in reversed(self.rungs) if stay.rung is Rung.TRAILERS), None)
+        return last is not None and last.left_at is not None and last.state is RungState.RUNNING
+
+    @property
     def filed(self) -> bool:
         """Whether its dispatch filed the medium, which left the staging: it is never filed again.
 

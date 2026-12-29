@@ -21,9 +21,10 @@ What these tests pin, through the subscriber the dispatch really wires:
 from __future__ import annotations
 
 import logging
+import os
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -31,7 +32,13 @@ from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.maintenance import plex_guard
-from personalscraper.maintenance.plex_guard import STATE_NOT_FOUND, STATE_REPAIR_FAILED, align_dispatched_show
+from personalscraper.maintenance.plex_guard import (
+    STATE_NOT_FOUND,
+    STATE_REPAIR_FAILED,
+    Filing,
+    PlexGuardFinding,
+    align_dispatched_show,
+)
 from personalscraper.subscribers.plex import PlexSubscriber
 
 _EXPECTED_TVDB = "431093"
@@ -57,6 +64,7 @@ class _FakePlex:
         listed_from_read: The 1-based ``show_for_folder`` read from which the show is found
             (before that Plex has no episode under the folder, like a scan still running).
         match_takes: Whether the match PUT changes the show's guids (False: accepted, never applied).
+        added_at: When the show entered Plex's library.
     """
 
     def __init__(
@@ -67,12 +75,14 @@ class _FakePlex:
         *,
         listed_from_read: int = 1,
         match_takes: bool = True,
+        added_at: int | None = None,
     ) -> None:
         self._folder = folder
         self._guids = list(guids)
         self._candidates = candidates
         self._listed_from_read = listed_from_read
         self._match_takes = match_takes
+        self._added_at = added_at
         self.show_reads = 0
         self._section = PlexSection("5", "Series", [str(folder.parent)])
         self.matched: list[tuple[str, PlexMatchCandidate]] = []
@@ -102,7 +112,7 @@ class _FakePlex:
         self.show_reads += 1
         if self.show_reads < self._listed_from_read:
             return None
-        return PlexItem("91438", "Pluto", list(self._guids), [], [str(self._folder)])
+        return PlexItem("91438", "Pluto", list(self._guids), [], [str(self._folder)], added_at=self._added_at)
 
     def item(self, rating_key: str) -> PlexItem | None:
         """Read the show with its provider guids."""
@@ -136,21 +146,30 @@ def _show_folder(tmp_path: Path, *, nfo: str | None = _NFO, plexmatch: str | Non
     return folder
 
 
-def _dispatch(client: _FakePlex, folder: Path) -> None:
+def _none_confirmed(folder: Path, finding: PlexGuardFinding) -> bool:
+    """No match was confirmed by a person."""
+    return False
+
+
+_FILING = Filing(0, _none_confirmed)
+
+
+def _dispatch(client: _FakePlex, folder: Path, action: Literal["moved", "merged"] = "merged") -> PlexSubscriber:
     """Emit one ItemDispatched through a real subscriber, then close it (``close()`` waits for the work)."""
     bus = EventBus()
-    subscriber = PlexSubscriber(bus, client)  # type: ignore[arg-type]
+    subscriber = PlexSubscriber(bus, client, _none_confirmed)  # type: ignore[arg-type]
     bus.emit(
         ItemDispatched(
             source="dispatch",
             item="Pluto (2023)",
             target_disk=folder.parent.parent,
             category_id="tv_shows_animation",
-            action="merged",
+            action=action,
             target_path=folder,
         )
     )
     subscriber.close()
+    return subscriber
 
 
 def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
@@ -241,9 +260,9 @@ def test_the_poll_reads_until_the_show_is_listed_and_sleeps_between_reads(tmp_pa
     client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], listed_from_read=3)
     sleeps: list[float] = []
 
-    state = align_dispatched_show(client, folder, attempts=8, delay=5.0, sleep=sleeps.append)  # type: ignore[arg-type]
+    finding = align_dispatched_show(client, folder, _FILING, attempts=8, delay=5.0, sleep=sleeps.append)  # type: ignore[arg-type]
 
-    assert state == "repaired"
+    assert finding is not None and finding.state == "repaired"
     assert client.show_reads == 3
     assert sleeps == [5.0, 5.0]
     assert client.matched == [("91438", _CANDIDATE)]
@@ -256,9 +275,9 @@ def test_the_poll_is_bounded_and_ends_in_a_not_found_warning(tmp_path: Path, cap
     sleeps: list[float] = []
 
     with caplog.at_level(logging.INFO):
-        state = align_dispatched_show(client, folder, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
+        finding = align_dispatched_show(client, folder, _FILING, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
 
-    assert state == STATE_NOT_FOUND
+    assert finding is not None and finding.state == STATE_NOT_FOUND
     assert client.show_reads == 4
     assert sleeps == [2.0, 2.0, 2.0]
     assert client.matched == []
@@ -278,9 +297,9 @@ def test_a_match_plex_accepts_but_never_applies_ends_in_repair_failed_and_a_warn
     client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], match_takes=False)
 
     with caplog.at_level(logging.INFO):
-        state = align_dispatched_show(client, folder, attempts=1, delay=0.0)  # type: ignore[arg-type]
+        finding = align_dispatched_show(client, folder, _FILING, attempts=1, delay=0.0)  # type: ignore[arg-type]
 
-    assert state == STATE_REPAIR_FAILED
+    assert finding is not None and finding.state == STATE_REPAIR_FAILED
     assert client.matched == [("91438", _CANDIDATE)]
     warnings = _events(caplog, "plex.match_not_aligned")
     assert [(entry["path"], entry["tvdb_id"], entry["state"]) for entry in warnings] == [
@@ -445,3 +464,26 @@ def test_show_for_folder_matches_episode_paths_plex_returns_decomposed() -> None
 
     assert show is not None
     assert show.rating_key == "215017"
+
+
+def test_a_show_that_was_in_plex_before_new_episodes_keeps_its_match_and_is_named(tmp_path: Path) -> None:
+    """A person may have made that match: it stands, and the command says what Plex shows."""
+    folder = _show_folder(tmp_path)
+    client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], added_at=1000)
+
+    assert _dispatch(client, folder).left == [(folder, "Pluto")]
+    assert client.matched == []
+
+
+@pytest.mark.parametrize(("action", "sent"), [("moved", True), ("merged", False)])
+def test_a_show_dated_by_an_episode_is_the_filings_own_only_in_a_folder_it_made(
+    tmp_path: Path, action: Literal["moved", "merged"], sent: bool
+) -> None:
+    """In a folder of before, an episode of that date may be of before too."""
+    folder = _show_folder(tmp_path)
+    os.utime(folder / "Saison 01" / "S01E01 - Episode 1.mkv", (1000, 1000))
+    client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE], added_at=1000)
+
+    _dispatch(client, folder, action)
+
+    assert client.matched == ([("91438", _CANDIDATE)] if sent else [])

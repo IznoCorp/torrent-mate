@@ -128,7 +128,9 @@ class TransmissionClient(
                     "labels",
                     "error",
                     "errorString",
+                    "eta",
                     "secondsSeeding",
+                    "doneDate",
                 ]
             )
         except (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError) as exc:
@@ -188,6 +190,7 @@ class TransmissionClient(
                     "errorString",
                     "eta",
                     "secondsSeeding",
+                    "doneDate",
                 ],
             )
         except (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError) as exc:
@@ -302,6 +305,11 @@ class TransmissionClient(
                 no per-torrent transfer-limit RPC (D8). This is the ONLY
                 capability gap of the adder; tags-without-category is fully
                 supported via the ``""`` sentinel (F-A) and never raises.
+            TorrentAuthError: Transmission rejected the credentials.
+            TorrentUnreachableError: The connection broke or timed out: whether
+                Transmission took the torrent is not known.
+            ApiError: Transmission refused the torrent, or its answer cannot be
+                read (502).
         """
         if limits is not None:
             raise UnsupportedCapabilityError(
@@ -346,7 +354,19 @@ class TransmissionClient(
             if "torrent-duplicate" in msg or "duplicate torrent" in msg:
                 log.debug("transmission_add_duplicate", info_hash=source.info_hash)
                 return source.info_hash
-            raise
+            if isinstance(exc, (transmission_rpc.TransmissionAuthError, transmission_rpc.TransmissionConnectError)):
+                _raise_neutral_torrent_error("add", exc)
+            answer = exc.response if isinstance(exc.response, dict) else {}
+            if answer.get("result", "success") != "success":
+                # The daemon answered no: it holds nothing. No cause is chained, as for qBittorrent's « Fails. »:
+                # that is what tells a refusal from a call that broke on the way.
+                raise ApiError(
+                    provider=ProviderName.TRANSMISSION, http_status=0, message=f"Transmission add refused: {exc}"
+                ) from None
+            # An answer that cannot be read (a gateway's page, an unknown body) says nothing of the torrent.
+            raise ApiError(
+                provider=ProviderName.TRANSMISSION, http_status=502, message=f"Transmission add failed: {exc}"
+            ) from exc
 
     def pause(self, hash: str) -> None:
         """Stop a torrent by hash.

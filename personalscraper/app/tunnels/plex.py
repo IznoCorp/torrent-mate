@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
@@ -78,11 +79,12 @@ from personalscraper.app.tunnels.plex_wait import (
     asked_again_only,
 )
 from personalscraper.app.tunnels.read_model import SheetMedium, identified_otherwise
+from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
-from personalscraper.core.sqlite import is_mounted
+from personalscraper.core.sqlite import connect_read_only, is_mounted
 from personalscraper.dispatch import covered_episodes
 from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.logger import get_logger
@@ -92,8 +94,11 @@ from personalscraper.maintenance.plex_guard import (
     STATE_NOT_FOUND,
     STATE_PLEX_ERROR,
     PlexGuardFinding,
+    brought_since,
     check_folder,
+    is_recognised,
     norm_path,
+    provider_guids,
 )
 from personalscraper.nfo_utils import glob_nfo_candidates
 
@@ -109,6 +114,7 @@ __all__ = [
     "DETAIL_HELD_KEY",
     "DETAIL_RATING_KEY",
     "PLEX_WAIT_S",
+    "ConfirmedMatches",
     "PlexMatchRung",
     "find_filed_item",
     "held_key",
@@ -131,9 +137,6 @@ CAUSE_NO_SECTION: Final = "no_section"
 
 #: The cause of an item Plex lists and matched to nothing: what it displays is the file's own name.
 CAUSE_UNRECOGNISED: Final = "unrecognised"
-
-#: What opens the guid Plex gives an item it recognised as nothing.
-_LOCAL_GUID: Final = "local://"
 
 _GUID_MISMATCH: Final = "guid_mismatch"
 _TITLE_SUSPECT: Final = "title_suspect"
@@ -411,6 +414,54 @@ def _confirmed(earlier: Tunnel, finding: PlexGuardFinding) -> bool:
     return said.get(DETAIL_HELD_KEY) == held and same
 
 
+def _confirmed_last(earlier: Sequence[Tunnel], finding: PlexGuardFinding) -> bool:
+    """Whether the last word a person gave on a folder confirmed the match Plex still shows.
+
+    Args:
+        earlier: The journeys that filed into the folder, newest first.
+        finding: The comparison of now.
+
+    Returns:
+        Whether the newest one a person was asked about ended on that confirmation.
+    """
+    answered = next((one for one in earlier if one.lifted_match is not None), None)
+    return answered is not None and _confirmed(answered, finding)
+
+
+class ConfirmedMatches:
+    """The matches people confirmed on a journey's card, for a dispatch that runs outside the journeys.
+
+    ``app.db`` is read only, at each question. Absent, it holds no journey; one that cannot be read raises, and
+    its caller sends no match: an unread answer is no leave to replace one.
+    """
+
+    def __init__(self, app_db: Path) -> None:
+        """Hold where the journeys are.
+
+        Args:
+            app_db: ``app.db``.
+        """
+        self._app_db = app_db
+
+    def __call__(self, folder: Path, finding: PlexGuardFinding) -> bool:
+        """Say whether a person confirmed the match Plex shows on a folder.
+
+        Args:
+            folder: The filed folder.
+            finding: The comparison of now.
+
+        Returns:
+            Whether one did.
+
+        Raises:
+            sqlite3.Error: The journeys cannot be read.
+        """
+        if not self._app_db.is_file():
+            return False
+        with closing(connect_read_only(self._app_db)) as conn:
+            return _confirmed_last(TunnelRepository(conn).filed_into(str(folder)), finding)
+
+
 def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> bool:
     """Whether the match Plex shows can be no person's choice, so that another may be sent over it.
 
@@ -427,14 +478,10 @@ def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> boo
         return True
     if asked_again_only(tunnel):
         return False
-    if tunnel.corrected_in_place or finding.plex_added_at is None:
+    if tunnel.corrected_in_place:
         return True
     filing = next((stay.entered_at for stay in tunnel.rungs if stay.rung is Rung.DISPATCH), tunnel.created_at)
-    if finding.plex_added_at >= filing:
-        return True
-    # A NEW FILM MAY TAKE ITS FILE'S DATE for its own: a film kept from before keeps the date of the file replaced.
-    files = [Path(name) for name in finding.plex_files]
-    return len(files) == 1 and files[0].exists() and int(files[0].stat().st_mtime) == finding.plex_added_at
+    return brought_since(finding, filing)
 
 
 class PlexMatchRung:
@@ -534,10 +581,8 @@ class PlexMatchRung:
                 again, within the bound.
         """
         cause = _disagreement(finding)
-        # THE LAST WORD GIVEN on this folder: the newest journey whose match a person was asked about.
         earlier = self._filed_into(str(folder)) if self._filed_into is not None else []
-        answered = next((one for one in earlier if one.id != tunnel.id and one.lifted_match is not None), None)
-        if answered is not None and _confirmed(answered, finding):
+        if _confirmed_last([one for one in earlier if one.id != tunnel.id], finding):
             log.info("tunnel.plex_match_confirmed_before", tunnel_id=tunnel.id, rating_key=finding.rating_key)
             return None
         if waited >= (RECHECK_WAIT_S if self._answered_already(tunnel, finding) else PLEX_WAIT_S):
@@ -550,7 +595,7 @@ class PlexMatchRung:
         if right is _Right.HELD:
             return None
         unread = tunnel.corrected_in_place and not self._read_again(tunnel, finding)
-        if right is _Right.LATER or not _provider_guids(finding) or tunnel.lifted_match is not None or unread:
+        if right is _Right.LATER or not provider_guids(finding) or tunnel.lifted_match is not None or unread:
             raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
         return cause
 
@@ -655,21 +700,7 @@ def _disagreement(finding: PlexGuardFinding) -> str:
     """
     if finding.state == STATE_ALIGNED:
         return _TITLE_SUSPECT
-    own = finding.plex_own_guid
-    recognised = _provider_guids(finding) or (own and not own.startswith(_LOCAL_GUID))
-    return _GUID_MISMATCH if recognised else CAUSE_UNRECOGNISED
-
-
-def _provider_guids(finding: PlexGuardFinding) -> list[str]:
-    """The guids of the item Plex lists that name a provider's medium.
-
-    Args:
-        finding: The comparison, of an item Plex lists.
-
-    Returns:
-        Them; none for an item not matched yet, or matched to a medium of Plex's own no provider numbers.
-    """
-    return [guid for guid in finding.plex_guids if not guid.startswith(_LOCAL_GUID)]
+    return _GUID_MISMATCH if is_recognised(finding) else CAUSE_UNRECOGNISED
 
 
 def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -> BlockDetails:
