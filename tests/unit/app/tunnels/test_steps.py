@@ -250,7 +250,11 @@ class TestTheClimb:
     def test_a_trailer_that_did_not_come_never_stops_the_filing(
         self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
     ) -> None:
-        """The tunnel files its medium and ends done; its trailers stay is left, never said done."""
+        """The tunnel files its medium and ends done; its trailers stay is left, never said done.
+
+        Design: docs/reference/trailers.md#what-the-journey-says
+        Contract: A filing never waits on its trailer nor fails for it.
+        """
         _queued(store)
         kernels.raises_on, kernels.raises = Rung.TRAILERS, RungWithout("no trailer came")
 

@@ -17,8 +17,9 @@ challenges itself with the ``yt-dlp-ejs`` scripts and whichever JavaScript runti
 
 from __future__ import annotations
 
-import importlib.util
+import importlib.metadata
 import os
+import re
 import shutil
 import signal
 import stat
@@ -48,8 +49,9 @@ _BOT_DETECTION_PHRASES = ("not a bot", "http error 429", "too many requests", "r
 # The JavaScript runtimes yt-dlp may use, found on the PATH or beside the interpreter, in its own order.
 _JS_RUNTIMES = ("deno", "node", "bun", "quickjs")
 
-# Its distribution of the challenge scripts, and the package they are imported from.
-_SOLVER_PACKAGE = "yt_dlp_ejs"
+# The distribution of the challenge scripts, and what yt-dlp's own metadata says of the version it runs.
+_SOLVER_PACKAGE = "yt-dlp-ejs"
+_SOLVER_WANTED = re.compile(rf"{_SOLVER_PACKAGE}==(\d+\.\d+)")
 
 # Before a refused address is tried again, and the least time worth leaving to that second try.
 _SECOND_TRY_WAIT_SEC = 3
@@ -99,11 +101,19 @@ def is_machine_refusal(message: str) -> bool:
 def missing_solver() -> str | None:
     """Name what yt-dlp lacks to solve YouTube's challenges: without it, some formats are refused.
 
+    yt-dlp ignores scripts whose major or minor version is not the one it names: those lack as well.
+
     Returns:
-        ``"yt-dlp-ejs"`` (the scripts), ``"javascript runtime"``, or ``None`` when it has both.
+        ``"yt-dlp-ejs"`` (the scripts), with the version wanted when another one is installed,
+        ``"javascript runtime"``, or ``None`` when it has both.
     """
-    if importlib.util.find_spec(_SOLVER_PACKAGE) is None:
-        return "yt-dlp-ejs"
+    try:
+        installed = importlib.metadata.version(_SOLVER_PACKAGE)
+    except importlib.metadata.PackageNotFoundError:
+        return _SOLVER_PACKAGE
+    named = _SOLVER_WANTED.search(" ".join(importlib.metadata.requires("yt-dlp") or ()))
+    if named is not None and installed.split(".")[:2] != named[1].split("."):
+        return f"{_SOLVER_PACKAGE} {named[1]}"
     places = os.pathsep.join((sysconfig.get_path("scripts"), os.environ.get("PATH", os.defpath)))
     names = [name if name != "quickjs" else "qjs" for name in _JS_RUNTIMES]
     return None if any(shutil.which(name, path=places) for name in names) else "javascript runtime"

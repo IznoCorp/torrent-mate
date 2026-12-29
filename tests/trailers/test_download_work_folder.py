@@ -132,6 +132,9 @@ def test_a_failed_download_leaves_no_second_video_and_keeps_the_trailer_already_
     """A trailer of another extension survives a failed download, and no intermediate reaches the folder.
 
     The old sweep removed every ``<name>-trailer.*`` but the ``.mp4``: the ``.mkv`` trailer went with it.
+
+    Design: docs/reference/trailers.md#where-yt-dlp-works
+    Contract: The media folder receives the finished trailer alone; a file already there stays.
     """
     held = film / "Dune (2021)-trailer.mkv"
     held.write_bytes(b"the trailer already there")

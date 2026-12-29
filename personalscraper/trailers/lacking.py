@@ -32,7 +32,7 @@ def log_what_trailers_lack(config: Config, settings: Settings) -> None:
             "trailers_solver_missing",
             missing=lacking,
             effect="YouTube's challenges are not solved: some trailers are refused, others come in a lower quality",
-            hint="put deno or node on the PATH; yt-dlp-ejs comes with yt-dlp[default]",
+            hint="put deno or node on the PATH; yt-dlp-ejs is installed at the version yt-dlp names",
         )
     if not (settings.youtube_api_key or youtube_api_key_from_env()):
         log.warning(

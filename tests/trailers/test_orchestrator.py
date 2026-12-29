@@ -252,7 +252,11 @@ class TestEveryAddressIsTried:
     def test_a_refused_address_goes_to_the_next(
         self, orchestrator: "TrailersOrchestrator", status: DownloadStatus
     ) -> None:
-        """Two addresses refused, the third gives the trailer: one success, no failure kept."""
+        """Two addresses refused, the third gives the trailer: one success, no failure kept.
+
+        Design: docs/reference/trailers.md#which-addresses-are-tried
+        Contract: One refused, private or removed goes to the next.
+        """
         counts, download = self._run(
             orchestrator, iter(["a", "b", "c"]), [_refused(status, "403"), _refused(status, "Private video"), _PLACED]
         )

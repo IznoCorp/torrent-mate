@@ -40,9 +40,10 @@ already held by TMDB.
 ### Keeping yt-dlp current
 
 YouTube outgrows an old yt-dlp. Dependabot opens its update every week in a pull request of its own, checked by CI
-(`.github/dependabot.yml`). `yt-dlp[default]` brings the scripts that solve YouTube's challenges (`yt-dlp-ejs`), run by
-the first JavaScript runtime found on the PATH (deno, node, bun or quickjs). The supervisor says once, when it starts, if
-either is missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
+(`.github/dependabot.yml`). The scripts that solve YouTube's challenges (`yt-dlp-ejs`) are updated with it: each yt-dlp
+names the version it runs, and refuses another one. They are run by the first JavaScript runtime found on the PATH (deno,
+node, bun or quickjs). The extra `yt-dlp[default]` is not installed: it brings a GPL package trailers have no use for.
+The supervisor says once, when it starts, if the scripts or a runtime are missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
 When fewer than 60 % of the media tried in the last 7 days (8 at least) got their trailer, one ERROR line a day says it,
 `trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors.
 

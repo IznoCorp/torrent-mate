@@ -23,7 +23,11 @@ class _Clock(datetime):
 
 
 def test_each_refusal_in_a_row_lasts_longer(tmp_path: Path) -> None:
-    """A quarter of an hour, an hour, six, a day, then a day again."""
+    """A quarter of an hour, an hour, six, a day, then a day again.
+
+    Design: docs/reference/trailers.md#refusals
+    Contract: A refusal of the machine pauses every trailer, longer each time it lasts.
+    """
     lasted = []
     with patch("personalscraper.trailers.discovery.youtube_pause.datetime", _Clock):
         _Clock.at = _NOW

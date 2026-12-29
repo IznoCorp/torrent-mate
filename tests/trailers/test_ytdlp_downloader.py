@@ -7,6 +7,7 @@ The @pytest.mark.network E2E test is opt-in via TRAILER_INTEGRATION_TESTS env va
 import logging
 import os
 import stat
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -179,7 +180,11 @@ class TestSecondTry:
             return downloader.download("https://www.youtube.com/watch?v=x", tmp_path / "t.mp4"), seen
 
     def test_a_403_is_tried_again_and_comes(self, tmp_path: Path) -> None:
-        """Refused then given: the trailer is placed, and the second try resumed nothing of the first."""
+        """Refused then given: the trailer is placed, and the second try resumed nothing of the first.
+
+        Design: docs/reference/trailers.md#refusals
+        Contract: A 403 on the data is tried once more, from a fresh extraction.
+        """
         result, seen = self._run(tmp_path, ["HTTP Error 403: Forbidden", None])
         assert result.status is DownloadStatus.SUCCESS
         assert [path.name for path in tmp_path.iterdir()] == ["t.mp4"]
@@ -223,8 +228,21 @@ class TestSolver:
             assert {"deno", "node"} <= set(ydl.params["js_runtimes"])
 
     def test_the_scripts_are_installed(self) -> None:
-        """``yt-dlp[default]`` brings the solver's scripts: they are part of what is deployed."""
-        assert missing_solver() != "yt-dlp-ejs"
+        """The solver's scripts are locked at the version yt-dlp names.
+
+        Design: docs/reference/trailers.md#keeping-yt-dlp-current
+        Contract: An update of yt-dlp without its scripts, or of the scripts alone, is red.
+        """
+        assert missing_solver() in (None, "javascript runtime")
+
+    def test_scripts_yt_dlp_would_ignore_are_named(self) -> None:
+        """Scripts of another version are installed: yt-dlp ignores them, so they lack."""
+        with patch("personalscraper.trailers.discovery.ytdlp_downloader.importlib.metadata.version") as version:
+            version.return_value = "0.1.0"
+            lacking = missing_solver()
+            version.side_effect = PackageNotFoundError
+            assert missing_solver() == "yt-dlp-ejs"
+        assert lacking is not None and lacking.startswith("yt-dlp-ejs 0.")
 
     def test_no_runtime_is_named(self) -> None:
         """No JavaScript runtime anywhere: it is said."""

@@ -22,7 +22,11 @@ def _told(folder: Path, outcomes: str) -> int:
 
 
 def test_most_refused_is_told_once_a_day(tmp_path: Path) -> None:
-    """The eighth medium says it; the next ones do not repeat it."""
+    """The eighth medium says it; the next ones do not repeat it.
+
+    Design: docs/reference/trailers.md#keeping-yt-dlp-current
+    Contract: Under 60 % of trailers obtained over 7 days, one ERROR line a day.
+    """
     assert _told(tmp_path, "+--+----") == 1
     assert _told(tmp_path, "-----") == 0
 

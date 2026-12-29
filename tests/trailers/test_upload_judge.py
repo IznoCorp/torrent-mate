@@ -51,7 +51,11 @@ def test_the_medium_s_trailer_is_taken(title: str, titles: list[str], year: int)
     ],
 )
 def test_another_upload_is_refused(title: str, titles: list[str], year: int) -> None:
-    """A wrong trailer filed beside a medium is worse than none."""
+    """A wrong trailer filed beside a medium is worse than none.
+
+    Design: docs/reference/trailers.md#which-addresses-are-tried
+    Contract: An upload found by the search is taken only when it is the medium's trailer.
+    """
     assert not is_the_trailer(Upload("x", title, 110), titles, year)
 
 

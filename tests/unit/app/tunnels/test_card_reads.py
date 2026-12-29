@@ -440,6 +440,9 @@ def test_a_filing_without_its_trailer_says_the_trailer_waits(
     """The trailer did not come: its own line waits, and neither « enrichi » nor « rangé » stands on it.
 
     It read « bande-annonce récupérée » for a film with none.
+
+    Design: docs/reference/trailers.md#what-the-journey-says
+    Contract: The journey says the trailer waits.
     """
     climbed = (Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE, Rung.CLEANUP, Rung.ENFORCE, Rung.VERIFY)
     tunnel = _tunnel(
