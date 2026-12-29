@@ -52,6 +52,16 @@
         "tests/integration/test_design_scraper.py::TestNfoInvariantsContract::test_nfo_missing_uniqueid_returns_false"
       ]
     },
+    "the-category-of-a-series": {
+      "tests": [
+        "tests/scraper/test_series_category.py::test_a_known_series_goes_to_its_category",
+        "tests/scraper/test_series_category.py::test_missing_genres_are_asked_of_the_other_provider",
+        "tests/scraper/test_series_category.py::test_genres_that_contradict_each_other_are_settled_by_the_other_provider",
+        "tests/scraper/test_series_category.py::test_a_default_category_is_said",
+        "tests/scraper/test_series_category.py::test_a_drama_takes_the_default_category_in_silence",
+        "tests/scraper/test_series_category.py::test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons"
+      ]
+    },
     "three-semantics-provider-registry": {
       "tests": [
         "tests/unit/api/metadata/registry/test_registry_chain.py::test_chain_wrong_semantic_raises",
