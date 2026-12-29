@@ -1,0 +1,167 @@
+"""The images and the episode sheets a filed medium is owed, each kind over the one reading of what a folder lacks.
+
+A kind is one part of every medium: a show owed its episodes' images has them all asked for in one try. An image of the
+video standing in for a real one is still owed: the real one is asked for along the same dates.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.app.library.lacks import folder_lacks
+from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
+from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH
+from personalscraper.owed import OwedKindId
+from personalscraper.reports.reasons import MissingPart, StepReason
+from personalscraper.scraper.missing_images import repair_missing_image
+
+if TYPE_CHECKING:
+    from personalscraper.conf.models.config import Config
+
+__all__ = ["IMAGES"]
+
+#: How long one reading serves every kind: the pass asks the same folder once a kind, and a reading decodes images.
+_READ_SERVES_S: Final = 30 * 60.0
+
+#: The readings of this process, by folder: when, and what was missing.
+_read: dict[Path, tuple[float, tuple[StepReason, ...]]] = {}
+
+
+def _missing(medium: OwedMedium) -> tuple[StepReason, ...]:
+    """Read what a medium's folder lacks.
+
+    Args:
+        medium: The medium.
+
+    Returns:
+        One reason a part, as its sheet says them.
+
+    Raises:
+        OSError: The folder cannot be read, which is not a folder that lacks nothing.
+    """
+    folder = medium.folder
+    next(folder.iterdir(), None)
+    # As the index names it: the disk, then the category and the medium's own folder.
+    disk = folder.parents[MEDIA_FOLDER_DEPTH - 1]
+    return folder_lacks([(str(disk), str(folder.relative_to(disk)))], medium.item.kind)
+
+
+def _of_part(reasons: tuple[StepReason, ...], part: MissingPart) -> list[StepReason]:
+    """Keep the reasons of one part.
+
+    Args:
+        reasons: What a folder lacks.
+        part: The part.
+
+    Returns:
+        Them; not the specials' sheets, which no rescrape writes.
+    """
+    return [
+        one
+        for one in reasons
+        if one.params.get("part") == part.value
+        and not (part is MissingPart.EPISODE_NFO and one.params.get("season") == 0)
+    ]
+
+
+def _number(reason: StepReason, name: str) -> int | None:
+    """One number of a reason.
+
+    Args:
+        reason: The reason.
+        name: ``season`` or ``episode``.
+
+    Returns:
+        It; ``None`` when the part has none.
+    """
+    value = reason.params.get(name)
+    return value if isinstance(value, int) else None
+
+
+def _worst(said: list[StepReason]) -> Attempt:
+    """Say one outcome for every image of a part still missing after a try.
+
+    Args:
+        said: Why each is still missing.
+
+    Returns:
+        A failure, or no provider that could be asked, is tried along the ladder, which ends; a disk or a journal that
+        refuses is a wait; else no provider has any.
+    """
+    causes = {str(one.params.get("cause")): one for one in said}
+    detail = ", ".join(sorted(f"{cause} ({one.params.get('errorClass', '')})" for cause, one in causes.items()))
+    if not causes.keys() - {"gone"}:
+        # Its episode's file went meanwhile: nothing is owed for it.
+        return Attempt(Outcome.OBTAINED)
+    if causes.keys() & {"failed", "unasked"}:
+        return Attempt(Outcome.FAILED, detail)
+    if causes.keys() <= {"none", "gone"}:
+        return Attempt(Outcome.NOTHING, detail)
+    return Attempt(Outcome.UNANSWERED, detail)
+
+
+def _image(kind: OwedKindId, part: MissingPart) -> OwedKind:
+    """Make the kind of one part.
+
+    Args:
+        kind: Its name.
+        part: The part, as the reasons name it.
+
+    Returns:
+        The kind.
+    """
+
+    def lacks(_config: Config, medium: OwedMedium) -> bool | None:
+        now = time.monotonic()
+        read = _read.get(medium.folder)
+        if read is None or now - read[0] > _READ_SERVES_S:
+            try:
+                read = (now, _missing(medium))
+            except OSError:
+                return None
+            _read[medium.folder] = read
+        return bool(_of_part(read[1], part))
+
+    def obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
+        # Read anew: another kind, or a person, may have filled the folder since.
+        missing = _of_part(_missing(medium), part)
+        _read.pop(medium.folder, None)
+        if not missing:
+            return Attempt(Outcome.OBTAINED)
+        if part is MissingPart.EPISODE_NFO:
+            context.ask_rescrape(medium.item.item_id)
+            return Attempt(Outcome.ASKED, f"{len(missing)} episode sheets")
+        said = [
+            still
+            for one in missing
+            if (
+                still := repair_missing_image(
+                    medium.folder,
+                    part,
+                    config=context.config,
+                    registry=context.registry,
+                    season=_number(one, "season"),
+                    episode=_number(one, "episode"),
+                )
+            )
+            is not None
+        ]
+        return _worst(said) if said else Attempt(Outcome.OBTAINED)
+
+    if part is MissingPart.EPISODE_NFO:
+        # The rescrape writes every sheet its catalogue can: what three of them left will not come.
+        return OwedKind(
+            id=kind, lane="rescrape", obtain=obtain, lacks=lacks, retries=lambda _: (HOUR_S, DAY_S, 7 * DAY_S)
+        )
+    return OwedKind(id=kind, lane="images", obtain=obtain, lacks=lacks)
+
+
+IMAGES: Final[tuple[OwedKind, ...]] = (
+    _image(OwedKindId.POSTER, MissingPart.POSTER),
+    _image(OwedKindId.LANDSCAPE, MissingPart.LANDSCAPE),
+    _image(OwedKindId.SEASON_POSTER, MissingPart.SEASON_POSTER),
+    _image(OwedKindId.EPISODE_IMAGE, MissingPart.EPISODE_IMAGE),
+    _image(OwedKindId.EPISODE_NFO, MissingPart.EPISODE_NFO),
+)

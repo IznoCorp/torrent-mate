@@ -52,6 +52,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
+from personalscraper.reports.reasons import MissingPart
 
 if TYPE_CHECKING:
     from personalscraper.app.owed.reads import OwedThing
@@ -364,6 +365,10 @@ class MediaSheets:
         if any(one.kind is OwedKindId.TRAILER for one in owed) and _folder_trailer(mounted, answer.kind):
             # It came by another way (a person, a new filing) since the retry last looked.
             owed = tuple(one for one in owed if one.kind is not OwedKindId.TRAILER)
+        lacks = folder_lacks(mounted, answer.kind)
+        # The same of an image put there since: what the folder no longer lacks is no longer said to come.
+        there = {part.value for part in MissingPart} - {str(one.params.get("part")) for one in lacks}
+        owed = tuple(one for one in owed if one.kind.value not in there)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -394,7 +399,7 @@ class MediaSheets:
             # languages this read does not ask, so « no trailer from the provider » was
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
-            lacks=folder_lacks(mounted, answer.kind),
+            lacks=lacks,
             held_ids=dict(held.ids) if held is not None else {},
             language_poster_url=(
                 poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None

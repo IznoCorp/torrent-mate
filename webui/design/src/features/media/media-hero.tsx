@@ -82,7 +82,8 @@ export function MediaHero({
   // too; a backdrop that fails is no backdrop, and the banner falls back the same way.
   const backdrop = wideVisual(served, useFailedPicture(served));
   const artwork = backdrop ?? poster;
-  const owed = sheet?.owed ?? [];
+  // The images and the episodes' sheets are said beside what the folder lacks, below.
+  const owed = (sheet?.owed ?? []).filter(({ kind }) => kind === "trailer" || kind === "episode_titles");
   const trailerOwed = owed.some((thing) => thing.kind === "trailer");
   return (
     <>
