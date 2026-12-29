@@ -382,3 +382,16 @@ def test_a_poster_put_in_the_new_copy_meanwhile_is_not_written_over(
     real_images.carry_real_images(parked, dest)
 
     assert (dest / "poster.jpg").read_bytes() == jpeg(90)
+
+
+def test_the_images_of_what_stays_in_the_staging_are_left(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A release nobody could place is not filed: its image is the staging's, whatever the library's of that name is."""
+    name = "Saison 01/S01E01 - T-thumb.jpg"
+    library = _folder(tmp_path / "library", {name: jpeg(10, (160, 90))})
+    staged = _folder(tmp_path / "staged", {name: stand_in(), "Saison 01/S01E01 - T.mkv": b"new"})
+
+    with monkeypatch.context() as disk:
+        _close(library / name, disk)
+        stay = keep_real_images(staged, library, frozenset({Path("Saison 01")}))
+
+    assert (stay, (staged / name).read_bytes()) == (frozenset(), stand_in())
