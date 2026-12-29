@@ -53,6 +53,42 @@ export function correctionRefusal(card: QueueCard, identity: { ids?: unknown }):
     ?? (card.plexMatch?.found === false ? "plex_correction.no_match" : null);
 }
 
+/** How long the layer's check asked again lasts, as the server's: one more look, at the supervisor's next cycle. */
+const RECHECK_S = 105;
+
+// THE CHECKS UNDER WAY, by the state they were asked in and the card's key: when each began, epoch seconds.
+const checks = new WeakMap<ReturnType<typeof mockState>, Map<string, number>>();
+
+/**
+ * Begins the Plex check of a settled folder again: its match is no question until the check ends, and is one again
+ * then — the layer holds no Plex to change its mind.
+ *
+ * @param key The acquisition's key.
+ */
+export function beginCheck(key: string): void {
+  const state = mockState();
+  const held = checks.get(state) ?? new Map<string, number>();
+  checks.set(state, held.set(key, Math.floor(Date.now() / 1000)));
+  forgetLadder(key);
+}
+
+/**
+ * When the check under way of a card began.
+ *
+ * @param card The settled folder.
+ * @returns The instant, epoch seconds, or null when none is under way.
+ */
+export function checkedSince(card: QueueCard): number | null {
+  const key = acquisitionKey(card);
+  const held = checks.get(mockState());
+  const since = held?.get(key);
+  if (held === undefined || since === undefined) return null;
+  if (Date.now() / 1000 < since + RECHECK_S) return since;
+  held.delete(key);
+  forgetLadder(key);
+  return null;
+}
+
 /**
  * Whether Plex's match is a question for the operator: it disagrees with the
  * identity held (RULINGS 24), or Plex shows no item for the folder (`found`
@@ -71,15 +107,17 @@ export function disagrees(card: QueueCard): boolean {
 }
 
 /**
- * A settled folder as it is served: its Plex match only when that match is a question.
+ * A settled folder as it is served: its Plex match only when that match is a question, its check when one is under way.
  *
  * @param card The settled folder.
- * @returns The folder, without an agreeing match.
+ * @returns The folder, without an agreeing match, nor one being checked.
  */
 export function served(card: QueueCard): QueueCard {
-  if (card.plexMatch === undefined || disagrees(card)) return card;
-  const { plexMatch, ...agreed } = card;
-  return plexMatch === undefined ? card : agreed;
+  const since = checkedSince(card);
+  if (card.plexMatch === undefined || (since === null && disagrees(card))) return card;
+  const { plexMatch, ...rest } = card;
+  if (plexMatch === undefined) return card;
+  return since === null ? rest : { ...rest, plexCheck: { since, until: since + RECHECK_S } };
 }
 
 /**
@@ -100,8 +138,8 @@ export function poseDisagreement(title: string, match: NonNullable<QueueCard["pl
 
 /**
  * Whether an acquisition waits on its Plex check: a settled folder of that key
- * carries a question about its match. A check asked again does not pass it, so
- * its card keeps the question and its blocked rung until the check passes.
+ * carries a question about its match. A check asked again does not pass it: the
+ * card is under check for its time, then the question is back.
  *
  * @param key The acquisition's key.
  * @returns True while its Plex match is a question.

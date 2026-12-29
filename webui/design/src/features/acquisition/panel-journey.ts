@@ -574,7 +574,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // to move there. A DOWNLOAD STILL RUNNING has not stopped: nothing is
           // put back in the queue while it goes on.
           // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
-          ...(running(stages) || !tunnelled ? [] : asksYear(own?.failedReason) ? [{
+          // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
+          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksYear(own?.failedReason) ? [{
             text: translate("panels.journey.yearSend"),
             icone: icons.check,
             ton: "primary" as const,

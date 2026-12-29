@@ -24,9 +24,11 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
   the operator to resolve a medium no longer held; the folder's volume unmounted is the
   ``content_missing`` block instead, which lifts at the remount.
 
-Plex applies a match late: after a ``plex_match`` block was lifted (a correction, or a relaunch by
-hand), a disagreement waits the same bound before it blocks again, whatever ``plex_unreachable``
-blocks came between (:attr:`~personalscraper.app.tunnels.model.Tunnel.lifted_match`).
+Plex applies a match late: after a ``plex_match`` block was lifted by a correction, a disagreement waits the
+same bound before it blocks again, whatever ``plex_unreachable`` blocks came between
+(:attr:`~personalscraper.app.tunnels.model.Tunnel.lifted_match`). Lifted by a relaunch alone, on the item it was
+blocked on, which Plex is not changing, it is read once more and blocks again
+(:data:`~personalscraper.app.tunnels.plex_wait.RECHECK_WAIT_S`).
 
 A medium corrected in its library folder was in Plex under its former identity, and the check runs as soon as the
 scan is asked: a disagreement waits the same bound too, until the item shows Plex has read the folder again
@@ -47,6 +49,14 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
+from personalscraper.app.tunnels.plex_wait import (
+    CAUSE_NOT_FOUND,
+    DETAIL_CAUSE,
+    DETAIL_RATING_KEY,
+    PLEX_WAIT_S,
+    RECHECK_WAIT_S,
+    asked_again_only,
+)
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
@@ -84,25 +94,12 @@ __all__ = [
 
 log = get_logger("app.tunnels.plex")
 
-#: How long the rung waits, from its entry, for Plex to scan the folder (or to apply a match) before
-#: it asks the operator, in seconds.
-PLEX_WAIT_S: Final = 15 * 60
-
 #: How long an item must have been left alone by Plex for its match to be its answer, in seconds: the matching
 #: follows the scan, and the metadata of a show read back some 20 s after its match (``plex_guard``).
 _SETTLED_S: Final = 30
 
-#: The block detail naming Plex's item, which a correction re-matches.
-DETAIL_RATING_KEY: Final = "rating_key"
-
 #: The block detail naming the identity held, ``"<provider>:<id>"``.
 DETAIL_HELD_KEY: Final = "held_key"
-
-#: The block detail saying why a ``plex_match`` block waits for the operator.
-DETAIL_CAUSE: Final = "cause"
-
-#: The cause of a folder Plex still shows no item for after the wait: nothing was matched.
-CAUSE_NOT_FOUND: Final = "not_found"
 
 #: The cause of a folder no section of Plex covers: no scan will ever show it.
 CAUSE_NO_SECTION: Final = "no_section"
@@ -350,7 +347,8 @@ class PlexMatchRung:
             )
         if finding.state == STATE_PLEX_ERROR:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
-        within = int(self._clock()) - tunnel.rungs[-1].entered_at < PLEX_WAIT_S
+        waited = int(self._clock()) - tunnel.rungs[-1].entered_at
+        within = waited < PLEX_WAIT_S
         if finding.state == STATE_ALIGNED and not finding.title_suspect:
             _require_episodes(tunnel, folder, finding, held, within=within)
             log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
@@ -359,10 +357,29 @@ class PlexMatchRung:
             cause = self._absent(folder, within=within)
         else:
             cause = _disagreement(finding)
+            if self._answered_already(tunnel, finding):
+                within = waited < RECHECK_WAIT_S
             unread = tunnel.corrected_in_place and not self._read_again(tunnel, finding)
             if within and (not _provider_guids(finding) or tunnel.lifted_match is not None or unread):
                 raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
         raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
+
+    def _answered_already(self, tunnel: Tunnel, finding: PlexGuardFinding) -> bool:
+        """Say whether a check asked again meets the item it was blocked on, which Plex is not changing.
+
+        Args:
+            tunnel: The tunnel, on the rung.
+            finding: The comparison, of an item Plex lists.
+
+        Returns:
+            Whether nothing was asked of Plex about it since the block, and it was left alone for a while. An item
+            Plex gives no date for may be changing.
+        """
+        lifted, changed = tunnel.lifted_match, finding.plex_updated_at
+        if lifted is None or changed is None or not asked_again_only(tunnel):
+            return False
+        same = lifted.details.get(DETAIL_RATING_KEY) == finding.rating_key
+        return same and self._clock() - changed >= _SETTLED_S
 
     def _read_again(self, tunnel: Tunnel, finding: PlexGuardFinding) -> bool:
         """Say whether Plex has read a corrected medium's folder again: its match is then its answer.
@@ -450,6 +467,11 @@ def _details(cause: str, finding: PlexGuardFinding, held: _Held, folder: Path) -
         details[DETAIL_RATING_KEY] = finding.rating_key
     if finding.plex_title is not None:
         details["match_title"] = finding.plex_title
+    # WHAT TELLS TWO MEDIA OF ONE TITLE APART, for the card.
+    if held.metadata.year is not None:
+        details["held_year"] = held.metadata.year
+    if finding.plex_year is not None:
+        details["match_year"] = finding.plex_year
     key = _match_key(finding)
     if key is not None:
         details["match_key"] = key

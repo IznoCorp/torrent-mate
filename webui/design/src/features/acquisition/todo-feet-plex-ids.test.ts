@@ -61,7 +61,7 @@ function card(episode: number, journeyId: string | null, found: boolean): QueueC
   return {
     title: TITLE, kind: "show", ids: { tvdb: 371980 }, poster: null, season: 2, episode,
     journeyId, acquisitionId: `wanted-${episode}`, mediaId: `media-${episode}`,
-    plexMatch: found ? { found: true, plexTitle: "Other", plexYear: 2022 } : { found: false },
+    plexMatch: found ? { title: "Other", year: 2022 } : { title: TITLE, found: false },
     ladder: [{ rung: "verified", state: "blocked", reason: "plex", at: null }],
   } as unknown as QueueCard;
 }

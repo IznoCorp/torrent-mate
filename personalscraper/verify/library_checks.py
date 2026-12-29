@@ -215,7 +215,8 @@ def validate_from_index(
 
     rows = conn.execute(
         f"""
-        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title, mi.year, mi.category_id,
+        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title,
+               {item_repo.shown_year_sql("mi")} AS year, mi.category_id,
                mi.nfo_status, mi.artwork_json,
                ia_disk.value AS disk_label,
                ia_path.value AS dispatch_path

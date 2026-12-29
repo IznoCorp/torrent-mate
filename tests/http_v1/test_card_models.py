@@ -16,6 +16,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelKind,
 )
+from personalscraper.app.tunnels.plex_wait import PlexCheck
 from personalscraper.app.tunnels.read_model import (
     Card,
     CardRequester,
@@ -359,14 +360,40 @@ def test_a_known_kind_logs_nothing(logged_events: LoggedEvents) -> None:
             PlexMatch("Dark", None, found=False, no_section=True),
             {"title": "Dark", "ids": None, "found": False, "noSection": True},
         ),
+        (
+            PlexMatch("Dark", "tvdb:334824", year=2017, held_year=2004, held_key="tvdb:77398"),
+            {
+                "title": "Dark",
+                "ids": {"tvdb": 334824},
+                "year": 2017,
+                "heldYear": 2004,
+                "heldIds": {"tvdb": 77398},
+            },
+        ),
     ],
-    ids=["found", "not_found", "title_suspect", "unrecognised", "no_section"],
+    ids=["found", "not_found", "title_suspect", "unrecognised", "no_section", "same_title"],
 )
-def test_a_plex_match_says_when_plex_found_nothing(match: PlexMatch, served: dict[str, object]) -> None:
+def test_a_plex_match_leaves_out_what_does_not_apply(match: PlexMatch, served: dict[str, object]) -> None:
     """``found`` is served only when false: a match is a match unless it says otherwise."""
     body = QueueCardModel.from_card(_card(plex_match=match)).model_dump(by_alias=True, exclude_unset=True)
 
     assert body["plexMatch"] == served
+
+
+@pytest.mark.parametrize(
+    ("check", "served"),
+    [
+        (PlexCheck(300, 405), {"since": 300, "until": 405}),
+        (PlexCheck(300, None), {"since": 300}),
+    ],
+    ids=["begun", "waiting_its_turn"],
+)
+def test_a_plex_check_says_until_when_once_it_began(check: PlexCheck, served: dict[str, object]) -> None:
+    """Its end is left out while it waits its turn, and a card not under check carries none."""
+    body = QueueCardModel.from_card(_card(plex_check=check)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["plexCheck"] == served
+    assert "plexCheck" not in QueueCardModel.from_card(_card()).model_dump(by_alias=True, exclude_unset=True)
 
 
 @pytest.mark.parametrize("reason", [ClosureReason.KEPT_FOR_SEEDING, ClosureReason.NOT_OWN])

@@ -124,9 +124,20 @@ class PlexItem:
         own_guid: The item's own ``guid``: what Plex matched it to, ``plex://movie/…``, which it may hold
             with no provider guid at all; ``local://…`` or ``""`` for an item it matched to nothing.
         updated_at: When Plex last changed the item, epoch seconds; ``None`` when it gives none.
+        year: The year it displays; ``None`` when it gives none.
     """
 
-    __slots__ = ("files", "grandparent_key", "guids", "locations", "own_guid", "rating_key", "title", "updated_at")
+    __slots__ = (
+        "files",
+        "grandparent_key",
+        "guids",
+        "locations",
+        "own_guid",
+        "rating_key",
+        "title",
+        "updated_at",
+        "year",
+    )
 
     def __init__(
         self,
@@ -138,6 +149,7 @@ class PlexItem:
         grandparent_key: str = "",
         own_guid: str = "",
         updated_at: int | None = None,
+        year: int | None = None,
     ) -> None:
         """Store the item identity, its provider guids and its media paths.
 
@@ -150,6 +162,7 @@ class PlexItem:
             grandparent_key: Show key for episode entries (``""`` otherwise).
             own_guid: The item's own guid (``""`` when Plex gives none).
             updated_at: When Plex last changed it (``None`` when Plex gives none).
+            year: The year Plex displays (``None`` when Plex gives none).
         """
         self.rating_key = rating_key
         self.title = title
@@ -159,6 +172,7 @@ class PlexItem:
         self.grandparent_key = grandparent_key
         self.own_guid = own_guid
         self.updated_at = updated_at
+        self.year = year
 
     def __repr__(self) -> str:
         """Return a debug repr (no credential is involved in an item)."""
@@ -950,6 +964,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
         title = entry.get("title")
         own_guid = entry.get("guid")
         updated_at = entry.get("updatedAt")
+        year = entry.get("year")
         items.append(
             PlexItem(
                 rating_key=rating_key,
@@ -960,6 +975,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
                 grandparent_key=grandparent_key,
                 own_guid=own_guid if isinstance(own_guid, str) else "",
                 updated_at=updated_at if isinstance(updated_at, int) else None,
+                year=year if isinstance(year, int) else None,
             )
         )
     return items

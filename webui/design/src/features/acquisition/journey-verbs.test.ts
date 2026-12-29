@@ -95,6 +95,7 @@ describe("the requeue verb", () => {
       "« Env100.Proof.S04 » a échoué de nouveau à la même étape : fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez."); // french-ok: rendered
   });
 
+  // NAMED BY ITS CARD AS IT IS NOW: the card relaunched named the release, the one drawn beside the message the show.
   // THE STEP RELAUNCHED PASSED and a later one stopped: « a échoué de nouveau à la même étape » was false.
   it("says the step it stopped at, and why, when it is another than the one relaunched", async () => {
     await requeue();
@@ -103,7 +104,7 @@ describe("the requeue verb", () => {
     announce({ id: "1-0", type: "TunnelBlocked", data: {} });
     await settle();
     expect(world.toasts.at(-1)?.replace(/\u00a0/g, " ")).toBe(
-      "« Env100.Proof.S04 » s'est arrêté à l'étape « vérification dans Plex ». Plex l'a reconnu comme « The Virtues », pas comme ce titre."); // french-ok: rendered
+      "« Maid » s'est arrêté à l'étape « vérification dans Plex ». Plex l'a reconnu comme « The Virtues », pas comme ce titre."); // french-ok: rendered
   });
 
   it("says what the step waits for, when it stopped there for another cause than a failure", async () => {

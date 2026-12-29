@@ -506,6 +506,10 @@ _ATTR_DISPATCH_NORM_TITLE = "dispatch_normalized_title"
 #: what it refuses (row 413). Read by ``library_view`` ahead of ``title``.
 _ATTR_DISPLAY_TITLE = "display_title"
 
+#: Attribute key for the year the same NFO names, written with its title: one medium is shown under one identity,
+#: never its sheet's title beside its folder's year. ``media_item.year`` stays the folder's.
+_ATTR_DISPLAY_YEAR = "display_year"
+
 
 def shown_title_sql(item: str) -> str:
     """Spell the title every screen says of an item: the one its NFO names, else the stored one.
@@ -522,6 +526,21 @@ def shown_title_sql(item: str) -> str:
     return (
         f"COALESCE((SELECT NULLIF(shown.value, '') FROM item_attribute shown"
         f" WHERE shown.item_id = {item}.id AND shown.key = '{_ATTR_DISPLAY_TITLE}'), {item}.title)"
+    )
+
+
+def shown_year_sql(item: str) -> str:
+    """Spell the year every screen says of an item: the one its NFO names, else the stored one.
+
+    Args:
+        item: The name ``media_item`` has in the query.
+
+    Returns:
+        The SQL expression.
+    """
+    return (
+        f"COALESCE((SELECT CAST(NULLIF(dated.value, '') AS INTEGER) FROM item_attribute dated"
+        f" WHERE dated.item_id = {item}.id AND dated.key = '{_ATTR_DISPLAY_YEAR}'), {item}.year)"
     )
 
 

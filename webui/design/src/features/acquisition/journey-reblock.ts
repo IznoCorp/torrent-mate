@@ -5,11 +5,15 @@
 // TUNNEL (its events carry no medium, hash or id), so no event is read for what it says, whose it is or
 // whether it ends this tunnel: a `TunnelBlocked` is only the moment to look again, and the card, re-read by its
 // own subject, is the answer. It is blocked « again » when its block is dated after the ask. Nothing but the
-// card ends the watch early (a closed or finished card re-reads as no block), and two minutes bound it.
+// card ends the watch early (a closed or finished card re-reads as no block), and two minutes bound it: a watch
+// told how to know its step is still under way goes on by as much each time it is.
 import { subscribeToEvents } from "../../lib/relay-events";
 
 /** How long a watch waits for the step to block again: far past a worker's start and a scrape's run. */
 const WATCH_MS = 120_000;
+
+/** The events a journey ends on: the moments to look at a step that did not block. */
+const ENDS: ReadonlySet<string> = new Set(["TunnelDone", "TunnelClosed"]);
 
 /** The watches in progress, by journey: one ask replaces the one before it. */
 const watching = new Map<string, () => void>();
@@ -26,27 +30,47 @@ const watching = new Map<string, () => void>();
  *     options.reread: Reads the queue again and answers when the card is blocked now, or null when it is not
  *         (closed, finished, or carrying no date).
  *     options.said: What to do when the step blocked again: tell the operator.
+ *     options.underWay: Whether the card last re-read shows the step still under way: the watch then outlives its
+ *         two minutes, and looks at the card again at the end of each.
+ *     options.ended: What to do when the step is under way no more and did not block. Only with `underWay`.
  *
  * Returns:
- *     Stops the watch; it stops itself once it said, and after two minutes.
+ *     Stops the watch; it stops itself once it said, and after two minutes unless the step is still under way.
  */
 export function watchForReblock(options: {
   key: string;
   after: number;
   reread: () => Promise<number | null>;
   said: () => void;
+  underWay?: () => boolean;
+  ended?: () => void;
 }): () => void {
   watching.get(options.key)?.();
   let over = false;
   const unsubscribe = subscribeToEvents((event) => {
-    if (over || event.replay === true || event.type !== "TunnelBlocked") return;
-    void options.reread().then((now) => {
-      if (over || now === null || now <= options.after) return;
+    if (over || event.replay === true) return;
+    if (event.type === "TunnelBlocked" || (options.underWay !== undefined && ENDS.has(event.type))) void look();
+  });
+  let timer = setTimeout(atItsBound, WATCH_MS);
+  /** Reads the card again, and says what became of the step once it is known. */
+  async function look(): Promise<void> {
+    const now = await options.reread();
+    if (over) return;
+    if (now !== null && now > options.after) {
       stop();
       options.said();
-    });
-  });
-  const timer = setTimeout(() => stop(), WATCH_MS);
+    } else if (now === null && options.underWay?.() === false) {
+      stop();
+      options.ended?.();
+    }
+  }
+  /** Ends the watch, or lets it go on while its step does: one look each two minutes, never a poll. */
+  async function atItsBound(): Promise<void> {
+    if (options.underWay === undefined) return stop();
+    await look().catch(() => undefined); // a read that fails says nothing: the next look asks again
+    if (over) return;
+    timer = setTimeout(atItsBound, WATCH_MS);
+  }
   /** Ends the watch, once, and forgets it. */
   function stop(): void {
     over = true;

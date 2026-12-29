@@ -94,6 +94,7 @@ from personalscraper.app.tunnels.plex import (
     find_filed_item,
     held_keys,
 )
+from personalscraper.app.tunnels.plex_wait import DETAIL_MATCH_SENT
 from personalscraper.app.tunnels.staged_contents import same_stop
 from personalscraper.app.tunnels.typed_year import (
     FIRST_FILM_YEAR,
@@ -855,6 +856,7 @@ class TunnelService:
         self._send_match(self._plex_blocked(tunnel_id), correction)
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
+            tunnel.block_details = {**tunnel.block_details, DETAIL_MATCH_SENT: 1}
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
             answer = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)

@@ -2,7 +2,7 @@
 //
 // WHAT MAKES THIS NON-VACUOUS. The match is posed with `ids` null, the shape the server serves: read
 // as a match that disagrees with nothing, it was dropped and the card left « À traiter » in silence.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { routes } from "./handlers";
 import { poseDisagreement, posePlexNotFound } from "./handlers/plex-question";
 import { resolve, settled } from "./router";
@@ -64,10 +64,18 @@ describe("a folder Plex shows no item for", () => {
     expect(todoCard().plexMatch).toEqual(NOT_FOUND);
   });
 
-  it("accepts a new check, and keeps the card blocked until it passes", () => {
+  it("accepts a new check, which asks nothing while it lasts, then asks again", () => {
+    vi.useFakeTimers({ now: 1_000_000 });
     expect(ask("requeue").status).toBe(200);
+    expect(todoCard()).toBeUndefined();
+    const checked = call("GET", "/acquisition/to-handle").payload.arrivals.find((card: any) => card.title === FOLDER);
+    expect(checked).toMatchObject({ plexCheck: { since: 1_000, until: 1_105 } });
+    expect(checked).not.toHaveProperty("plexMatch");
+    expect(checked.ladder.at(-1)).toMatchObject({ rung: "verified", state: "waiting" });
+
+    vi.advanceTimersByTime(106_000);
     expect(todoCard().plexMatch).toEqual(NOT_FOUND);
-    expect(todoCard().ladder.at(-1)).toMatchObject({ rung: "verified", state: "blocked" });
+    vi.useRealTimers();
   });
 });
 

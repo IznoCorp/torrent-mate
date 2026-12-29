@@ -23,6 +23,8 @@ import { folderLost } from "../../lib/reasons";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
+import { watchPlexCheck } from "./plex-check-watch";
+import { stoppedAt } from "./todo-order";
 import type { Schemas } from "../../lib/contract-schemas";
 
 /** The queue the card is drawn from, asked again once the match is answered. */
@@ -112,8 +114,8 @@ export async function answerMatch(
 ): Promise<void> {
   const journeyId = carried === undefined ? journeyOfFolder(title) : carried;
   // READ BEFORE THE SEND: what the refusal is worded against is the match the operator tapped on.
-  const nothingFound = plexFoundNothing(
-    journeyId === null ? heldMatch(title) : queueNow().settled.find((card) => card.journeyId === journeyId)?.plexMatch ?? null);
+  const tapped = journeyId === null ? undefined : queueNow().settled.find((card) => card.journeyId === journeyId);
+  const nothingFound = plexFoundNothing(journeyId === null ? heldMatch(title) : tapped?.plexMatch ?? null);
   // ADDRESSED BY THE JOURNEY'S KEY its card served; an act that carried none is not sent.
   if (journeyId === null) return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   const sent = await sendVerb("POST", journeyAddress(journeyId, "plex-match"),
@@ -128,6 +130,10 @@ export async function answerMatch(
       unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused") });
   }
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+  // A CORRECTION IS A CHECK UNDER WAY: its outcome is said when it comes.
+  if (outcome === "correct" && heldClient !== null)
+    watchPlexCheck(heldClient, journeyId, (tapped && stoppedAt(tapped)) ?? Math.floor(Date.now() / 1000),
+      tapped?.title ?? title);
   await heldClient?.invalidateQueries({ queryKey: QUEUE });
   toast?.show({
     message: outcome === "correct"
