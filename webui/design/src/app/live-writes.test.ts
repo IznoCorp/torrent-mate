@@ -28,6 +28,7 @@ describe("what each of these events refreshes", () => {
       ["/api/v1/library/off-catalogue", "/api/v1/library/incomplete", "/api/v1/media", "/api/v1/acquisition/followed", JOURNAL]],
     ["LibraryItemsDeleted",
       [...LIBRARY, "/api/v1/library/duplicates", "/api/v1/library/off-catalogue", "/api/v1/maintenance/owed", "/api/v1/media", "/api/v1/maintenance/disks", JOURNAL, "/api/v1/acquisition/followed"]],
+    ["RosterChanged", ["/api/v1/accounts"]],
     ["BrokenObligationSeen", ["/api/v1/trackers"]],
     ["CrossSeedExclusionChanged", ["/api/v1/trackers", "/api/v1/acquisition/downloads", "/api/v1/media/cross-seed"]],
   ])("%s", (type, addresses) => {

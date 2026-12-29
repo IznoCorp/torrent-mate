@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 
 class WebConfig(_StrictModel):
@@ -70,5 +71,5 @@ class WebConfig(_StrictModel):
             return None
         parts = urlsplit(value)
         if parts.scheme not in ("http", "https") or not parts.netloc:
-            raise ValueError("plex_forward_url must be an absolute http(s) address")
+            raise refused_value("web_address", "plex_forward_url must be an absolute http(s) address")
         return value

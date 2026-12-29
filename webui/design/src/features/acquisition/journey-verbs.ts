@@ -90,11 +90,11 @@ async function resumeJourney(
     toast?.show({ message: outcome?.queued ? say(verb + "Queued") : said });
     // A STEP THAT BLOCKS AGAIN IS SAID (row 529), and so is a journey that goes through: the ask answers 202 and the
     // card goes back to what it was.
-    if (plexCheck) {
-      watchPlexCheck(client, journeyId, after, before.title);
-      // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when.
-      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
-    } else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
+    if (plexCheck) watchPlexCheck(client, journeyId, after, before.title);
+    else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
+    // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when: left there,
+    // « Relancer » took a second tap, asked again and was said again.
+    await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a
     // preference. A panel producer is a function from the cache to a
@@ -154,8 +154,13 @@ async function sendYear(client: QueryClient, subject: string, journeyId: string 
  * @param client The cache the surfaces read.
  */
 export function installJourneyVerbs(client: QueryClient): void {
-  // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`).
-  registerVerb("journey-requeue", (subject, element) => resumeJourney(client, "requeue", subject, idOn(element, "journeyId")));
-  registerVerb("journey-year", (subject, element) => sendYear(client, subject, idOn(element, "journeyId")));
-  registerVerb("journey-rescrape", (subject, element) => resumeJourney(client, "rescrape", subject, idOn(element, "journeyId")));
+  // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`). AND ONE GESTURE
+  // RELAUNCHES ONCE, on the card or in its panel, whose controls are drawn anew meanwhile (`lib/one-gesture.ts`).
+  const journeyMoved = (_subject: string, element: HTMLElement) => {
+    const id = idOn(element, "journeyId");
+    return id === null ? null : `journey:${id}`;
+  };
+  registerVerb("journey-requeue", (subject, element) => resumeJourney(client, "requeue", subject, idOn(element, "journeyId")), journeyMoved);
+  registerVerb("journey-year", (subject, element) => sendYear(client, subject, idOn(element, "journeyId")), journeyMoved);
+  registerVerb("journey-rescrape", (subject, element) => resumeJourney(client, "rescrape", subject, idOn(element, "journeyId")), journeyMoved);
 }

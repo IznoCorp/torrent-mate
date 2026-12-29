@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
 from personalscraper.app.library.facts import (
     CastFact,
@@ -36,6 +37,11 @@ from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
 #: One provider id: an integer (TVDB, TMDB) or a string (IMDb). The contract's ``ProviderIds``
 #: writes the union as a ``oneOf`` — the two are disjoint — where pydantic writes an ``anyOf``.
 ProviderIdValue = Annotated[int | str, WithJsonSchema({"oneOf": [{"type": "integer"}, {"type": "string"}]})]
+
+#: Why a provider gave nothing of a medium the library holds: the only refusals its read raises.
+ProviderSilence = Literal[
+    RefusalCode.PROVIDER_UNAVAILABLE, RefusalCode.PROVIDER_KEY_REFUSED, RefusalCode.MEDIA_NOT_FOUND
+]
 
 
 def poster_route_url(provider: Provider, provider_id: str, kind: Literal["movie", "show"]) -> str:
@@ -255,6 +261,8 @@ class MediaSheet(ContractModel):
         metadata_refreshed_at: The date the library last read the provider data, or ``None``.
         trailer_filed: Whether the library folder holds a trailer while no provider trailer
             is served; unassigned when it holds none.
+        provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned
+            when it answered.
         owed: What the filed medium still misses; unassigned when nothing.
     """
 
@@ -282,6 +290,7 @@ class MediaSheet(ContractModel):
     hero: str | None = None
     metadata_refreshed_at: date | None = None
     trailer_filed: bool = False
+    provider_refusal: ProviderSilence | None = None
     owed: list[OwedThingModel] | None = None
 
     @classmethod
@@ -319,6 +328,8 @@ class MediaSheet(ContractModel):
         # whose folder holds no trailer says nothing of one.
         if facts.trailer_filed:
             show_block["trailer_filed"] = True
+        if facts.provider_refusal is not None:
+            show_block["provider_refusal"] = facts.provider_refusal
         if facts.owed:
             show_block["owed"] = [OwedThingModel.of(thing) for thing in facts.owed]
         return cls(

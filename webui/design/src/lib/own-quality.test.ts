@@ -170,6 +170,6 @@ describe("saving the default profile's accepted audio", () => {
       refusal: { status: 422, detail: "invalid", code: "configuration.invalid", params: { keys: ["acquire.accepted_audio"], codes: ["too_short"] } },
     }));
 
-    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "refused", words: i18next.t("refusals.configuration.invalid") });
+    expect(await saveAcceptedAudio(IDENTIFIER)).toEqual({ kind: "refused", words: i18next.t("settings.invalidReasons.required") });
   });
 });

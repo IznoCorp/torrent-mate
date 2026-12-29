@@ -11,6 +11,7 @@ from enum import StrEnum
 from pydantic import Field, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 from personalscraper.scheduler import next_fire
 
 
@@ -60,7 +61,10 @@ class JobScheduleConfig(_StrictModel):
         """
         if value is not None:
             # Any starting instant does: only whether a next minute exists is read.
-            next_fire(value, datetime(2000, 1, 1))
+            try:
+                next_fire(value, datetime(2000, 1, 1))
+            except ValueError as error:
+                raise refused_value("schedule_unread", str(error)) from error
         return value
 
 

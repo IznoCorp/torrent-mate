@@ -173,9 +173,10 @@ export function RankingScreen(): ReactElement {
     }
     // ONLY WHAT WAS SENT LEAVES: a weight retyped while the write was under way waits.
     setTyped(Object.fromEntries(Object.entries(nowTyped.current).filter(([field, value]) => typed[field] !== value)));
+    // SAID AT THE ANSWER: a page left while the file is read again took the sentence with it.
+    toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
     await client.invalidateQueries({ queryKey: rankingFileKey });
     await client.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
-    toast?.show({ message: t("panels.setting.savedToast", { files: file.name }) });
     return true;
   };
   const save = useDraftSaid(ADDRESS, { nameKey: "screens.ranking.title", waiting: Object.keys(typed).length, save: write });

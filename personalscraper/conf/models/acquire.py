@@ -16,6 +16,7 @@ from pydantic import Field, field_validator, model_validator
 
 from personalscraper.conf.models import paths as _paths_model
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 from personalscraper.core.units import ByteSize
 
 
@@ -77,26 +78,33 @@ class CadenceConfig(_StrictModel):
                 a ``ValidationError``).
         """
         if not self.tiers:
-            raise ValueError("CadenceConfig.tiers must be non-empty.")
+            raise refused_value("tiers_empty", "CadenceConfig.tiers must be non-empty.")
 
         for tier in self.tiers:
             if tier.max_age_hours <= 0:
-                raise ValueError(f"CadenceConfig tier max_age_hours must be > 0, got {tier.max_age_hours}.")
+                raise refused_value(
+                    "tier_not_positive", f"CadenceConfig tier max_age_hours must be > 0, got {tier.max_age_hours}."
+                )
             if tier.interval_minutes <= 0:
-                raise ValueError(f"CadenceConfig tier interval_minutes must be > 0, got {tier.interval_minutes}.")
+                raise refused_value(
+                    "tier_not_positive",
+                    f"CadenceConfig tier interval_minutes must be > 0, got {tier.interval_minutes}.",
+                )
 
         for prev, curr in zip(self.tiers, self.tiers[1:]):
             if curr.max_age_hours <= prev.max_age_hours:
-                raise ValueError(
+                raise refused_value(
+                    "tiers_not_increasing",
                     "CadenceConfig.tiers must be strictly increasing by max_age_hours; "
-                    f"got {prev.max_age_hours} >= {curr.max_age_hours}."
+                    f"got {prev.max_age_hours} >= {curr.max_age_hours}.",
                 )
 
         if self.cutoff_days * 24 < self.tiers[-1].max_age_hours:
-            raise ValueError(
+            raise refused_value(
+                "cutoff_before_last_tier",
                 "CadenceConfig.cutoff_days must reach at least the last tier; "
                 f"cutoff_days*24 ({self.cutoff_days * 24}h) must be >= "
-                f"the last tier max_age_hours ({self.tiers[-1].max_age_hours}h)."
+                f"the last tier max_age_hours ({self.tiers[-1].max_age_hours}h).",
             )
 
         return self
@@ -249,9 +257,10 @@ class AcquireConfig(_StrictModel):
             ValueError: If the value is ``<= 0``, NaN or infinite.
         """
         if v is not None and (not math.isfinite(v) or v <= 0):
-            raise ValueError(
+            raise refused_value(
+                "not_positive",
                 f"max_release_size_gb must be a finite number > 0 (None = no ceiling); got {v}. "
-                "Omit the key to set no ceiling."
+                "Omit the key to set no ceiling.",
             )
         return v
 
@@ -274,7 +283,7 @@ class AcquireConfig(_StrictModel):
         """
         names = [name.strip().lower() for name in v]
         if any(not name for name in names):
-            raise ValueError("freeleech_only_trackers holds an empty tracker name.")
+            raise refused_value("name_empty", "freeleech_only_trackers holds an empty tracker name.")
         return list(dict.fromkeys(names))
 
     @field_validator("db_path", mode="after")
@@ -316,16 +325,18 @@ class AcquireConfig(_StrictModel):
                 fs_type = None
 
             if fs_type in ("ntfs_macfuse", "unknown"):
-                raise ValueError(
+                raise refused_value(
+                    "unsafe_disk",
                     f"acquire.db_path {resolved} is on a WAL-unsafe filesystem "
-                    f"({fs_type}). The acquire database must reside on an APFS volume."
+                    f"({fs_type}). The acquire database must reside on an APFS volume.",
                 )
 
             if fs_type is None and str(resolved).startswith("/Volumes/"):
-                raise ValueError(
+                raise refused_value(
+                    "unsafe_disk",
                     f"acquire.db_path {resolved} appears to be on an external volume "
                     "whose filesystem type could not be determined. "
-                    "The acquire database must reside on the internal APFS disk."
+                    "The acquire database must reside on the internal APFS disk.",
                 )
         except ImportError:
             pass

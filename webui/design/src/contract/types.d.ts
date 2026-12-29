@@ -456,7 +456,7 @@ export interface paths {
         };
         /**
          * One media sheet, by its provider identity
-         * @description For ANY provider identity, not only a medium the library holds: a resolution candidate's poster opens its sheet (B-578), so the backend answers a sheet from the provider for an identifier it has never stored, owned false. TMDB and TVDB number films and shows apart, so an identifier can name both: `?kind=movie|show` says which (B-533, D14); the path stays DOIT-11's stable identity and the kind is a query beside it. Refused 404 `media.not_found` when the provider does not know the id, 503 `provider.unavailable` when the provider does not answer. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
+         * @description For ANY provider identity, not only a medium the library holds: a resolution candidate's poster opens its sheet (B-578), so the backend answers a sheet from the provider for an identifier it has never stored, owned false. TMDB and TVDB number films and shows apart, so an identifier can name both: `?kind=movie|show` says which (B-533, D14); the path stays DOIT-11's stable identity and the kind is a query beside it. Refused 404 `media.not_found` when the provider does not know the id, 503 `provider.unavailable` when the provider does not answer: both only for a medium the library does not hold, one it holds being answered with `providerRefusal`. 503 `library.unavailable` when the library index (`library.db`) is absent or cannot be read: a typed refusal the interface words, never a 500 (B-697, B-698, B-699).
          */
         get: operations["readMediaSheet"];
         put?: never;
@@ -1482,7 +1482,7 @@ export interface paths {
         get: operations["readConfigurationFile"];
         /**
          * Write some of one configuration file's settings
-         * @description Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`), `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`); 503 `download.client_unavailable` (`stopRunningCrossSeeds` over a write turning a switch off, and no download client answering: nothing is written).
+         * @description Writes the keys `edits` names over the version `digest` names, which `readSettings` and `readConfigurationFile` answer. A file that moved since is answered `conflict: true` and nothing is written. A key is the dotted key `readSettings` serves; a whole object or list is one edit. Refusals: 404 `configuration.file_unknown` (no such file here, or the master or `local.json5`); 422 `configuration.invalid` (`keys`, `codes`: the validator's rule each key breaks, `limits`: the bound of a rule that has one, empty for the others), `configuration.password_in_url`, `tracker.still_failing` (`tracker`, `reason`: one of `key_refused`, `circuit_open`, `api_error`, `no_answer`, `no_credential`, `no_client`, `unprobeable`); 503 `download.client_unavailable` (`stopRunningCrossSeeds` over a write turning a switch off, and no download client answering: nothing is written).
          */
         put: operations["updateConfigurationFile"];
         post?: never;
@@ -3490,6 +3490,11 @@ export interface components {
             owed?: components["schemas"]["OwedThing"][];
             /** @description whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none. */
             trailerFiled?: boolean;
+            /**
+             * @description why the metadata provider gave nothing of a medium the library HOLDS: `provider.unavailable`, `provider.key_refused`, or `media.not_found` when it no longer knows the id. The sheet then carries the library's facts alone, with every act they allow, and what only the provider says is null: unread, never none. Absent when the provider answered. A medium the library does not hold is refused with the same codes instead: there is nothing to show of it.
+             * @enum {string}
+             */
+            providerRefusal?: "provider.unavailable" | "provider.key_refused" | "media.not_found";
             /** @description the title the sheet is filed under */
             title: string;
         };

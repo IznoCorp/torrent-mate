@@ -21,6 +21,7 @@ from personalscraper.acquire.library_synopses import SynopsesReader, no_synopses
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.completeness import CatalogueView
 from personalscraper.app.library.facts import (
@@ -313,7 +314,8 @@ class MediaSheets:
     def read_sheet(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> MediaSheetFacts:
         """Read a medium's sheet: the provider's facts crossed with the library's.
 
-        A medium the library does not hold is still answered (owned ``False``).
+        A medium the library does not hold is still answered (owned ``False``). One it holds is answered
+        whatever its provider says: a provider down leaves its own facts unknown and the refusal beside them.
 
         A film and a show share provider numbers, so a caller that knows what it asks names the
         ``kind``: it is then the only kind the provider is asked, and a held row of the other kind
@@ -329,11 +331,11 @@ class MediaSheets:
             The sheet's facts.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the provider does not know the id as that kind, or for
-                an IMDb id the library does not hold (no client reads a sheet by IMDb id).
+            AppNotFound: ``media.not_found`` when the library does not hold the id and the provider does not
+                know it as that kind, or for an IMDb id (no client reads a sheet by IMDb id).
             AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read;
                 ``provider.unavailable`` when the provider is not configured or
-                does not answer.
+                does not answer for a medium the library does not hold.
         """
         with open_reader(self._index) as reader:
             # Asked BY KIND: a TMDB or IMDb id names the movie holders first, so a show held beside a film
@@ -343,7 +345,15 @@ class MediaSheets:
             held = next((row for row in live if kind in (None, row.kind)), None)
             mounted = reader.mounted_media_folders(held.item_id) if held is not None else []
         provider, provider_id = self._provider_for(ref, held)
-        answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
+        refusal: RefusalCode | None = None
+        try:
+            answer = self.provider_sheet(provider, provider_id, held.kind if held is not None else kind)
+        except (AppUnavailable, AppNotFound) as refused:
+            if held is None:
+                raise
+            refusal = refused.code
+            silent = MediaDetails(provider=provider, provider_id=provider_id)
+            answer = ProviderSheet(details=silent, kind=held.kind, creator=None)
         details = answer.details
         ids = _sheet_ids(held, details.external_ids, provider, provider_id)
         is_show = answer.kind == "show"
@@ -397,6 +407,7 @@ class MediaSheets:
             language_poster_url=(
                 poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None
             ),
+            provider_refusal=refusal,
             owed=owed,
         )
 

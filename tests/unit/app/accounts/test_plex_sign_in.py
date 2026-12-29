@@ -36,7 +36,12 @@ from personalscraper.api.plex_account import PlexAccountClient
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService, SignInResult
-from personalscraper.app.accounts.events import AccountRightsChanged, PlexSessionOpened, RightsChangeCause
+from personalscraper.app.accounts.events import (
+    AccountRightsChanged,
+    PlexSessionOpened,
+    RightsChangeCause,
+    RosterChanged,
+)
 from personalscraper.app.accounts.model import Account, PlexLink, SignInKind
 from personalscraper.app.accounts.passwords import hash_password
 from personalscraper.app.accounts.pin_repository import PlexPinRow
@@ -1543,6 +1548,18 @@ class TestSessionOpenedEvent:
 
         assert isinstance(result, SignInResult)
         assert [(event.account_id, event.device) for event in opened] == [(result.account.id, "Firefox · macOS")]
+
+    def test_the_first_sign_in_alone_moves_the_roster(self, door: PlexSignInService, bus: EventBus) -> None:
+        """The account is created at the first one: another manager's page lists it; the next ones move nothing."""
+        moved: list[RosterChanged] = []
+        bus.subscribe(RosterChanged, moved.append)
+        clock = _clock_of(door)
+        _sign_in(door, clock)
+        assert len(moved) == 1
+        clock.now += 10.0
+        _sign_in(door, clock)
+
+        assert len(moved) == 1
 
     def test_each_sign_in_is_its_own_event(self, door: PlexSignInService, opened: list[PlexSessionOpened]) -> None:
         """Two sign-ins of one account, two sessions: two events."""

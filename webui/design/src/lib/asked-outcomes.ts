@@ -42,12 +42,19 @@ export type AskedCrossSeed = Asked & { kind: "cross-seed"; infoHash: string; tra
 /** The service's restart, asked for once at a time: the instant it was, epoch milliseconds. */
 export type AskedRestart = Asked & { kind: "restart"; at: number };
 
+/**
+ * One provisional password asked for, kept by its account, its title the account's name: never the password. `left` once
+ * its page was left before the answer.
+ */
+export type AskedPassword = Asked & { kind: "password"; left?: true };
+
 /** One act that waits its turn, kept by its uid. */
 export type AskedAct = Asked & { kind: "act" };
 
 /** One outcome owed. */
 export type AskedOutcome =
-  | AskedCheck | AskedRelaunch | AskedReplacement | AskedRun | AskedAct | AskedCommand | AskedCrossSeed | AskedRestart;
+  | AskedCheck | AskedRelaunch | AskedReplacement | AskedRun | AskedAct | AskedCommand | AskedCrossSeed | AskedRestart
+  | AskedPassword;
 
 /** One as it is kept: when it was asked for, and whether it was said since. */
 type Kept = AskedOutcome & { asked: number; told?: true };

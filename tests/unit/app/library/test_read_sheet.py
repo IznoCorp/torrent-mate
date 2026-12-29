@@ -368,10 +368,8 @@ def test_an_imdb_id_the_library_holds(world: World) -> None:
     assert world.sheets.read_sheet(world.actor, MediaRef(imdb_id="tt0113277")).title == "Heat"
 
 
-def test_a_provider_down(world: World) -> None:
-    """A provider that does not answer: ``provider.unavailable``, never a 500."""
-    movie = world.index.item("Heat", tmdb="949")
-    world.index.movie_file(movie, "films/Heat")
+def test_a_provider_down_for_a_medium_the_library_does_not_hold(world: World) -> None:
+    """A provider that does not answer, and nothing held to show: ``provider.unavailable``, never a 500."""
     world.tmdb.down = True
 
     with pytest.raises(AppUnavailable) as refused:
@@ -381,12 +379,66 @@ def test_a_provider_down(world: World) -> None:
     assert refused.value.params == {"provider": "tmdb"}
 
 
+def test_a_held_film_is_shown_when_its_provider_does_not_answer(world: World) -> None:
+    """What the library holds is served with the provider's refusal beside it, never lost to it."""
+    movie = world.index.item(
+        "Heat", tmdb="949", imdb="tt0113277", year=1995, overview="Library synopsis.", provider_read=1_700_000_000.0
+    )
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.down = True
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+
+    assert (sheet.title, sheet.kind, sheet.year, sheet.owned) == ("Heat", "movie", 1995, True)
+    assert sheet.overview == "Library synopsis."
+    assert dict(sheet.ids) == {"tmdb": 949, "imdb": "tt0113277"}
+    assert sheet.metadata_refreshed_at == datetime.fromtimestamp(1_700_000_000.0).date()
+    assert sheet.provider_refusal is RefusalCode.PROVIDER_UNAVAILABLE
+    assert (sheet.rating, sheet.cast, sheet.genres) == (None, (), ())
+
+
+def test_a_held_show_is_shown_when_its_provider_does_not_answer(world: World) -> None:
+    """A held show keeps its kind, its title and its ids."""
+    show = world.index.item("Outer Range", kind="show", tvdb="391101", tmdb="113985")
+    world.index.episodes(show, 1, [1])
+    world.tvdb.down = True
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
+
+    assert (sheet.title, sheet.kind, sheet.owned) == ("Outer Range", "show", True)
+    assert dict(sheet.ids) == {"tvdb": 391101, "tmdb": 113985}
+    assert sheet.provider_refusal is RefusalCode.PROVIDER_UNAVAILABLE
+
+
+def test_a_held_film_its_provider_no_longer_knows_is_shown(world: World) -> None:
+    """An id its provider withdrew is said apart: the sheet still offers what corrects it."""
+    movie = world.index.item("Heat", tmdb="949")
+    world.index.movie_file(movie, "films/Heat")
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+
+    assert (sheet.title, sheet.owned) == ("Heat", True)
+    assert sheet.provider_refusal is RefusalCode.MEDIA_NOT_FOUND
+
+
+def test_a_provider_that_answers_again_leaves_no_refusal(world: World) -> None:
+    """The refusal is never kept: the next read is the provider's answer."""
+    movie = world.index.item("Heat", tmdb="949")
+    world.index.movie_file(movie, "films/Heat")
+    world.tmdb.movies["949"] = _movie_details()
+    world.tmdb.down = True
+    world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+    world.tmdb.down = False
+
+    sheet = world.sheets.read_sheet(world.actor, MediaRef(tmdb_id=949))
+
+    assert (sheet.provider_refusal, sheet.rating) == (None, 7.9)
+
+
 def test_no_tmdb_key_builds_the_services_and_answers_provider_unavailable(
     world: World, test_config: Config, caplog: pytest.LogCaptureFixture
 ) -> None:
     """No ``TMDB_API_KEY``: the services still build, and a sheet answers ``provider.unavailable``, said once."""
-    movie = world.index.item("Heat", tmdb="949")
-    world.index.movie_file(movie, "films/Heat")
     config = test_config.model_copy(
         update={
             "indexer": test_config.indexer.model_copy(update={"db_path": world.index.path}),

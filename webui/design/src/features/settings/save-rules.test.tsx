@@ -20,7 +20,8 @@ import { changeSetting } from "./pending-edits";
 import { settingsVerbs } from "./panel-setting";
 import { settingLabel } from "./labels";
 import { heldSettings, settingsQuery, writeConfigurationFile } from "./queries";
-import { SETTINGS_STATE } from "./state";
+import { NotSaved } from "./field-refusal";
+import { SETTINGS_STATE, savedRefusal } from "./state";
 import "./verbs";
 import "../trackers/cross-seed-verbs";
 
@@ -74,8 +75,8 @@ let engine: {
   offline: boolean;
   /** While set, a write is answered only once it resolves. */
   gate: Promise<void> | null;
-  /** While set, a write is refused with these params. */
-  invalid: { keys: string[]; codes: string[] } | null;
+  /** While set, a write that carries one of these keys is refused with these params, and any write for a key left empty. */
+  invalid: { keys: string[]; codes: string[]; limits?: string[] } | null;
   /** While set, a write is refused with this code and these params. */
   refusal: { code: string; params?: Record<string, string> } | null;
   /** While set, a write is answered with this body under this status: a proxy's own page, or JSON of its own shape. */
@@ -121,11 +122,13 @@ async function fakeFetch(path: string, options: RequestInit = {}): Promise<Respo
   engine.writes.push({ file, body });
   await engine.gate;
   if (engine.broken !== null) return new Response(engine.broken.body, { status: engine.broken.status });
-  if (engine.invalid !== null) {
+  if (engine.invalid?.keys.some((key) => key === "" || key in body.edits)) {
     return answer(
       { status: 422, title: "invalid", detail: "invalid", code: "configuration.invalid", params: engine.invalid }, 422);
   }
-  if (engine.refusal !== null) return answer({ status: 422, title: "refused", detail: "refused", ...engine.refusal }, 422);
+  const about = engine.refusal?.params?.key
+    ?? (engine.refusal?.params?.tracker === undefined ? undefined : `tracker.providers.${engine.refusal.params.tracker}.enabled`);
+  if (engine.refusal !== null && (about === undefined || about in body.edits)) return answer({ status: 422, title: "refused", detail: "refused", ...engine.refusal }, 422);
   if (body.digest !== digest(file)) return answer({ restartRequired: false, conflict: true });
   Object.assign(engine.files[file].values, body.edits);
   writtenElsewhere(file);
@@ -575,17 +578,44 @@ describe("a file with a write still held", () => {
 });
 
 describe("a configuration the engine will not take", () => {
-  it("names and drops the settings of params.keys, and keeps the others", async () => {
+  it("drops the setting it names, saves the others of its file at the same tap, and says both", async () => {
     changeSetting(FREE, 41);
     changeSetting(DISK, -1);
-    engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"] };
+    engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"], limits: ["0"] };
     await settingsVerbs.save();
 
-    expect([...SETTINGS_STATE.modifs.keys()]).toEqual([FREE]);
+    expect(engine.files.thresholds.values).toMatchObject({ "thresholds.free": 41, "thresholds.disk": 20 });
+    expect([...SETTINGS_STATE.modifs.keys()]).toEqual([]);
     expect([...SETTINGS_STATE.refused.keys()]).toEqual([DISK]);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(i18next.t("settings.invalidReasons.greater_than", { limit: "0" }));
+    expect(said[0]).toContain(savedWords());
   });
 
-  it.each([["isolation", ""], ["overridden_locally", "thresholds.free"], ["path_relative", "thresholds.free"], ["whole", ""]])(
+  it("says each setting's own reason, when it refuses two", async () => {
+    changeSetting(FREE, 41);
+    changeSetting(DISK, -1);
+    engine.invalid = { keys: ["thresholds.free", "thresholds.disk"], codes: ["int_type", "greater_than"], limits: ["", "0"] };
+    await settingsVerbs.save();
+
+    expect(savedRefusal(FREE)).toBe(i18next.t("settings.invalidReasons.whole_number"));
+    expect(savedRefusal(DISK)).toBe(i18next.t("settings.invalidReasons.greater_than", { limit: "0" }));
+    expect(said[0]).toContain(savedRefusal(FREE));
+    expect(said[0]).toContain(savedRefusal(DISK));
+  });
+
+  it("says the reason under the setting's own field, until it is changed again", async () => {
+    changeSetting(DISK, -1);
+    engine.invalid = { keys: ["thresholds.disk"], codes: ["greater_than"], limits: ["0"] };
+    await settingsVerbs.save();
+    const field = () => textOf(() => createElement(NotSaved, { identifier: DISK }));
+
+    expect(field()).toContain(i18next.t("settings.invalidReasons.greater_than", { limit: "0" }).slice(-20));
+    changeSetting(DISK, 5);
+    expect(field().trim()).toBe("");
+  });
+
+  it.each([["isolation", "thresholds.free"], ["isolation_no_scope", "thresholds.free"], ["overridden_locally", "thresholds.free"], ["path_relative", "thresholds.free"], ["whole", ""]])(
     "says a %s refusal in its own words",
     async (reason, key) => {
       changeSetting(FREE, 41);
@@ -612,10 +642,10 @@ describe("a refusal that names no list of keys", () => {
   const OTHER = "tracker:tracker.providers.b.accepts_uploads";
 
   it.each([
-    ["a tracker", { code: "tracker.still_failing", params: { tracker: "a", reason: "key_refused" } }, [OTHER]],
-    ["one key", { code: "configuration.password_in_url", params: { key: "tracker.providers.a.enabled" } }, [OTHER]],
+    ["a tracker", { code: "tracker.still_failing", params: { tracker: "a", reason: "key_refused" } }, []],
+    ["one key", { code: "configuration.password_in_url", params: { key: "tracker.providers.a.enabled" } }, []],
     ["nothing", { code: "configuration.password_in_url" }, [ACTIVE, OTHER]],
-  ])("keeps the file's other pending edits when it names %s", async (_, refusal, kept) => {
+  ])("saves the file's other edits when it names %s, and keeps them all when it names none", async (_, refusal, kept) => {
     changeSetting(ACTIVE, true);
     changeSetting(OTHER, true);
     engine.refusal = refusal;

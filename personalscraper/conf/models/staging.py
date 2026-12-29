@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 
 class StagingDirConfig(_StrictModel):
@@ -61,5 +62,5 @@ class StagingDirConfig(_StrictModel):
 
         valid = {ft.value for ft in FileType}
         if v not in valid:
-            raise ValueError(f"Invalid file_type '{v}'. Must be one of: {sorted(valid)}")
+            raise refused_value("unknown_file_type", f"Invalid file_type '{v}'. Must be one of: {sorted(valid)}")
         return v

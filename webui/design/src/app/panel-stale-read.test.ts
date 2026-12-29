@@ -51,6 +51,23 @@ it("is put back on the new fact while it is open", async () => {
   await vi.waitFor(() => expect(shown()).toBe("10:00"));
 });
 
+// A ROLE'S PANEL puts the focus in the field of its name as it opens: it never followed a change made in another tab
+// (played on the built client, 2026-12-29).
+it.each([["the field it opened on, untouched", "Guests", "10:00"], ["a field being typed in", "Gues", "09:00"]])(
+  "with the focus in %s, the panel says what keeps the reader's typing",
+  async (_, value, expected) => {
+    panel.produce("facts", "");
+    const field = { value, defaultValue: "Guests", closest: () => ({}), matches: (asked: string) => asked.includes("input") };
+    vi.stubGlobal("document", { ...document, activeElement: field });
+    server.at = "10:00";
+    await client.invalidateQueries({ queryKey: read.queryKey });
+    await new Promise((done) => setTimeout(done, 20));
+    vi.stubGlobal("document", { ...document, activeElement: null });
+
+    expect(shown()).toBe(expected);
+  },
+);
+
 it("opened after the event, says the held fact then the new one", async () => {
   server.at = "10:00";
   await client.invalidateQueries({ queryKey: read.queryKey });

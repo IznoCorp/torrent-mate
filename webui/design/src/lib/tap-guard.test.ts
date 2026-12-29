@@ -199,7 +199,8 @@ describe("a tap while a layer leaves", () => {
 describe("a tap where an act has closed its layer", () => {
   const tab: Control = { element: "tab", subject: "to=/media", owner: "", acts: false };
 
-  it.each([500, 800, 990])("never opens what the layer covered, %i ms later", (gap) => {
+  // 400 AND 800: « Valider » tapped twice opened the setting under the save bar (the sweep of 2026-12-29).
+  it.each([400, 500, 800, 990])("never opens what the layer covered, %i ms later", (gap) => {
     const taps = guard();
     taps.landed(AT);
     taps.layerMoves(450, false);

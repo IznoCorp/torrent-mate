@@ -31,6 +31,8 @@ export type MediaSheetFields = {
    * row says what it always said until a re-scrape moves it (B-383).
    */
   metadataRefreshedAt?: string | null;
+  /** Why the provider gave nothing of a medium the library holds: what it alone says is then unread, never none. */
+  providerRefusal?: Schemas["MediaSheet"]["providerRefusal"];
   /**
    * Whether the reader holds it: true, false, or NULL for « nobody knows ». The
    * contract's own third value — `ownership` is nullable, null when the library

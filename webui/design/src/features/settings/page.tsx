@@ -32,7 +32,7 @@ import { Icon } from "../../ui/icon";
 import { TopicRow } from "../../ui/topic-row";
 import { Chip } from "../../ui/chip";
 import { type Secret, type Setting, type SettingsTopic } from "../../features/settings/types";
-import { SETTINGS_STATE, fileName } from "./state";
+import { SETTINGS_STATE, fileName, savedRefusal } from "./state";
 import { store, useStoreContent } from "../../lib/store-access";
 import { useSecrets, useSettings } from "./queries";
 import { saidWithUnit, settingLabel, settingNote, settingSaid } from "../../features/settings/labels";
@@ -90,6 +90,7 @@ function SettingRow({
   // the interface's own words. A pending edit still wins: what the operator has
   // typed is what they must see, said the same way.
   const said = rowValue(setting);
+  const notSaved = savedRefusal(identity);
   // `withFile` is false when a group header already names the file: repeating it
   // there prints the file twice on one line and wraps the origin onto two.
   return (
@@ -109,6 +110,10 @@ function SettingRow({
         {saveWaitsWith(identity) ? (
           <span className={cannotRunNote()} data-part="setting/waiting">{t("screens.settings.waitingToLeave")}</span>
         ) : null}
+        {/* THE LAST SAVE DID NOT TAKE IT: said here too, the page's own notice standing far above the row. */}
+        {notSaved === null ? null : (
+          <span className={keyRefusedNote()} data-part="setting/not-saved">{notSaved}</span>
+        )}
         {/* DOIT-2: a provider shown enabled that cannot run says so, and why. */}
         {lacks ? (
           <span className={cannotRunNote()} data-part="setting/cannot-run">

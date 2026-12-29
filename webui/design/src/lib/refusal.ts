@@ -22,20 +22,33 @@ const INVALID = "configuration.invalid";
 /** The refusal of a file's correction, whose reason is the one its preview words. */
 const CORRECTION = "library.correction_refused";
 
-/** The reasons of a refused configuration that have words of their own. */
-const INVALID_REASONS = ["isolation", "overridden_locally", "invalid_pattern", "path_relative"];
+/**
+ * The words' name for each rule of the server's validator that says the same thing to a reader. A rule absent here
+ * is worded under its own code (`settings.invalidReasons`), and one worded nowhere by the refusal's own sentence.
+ */
+const SAME_WORDS: Readonly<Record<string, string>> = {
+  int_type: "whole_number", int_parsing: "whole_number", int_from_float: "whole_number",
+  float_type: "finite_number", float_parsing: "finite_number",
+  bool_type: "yes_or_no", bool_parsing: "yes_or_no",
+  literal_error: "not_offered", enum: "not_offered",
+  string_too_short: "required", too_short: "required",
+  extra_forbidden: "unknown_key",
+};
 
 /**
  * The reason of its own a refused configuration is said with, if it has one.
  *
- * @param params The refusal's `keys` and `codes`.
- * @returns The reason; `whole` when no setting is named; undefined otherwise.
+ * @param params The refusal's `keys`, `codes` and `limits`.
+ * @returns The sentence's key and the bound it names; `whole` when no setting is named; undefined otherwise.
  */
-function invalidReason(params: Record<string, unknown>): string | undefined {
-  const codes = Array.isArray(params.codes) ? params.codes : [];
+function invalidReason(params: Record<string, unknown>): { reason: string; limit: string } | undefined {
+  const codes = Array.isArray(params.codes) ? params.codes.map(String) : [];
   const keys = Array.isArray(params.keys) ? params.keys : [];
-  return INVALID_REASONS.find((reason) => codes.includes(reason))
-    ?? (keys.length > 0 && keys.every((key) => key === "") ? "whole" : undefined);
+  const limits = Array.isArray(params.limits) ? params.limits.map(String) : [];
+  const words = codes.map((code) => SAME_WORDS[code] ?? code);
+  const at = words.findIndex((word) => i18next.exists(`settings.invalidReasons.${word}`));
+  if (at >= 0) return { reason: words[at], limit: limits[at] ?? "" };
+  return keys.length > 0 && keys.every((key) => key === "") ? { reason: "whole", limit: "" } : undefined;
 }
 
 /** Where every code's words live in `fr.json`. */
@@ -108,7 +121,7 @@ export function refusalWords(body: unknown, fallback: string): string {
   if (code === undefined || !i18next.exists(refusalKey(code))) return i18next.t(brokeDown(body) ? SERVER_FAILED : fallback);
   const params = { ...(body as { params?: Record<string, string | number | string[]> }).params } as Record<string, unknown>;
   const invalid = code === INVALID ? invalidReason(params) : undefined;
-  if (invalid !== undefined) return i18next.t(`settings.invalidReasons.${invalid}`);
+  if (invalid !== undefined) return i18next.t(`settings.invalidReasons.${invalid.reason}`, { limit: invalid.limit });
   const reason = `screens.maintenance.offCatalogue.block.${String(params.reason)}`;
   if (code === CORRECTION && i18next.exists(reason)) return correctionWords(String(params.reason), params.name);
   // A PROBE'S REASON IS A CODE TOO, worded before the sentence takes it.

@@ -17,6 +17,7 @@ from pydantic import Field, field_validator
 
 from personalscraper.conf.models import paths as _paths_model
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 
 class IndexerScanConfig(_StrictModel):
@@ -232,28 +233,31 @@ class IndexerConfig(_StrictModel):
             # Reject known WAL-unsafe filesystem types outright.
             wal_unsafe = {"ntfs_macfuse", "unknown"}
             if fs_type in wal_unsafe:
-                raise ValueError(
+                raise refused_value(
+                    "unsafe_disk",
                     f"db_path '{v}' resolves to a '{fs_type}' mount, which is WAL-unsafe. "
                     "SQLite WAL mode is unreliable on macFUSE-NTFS filesystems. "
-                    "Move the database to an APFS or HFS+ volume."
+                    "Move the database to an APFS or HFS+ volume.",
                 )
             # Undetectable filesystem under the macOS external-mount convention:
             # conservative reject (preserves the legacy /Volumes/ safety net).
             # Detected-safe types (apfs/hfsplus/exfat/ext4) and undetectable
             # *local* paths fall through and are accepted.
             if fs_type is None and str(resolved).startswith("/Volumes/"):
-                raise ValueError(
+                raise refused_value(
+                    "unsafe_disk",
                     f"db_path '{v}' resolves under /Volumes/ which indicates an external or macFUSE mount, "
                     "and its filesystem type could not be detected. SQLite WAL mode is unreliable on such "
-                    "filesystems. Move the database to the internal APFS volume (e.g. ~/.data/library.db)."
+                    "filesystems. Move the database to the internal APFS volume (e.g. ~/.data/library.db).",
                 )
         except ImportError:
             # FsProbe not yet available (bootstrap scenario) — fall back to the
             # legacy /Volumes/ heuristic as defence-in-depth.
             if str(resolved).startswith("/Volumes/"):
-                raise ValueError(
+                raise refused_value(
+                    "unsafe_disk",
                     f"db_path '{v}' resolves under /Volumes/ which may indicate an external or macFUSE mount. "
-                    "SQLite WAL mode is unreliable on such filesystems."
+                    "SQLite WAL mode is unreliable on such filesystems.",
                 )
 
         return resolved
