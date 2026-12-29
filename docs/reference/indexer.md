@@ -201,6 +201,9 @@ six hours, then once a day after 12 failures), also after a restart; an index he
 Once a day, and each hour while some are left, the supervisor also reads the files no pass has read
 (`read_unread_files`): 30 s at most, no lock held, never while a filing or a pipeline runs.
 
+`readMediaFiles` serves what was read (`copies.tracks_of`): each video's resolution, codec, audio tracks and subtitles,
+those beside it included; `tracks` is null while no pass has read the file, or once it was replaced. The sheet says it.
+
 ### Hard-delete exceptions
 
 Besides the ghost retirement above and the `library-merge-duplicate-items`
