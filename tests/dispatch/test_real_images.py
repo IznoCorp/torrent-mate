@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -66,16 +67,16 @@ def _folder(folder: Path, files: dict[str, bytes]) -> Path:
     [
         (jpeg(10), stand_in(), jpeg(10)),
         (jpeg(10), None, jpeg(10)),
-        (jpeg(10), jpeg(200), jpeg(200)),
+        (jpeg(10), jpeg(200), jpeg(10)),
         (jpeg()[:-30], stand_in(), stand_in()),
     ],
-    ids=["over-the-video-s", "over-none", "never-over-a-real-one", "a-broken-one-goes"],
+    ids=["over-the-video-s", "over-none", "over-a-real-one", "a-broken-one-goes"],
 )
 def test_a_replaced_film_keeps_its_real_poster(tmp_path: Path, old: bytes, new: bytes | None, kept: bytes) -> None:
-    """The library's poster follows the new copy when that one has no real one of its own.
+    """The library's poster follows the new copy, over the one that copy brought.
 
     Design: docs/reference/scraping.md#images-where-they-come-from
-    Contract: a filing never loses a real image to one of the video.
+    Contract: a real image of the library stays when its medium is filed again.
     """
     dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "folder.jpg": old})
     files = {"Film.mkv": b"new", **({} if new is None else {"Film-poster.jpg": new})}
@@ -116,14 +117,162 @@ def test_a_show_s_real_images_are_not_merged_over(tmp_path: Path) -> None:
     }
 
 
-def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
-    """Only the application's own mark lets an image go: a real one replaces the library's, as every merge does."""
-    library = _folder(tmp_path / "library", {"poster.jpg": jpeg(10)})
-    staged = _folder(tmp_path / "staged", {"poster.jpg": jpeg(200)})
+def _md5(folder: Path) -> dict[str, str]:
+    """Sum a folder's images.
+
+    Args:
+        folder: It.
+
+    Returns:
+        Their sums, by path below it.
+    """
+    return {
+        str(one.relative_to(folder)): hashlib.md5(one.read_bytes(), usedforsecurity=False).hexdigest()
+        for one in folder.rglob("*")
+        if one.suffix.lower() in {".jpg", ".png"}
+    }
+
+
+def test_a_person_s_posters_stay_when_an_episode_is_filed(tmp_path: Path) -> None:
+    """S01E01 filed, a person puts their posters, S01E02 comes with the provider's: theirs stay, byte for byte.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a real image of the library stays when its medium is filed again.
+    """
+    show = _folder(
+        tmp_path / "library",
+        {
+            "poster.jpg": jpeg(10),
+            "season01-poster.jpg": jpeg(20),
+            "landscape.jpg": jpeg(30, (160, 90)),
+            "Saison 01/S01E01 - One.mkv": b"one",
+            "Saison 01/S01E01 - One-thumb.jpg": jpeg(40, (160, 90)),
+        },
+    )
+    for one in show.rglob("*.jpg"):
+        os.utime(one, (1_700_000_000, 1_700_000_000))
+    before = _md5(show)
+    source = _folder(
+        tmp_path / "staged",
+        {
+            "poster.jpg": jpeg(200),
+            "season01-poster.jpg": jpeg(210),
+            "landscape.jpg": jpeg(220, (160, 90)),
+            "season02-poster.jpg": jpeg(230),
+            "Saison 01/S01E02 - Two.mkv": b"two",
+            "Saison 01/S01E02 - Two-thumb.jpg": jpeg(240, (160, 90)),
+        },
+    )
+    came = {name: _md5(source)[name] for name in ("season02-poster.jpg", "Saison 01/S01E02 - Two-thumb.jpg")}
+
+    assert _tv.merge(source, show)
+
+    assert _md5(show) == before | came, "what the library held stays, an empty place is filled"
+    assert (show / "Saison 01" / "S01E02 - Two.mkv").read_bytes() == b"two"
+
+
+@pytest.mark.parametrize("name", ["Casino-poster.jpg", "poster.jpg", "Cover.JPG", "Casino.png"])
+def test_a_person_s_poster_stays_when_the_film_is_filed_again(tmp_path: Path, name: str) -> None:
+    """The video is the last arrival's, the images the library's, under any name Plex reads.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a real image of the library stays when its medium is filed again.
+    """
+    held = {name: jpeg(10), "Casino-landscape.jpg": jpeg(20, (160, 90)), "Casino-fanart.jpg": jpeg(30, (160, 90))}
+    film = _folder(tmp_path / "Disk1" / "films" / "Casino (1995)", {"Casino.mkv": b"old", **held})
+    before = _md5(film)
+    new = {
+        "Casino-poster.jpg": jpeg(200),
+        "Casino-landscape.jpg": jpeg(210, (160, 90)),
+        "Casino-fanart.jpg": jpeg(220, (160, 90)),
+    }
+    source = _folder(tmp_path / "staging" / "Casino (1995)", {"Casino.mkv": b"new", **new})
+
+    assert _movie.replace(source, film)
+
+    assert sorted(_md5(film).values()) == sorted(before.values())
+    assert (film / "Casino.mkv").read_bytes() == b"new"
+
+
+@pytest.mark.parametrize("new", ["S01E01 - Old", "S01E01 - New"], ids=["same-name", "another-title"])
+@pytest.mark.parametrize("suffix", [".jpg", ".JPG", ".png"])
+def test_a_person_s_episode_image_stays_when_the_episode_is_filed_again(tmp_path: Path, new: str, suffix: str) -> None:
+    """It follows the episode's new file, alone."""
+    held = f"Saison 01/S01E01 - Old-thumb{suffix}"
+    show = _folder(tmp_path / "library", {"Saison 01/S01E01 - Old.mkv": b"former", held: jpeg(10, (160, 90))})
+    source = _folder(
+        tmp_path / "staged",
+        {f"Saison 01/{new}.mkv": b"new", f"Saison 01/{new}-thumb.jpg": jpeg(200, (160, 90))},
+    )
+
+    assert _tv.merge(source, show)
+
+    files = {one.name.lower(): one.read_bytes() for one in (show / "Saison 01").iterdir()}
+    assert files == {f"{new}.mkv".lower(): b"new", f"{new}-thumb{suffix}".lower(): jpeg(10, (160, 90))}
+
+
+@pytest.mark.parametrize("held", ["poster.jpg", "folder.jpg", "Cover.jpg", "show.PNG"])
+def test_a_staged_poster_gives_way_to_the_library_s_under_any_name(tmp_path: Path, held: str) -> None:
+    """The library's is the one shown: no second one comes beside it."""
+    library = _folder(tmp_path / "library", {held: jpeg(10)})
+    staged = _folder(tmp_path / "staged", {"poster.jpg": jpeg(200), "tvshow.nfo": b"x"})
 
     keep_real_images(staged, library)
 
-    assert (staged / "poster.jpg").read_bytes() == jpeg(200)
+    assert [one.name for one in staged.iterdir()] == ["tvshow.nfo"]
+
+
+@pytest.mark.parametrize("held", [None, stand_in(), jpeg()[:-30]], ids=["empty", "of-the-video", "broken"])
+def test_a_staged_image_takes_a_place_no_real_one_holds(tmp_path: Path, held: bytes | None) -> None:
+    """An empty place, a broken image, a frame of the video: the provider's comes, for a show and for a film."""
+    old = {} if held is None else {"poster.jpg": held}
+    show = _folder(tmp_path / "library", {"Saison 01/S01E01 - T.mkv": b"one", **old})
+    film = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", **old})
+    came = _folder(tmp_path / "staged", {"Saison 01/S01E02 - T.mkv": b"two", "poster.jpg": jpeg(200)})
+    again = _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new", "poster.jpg": jpeg(200)})
+
+    assert _tv.merge(came, show)
+    assert _movie.replace(again, film)
+
+    assert ((show / "poster.jpg").read_bytes(), (film / "poster.jpg").read_bytes()) == (jpeg(200), jpeg(200))
+
+
+@pytest.mark.parametrize("theirs", ["2", None], ids=["another-medium", "unnamed"])
+def test_a_folder_of_another_medium_never_gives_its_images(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, theirs: str | None
+) -> None:
+    """The rule is for the same medium: the guard each filing asks first refuses any other, before anything moves."""
+
+    def sheet(root: str, number: str | None) -> bytes:
+        """Write a sheet's bytes."""
+        named = "" if number is None else f'<uniqueid type="tvdb">{number}</uniqueid>'
+        return f"<{root}><title>T</title>{named}</{root}>".encode()
+
+    film = _folder(tmp_path / "library" / _NAME, {f"{_NAME}.nfo": sheet("movie", theirs), "poster.jpg": jpeg(10)})
+    show = _folder(tmp_path / "library" / "Show", {"tvshow.nfo": sheet("tvshow", theirs), "poster.jpg": jpeg(10)})
+    new_film = _folder(tmp_path / "staging" / _NAME, {f"{_NAME}.nfo": sheet("movie", "1"), "poster.jpg": jpeg(200)})
+    new_show = _folder(tmp_path / "staging" / "Show", {"tvshow.nfo": sheet("tvshow", "1"), "poster.jpg": jpeg(200)})
+
+    film_guard, show_guard = _movie._MOVIE_SPEC.identity_guard, _tv._TV_SPEC.identity_guard
+    assert film_guard is not None and show_guard is not None
+    assert film_guard(new_film, film)
+    assert show_guard(new_show, show)
+
+    # The same medium passes: what is refused is the other one, not the fixture.
+    (film / f"{_NAME}.nfo").write_bytes(sheet("movie", "1"))
+    (show / "tvshow.nfo").write_bytes(sheet("tvshow", "1"))
+    assert (film_guard(new_film, film), show_guard(new_show, show)) == (None, None)
+
+
+def test_a_person_s_poster_put_during_the_merge_wins_over_the_one_brought(tmp_path: Path) -> None:
+    """The copy ran for minutes: rsync moved theirs to the backup, under the provider's."""
+    library = _folder(tmp_path / "library", {"poster.jpg": jpeg(200)})
+    backup = _folder(library / ".merge_backup", {"poster.JPG": jpeg(10)})
+    source = _folder(tmp_path / "staged", {"poster.jpg": jpeg(200)})
+
+    _tv._clean_after_merge(source, backup, library)
+
+    assert [one.read_bytes() for one in library.iterdir()] == [jpeg(10)]
 
 
 @pytest.mark.parametrize(
@@ -132,16 +281,16 @@ def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
         ({}, {"folder.jpg": jpeg(10)}),
         ({"folder.jpg": stand_in()}, {"folder.jpg": jpeg(10)}),
         ({"Film-poster.jpg": stand_in()}, {"Film-poster.jpg": jpeg(10)}),
-        ({"folder.jpg": jpeg(200)}, {"folder.jpg": jpeg(200)}),
-        ({"folder.jpg": b"cut"}, {"folder.jpg": b"cut"}),
-        ({"Film-poster.jpg": b"cut"}, {"Film-poster.jpg": b"cut", "folder.jpg": jpeg(10)}),
+        ({"folder.jpg": jpeg(200)}, {"folder.jpg": jpeg(10)}),
+        ({"folder.jpg": b"cut"}, {"folder.jpg": jpeg(10)}),
+        ({"Film-poster.jpg": b"cut"}, {"Film-poster.jpg": jpeg(10)}),
     ],
     ids=["none", "of-the-video", "of-the-video-elsewhere", "another", "broken", "broken-elsewhere"],
 )
 def test_a_library_image_nothing_could_judge_outlives_the_video_s(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new: dict[str, bytes], held: dict[str, bytes]
 ) -> None:
-    """Without a decoder it still takes the place of an image of the video, whatever their names, and no other's."""
+    """An image that cannot be judged stays: it takes the place of whatever the new copy brought."""
     monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: None)
     dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "folder.jpg": jpeg(10)})
     source = _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new", **new})
@@ -190,14 +339,14 @@ def test_every_real_poster_of_the_replaced_film_is_kept(tmp_path: Path) -> None:
     assert {one.read_bytes() for one in dest.glob("*.jpg")} == {jpeg(10), jpeg(20)}
 
 
-def test_a_real_poster_of_the_new_copy_is_seen_under_any_name(tmp_path: Path) -> None:
-    """The new copy holds one for real beside the video's: the replaced film's does not come over it."""
+def test_no_poster_of_the_new_copy_stays_beside_the_library_s(tmp_path: Path) -> None:
+    """The new copy holds two, one real: both give way, or Plex could show either."""
     dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "poster.jpg": jpeg(10)})
     new = {"Film.mkv": b"new", "Film-poster.jpg": stand_in(), "poster.jpg": jpeg(200)}
 
     assert _movie.replace(_folder(tmp_path / "staging" / _NAME, new), dest)
 
-    assert (dest / "poster.jpg").read_bytes() == jpeg(200)
+    assert {one.name: one.read_bytes() for one in dest.glob("*.jpg")} == {"poster.jpg": jpeg(10)}
 
 
 def test_a_poster_that_cannot_be_moved_does_not_stop_the_landscape(
@@ -354,7 +503,7 @@ def test_a_backup_whose_image_cannot_be_given_back_is_kept(tmp_path: Path, monke
     library = _folder(tmp_path / "library", {"poster.jpg": stand_in()})
     backup = _folder(library / ".merge_backup", {"poster.jpg": jpeg(10)})
 
-    def full(*_: object) -> None:
+    def full(*_: object, **__: object) -> None:
         """Refuse."""
         raise OSError(28, "full")
 
@@ -468,7 +617,7 @@ def test_the_show_s_next_merge_gives_it_back_too(tmp_path: Path, monkeypatch: py
 
 
 def test_a_real_image_obtained_meanwhile_frees_the_show(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The retry found the poster since: the last arrival is kept, and the backup goes."""
+    """The retry found the poster since: the show has a real one, and the backup goes."""
     show = _merge_whose_image_cannot_be_given_back(tmp_path, monkeypatch)
     (show / "poster.jpg").write_bytes(jpeg(200))
 

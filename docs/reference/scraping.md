@@ -196,10 +196,15 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   season's and written `season-specials-poster.jpg`, the name Plex documents for it
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
 - A medium with no poster is filed: `poster_present` is a warning.
-- A filing never loses a real image to one of the video (`dispatch/real_images.py`): a film's follows its new copy, a
-  show's stays, and an episode's takes the place of the frame in the staged season. An image of the library that
-  cannot be read stays where it is: the staged one of its name is not merged. Before a merge's backup is removed, a real
-  image it holds that nothing real replaces is put back; when it cannot be, the backup stays.
+- **A real image the library holds stays when its medium is filed again** (`dispatch/real_images.py`), a film replaced
+  or a show merged, under any name Plex reads: poster, season poster, landscape, episode image, and the other kinds of
+  `core/artwork_naming.py`. The staged one gives way, real or not; it takes an empty place, a broken image's or a frame
+  of the video's. A film's images follow its new copy, a show's stay, an episode's follows its new file. An image that
+  cannot be judged stays, and one that cannot be read stays where it is. An image put in the library while a merge ran
+  comes back from the merge's backup over the one the merge brought; when it cannot, the backup stays. « The last
+  arrival is the one kept » is said of the videos. Another medium's folder never comes here: `dispatch/_identity.py`
+  refuses it first, and a folder corrected into another medium lost the former one's images at the scrape
+  (`WrittenFiles.remove_former`).
 - `scraper.missing_images.repair_missing_image(folder, part, ...)` tries one image of a filed medium again, and answers
   `None` only when the disk then holds a real one. Its caller holds the folder's lock and decides when.
 

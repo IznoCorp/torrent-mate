@@ -95,12 +95,14 @@ def _carry(kind: str, parked: Path, dest: Path) -> None:
     if not kept:
         return
     brought = {name: judged(dest / name) for name in _named(dest, kind)}
+    # « Poster.JPG » and « poster.jpg » are one file on the disks the library lies on.
+    spelled = {name.casefold(): name for name in brought}
     taken: set[str] = set()
     for name in kept:
-        place = name
-        if len(kept) == 1 and name not in brought:
+        place = spelled.get(name.casefold(), name)
+        if len(kept) == 1 and place not in brought:
             # The new copy's own name is kept when it has one: it goes by the title its video now bears.
-            place = next((one for one in brought if Path(one).suffix == Path(name).suffix), name)
+            place = next((one for one in brought if Path(one).suffix.lower() == Path(name).suffix.lower()), name)
         known = brought.get(place)
         take_place(parked / name, dest / place, known=known, only_free=known is None, gives_way=known is not None)
         taken.add(place)
@@ -196,11 +198,12 @@ def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay
         stay.update(one for one in theirs if not _readable(one))
         held = {one: image_state(one, decode=True) for one in theirs if one not in stay}
         ours = {one: judged(one) for one in staged.get(span, [])}
+        spelled = {one.name.casefold(): one for one in ours}
         taken: set[Path] = set()
-        for one in sorted(
-            (one for one in held if held[one] in _KEPT), key=lambda one: held[one] is not ImageState.REAL
-        ):
-            place = video.with_name(f"{video.stem}{'-thumb' if one.stem.endswith('-thumb') else ''}{one.suffix}")
+        kept = [one for one, state in held.items() if state in _KEPT]
+        for one in sorted(kept, key=lambda one: held[one] is not ImageState.REAL):
+            named = f"{video.stem}{'-thumb' if one.stem.endswith('-thumb') else ''}{one.suffix}"
+            place = spelled.get(named.casefold(), video.with_name(named))
             if place in taken:
                 continue
             try:
@@ -290,7 +293,9 @@ def restore_real_images(
             shown, state = best_of(digests, decode=True)
             if state in _KEPT and any(image_state(one) in _KEPT and digests[one] not in brought for one in digests):
                 continue
-            place = shown.with_suffix(image.suffix) if shown is not None else free
+            place = free if shown is None else shown
+            if place.suffix.lower() != image.suffix.lower():
+                place = place.with_suffix(image.suffix)
             known = judged(shown) if shown is not None else None
             place.parent.mkdir(parents=True, exist_ok=True)
             take_place(image, place, known=known if place == shown else None, gives_way=place == shown)
