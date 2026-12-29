@@ -276,3 +276,21 @@ def test_a_deleted_medium_is_named_by_the_id_its_deletion_was_journaled_under(
     [one] = library.reads().still_in_plex(_ADMIN)
 
     assert one.medium == (None if medium is None else DeletedMedium(*medium))
+
+
+def test_the_time_told_is_the_one_of_the_pass_that_tries(library: Library) -> None:
+    """A thing falls due at any minute, and is tried by the pass that runs next (2026-12-29)."""
+    film = _item(library, "Film", "1")
+    library.store.owed.save(_failing(library))
+    library.store.plex_gone.save(PlexGoneRow(Path("/d1/films/Gone"), 1.0, "still_listed", 1, library.now + 60))
+    reads = OwedReads(
+        store=library.store,
+        index=LibraryIndex(library.index.path),
+        config=library.config,
+        kinds=(library.kind(),),
+        next_pass=lambda due: due + 38 * 60,
+        clock=lambda: library.now,
+    )
+
+    assert reads.of(film, {"trailer"})[0].next_try_at == library.now + HOUR + 38 * 60
+    assert reads.still_in_plex(_ADMIN)[0].next_try_at == library.now + 60 + 38 * 60

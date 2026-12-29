@@ -176,6 +176,8 @@ is only emptied while every location of the section is there and every disk is m
   hidden file, `.tmp_plex_scan`, from just before its scan until the section is read idle. It is put on the proofs that
   let a folder be made again, the disk asked last. Every walk skips it (`core/dispatch_marks.py`); one left behind (a
   process stopped, a scan that outlasts the wait) is swept by the hourly job once it is ten minutes old.
+  Measured on the server: without the file a scan of the category or of the vanished folder marks nothing; with it, the
+  medium is marked and the trash takes it, while the section's other empty locations keep theirs, whole scan included.
 - **Each deletion is written down before Plex is told** (`plex_gone`, migration 048) and forgotten only once Plex, asked,
   lists nothing under the folder. The `owed-retry` job tells it again after 1, 3, 6, 12 then 24 h, without end. A
   medium filed again is dropped at the next pass, and no screen says it deleted meanwhile.

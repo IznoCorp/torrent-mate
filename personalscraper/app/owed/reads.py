@@ -117,6 +117,7 @@ class OwedReads:
         index: LibraryIndex,
         config: Config,
         kinds: Sequence[OwedKind],
+        next_pass: Callable[[float], float | None] = lambda _due: None,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Hold the stores; nothing is opened yet.
@@ -126,9 +127,12 @@ class OwedReads:
             index: The library.
             config: Which kinds are wanted, and what each category files.
             kinds: The kinds known.
+            next_pass: The first retry pass at or after an instant, ``None`` where none is scheduled: a thing is tried
+                by a pass, never at the minute it falls due, and the time told is that pass's.
             clock: The epoch clock.
         """
         self._store = store
+        self._next_pass = next_pass
         self._index = index
         self._config = config
         self._kinds = {kind.id.value: kind for kind in kinds if kind.enabled(config)}
@@ -209,7 +213,7 @@ class OwedReads:
                 row.path.stem if row.path.suffix.lower() in VIDEO_EXTENSIONS else row.path.name,
                 row.gone_at,
                 PlexKeeps(str(row.cause)),
-                row.next_try,
+                self._pass_at(row.next_try),
                 _deleted(row.path, named.get(row.path), series),
             )
             for row in kept
@@ -251,6 +255,18 @@ class OwedReads:
             )
             for row in self._store.owed.rows()
         )
+
+    def _pass_at(self, due: float) -> float:
+        """When what falls due at an instant is really tried.
+
+        Args:
+            due: The instant.
+
+        Returns:
+            The first pass from then on; the instant itself where no pass is scheduled.
+        """
+        fires = self._next_pass(due)
+        return due if fires is None else float(fires)
 
     def _turns(self, rows: Sequence[OwedRow]) -> dict[tuple[str, str], float]:
         """When each medium filed long ago comes to its turn: they are due together and tried a few a pass.
@@ -299,6 +315,8 @@ class OwedReads:
             things[row.kind] = OwedThing(
                 kind.id,
                 Cause(row.cause) if row.cause is not None else None,
-                max(row.next_try, opens, turns.get((row.medium, row.kind), 0.0)) if row.next_try is not None else None,
+                self._pass_at(max(row.next_try, opens, turns.get((row.medium, row.kind), 0.0)))
+                if row.next_try is not None
+                else None,
             )
         return tuple(things[name] for name in sorted(things))

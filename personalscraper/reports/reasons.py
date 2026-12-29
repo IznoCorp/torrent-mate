@@ -186,6 +186,10 @@ class StepReasonCode(StrEnum):
     TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
 
+    # A follow that ended by itself: on the detection that ended it, or on the Plex check of the journey that did.
+    FOLLOW_FILM_ENDED = "step.follow.film_ended"  # name
+    FOLLOW_SHOW_ENDED = "step.follow.show_ended"  # name: the show is over and held whole
+
     DISPATCH_MOVED = "step.dispatch.moved"  # name, disk
     DISPATCH_MERGED = "step.dispatch.merged"  # name, disk
     DISPATCH_REPLACED = "step.dispatch.replaced"  # name, disk

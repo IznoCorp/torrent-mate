@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ import pytest
 from personalscraper.app.owed.model import Attempt, Outcome
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.identity import ItemId
+from personalscraper.indexer.deletion import remove_items
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId, note_owed
 
@@ -308,3 +311,23 @@ def test_a_kind_the_configuration_does_not_want_does_nothing(library: Library) -
 
     assert library.asked == []
     assert library.store.owed.rows() == []
+
+
+def test_what_a_deleted_medium_was_owed_goes_with_it(library: Library) -> None:
+    """Seven rows outlived the media deleted that evening (2026-12-29): the wait is for a medium not filed yet.
+
+    One a filing notes anew after the deletion waits for its medium as before.
+    """
+    library.now = time.time()
+    gone, _folder = library.movie("Gone", "1")
+    library.movie("Kept", "2")
+    for medium, since in (("movie:tmdb:1", -5.0), ("movie:tmdb:2", -5.0), ("movie:tmdb:3", -5.0)):
+        library.store.owed.save(OwedRow(medium, "trailer", library.now + since, next_try=library.now + DAY))
+    remove_items(library.index.path, [ItemId(gone)], journal=None, actor="web:owner", reason="media_deleted")
+
+    library.work().run()
+    assert {row.medium for row in library.store.owed.rows()} == {"movie:tmdb:2", "movie:tmdb:3"}
+
+    library.store.owed.save(OwedRow("movie:tmdb:1", "trailer", library.now + 60, next_try=library.now + DAY))
+    library.work().run()
+    assert library.row("movie:tmdb:1") is not None

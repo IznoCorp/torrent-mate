@@ -138,7 +138,7 @@ class OwedWork:
             for item in reader.live_items():
                 for key in medium_keys(item.kind, dict(item.ids)):
                     media.setdefault(key, item)
-            self._drop_the_gone(media)
+            self._drop_the_gone(media, reader)
             for kind in self._kinds:
                 tally["found"] += self._look(kind, reader, media)
             for kind in self._kinds:
@@ -150,19 +150,28 @@ class OwedWork:
 
     # ------------------------------------------------------------------ what is missing
 
-    def _drop_the_gone(self, media: _Media) -> None:
+    def _drop_the_gone(self, media: _Media, reader: LibraryReader) -> None:
         """Forget what is owed to a medium the library holds no more: deleted, or corrected into another.
 
-        An index that lists nothing proves nothing. What a filing just noted waits for its medium.
+        An index that lists nothing proves nothing. What a filing just noted waits for its medium, unless the medium
+        left the index since: what it was owed goes with it.
 
         Args:
             media: The library's media.
+            reader: The open index.
         """
         if not media:
             return
+        gone = [row for row in self._owed.rows() if row.medium not in media]
+        if not gone:
+            return
         filed_since = self._clock() - _FILED_WITHIN_S
-        for row in self._owed.rows():
-            if row.medium not in media and row.since < filed_since:
+        left: dict[str, float] = {}
+        for kind, ids, at in reader.items_removed():
+            for key in medium_keys("show" if kind == "show" else "movie", dict(ids)):
+                left[key] = max(at, left.get(key, 0.0))
+        for row in gone:
+            if row.since < filed_since or left.get(row.medium, -1.0) >= row.since:
                 self._owed.forget(row.medium, row.kind)
                 log.info("owed.medium_gone", medium=row.medium, kind=row.kind)
 

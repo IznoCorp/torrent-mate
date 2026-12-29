@@ -43,7 +43,7 @@ from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition import search as search_module
 from personalscraper.app.acquisition.follows import RefusalCause, SearchRefusals
 from personalscraper.app.acquisition.held_films import HeldFilm
-from personalscraper.app.acquisition.search_schedule import SearchFires
+from personalscraper.app.acquisition.search_schedule import ScheduledPasses
 from personalscraper.app.errors import AppUnavailable, RefusalCode
 from personalscraper.app.schedulers.scheduler import LiveSchedules
 from personalscraper.app.supervisor.model import JobKind, RunTrigger, Settlement
@@ -406,7 +406,7 @@ def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
         enqueued_at=enqueued_at,
         last_search_at=last_search_at,
     )
-    assert served["nextSearchAt"] == SearchFires(lambda: SchedulesConfig(enabled=True)).first_from(due)
+    assert served["nextSearchAt"] == ScheduledPasses(lambda: SchedulesConfig(enabled=True)).first_from(due)
     assert served["nextSearchAt"] >= due
     assert served["nextSearchAt"] > last_search_at
 

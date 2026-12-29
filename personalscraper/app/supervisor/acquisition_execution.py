@@ -20,13 +20,14 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Final, Protocol
 
-from personalscraper.acquire.detect import DetectResult, DetectStatus, DetectSummary
+from personalscraper.acquire.detect import DetectOutcome, DetectResult, DetectStatus, DetectSummary
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary, SearchRunSummary
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.app.supervisor.ids import RunUid
@@ -54,7 +55,13 @@ class CountsRecorder(Protocol):
     """Receives one pass's numbers, and what became of the pass."""
 
     def __call__(
-        self, command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+        self,
+        command: str,
+        counts: dict[str, int],
+        status: str = "success",
+        *,
+        wanted_ids: Sequence[int] = (),
+        reasons: Sequence[StepReason] = (),
     ) -> None:
         """Record one pass.
 
@@ -63,6 +70,7 @@ class CountsRecorder(Protocol):
             counts: Its numbers.
             status: The step's outcome: ``success``, or ``error`` when the pass fails the job.
             wanted_ids: The wanted rows a detection opened, which its figures are read from later.
+            reasons: What the pass has to say beside its numbers.
         """
         ...
 
@@ -80,7 +88,12 @@ def _step_status(failed: bool) -> str:
 
 
 def _unrecorded(
-    command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+    command: str,
+    counts: dict[str, int],
+    status: str = "success",
+    *,
+    wanted_ids: Sequence[int] = (),
+    reasons: Sequence[StepReason] = (),
 ) -> None:
     """Record nothing: the recorder of a job run with no row.
 
@@ -89,7 +102,29 @@ def _unrecorded(
         counts: Its numbers.
         status: The step's outcome.
         wanted_ids: The wanted rows a detection opened.
+        reasons: What the pass has to say.
     """
+
+
+#: What ended the follow of a detection's decision.
+_ENDED: Final = {
+    DetectOutcome.FILM_ACQUIRED: StepReasonCode.FOLLOW_FILM_ENDED,
+    DetectOutcome.SHOW_ENDED: StepReasonCode.FOLLOW_SHOW_ENDED,
+}
+
+
+def ended_follows(result: DetectResult) -> tuple[StepReason, ...]:
+    """The follows a detection ended, for the run's page to name them.
+
+    Args:
+        result: What the detect did.
+
+    Returns:
+        One reason each.
+    """
+    return tuple(
+        StepReason(_ENDED[one.outcome], {"name": one.title}) for one in result.actions if one.outcome in _ENDED
+    )
 
 
 def detect_counts(summary: DetectSummary) -> dict[str, int]:
@@ -716,7 +751,12 @@ def _detect(
         return None
     _log_pass("detect", job, run_uid, {"status": result.status.value, **asdict(result.summary)})
     if result.status is DetectStatus.OK:
-        record(PASS_COMMANDS[JobKind.DETECT], detect_counts(result.summary), wanted_ids=result.summary.opened)
+        record(
+            PASS_COMMANDS[JobKind.DETECT],
+            detect_counts(result.summary),
+            wanted_ids=result.summary.opened,
+            reasons=ended_follows(result),
+        )
     if missed:
         log.error("worker.acquisition_follow_not_found", uid=run_uid, followed_id=job.followed_id, status=result.status)
         return None

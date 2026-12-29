@@ -47,7 +47,7 @@ from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.remarks import keep_remarks, keep_trailer_remark
+from personalscraper.app.tunnels.remarks import keep_follow_remark, keep_remarks, keep_trailer_remark
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -1359,3 +1359,52 @@ def test_a_show_known_by_an_id_it_is_not_owed_under_is_not_said_gone(world: _Wor
     [reason] = _trailer_step(world, _without_trailer(world, kind=TunnelKind.SEASON), _LONG_AFTER)[1] or ()
 
     assert "ended" not in reason.params and int(str(reason.params["at"])) > _LONG_AFTER
+
+
+_LEFT = StepReason(StepReasonCode.FOLLOW_SHOW_ENDED, {"name": "Nebula"})
+
+
+def test_a_plex_check_that_ended_a_follow_says_so_on_the_run_s_page(world: _World) -> None:
+    """The follow ended by itself and nothing told the person (the replay of 2026-12-29)."""
+
+    def plex(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        keep_follow_remark(world.config.paths.data_dir, tunnel.id, _LEFT)
+        return medium
+
+    world.tunnel(release_name="Nebula.S02E02")
+    uid = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: plex})
+
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
+
+    assert detail is not None
+    assert [(step.name, step.reasons) for step in detail.steps] == [("dispatch", ()), ("plex", (_LEFT,))]
+
+
+@pytest.mark.parametrize("check", [_plex_waiting, _plex_refusing], ids=["still waiting", "to confirm by hand"])
+def test_a_follow_ended_once_the_passage_was_recorded_is_said_too(world: _World, check: Any) -> None:
+    """Plex saw it an hour later, or a person confirmed the match: the passage's page says what it led to."""
+    world.tunnel(release_name="Nebula.S02E02")
+    uid = world.run({**_passes(world, Rung.DISPATCH), Rung.PLEX: check})
+    data_dir = world.config.paths.data_dir
+    history = RunHistory(
+        world.app_db, world.library_db, completed=lambda row: completed_steps(world.store, row, data_dir=data_dir)
+    )
+    assert _plex_step(history, uid)[0].reasons == ()
+
+    keep_follow_remark(data_dir, _TUNNEL, _LEFT)
+
+    assert _plex_step(history, uid)[0].reasons == (_LEFT,)
+
+
+def test_the_retry_told_is_the_pass_that_makes_it(world: _World) -> None:
+    """A quarter past the hour was told, and the pass runs at five to (2026-12-29)."""
+    row = _without_trailer(world)
+    world.store.owed.save(OwedRow("movie:tmdb:593", "trailer", 1000, cause="failed", next_try=20_000))
+
+    [step] = [
+        one
+        for one in completed_steps(world.store, row, now=1500, next_pass=lambda due: due + 2280).steps
+        if one.name == "trailers"
+    ]
+
+    assert (step.reasons or ())[0].params["at"] == 22_280

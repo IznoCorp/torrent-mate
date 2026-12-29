@@ -329,11 +329,13 @@ comes or its tries end.
   place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
   that went away during a try is never taken for one that lacks nothing.
 - **Kept** by the medium's provider id: a restart and a renamed folder change nothing; a medium deleted, or corrected into
-  another, is owed nothing any more. An index that lists nothing, or a disk away, drops nothing.
+  another, is owed nothing any more, from the pass that follows (the index's tombstones say it left). An index that lists
+  nothing, or a disk away, drops nothing.
 - **A failure** goes along the kind's ladder; **nothing exists** has its own, longer one; **an outage** is a wait of an hour and
   no try. **A refusal of the machine** (YouTube's bot check, TVDB down) closes the lane for every medium, 1 h then 3, 6, 12 and
   24 h, and spends no try.
-- **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again. The health check reports what
+- **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again: the time of the
+  pass that will try it, at the job's own minute. The health check reports what
   has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.
 
 The same job tells Plex again what was deleted and it still lists ([`plex-api.md`](plex-api.md) « What left the disks »).
