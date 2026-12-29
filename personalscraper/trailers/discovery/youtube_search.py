@@ -385,7 +385,7 @@ class YoutubeSearch:
         return [
             Upload(id=str(entry["id"]), title=str(entry.get("title") or ""), duration_s=entry.get("duration"))
             for entry in entries
-            if entry.get("id")
+            if entry.get("id") and "/shorts/" not in str(entry.get("url") or "")
         ]
 
     # ------------------------------------------------------------------

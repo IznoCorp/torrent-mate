@@ -271,7 +271,13 @@ class TestYoutubeSearch:
         fake_ydl = MagicMock()
         fake_ydl.__enter__ = MagicMock(return_value=fake_ydl)
         fake_ydl.__exit__ = MagicMock(return_value=False)
-        fake_ydl.extract_info.return_value = {"entries": [{"id": "A", "title": "One", "duration": 90.0}, {"id": "B"}]}
+        fake_ydl.extract_info.return_value = {
+            "entries": [
+                {"id": "A", "title": "One", "duration": 90.0},
+                {"id": "B"},
+                {"id": "S", "url": "https://www.youtube.com/shorts/S"},
+            ]
+        }
         fake_yt_dlp = MagicMock()
         fake_yt_dlp.YoutubeDL.return_value = fake_ydl
 

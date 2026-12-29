@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from personalscraper.trailers.discovery.upload_judge import MAX_UPLOADS, Upload, is_the_trailer, trailers_among
+from personalscraper.trailers.discovery.upload_judge import (
+    MAX_UPLOADS,
+    Upload,
+    is_the_trailer,
+    same_title,
+    trailers_among,
+)
 
 
 @pytest.mark.parametrize(
@@ -79,3 +85,24 @@ def test_the_very_year_comes_first_and_the_list_is_bounded() -> None:
     kept = trailers_among(uploads, ["Le Grand Bleu"], 1988)
     assert [upload.id for upload in kept] == ["dated", "0", "1"]
     assert len(kept) == MAX_UPLOADS
+
+
+@pytest.mark.parametrize(
+    ("title", "medium", "taken"),
+    [
+        ("Bande annonce - Nathalie Granger", "Nathalie Granger", True),
+        ("Convoy Trailer", "Convoy", False),  # one word says too little, even alone
+        ("Nathalie Granger (1984) trailer", "Nathalie Granger", False),
+    ],
+)
+def test_two_words_do_without_a_year_when_no_other_medium_bears_them(title: str, medium: str, taken: bool) -> None:
+    """A real trailer of « Nathalie Granger » (1973) names no year, and was refused."""
+    upload = Upload("x", title, 109)
+    assert is_the_trailer(upload, [medium], 1973, sole=True) is taken
+    assert not is_the_trailer(upload, [medium], 1973)
+
+
+def test_two_titles_are_compared_by_their_words() -> None:
+    """Case, accents and marks do not count; a word more does."""
+    assert same_title("Vase de Noces", "VASE DE NOCES !")
+    assert not same_title("Swan Song", "Swan Song 2")

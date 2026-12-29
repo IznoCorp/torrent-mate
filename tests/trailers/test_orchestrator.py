@@ -264,6 +264,33 @@ class TestEveryAddressIsTried:
         assert (counts["downloaded"], counts["http_error"], counts["ytdlp_error"]) == (1, 0, 0)
         assert self._state(orchestrator) is None
 
+    def test_a_vertical_video_goes_to_the_next(self, orchestrator: "TrailersOrchestrator") -> None:
+        """TMDB's Short is passed over, the next address gives the trailer."""
+        counts, _ = self._run(orchestrator, ["a", "b"], [_refused(DownloadStatus.NOT_A_TRAILER, "a Short"), _PLACED])
+        assert counts["downloaded"] == 1
+
+    def test_only_vertical_videos_is_no_trailer(self, orchestrator: "TrailersOrchestrator") -> None:
+        """Nothing refused a trailer: there is none."""
+        counts, _ = self._run(orchestrator, ["a"], [_refused(DownloadStatus.NOT_A_TRAILER, "a Short")])
+        assert (counts["no_trailer"], counts["ytdlp_error"]) == (1, 0)
+
+    def test_a_vertical_video_hides_no_refusal_nor_outage(self, orchestrator: "TrailersOrchestrator") -> None:
+        """A trailer refused before it stays the outcome; a source unread after it is an outage."""
+        short = _refused(DownloadStatus.NOT_A_TRAILER, "a Short")
+        counts, _ = self._run(orchestrator, ["a", "b"], [_refused(DownloadStatus.HTTP_ERROR, "403"), short])
+        assert (counts["http_error"], counts["no_trailer"]) == (1, 0)
+
+    def test_an_outage_after_a_vertical_video_is_an_outage(self, orchestrator: "TrailersOrchestrator") -> None:
+        """The other addresses could not be read: not « no trailer »."""
+
+        def addresses() -> Any:
+            """One Short, then the search fails."""
+            yield "a"
+            raise RuntimeError("down")
+
+        counts, _ = self._run(orchestrator, addresses(), [_refused(DownloadStatus.NOT_A_TRAILER, "a Short")])
+        assert (counts["error"], counts["no_trailer"]) == (1, 0)
+
     def test_all_refused_is_one_failure_with_the_last_reason(self, orchestrator: "TrailersOrchestrator") -> None:
         """Every address refused: one failure, one attempt, tried again later."""
         fail = _refused(DownloadStatus.YTDLP_ERROR, "Video unavailable")

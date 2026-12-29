@@ -156,3 +156,24 @@ class TestTrailersAuditFsProbe:
 
         assert result.exit_code == 2, result.output
         assert "Heat" in result.output, result.output
+
+    def test_a_vertical_trailer_is_an_issue(self, tmp_path: Path) -> None:
+        """A trailer the index read taller than wide is listed as « vertical », and stays on disk.
+
+        Args:
+            tmp_path: Pytest tmp_path fixture.
+        """
+        conn = _open_seeded_db()
+        movie_dir = _seed_dispatched_movie(conn, tmp_path, title="Rebecca")
+        trailer = movie_dir / f"{movie_dir.name}-trailer.mp4"
+
+        with (
+            patch(_PATCH_LOAD_CONFIG, return_value=_fake_config(tmp_path)),
+            patch(_PATCH_OPEN_DB, return_value=conn),
+            patch("personalscraper.trailers.cli.vertical_trailers", return_value=[trailer]),
+        ):
+            result = runner.invoke(app, ["trailers", "audit"])
+
+        assert result.exit_code == 2, result.output
+        assert "vertical" in result.output, result.output
+        assert trailer.exists()

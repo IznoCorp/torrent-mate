@@ -7,7 +7,8 @@ nothing would ever replace it, so an upload is taken only when all of this holds
 - the medium's title (or its original title) stands whole in the upload's title: what touches it is a
   separator, a year, or a word of the trailers' vocabulary, never another word nor a subtitle;
 - a year named in the upload's title is the medium's, give or take one (a festival year); with no year,
-  the title must be long enough (:data:`_TELLING_WORDS`) to name one medium;
+  the title must be long enough (:data:`_TELLING_WORDS`) to name one medium, or be a title of two words
+  the caller knows no other medium bears;
 - the upload calls itself a trailer, and nothing says it is a review, a reaction, a fan's edit or a scene;
 - it lasts what a trailer lasts.
 
@@ -44,6 +45,9 @@ _LONGEST_S: Final = 300
 
 #: From this many words, a title names one medium without its year.
 _TELLING_WORDS: Final = 3
+
+#: From this many, it does when no other medium bears it.
+_SOLE_WORDS: Final = 2
 
 #: The most uploads kept from one search.
 MAX_UPLOADS: Final = 3
@@ -146,7 +150,22 @@ def _stands_whole(tokens: Sequence[str], start: int, end: int) -> bool:
     return _touches_plainly(after) and (before == ":" or _touches_plainly(before))
 
 
-def is_the_trailer(upload: Upload, titles: Sequence[str], year: int | None, season: int | None = None) -> bool:
+def same_title(one: str, other: str) -> bool:
+    """Whether two titles are the same words, whatever their case, accents and marks.
+
+    Args:
+        one: A title.
+        other: Another.
+
+    Returns:
+        Whether they are.
+    """
+    return [token for token in _tokens(one) if _is_word(token)] == [t for t in _tokens(other) if _is_word(t)]
+
+
+def is_the_trailer(
+    upload: Upload, titles: Sequence[str], year: int | None, season: int | None = None, *, sole: bool = False
+) -> bool:
     """Whether an upload is the trailer of the medium.
 
     Args:
@@ -154,6 +173,7 @@ def is_the_trailer(upload: Upload, titles: Sequence[str], year: int | None, seas
         titles: The medium's title, then its original one when it has another.
         year: The medium's year, or ``None``.
         season: The season asked, which the upload must name; ``None`` for a film or a whole show.
+        sole: No other medium bears these titles.
 
     Returns:
         Whether it is taken.
@@ -161,6 +181,7 @@ def is_the_trailer(upload: Upload, titles: Sequence[str], year: int | None, seas
     if upload.duration_s is None or not _SHORTEST_S <= upload.duration_s <= _LONGEST_S:
         return False
     tokens = _tokens(upload.title)
+    telling_words = _SOLE_WORDS if sole else _TELLING_WORDS
     for title in titles:
         words = [token for token in _tokens(title) if _is_word(token)]
         for start, end in _title_spans(tokens, words) if words else ():
@@ -169,7 +190,7 @@ def is_the_trailer(upload: Upload, titles: Sequence[str], year: int | None, seas
                 _stands_whole(tokens, start, end)
                 and not _KIND_WORDS.isdisjoint(others)
                 and _OTHER_THINGS.isdisjoint(others)
-                and _year_agrees(others, year, telling=len(words) >= _TELLING_WORDS)
+                and _year_agrees(others, year, telling=len(words) >= telling_words)
                 and (season is None or {str(season), f"{season:02d}", f"s{season:02d}"} & set(others))
             ):
                 return True
@@ -194,7 +215,12 @@ def _year_agrees(others: Sequence[str], year: int | None, *, telling: bool) -> b
 
 
 def trailers_among(
-    uploads: Iterable[Upload], titles: Sequence[str], year: int | None, season: int | None = None
+    uploads: Iterable[Upload],
+    titles: Sequence[str],
+    year: int | None,
+    season: int | None = None,
+    *,
+    sole: bool = False,
 ) -> list[Upload]:
     """Keep the uploads that are the medium's trailer, those naming its very year first.
 
@@ -203,10 +229,11 @@ def trailers_among(
         titles: The medium's title, then its original one when it has another.
         year: The medium's year, or ``None``.
         season: The season asked, or ``None``.
+        sole: No other medium bears these titles.
 
     Returns:
         :data:`MAX_UPLOADS` uploads at most, in the order they should be tried.
     """
-    kept = [upload for upload in uploads if is_the_trailer(upload, titles, year, season)]
+    kept = [upload for upload in uploads if is_the_trailer(upload, titles, year, season, sole=sole)]
     kept.sort(key=lambda upload: str(year) not in upload.title)
     return kept[:MAX_UPLOADS]
