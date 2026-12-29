@@ -508,7 +508,10 @@
       "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed."
     },
     "invalidReasons": {
-      "isolation": "Rien n'a été enregistré : une valeur désigne ce qui appartient à un autre environnement.",
+      "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
+      "isolation_unmarked": "Ce réglage n'a pas été enregistré : rien ne dit que ce dossier appartient à cet environnement. Il lui manque le fichier de marque, qui se pose à la main.",
+      "isolation_outside_data": "Ce réglage n'a pas été enregistré : ce fichier doit être dans le dossier de données de cet environnement.",
+      "isolation_no_scope": "Ce réglage n'a pas été enregistré : ce client de téléchargement n'a pas de périmètre à lui, c'est-à-dire la catégorie et le dossier réservés à cet environnement. Ajoutez-le d'abord dans torrent.json5, à la main.",
       "overridden_locally": "Ce réglage n'a pas été enregistré : sur cette machine, local.json5 remplace ce réglage, qui se modifie à la main.",
       "invalid_pattern": "Ce réglage n'a pas été enregistré : le motif d'une règle de catégorie n'est pas une expression régulière valide.",
       "whole": "Rien n'a été enregistré : la configuration, prise dans son ensemble, ne serait plus valide.",

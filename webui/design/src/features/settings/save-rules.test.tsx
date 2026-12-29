@@ -615,7 +615,7 @@ describe("a configuration the engine will not take", () => {
     expect(field().trim()).toBe("");
   });
 
-  it.each([["isolation", ""], ["overridden_locally", "thresholds.free"], ["path_relative", "thresholds.free"], ["whole", ""]])(
+  it.each([["isolation", "thresholds.free"], ["isolation_no_scope", "thresholds.free"], ["overridden_locally", "thresholds.free"], ["path_relative", "thresholds.free"], ["whole", ""]])(
     "says a %s refusal in its own words",
     async (reason, key) => {
       changeSetting(FREE, 41);

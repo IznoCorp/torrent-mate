@@ -508,7 +508,10 @@
       "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search."
     },
     "invalidReasons": {
-      "isolation": "Nothing was saved: a value points at something that belongs to another environment.",
+      "isolation": "This setting was not saved: it points at something that belongs to another environment.",
+      "isolation_unmarked": "This setting was not saved: nothing says this folder belongs to this environment. Its marker file is missing, and is put there by hand.",
+      "isolation_outside_data": "This setting was not saved: this file must be in this environment's own data folder.",
+      "isolation_no_scope": "This setting was not saved: this download client has no scope of its own, that is the category and the folder kept for this environment. Add it to torrent.json5 first, by hand.",
       "overridden_locally": "This setting was not saved: on this machine local.json5 overrides it, and is edited by hand.",
       "invalid_pattern": "This setting was not saved: the pattern of a category rule is not a valid regular expression.",
       "whole": "Nothing was saved: the configuration as a whole would no longer be valid.",

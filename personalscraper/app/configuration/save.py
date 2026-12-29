@@ -155,18 +155,20 @@ def _problems(error: ConfigValidationError) -> list[tuple[str, str]]:
         error: What the loader raised.
 
     Returns:
-        Each key and code; ``isolation`` for a candidate that belongs to another environment.
+        Each key and code; the setting and the kind an isolation refusal carries, which the model as a whole
+        raises and so bears no place of its own.
     """
     cause = error.__cause__
     if not isinstance(cause, pydantic.ValidationError):
         return [("", "unreadable")]
-    return [
-        (
-            ".".join(str(part) for part in entry["loc"]),
-            "isolation" if isinstance(entry.get("ctx", {}).get("error"), EnvironmentIsolationError) else entry["type"],
-        )
-        for entry in cause.errors()
-    ]
+    problems = []
+    for entry in cause.errors():
+        refused = entry.get("ctx", {}).get("error")
+        if isinstance(refused, EnvironmentIsolationError):
+            problems.append((refused.key, refused.kind.value))
+        else:
+            problems.append((".".join(str(part) for part in entry["loc"]), entry["type"]))
+    return problems
 
 
 def _limits(error: ConfigValidationError) -> list[str]:
