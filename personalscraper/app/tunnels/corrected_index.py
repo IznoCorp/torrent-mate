@@ -47,8 +47,12 @@ log = get_logger("app.tunnels.corrected_index")
 
 _SUBDIR: Final = "index-refreshes"
 
-#: How many times a refresh the index was free for may fail before its folder is owed as a filing's is.
+#: How many times a refresh the index was free for may fail before it is tried again at growing intervals.
 _ATTEMPTS: Final = 10
+
+#: The first of these intervals, which each failure doubles, and the longest.
+_FIRST_WAIT_S: Final = 60.0
+_LONGEST_WAIT_S: Final = 86_400.0
 
 #: How long a process may be telling one: past that, its number may be another process's.
 _TOLD_WITHIN_S: Final = 3600.0
@@ -75,6 +79,8 @@ class _Owed:
         left: The index's rows the folder had, which go once they hold nothing, save the one it has now.
         failed: How many times telling it failed, the index being free.
         pid: The worker that is telling it, ``0`` once it left it to the supervisor.
+        since: When it was first written down (epoch seconds); ``0`` where an earlier version wrote it.
+        next_at: When the supervisor may try it again (epoch seconds).
     """
 
     folder: str
@@ -83,6 +89,8 @@ class _Owed:
     left: tuple[int, ...] = ()
     failed: int = 0
     pid: int = 0
+    since: float = 0.0
+    next_at: float = 0.0
 
 
 def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: str, *, event_bus: EventBus) -> None:
@@ -106,7 +114,7 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
         log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
         return
     record = _new_record(config)
-    said = _Owed(str(folder), str(scraped), media_type, pid=os.getpid())
+    said = _Owed(str(folder), str(scraped), media_type, pid=os.getpid(), since=time.time())
 
     def keep(owed: _Owed) -> None:
         """Write down what is owed now.
@@ -143,7 +151,7 @@ def owe_corrected(config: Config, folder: Path, scraped: Path, media_type: str) 
         scraped: The folder after it.
         media_type: ``movie`` or ``tvshow``.
     """
-    _write_owed(_new_record(config), _Owed(str(folder), str(scraped), media_type))
+    _write_owed(_new_record(config), _Owed(str(folder), str(scraped), media_type, since=time.time()))
     log.info("tunnel.correction_index_refresh_owed", folder=str(scraped))
 
 
@@ -196,38 +204,42 @@ def _to_tell(record: Path) -> _Owed | None:
     return None if telling else owed
 
 
-def tell_owed(config: Config, *, event_bus: EventBus) -> int:
+def tell_owed(config: Config, *, event_bus: EventBus, now: float | None = None) -> int:
     """Tell the index the corrections it could not be told of: the supervisor asks it at each watch cycle.
 
     Each is tried once, save those a worker is telling. One it cannot be told yet stays written down; it never raises.
+    NONE IS GIVEN UP: after ten failures it waits longer after each. What names the rows to retire is its record alone.
 
     Args:
         config: The configuration.
         event_bus: Where the pages that show the library are told to read it again.
+        now: The time (epoch seconds); the clock when ``None``.
 
     Returns:
         How many it was told of.
     """
+    at = time.time() if now is None else now
     told = 0
     for record in sorted((config.paths.data_dir / _SUBDIR).glob("*.json")):
         owed = _to_tell(record)
-        if owed is None:
+        if owed is None or owed.next_at > at:
             continue
         disk = _disk_of(config, Path(owed.folder), Path(owed.scraped))
         if disk is not None and not is_mounted(str(disk.path)):
             continue  # a folder of an absent disk would read as gone
         still = None if disk is None else _tell(config, disk, owed, event_bus, partial(_write_owed, record))
+        if still is not None and still.failed >= _ATTEMPTS and still.failed > owed.failed:
+            wait = min(_FIRST_WAIT_S * 2 ** (still.failed - _ATTEMPTS), _LONGEST_WAIT_S)
+            still = replace(still, next_at=at + wait)
+            log.error("tunnel.correction_index_refresh_failing", folder=owed.scraped, next_in_s=int(wait))
         try:
-            if still is None or still.failed >= _ATTEMPTS:
+            if still is None:
                 record.unlink(missing_ok=True)
             elif still != owed:
                 atomic_write_json(record, asdict(still))
         except OSError:
             log.warning("tunnel.correction_index_record_kept", record=record.name, exc_info=True)
-        if still is not None and still.failed >= _ATTEMPTS and disk is not None:  # at growing intervals now
-            filed_index.owe(config, disk.id, Path(owed.scraped), (filed_index.INDEX, filed_index.QUALITY))
-            log.error("tunnel.correction_index_refresh_failing", folder=owed.scraped)
-        elif still is None:
+        if still is None:
             told += 1
             log.info("tunnel.correction_index_refresh_told", folder=owed.scraped)
         elif still.failed == owed.failed:
@@ -353,7 +365,7 @@ class OwedIndex:
 
     def tell(self) -> None:
         """Tell the index what it is owed, then look after what no one asks for; it never raises."""
-        tell_owed(self._config, event_bus=self._event_bus)
+        tell_owed(self._config, event_bus=self._event_bus, now=self._clock())
         filed_index.settle_owed(
             self._config,
             event_bus=self._event_bus,

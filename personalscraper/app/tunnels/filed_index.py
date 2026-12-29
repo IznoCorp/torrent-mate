@@ -18,7 +18,7 @@ import json
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["OVERDUE_S", "owe", "owe_again", "overdue", "owing_filings", "settle_filing", "settle_owed"]
+__all__ = ["OVERDUE_S", "owe_again", "overdue", "owing_filings", "settle_filing", "settle_owed"]
 
 log = get_logger("app.tunnels.filed_index")
 
@@ -225,19 +225,6 @@ def settle_filing(
         log.warning("tunnel.filing_owed", folders=[owed.folder for _, owed in records], parts=left)
 
 
-def owe(config: Config, disk: str, folder: Path, parts: Sequence[str] = PARTS) -> None:
-    """Write down that the library is owed parts of a folder, for the supervisor to do.
-
-    Args:
-        config: The configuration.
-        disk: The label of the disk.
-        folder: The media folder.
-        parts: What is owed.
-    """
-    now = time.time()
-    _keep(_new_record(config), _Owed(disk, str(folder), tuple(parts), now, now + _FIRST_WAIT_S))
-
-
 def settle_owed(
     config: Config,
     *,
@@ -319,11 +306,13 @@ def overdue(data_dir: Path, now: float) -> list[str]:
             found.append(Path(owed.folder).name)
     for record in sorted((data_dir / _CORRECTIONS_SUBDIR).glob("*.json")):
         try:
-            if record.stat().st_mtime < now - OVERDUE_S:
-                found.append(Path(json.loads(record.read_text(encoding="utf-8"))["scraped"]).name)
+            said = json.loads(record.read_text(encoding="utf-8"))
+            # ITS OWN DATE: each failure writes it again, and its file's never read as overdue.
+            if (said.get("since") or record.stat().st_mtime) < now - OVERDUE_S:
+                found.append(Path(said["scraped"]).name)
         except FileNotFoundError:
             continue  # told meanwhile
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             found.append(record.name)
     return found
 

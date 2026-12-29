@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -209,6 +210,7 @@ def mounted(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """
     said = [True]
     monkeypatch.setattr("personalscraper.app.tunnels.corrected_index.is_mounted", lambda _path: said[-1])
+    monkeypatch.setattr("personalscraper.app.tunnels.filed_index.is_mounted", lambda _path: said[-1])
     return said
 
 
@@ -357,17 +359,35 @@ def test_an_absent_disk_is_waited_for(config: Config, mounted: list[bool]) -> No
     assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (1, 0)
 
 
-def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, mounted: list[bool]) -> None:
-    """The index free, a folder that cannot be told is not read for ever: the disk's next scan has it."""
-    folder = _show(config, "Friends (1994)", "79168", (1,))
-    _index(config, folder)
-    with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", side_effect=OSError("unreadable")):
-        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
-        for _ in range(8):
-            tell_owed(config, event_bus=EventBus())
-        assert len(_records(config)) == 1
-        tell_owed(config, event_bus=EventBus())
+@pytest.mark.parametrize("renamed", [None, "Joey (2004)"])
+def test_a_refresh_that_kept_failing_still_retires_the_former_medium(
+    config: Config, mounted: list[bool], renamed: str | None
+) -> None:
+    """Twelve failures, the index free: the correction waits longer and longer, and is told whole once it can be.
 
+    Killed by: handing the folder over as a filing past ten failures, which knows neither the rows to retire nor that
+    the folder is another medium's: the former one stayed in the index.
+    """
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
+    at = [time.time()]
+    supervisor = OwedIndex(config, EventBus(), clock=lambda: at[-1])
+    told = Mock(side_effect=OSError("unreadable"))
+    with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", told):
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+        for _ in range(11):
+            at.append(at[-1] + 86_401)
+            supervisor.tell()
+        tried = told.call_count
+        supervisor.tell()
+        assert told.call_count == tried, "it is not tried again at each cycle"
+
+    at.append(at[-1] + 86_401)
+    supervisor.tell()
+
+    assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
     assert _records(config) == []
 
 

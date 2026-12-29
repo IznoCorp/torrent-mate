@@ -127,7 +127,8 @@ and where its folder was (`core/decision_port.py`, `ReleasedFolder`). A folder r
 the journal: its decision keeps it.
 
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
-the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
+the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles; after
+ten failures it waits longer after each, a day at most, and never gives up (`library-doctor` counts it past a day).
 The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each
 start of the supervisor (`docs/reference/indexer.md` « Ghost items »).
 
