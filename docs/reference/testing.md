@@ -34,6 +34,12 @@ What does the test touch?
 Rule of thumb: mock **network** → integration.
 Mock **everything** → unit. Mock **nothing** → manual E2E.
 
+**No test reaches what it does not serve.** `tests/_stay_home/` refuses every connection and every name lookup to anything but a
+port the tests themselves opened on this machine, with an error that names the address. The attempt is written down too: when the
+application catches the error, the test still fails at its end, told the address and who asked. The Python processes a test starts are
+guarded alike; another program (`git`, `node`) is not. A test that meets it lacks a double: give it one. Only the markers of the tests
+run by hand on a real service (`network`, `e2e`, `e2e_torrent`, `e2e_idempotence`, `app_e2e`) let a test out.
+
 ## Runtime Budget per Tier
 
 | Tier                                  | Budget                         | Enforced by                                  |

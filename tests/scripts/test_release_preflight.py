@@ -559,12 +559,12 @@ def test_without_live_nothing_is_asked_of_plex_or_firebase(
     assert status == 0, printed
 
 
-def test_the_real_clients_log_no_value_either(production: Production) -> None:
+def test_the_real_clients_log_no_value_either(production: Production, dead_host: str) -> None:
     """The script run whole with the real clients, against a port nothing listens on: no value out.
 
     The Plex client logs the address it could not reach, and that address is the secrets file's.
     """
-    values = {**_SECRETS, "PLEX_URL": "http://127.0.0.1:9/planted-plex-path"}
+    values = {**_SECRETS, "PLEX_URL": f"{dead_host}/planted-plex-path"}
     production.env_file.write_text("".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
     done = subprocess.run(
         [sys.executable, str(SCRIPT), *production.argv("--live")],

@@ -234,14 +234,16 @@ def test_sign_out_happens_even_after_a_red(tmp_path: Path, run: Callable[..., tu
     assert ("POST", "/api/v1/auth/logout", TOKEN) in host.requests
 
 
-def test_the_token_never_appears_in_the_output(tmp_path: Path, run: Callable[..., tuple[int, str]]) -> None:
+def test_the_token_never_appears_in_the_output(
+    tmp_path: Path, run: Callable[..., tuple[int, str]], dead_host: str
+) -> None:
     """Green, red, a 401 or a dead host: the session value is on no printed line."""
     outputs = []
     with _host() as (_, base):
         outputs.append(run(base, _contract(tmp_path))[1])
     with _host({"GET /version": (401, {"code": TOKEN}), "GET /media/tmdb/603": (500, {})}) as (_, base):
         outputs.append(run(base, _contract(tmp_path))[1])
-    outputs.append(run("http://127.0.0.1:1", _contract(tmp_path))[1])
+    outputs.append(run(dead_host, _contract(tmp_path))[1])
     assert all(TOKEN not in out for out in outputs)
     assert "SMOKE RED readVersion 401" in outputs[1]
     assert "SMOKE RED readVersion 401 ***" in outputs[1]
@@ -359,9 +361,9 @@ def test_ids_that_are_not_an_object_are_red(tmp_path: Path, run: Callable[..., t
     assert " 0 internal." in out
 
 
-def test_a_dead_host_gives_one_red_line(tmp_path: Path, run: Callable[..., tuple[int, str]]) -> None:
+def test_a_dead_host_gives_one_red_line(tmp_path: Path, run: Callable[..., tuple[int, str]], dead_host: str) -> None:
     """The first unreachable answer stops the round: one line, not one per GET."""
-    code, out = run("http://127.0.0.1:1", _contract(tmp_path))
+    code, out = run(dead_host, _contract(tmp_path))
     assert code == 1
     assert out.strip().splitlines() == ["SMOKE RED readLibraryItems 0 host.unreachable"]
 

@@ -665,7 +665,8 @@ class TestLibraryClean:
 
         assert result.exit_code == 0, result.output
         assert junk.exists()
-        assert JOURNAL_UNREACHABLE in result.output
+        # The console wraps the sentence at its width, wherever the length of the folder's path puts it.
+        assert JOURNAL_UNREACHABLE in " ".join(result.output.split())
 
 
 class TestLibraryValidate:

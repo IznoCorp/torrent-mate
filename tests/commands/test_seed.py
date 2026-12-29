@@ -270,6 +270,8 @@ def _invoke_sweep(
         patch("personalscraper.conf.loader.load_config", return_value=config),
         patch("personalscraper.commands.seed.per_step_boundary") as mock_boundary,
         patch("personalscraper.commands.seed.cli_helpers.get_settings", return_value=MagicMock()),
+        # The sweep probes each tracker that is configured: this one answers.
+        patch("personalscraper.commands.seed.build_tracker_client", return_value=MagicMock()),
     ):
         mock_boundary.return_value.__enter__ = MagicMock(return_value=app_context)
         mock_boundary.return_value.__exit__ = MagicMock(return_value=False)

@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from personalscraper.app import composition
 from personalscraper.app.accounts.actor import RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService
@@ -24,9 +25,22 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.http_v1.app import create_v1_app
 from personalscraper.http_v1.perimeter import ActorResolver
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from tests._doubles.metadata_providers import ProvidersThatKnowNothing
 
 #: The role an ordinary role with listed rights is created as, in ``v1_client``.
 LISTED_ROLE_ID = "role-listed"
+
+
+@pytest.fixture(autouse=True)
+def _providers_that_know_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the services metadata providers that answer without being called: a follow asks them for its poster.
+
+    A test about what a provider says patches its own over these.
+
+    Args:
+        monkeypatch: pytest's.
+    """
+    monkeypatch.setattr(composition, "_build_library_registry", lambda *_args, **_kwargs: ProvidersThatKnowNothing())
 
 
 @pytest.fixture
