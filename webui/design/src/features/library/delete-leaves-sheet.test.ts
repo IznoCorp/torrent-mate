@@ -49,7 +49,7 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => said.push(message) },
   broughtTitles: undefined,
-  followedTitles: () => [],
+  followedTitles: () => [], readFollowedTitles: undefined,
   stopFollow: () => undefined,
 }));
 

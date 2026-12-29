@@ -43,6 +43,7 @@ vi.mock("../../lib/store-access", () => ({
 vi.mock("./queries", () => ({
   followActions: {
     all: () => follows,
+    unread: () => false,
     add: async ({ title, kind, ids }: Follow) => {
       followed.push([title, kind, ids]);
       return { came: await answered };

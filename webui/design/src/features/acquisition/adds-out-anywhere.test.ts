@@ -34,6 +34,7 @@ vi.mock("./queries", () => ({
   suggestionsQuery: { queryKey: ["/api/v1/acquisition/suggestions"] },
   followActions: {
     all: () => follows,
+    unread: () => false,
     add: (follow: Follow) => {
       sends += 1;
       follows = [follow, ...follows];

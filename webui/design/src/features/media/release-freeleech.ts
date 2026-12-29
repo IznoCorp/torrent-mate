@@ -6,6 +6,7 @@
 // and the Trackers page share one answer; an account that may not read the downloads is told nothing.
 import { useQuery } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
+import { unreadOf, type Unread } from "../../lib/unread";
 import { useRights } from "../../lib/account";
 import type { Schemas } from "../../lib/contract-schemas";
 
@@ -42,14 +43,18 @@ export function freeleechOfFilm(
  *
  * @param ids The film's provider identity.
  * @param isFilm Whether the sheet is a film's; a series reads nothing.
- * @returns True, false, or null when nothing says (no entry, a series, an account without the read).
+ * @returns What it stated: true, false, or null when nothing says (no entry, a series, an account without the read);
+ *     and why the downloads are unread when they could not be read, null being then no answer.
  */
-export function useReleaseFreeleech(ids: Record<string, unknown> | undefined, isFilm: boolean): boolean | null {
+export function useReleaseFreeleech(
+  ids: Record<string, unknown> | undefined, isFilm: boolean,
+): { stated: boolean | null; unread: Unread | null } {
   const allowed = useRights().holds("trackers.view");
-  const { data } = useQuery({
+  const downloads = useQuery({
     queryKey: DOWNLOADS_KEY,
     queryFn: async () => read<Schemas["Downloads"]>(DOWNLOADS_KEY[0]),
     enabled: isFilm && allowed,
   });
-  return isFilm && allowed ? freeleechOfFilm(data?.downloads, ids) : null;
+  if (!isFilm || !allowed) return { stated: null, unread: null };
+  return { stated: freeleechOfFilm(downloads.data?.downloads, ids), unread: unreadOf(downloads) };
 }

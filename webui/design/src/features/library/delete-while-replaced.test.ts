@@ -73,7 +73,7 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: DialogDescriptor) => opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => toasts.push(message.replace(/\u00a0/g, " ")) },
   broughtTitles: undefined,
-  followedTitles: () => [], stopFollow: () => undefined, searchScheduled: () => undefined,
+  followedTitles: () => [], readFollowedTitles: undefined, stopFollow: () => undefined, searchScheduled: () => undefined,
 }));
 vi.mock("../../lib/navigate", () => ({ currentPathname: () => "/library", currentSearch: () => "", go: () => undefined }));
 

@@ -38,6 +38,7 @@ const held = vi.hoisted(() => ({
   identity: undefined as unknown,
   answer: undefined as unknown,
   refusal: undefined as unknown,
+  unread: null as "staging" | "queue" | null,
 }));
 
 vi.mock("../../lib/query-client", () => ({
@@ -99,11 +100,14 @@ vi.mock("../../lib/queue", async (original) => {
     stagedMediumOf: real.stagedMediumOf,
     stagedMediaAddress: real.stagedMediaAddress,
     heldMediaIdOf: real.heldMediaIdOf,
-    useStaging: () => ({ data: { stuck: [], moving: [], settled: [] } }),
-    useAcquisitionQueue: () => ({ data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } }),
+    useStaging: () => held.unread === "staging" ? { isError: true, isPending: false, data: undefined, error: null, refetch: () => undefined }
+      : { data: { stuck: [], moving: [], settled: [] } },
+    useAcquisitionQueue: () => held.unread === "queue" ? { isError: true, isPending: false, data: undefined, error: null, refetch: () => undefined }
+      : { data: { takeable: [], inFlight: [], blocked: [], arrivals: [] } },
   };
 });
 vi.mock("./decision-queries", () => ({
+  DECISIONS_RIGHTS: ["acquisition.request"], useDecisionsAwaited: () => false,
   useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: "Furious.S01E01.MULTi.1080p.WEB-DL" }) }));
@@ -233,6 +237,7 @@ beforeEach(async () => {
   held.settled = [];
   held.answer = undefined;
   held.refusal = undefined;
+  held.unread = null;
   held.state = { scen: "", phase: "ready" };
   held.client = new QueryClient();
   await i18next.changeLanguage("fr");
@@ -508,5 +513,23 @@ describe("the decision a sheet draws", () => {
     expect(drawnOn("movie", { tmdb: 244 })).toBe("");
     held.settled = [{ ...chosen, heldAs: null }];
     expect(drawnOn("movie", { tmdb: 244 })).toBe("");
+  });
+});
+
+// A FOLDER'S DECISION IS FOUND THROUGH ITS CARD: with the cards unread, « no medium identified » was said of a folder that
+// may well have one, over « Laisser tel quel » and « Ce n'est pas un média ».
+describe("the candidates screen when the folder's card could not be read", () => {
+  it.each(["staging", "queue"] as const)("says so for the %s, and offers no act over it", (unread) => {
+    held.unread = unread;
+    const html = drawnScreen();
+    expect(html).not.toContain(i18next.t("screens.resolution.noMediaIdentified"));
+    expect(html).not.toMatch(/data-(leave|not-media|manual)=/);
+    expect(html).toContain('data-part="surface-error/retry"');
+  });
+
+  it("answers once both are read", () => {
+    const html = drawnScreen();
+    expect(html).toContain("data-manual=");
+    expect(html).not.toContain('data-part="surface-error"');
   });
 });

@@ -3,6 +3,16 @@ import type { QueueCard } from "../../lib/engine-queue";
 import { liveCardOf } from "../../lib/film-request";
 import { useAcquisitionQueue } from "../../lib/queue";
 import { useStoreContent } from "../../lib/store-access";
+import { unreadOf, type Unread } from "../../lib/unread";
+
+/**
+ * Whether what is being acquired could not be read: no card is then no answer.
+ *
+ * @returns Why, and how to read it again; null while the queue's read is out, and once it has answered.
+ */
+export function useRequestsUnread(): Unread | null {
+  return unreadOf(useAcquisitionQueue(useStoreContent((content) => (content.state.scen === "loaded" ? "loaded" : ""))));
+}
 
 /**
  * The live card of a film, for its sheet: what says « acquisition en cours » and leads to the card.
