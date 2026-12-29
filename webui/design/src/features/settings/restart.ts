@@ -7,6 +7,7 @@
 // (`SETTINGS_STATE.restarting`, which the banner draws), and DONE when the status says no restart is owed: each
 // process records what it loaded when it starts, so that answer comes from the new one, never from the old.
 import i18next from "i18next";
+import { askedOutcomes, keepAsked, sayAsked, takeAsked } from "../../lib/asked-outcomes";
 import { editsWritten } from "../../lib/pending-edits-door";
 import { HELD, send, sharedQueryClient } from "../../lib/query-client";
 import { refusalWords } from "../../lib/refusal";
@@ -25,6 +26,9 @@ export const RESTART_ASKS = 45;
 
 /** How long the pages and the live connection are given to follow a service that is back, in milliseconds. */
 export const FOLLOW_WITHIN = 10_000;
+
+/** What the restart asked for is kept under: there is one service. */
+const ASKED = "service-restart";
 
 /** How the wait for the service ended. */
 type Waited = "restarted" | "owed" | "silent";
@@ -135,6 +139,31 @@ export async function restartService(): Promise<void> {
     toast?.show({ message: i18next.t("screens.settings.restartHeld") });
     return;
   }
+  keepAsked(ASKED, { kind: "restart", title: "", at: Date.now() });
+  await followToItsEnd();
+}
+
+/**
+ * Takes up again, on arrival, a restart asked for on this device whose end was not said: the page was loaded again while
+ * the service was down, and nothing told its reader that it was back.
+ *
+ * ONE THAT HAS HAD ITS TIME is under way no more: a restart the service owes now is another one's, asked by a setting
+ * saved since, and is no news of this one.
+ */
+export async function resumeAskedRestart(): Promise<void> {
+  const asked = askedOutcomes()[ASKED];
+  if (asked?.kind !== "restart" || SETTINGS_STATE.restarting) return;
+  if (Date.now() - asked.at < RESTART_ASKS * RESTART_ASK_EVERY) {
+    mark(true);
+    return followToItsEnd();
+  }
+  const status = await configurationStatusQuery.queryFn().catch(() => null);
+  if (status?.restartRequired === false) sayAsked(ASKED, () => i18next.t("screens.settings.restartDone"));
+  else if (status !== null) takeAsked(ASKED);
+}
+
+/** Follows a restart the service was asked for until it is back, or the wait given up, and says which. */
+async function followToItsEnd(): Promise<void> {
   const waited = await serviceBack();
   if (waited === "restarted") await followed();
   // THE BANNER READS THE STATUS: asked again, it leaves with the restart, or stays with one still owed. LAST, so
@@ -142,9 +171,7 @@ export async function restartService(): Promise<void> {
   await sharedQueryClient?.invalidateQueries({ queryKey: configurationStatusQuery.queryKey });
   mark(false);
   const seconds = Math.round((RESTART_ASKS * RESTART_ASK_EVERY) / 1000);
-  toast?.show({
-    message: waited === "restarted"
-      ? i18next.t("screens.settings.restartDone")
-      : i18next.t(waited === "owed" ? "screens.settings.restartStillOwed" : "screens.settings.restartSilent", { seconds }),
-  });
+  sayAsked(ASKED, () => waited === "restarted"
+    ? i18next.t("screens.settings.restartDone")
+    : i18next.t(waited === "owed" ? "screens.settings.restartStillOwed" : "screens.settings.restartSilent", { seconds }));
 }

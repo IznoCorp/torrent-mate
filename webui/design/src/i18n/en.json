@@ -4801,6 +4801,11 @@
       "watchLaunchedDetects": "Check launched — it is running, its result will appear here and in System."
     },
     "maintenance": {
+      "ended": "“{{title}}”: done.",
+      "endedDry": "“{{title}}”: dry run done, nothing was changed.",
+      "stopped": "“{{title}}” was stopped before its end.",
+      "failed": "“{{title}}” failed. Its run is in Système's history.",
+      "failedFor": "“{{title}}” failed. {{reason}}",
       "queued": "Command queued — follow it in “System”.",
       "dryQueued": "Dry run queued — it will modify nothing. Follow it in “System”.",
       "dryHeld": "Dry run requested — waiting for the network.",
@@ -4849,6 +4854,10 @@
       "refused": "This setting was refused."
     },
     "crossSeed": {
+      "end": "Cross-seed of “{{title}}”: {{pairs}}",
+      "endPair": "{{tracker}}, {{state}}.",
+      "endDraft": "{{tracker}}, draft kept.",
+      "endFailed": "{{tracker}}, failed. {{reason}}",
       "switchHeading": "Switch off cross-seed on {{tracker}}?",
       "switchBody": "The engine will no longer start new cross-seeds on {{tracker}}.",
       "switchNoneRunning": "No cross-seed is running on {{tracker}}.",

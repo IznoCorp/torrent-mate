@@ -21,6 +21,8 @@ import i18next from "i18next";
 import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
+import { keepAsked } from "../../lib/asked-outcomes";
+import { followSearch } from "../acquisition/search-outcome";
 import { seasonAskKey } from "./season-ask-key";
 
 /** What the operation answers, as the contract declares it. */
@@ -222,6 +224,11 @@ export async function grabSeason(
     toast?.show({
       message: say(messageKey, { season, count, title }),
     });
+    // WHAT ITS SEARCH CAME TO IS SAID WHEN IT ENDS, as a follow's search is, the page loaded again meanwhile or not.
+    if (grab?.runUid) {
+      keepAsked(grab.runUid, { kind: "search", title });
+      void followSearch(grab.runUid, title);
+    }
     return grab?.queued === true;
   } catch (failure) {
     // THE REFUSAL IS SAID, and it is said as a refusal. Swallowing it would
