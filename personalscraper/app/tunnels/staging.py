@@ -441,10 +441,19 @@ class LibraryJournal:
             By the path it was put at; empty when the journal does not answer.
         """
         lines = lines_beginning(self._db_path, op=OP_DELETE, actor=_JOURNAL_ACTOR, prefix=DISCARD_DETAIL)
-        # The name may itself hold an arrow: the line ends with the path, which the quarantine names itself.
-        return {
-            detail.rpartition(" -> ")[2]: SetAside(origin=path, at=at) for at, path, detail in lines if " -> " in detail
-        }
+        found: dict[str, SetAside] = {}
+        for at, path, detail in lines:
+            # The name may itself hold an arrow: the line ends with the path, which the quarantine names itself.
+            _, arrow, put = detail.rpartition(" -> ")
+            if not arrow:
+                continue
+            # A file set aside alone is under its entry, as it was under its medium's folder: the entry came from there.
+            parts = Path(put).parts
+            depth = len(parts) - parts.index(QUARANTINE_DIR) - 2 if QUARANTINE_DIR in parts else 0
+            for _level in range(max(depth, 0)):
+                put, path = str(Path(put).parent), str(Path(path).parent)
+            found[put] = SetAside(origin=path, at=at)
+        return found
 
 
 @dataclass(frozen=True, slots=True)

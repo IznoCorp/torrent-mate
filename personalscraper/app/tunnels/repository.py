@@ -48,7 +48,7 @@ _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
     " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path,"
-    " carried_json, folder_mark, tracks_read_json"
+    " carried_json, folder_mark, tracks_read_json, brought_files_json"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -105,6 +105,7 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         json.dumps(tunnel.carried) if tunnel.carried else None,
         tunnel.folder_mark,
         None if tunnel.tracks_read is None else json.dumps(asdict(tunnel.tracks_read)),
+        json.dumps(tunnel.brought_files) if tunnel.brought_files else None,
     )
 
 
@@ -233,6 +234,7 @@ class TunnelRepository:
             carried_json,
             folder_mark,
             tracks_read_json,
+            brought_files_json,
         ) = row
         rungs = [
             RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
@@ -280,6 +282,7 @@ class TunnelRepository:
             folder_taken_by=folder_taken_by,
             folder_mark=folder_mark,
             tracks_read=_tracks_read(tracks_read_json),
+            brought_files=tuple(json.loads(brought_files_json or "[]")),
             rungs=rungs,
             blocks=blocks,
         )

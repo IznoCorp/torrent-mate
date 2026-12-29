@@ -303,6 +303,8 @@ class Tunnel:
         folder_mark: What proves its staged folder on the disk while a step renames it
             (:mod:`~personalscraper.app.tunnels.folder_mark`); left behind by a step cut short.
         tracks_read: What its files really hold, read at its verification; ``None`` before.
+        brought_files: What the disk knows its own videos by, read as it was sorted
+            (:mod:`~personalscraper.app.tunnels.video_owners`); empty for one sorted before that was kept.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -336,6 +338,7 @@ class Tunnel:
     folder_taken_by: str | None = None
     folder_mark: str | None = None
     tracks_read: TracksRead | None = None
+    brought_files: tuple[str, ...] = ()
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 

@@ -26,11 +26,11 @@ from typing import TYPE_CHECKING, Final, Protocol
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import AudioVerdict, TracksRead, Tunnel, TunnelState
-from personalscraper.app.tunnels.staged_contents import episodes_covered, journeys_on, units_of
+from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
+from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import release_key
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AudioAnswer",
+    "NoOther",
     "StreamReader",
     "VideoRead",
     "answer_details",
@@ -65,6 +66,19 @@ class AudioAnswer(StrEnum):
     REPLACE = "replace"
 
 
+class NoOther(StrEnum):
+    """Why no other release can be looked for in place of the one a journey stops on.
+
+    ``SHARED``: several releases may have brought the file, and nothing says which. ``GIVEN_UP``: an episode of the
+    season nobody waits for any more. ``UNNUMBERED``: a video of the season whose episode nothing says.
+    """
+
+    CLOSED = "closed"
+    SHARED = "shared"
+    GIVEN_UP = "given_up"
+    UNNUMBERED = "unnumbered"
+
+
 class StreamReader(Protocol):
     """What reads a file's tracks."""
 
@@ -83,9 +97,8 @@ class StreamReader(Protocol):
 #: The detail an answer is kept under, in the block it lifts.
 DETAIL_ANSWER: Final = "audio_answer"
 
-#: The fact of the reason that says whether another release can still be looked for: the request may be closed.
+#: The fact of the reason that says why no other release can be looked for (:class:`NoOther`); absent when one can.
 PARAM_REQUEST: Final = "request"
-_REQUEST_CLOSED: Final = "closed"
 
 #: The audio tier that names a French track: a request that accepts another one too is never certainly refused.
 _FRENCH_AUDIO: Final = "VF"
@@ -306,14 +319,14 @@ def tracks_said(tunnel: Tunnel, folder: Path, read: Sequence[VideoRead], accepte
     )
 
 
-def audio_reason(tunnel: Tunnel, folder: Path, said: TracksRead, *, may_replace: bool) -> StepReason:
+def audio_reason(tunnel: Tunnel, folder: Path, said: TracksRead, *, no_other: NoOther | None) -> StepReason:
     """The question a journey stops on: what was asked, what the files hold, which episodes.
 
     Args:
         tunnel: The journey.
         folder: The medium's folder.
         said: What was read.
-        may_replace: Whether its request is open, so that another release can be looked for.
+        no_other: Why no other release can be looked for; ``None`` when one can.
 
     Returns:
         The reason.
@@ -325,8 +338,8 @@ def audio_reason(tunnel: Tunnel, folder: Path, said: TracksRead, *, may_replace:
         "found": list(said.found),
         "episodes": list(said.episodes),
     }
-    if not may_replace:
-        facts[PARAM_REQUEST] = _REQUEST_CLOSED
+    if no_other is not None:
+        facts[PARAM_REQUEST] = no_other.value
     return StepReason(StepReasonCode.VERIFY_AUDIO_MISSING, facts)
 
 
@@ -350,10 +363,10 @@ def may_look_again(tunnel: Tunnel) -> bool:
         tunnel: The journey, which waits on the answer.
 
     Returns:
-        ``False`` when its request was closed already.
+        ``False`` when the question says why none can (:class:`NoOther`).
     """
     reason = step_reason_kept(tunnel.block_details)
-    return reason is not None and reason.params.get(PARAM_REQUEST) != _REQUEST_CLOSED
+    return reason is not None and PARAM_REQUEST not in reason.params
 
 
 def answer_details(answer: AudioAnswer) -> dict[str, str | int | float | None]:
@@ -383,12 +396,26 @@ def answer_given(tunnel: Tunnel) -> AudioAnswer | None:
     return next((AudioAnswer(one) for one in given if one in set(AudioAnswer)), None)
 
 
-def own_videos(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> tuple[Path, ...]:
-    """The videos of a staged medium that a journey's own release brought.
+@dataclass(frozen=True, slots=True)
+class OwnVideos:
+    """The videos of a staged medium that are a journey's own, and those nobody can say.
 
-    The episodes of one show share its folder: each journey answers for its own alone. A video under a release's name is
-    that release's; a placed one is the journey's whose release covers its episode, the last chosen when several do, as
-    the filing reads it. In doubt a video is nobody's.
+    Attributes:
+        sure: Those its release brought, by path below the folder.
+        doubtful: Those it may have brought, another journey too.
+        orphans: Those no journey of the folder brought.
+    """
+
+    sure: tuple[Path, ...]
+    doubtful: tuple[Path, ...]
+    orphans: tuple[Path, ...]
+
+
+def own_videos(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> OwnVideos:
+    """Tell a journey's own videos from the others of its staged medium.
+
+    One folder may hold several releases: each journey answers for its own alone, as
+    :func:`~personalscraper.app.tunnels.video_owners.bringers` tells them.
 
     Args:
         tunnel: The journey.
@@ -396,29 +423,21 @@ def own_videos(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> tup
         on_folder: Every journey that names it.
 
     Returns:
-        Their paths below the folder.
+        Them.
 
     Raises:
         OSError: The folder cannot be listed whole.
     """
-    from personalscraper.verify.unplaced import episode_videos, episodes_at  # noqa: PLC0415 — the engine loads lazily
-
-    videos = episode_videos(folder)
     others = [one for one in journeys_on(on_folder) if one.id != tunnel.id]
-    covered = episodes_covered(tunnel)
-    if not is_show(folder) or not (covered or others):
-        return tuple(videos)
-    own = release_key(tunnel.release_name or "")
-    theirs = {release_key(one.release_name or "") for one in others} - {own}
-    chosen = tunnel.chosen_at or 0
-    found: list[Path] = []
-    for video in videos:
-        named = {release_key(part) for part in video.parts}
-        episodes = episodes_at(video)
-        later = any(episodes & episodes_covered(one) and (one.chosen_at or 0) > chosen for one in others)
-        if own in named or (not named & theirs and episodes & covered and not later):
-            found.append(video)
-    return tuple(found)
+    found = bringers(folder, [tunnel, *others])
+    if not others and not is_show(folder):
+        return OwnVideos(tuple(found), (), ())  # a film's folder with one journey: whatever it holds is its own
+    mine = {video: owners for video, owners in found.items() if tunnel.id in {one.id for one in owners}}
+    return OwnVideos(
+        sure=tuple(video for video, owners in mine.items() if len(owners) == 1),
+        doubtful=tuple(video for video, owners in mine.items() if len(owners) > 1),
+        orphans=tuple(video for video, owners in found.items() if not owners),
+    )
 
 
 def with_companions(folder: Path, video: Path) -> tuple[Path, ...]:

@@ -87,6 +87,7 @@ from personalscraper.app.tunnels.typed_year import (
     last_year_typed,
     typed_year,
 )
+from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
@@ -685,7 +686,7 @@ class EngineKernels:
             """
             return folder is None or media_root_for(destination, staging_dir) == folder
 
-        carried = _carried_by(medium)
+        carried, videos = _carried_by(medium), videos_brought(medium)
         result = sort_one(
             medium,
             self.config,
@@ -704,6 +705,7 @@ class EngineKernels:
                 params={"status": result.status, "detail": detail},
             )
         _learn_sorted(tunnel, carried)
+        tunnel.brought_files = videos
         return media_root_for(result.destination, staging_dir)
 
     def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -1585,6 +1587,10 @@ class EngineKernels:
             for key in covered:
                 if key not in brought or brought[key].chosen_at < other.chosen_at:
                     brought[key] = EpisodeOwner(other, other.chosen_at)
+        # The file itself says whose it is, where its journey kept what the disk knows it by.
+        for key, one in placed_by(Path(tunnel.staging_path), list(sharing.values())).items():
+            if one.chosen_at is not None:
+                brought[key] = EpisodeOwner(one, one.chosen_at)
         return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(

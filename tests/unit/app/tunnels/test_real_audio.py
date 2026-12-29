@@ -5,7 +5,9 @@ The files are real ones, read by the application's own readers: their tracks are
 
 from __future__ import annotations
 
+import os
 import shutil
+import sqlite3
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -17,7 +19,7 @@ from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedKin
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import step_reason_kept
-from personalscraper.app.tunnels.model import AudioVerdict, BlockReason, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import AudioVerdict, BlockReason, FilingUnit, Tunnel, TunnelState
 from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
     answer_details,
@@ -26,10 +28,12 @@ from personalscraper.app.tunnels.real_audio import (
     read_videos,
 )
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
+from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.reports.reasons import StepReasonCode
+from tests._destruction_journal import RecordingJournal
 from tests._follows import follow_of
 from tests._tiny_matroska import Track, write_matroska
 from tests.dispatch.test_filing_precedence import config, disk
@@ -43,6 +47,7 @@ _SHOW = MediaRef(tvdb_id=403245)
 _ENGLISH = [Track("eng")]
 _BOTH = [Track("eng"), Track("fre")]
 _VF, _SUBTITLED, _ORIGINAL = (frozenset({one}) for one in ("VF", "VOSTFR", "VO"))
+_LATER = "Drift.S01E01.FRENCH.1080p.WEB-NEW"
 _ONE, _TWO = "Saison 01/S01E01 - Pilot.mkv", "Saison 01/S01E02 - Two.mkv"
 
 
@@ -521,3 +526,312 @@ def test_only_the_wrong_episode_of_a_season_is_asked_again(
     asked = [one for one in acquire.wanted.list_pending() if one.kind == "episode"]
     assert [(one.season, one.episode) for one in asked] == [(1, 2)]
     assert acquire.wanted.list_tried_hashes(asked[0].id or 0) == ("p" * 40,)
+
+
+# --------------------------------------------------------------------------- whose file it is
+
+
+def _identified(folder: Path, *videos: str) -> tuple[str, ...]:
+    """What the disk knows some videos by, as their journey's sort kept it.
+
+    Args:
+        folder: The medium's folder.
+        *videos: The videos, by path below it.
+
+    Returns:
+        Their identities.
+    """
+    return tuple(one for video in videos for one in videos_brought(folder / video))
+
+
+@pytest.fixture
+def overtaken(config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore) -> Path:
+    """An English episode placed, and the release chosen after it for the same episode, its file not placed yet.
+
+    Args:
+        config: The config.
+        disk: The library's disk.
+        store: The store.
+        acquire: The acquisition store.
+
+    Returns:
+        The show's folder.
+    """
+    show = _staged(config)
+    write_matroska(show / _ONE, _ENGLISH)
+    write_matroska(show / _LATER / f"{_LATER}.mkv", _BOTH)
+    for name, release, chosen_at in (("a", "Drift.S01E01.FRENCH.1080p.WEB-OLD", 100), ("b", _LATER, 200)):
+        wanted = _grabbed(acquire, name * 40, episode=1)
+        store.tunnels.save(_journey(name, release, show, chosen_at=chosen_at, wanted_id=wanted, carried=((1, 1),)))
+    return show
+
+
+@pytest.mark.parametrize("proven", [True, False], ids=["by-its-file", "by-its-name"])
+def test_the_file_of_an_episode_is_not_a_later_release_s(
+    config: Config, store: AppStore, acquire: ConcreteAcquireStore, run: Run, overtaken: Path, proven: bool
+) -> None:
+    """The older release answers for the English file it brought, and that file alone is set aside."""
+    if proven:
+        tunnel = _read(store, "a")
+        tunnel.brought_files = _identified(overtaken, _ONE)
+        store.tunnels.save(tunnel)
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    assert _asked(_read(store, "a"))["episodes"] == ["S01E01"]
+    _answer(store, "a", AudioAnswer.REPLACE)
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    assert not (overtaken / _ONE).exists() and (overtaken / _LATER / f"{_LATER}.mkv").exists()
+    [aside] = (config.paths.staging_dir / "_quarantine").rglob("*.mkv")
+    assert aside.name == Path(_ONE).name
+
+
+def test_a_later_release_is_not_accused_of_an_older_file(
+    store: AppStore, acquire: ConcreteAcquireStore, run: Run, overtaken: Path
+) -> None:
+    """Its own file holds French: whatever stops it, it is not asked about the audio of another's."""
+    run("b", SimpleNamespace(store=acquire, delete_authority=None))
+
+    said = _read(store, "b")
+    assert not awaits_audio(said)
+    assert said.tracks_read is not None and said.tracks_read.audio is AudioVerdict.PRESENT
+    assert (overtaken / _ONE).exists()
+
+
+def _two_for_one(config: Config, store: AppStore, acquire: ConcreteAcquireStore) -> Path:
+    """One English episode placed, that two releases cover and nothing says whose it is.
+
+    Args:
+        config: The config.
+        store: The store.
+        acquire: The acquisition store.
+
+    Returns:
+        The show's folder.
+    """
+    show = _staged(config)
+    write_matroska(show / _ONE, _ENGLISH)
+    for name, chosen_at in (("a", 100), ("b", 200)):
+        wanted = _grabbed(acquire, name * 40, episode=1)
+        release = f"Drift.S01E01.FRENCH.1080p.WEB-{name.upper()}"
+        store.tunnels.save(_journey(name, release, show, chosen_at=chosen_at, wanted_id=wanted, carried=((1, 1),)))
+    return show
+
+
+@pytest.mark.parametrize("name", ["a", "b"])
+def test_a_file_nobody_can_attribute_is_neither_moved_nor_filed(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run, name: str
+) -> None:
+    """It stops with the question, which says why no other release can be looked for; kept, it is filed."""
+    show = _two_for_one(config, store, acquire)
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+
+    assert run(name, lobe) is TunnelRunOutcome.BLOCKED
+
+    stopped = _read(store, name)
+    assert _asked(stopped)["request"] == "shared" and not may_look_again(stopped)
+    assert (show / _ONE).exists() and not (config.paths.staging_dir / "_quarantine").exists()
+    _answer(store, name, AudioAnswer.KEEP)
+    assert run(name, lobe) is TunnelRunOutcome.DONE
+
+
+def test_a_medium_added_by_hand_does_not_file_a_file_that_may_be_a_grabbed_one(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run
+) -> None:
+    """In doubt between the two, a person says it."""
+    show = _two_for_one(config, store, acquire)
+    by_hand = _read(store, "a")
+    by_hand.wanted_id = None
+    store.tunnels.save(by_hand)
+
+    assert run("a", SimpleNamespace(store=acquire, delete_authority=None)) is TunnelRunOutcome.BLOCKED
+
+    assert _asked(_read(store, "a"))["request"] == "shared" and (show / _ONE).exists()
+
+
+def test_one_of_two_films_in_one_folder_is_set_aside_alone(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run
+) -> None:
+    """Two releases of one film can share its folder, the second a lone file: each answers for its own."""
+    film = config.paths.staging_dir / "001-MOVIES" / "Film (2020)"
+    film.mkdir(parents=True)
+    (film / "movie.nfo").write_text("<movie><title>Film</title><year>2020</year></movie>")
+    for name, video, audio in (
+        ("a", "Film.2020.FRENCH.WEB-A.mkv", _ENGLISH),
+        ("b", "Film.2020.FRENCH.WEB-B.mkv", _BOTH),
+    ):
+        write_matroska(film / video, audio)
+        wanted = _grabbed(acquire, name * 40, "movie", None)
+        store.tunnels.save(
+            _journey(name, Path(video).stem, film, wanted_id=wanted, brought_files=_identified(film, video))
+        )
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+    assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    assert [one.name for one in film.glob("*.mkv")] == ["Film.2020.FRENCH.WEB-B.mkv"]
+    [aside] = (config.paths.staging_dir / "_quarantine").rglob("*.mkv")
+    assert aside.name == "Film.2020.FRENCH.WEB-A.mkv"
+    assert not awaits_audio(_read(store, "b"))
+
+
+def test_the_filing_records_an_episode_with_the_release_whose_file_it_is(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run
+) -> None:
+    """The filing reads the same owners: a later release that covers the episode did not bring the file."""
+    show = _two_for_one(config, store, acquire)
+    older = _read(store, "a")
+    older.brought_files = _identified(show, _ONE)
+    store.tunnels.save(older)
+
+    assert run("b") is TunnelRunOutcome.DONE
+
+    filed = store.tunnels.filed(FilingUnit("tvdb:403245", 1, 1))
+    assert filed is not None and filed.tunnel_id == "a"
+
+
+# --------------------------------------------------------------------------- an act cut short, or that cannot be done
+
+
+def test_an_act_done_again_leaves_the_release_grabbed_since(
+    store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cut short after the request went back, the search grabbed another release: it is not undone."""
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+    run("a", lobe)
+    _answer(store, "a", AudioAnswer.REPLACE)
+    with monkeypatch.context() as cut:
+        cut.setattr("personalscraper.app.tunnels.audio_check.os.rename", _refuse_after(0))
+        assert run("a", lobe) is TunnelRunOutcome.BLOCKED
+    wanted = _read(store, "a").wanted_id or 0
+    acquire.wanted.set_carried_grabbed_hash(wanted, "c" * 40)
+    acquire.wanted.set_status(wanted, "grabbed")
+    resumed = _read(store, "a")
+    resumed.resume(3000)
+    store.tunnels.save(resumed)
+
+    assert run("a", lobe) is TunnelRunOutcome.DONE
+
+    row = acquire.wanted.get(wanted)
+    assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", "c" * 40)
+    assert acquire.wanted.list_tried_hashes(wanted) == ("a" * 40,) and not lone.exists()
+
+
+def _refuse_after(moves: int) -> Callable[[Path, Path], None]:
+    """A move that fails once some were made.
+
+    Args:
+        moves: How many succeed.
+
+    Returns:
+        What stands for ``os.rename``.
+    """
+    left = iter(range(moves))
+    rename = os.rename
+
+    def one(source: Path, target: Path) -> None:
+        """Move, or fail.
+
+        Args:
+            source: The file.
+            target: Its place.
+
+        Raises:
+            OSError: Every move allowed was made.
+        """
+        if next(left, None) is None:
+            raise OSError("cut short")
+        rename(source, target)
+
+    return one
+
+
+def test_each_move_to_the_quarantine_has_its_two_lines_and_the_act_is_taken_up_again(
+    config: Config,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    run: Run,
+    shared: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What moved before a failure is told in the journal, what did not is said failed, and the rest goes later."""
+    journal = RecordingJournal()
+    monkeypatch.setattr("tests.unit.app.tunnels.test_unplaced_journeys.RecordingJournal", lambda: journal)
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+    run("b", lobe)
+    _answer(store, "b", AudioAnswer.REPLACE)
+    with monkeypatch.context() as cut:
+        cut.setattr("personalscraper.app.tunnels.audio_check.os.rename", _refuse_after(1))
+        assert run("b", lobe) is TunnelRunOutcome.BLOCKED
+
+    said = [str(row["detail"]) for row in journal.rows]
+    assert [one.partition("Discard")[0] for one in said] == ["intent: ", "", "intent: ", "failed: "]
+    assert (shared / _TWO).exists()
+    resumed = _read(store, "b")
+    resumed.resume(3000)
+    store.tunnels.save(resumed)
+
+    assert run("b", lobe) is TunnelRunOutcome.DONE
+
+    assert not list(shared.rglob("S01E02*")) and (shared / _ONE).exists()
+    aside = {one.name for one in (config.paths.staging_dir / "_quarantine").rglob("*") if one.is_file()}
+    assert aside == {"S01E02 - Two.mkv", "S01E02 - Two.nfo", "S01E02 - Two.en.srt"}
+
+
+@pytest.mark.parametrize("why", ["given_up", "unnumbered"])
+def test_a_season_whose_wrong_episode_cannot_be_asked_stays_open_and_says_why(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run, why: str
+) -> None:
+    """Every check comes before a write: the season is not closed over an episode nothing would look for."""
+    show = _pack(config, store, acquire)
+    season = acquire.wanted.get(_read(store, "p").wanted_id or 0)
+    assert season is not None and season.id is not None
+    if why == "given_up":
+        acquire.set_aside.mark(season.followed_id, 1, 2, at=1, account_id=None)
+    else:
+        (show / _TWO).rename(show / "Saison 01/Bonus.mkv")
+        tunnel = _read(store, "p")
+        tunnel.brought_files = _identified(show, _ONE, "Saison 01/Bonus.mkv", "Saison 01/S01E03 - Three.mkv")
+        store.tunnels.save(tunnel)
+
+    assert run("p", SimpleNamespace(store=acquire, delete_authority=None)) is TunnelRunOutcome.BLOCKED
+
+    stopped = _read(store, "p")
+    assert _asked(stopped)["request"] == why and not may_look_again(stopped)
+    kept = acquire.wanted.get(season.id)
+    assert kept is not None and (kept.status, kept.tried_hashes) == ("grabbed", ())
+
+
+def test_a_season_is_asked_again_whole_or_not_at_all(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A write that fails after the season was closed undoes the closing, and nothing moved."""
+    show = _pack(config, store, acquire)
+    lobe = SimpleNamespace(store=acquire, delete_authority=None)
+    run("p", lobe)
+    _answer(store, "p", AudioAnswer.REPLACE)
+
+    def refuse(*_args: object) -> None:
+        """Fail as a locked store does.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(type(acquire.wanted), "append_tried_hash", refuse)
+
+    assert run("p", lobe) is TunnelRunOutcome.BLOCKED
+
+    season = acquire.wanted.get(_read(store, "p").wanted_id or 0)
+    assert season is not None and season.status == "grabbed"
+    assert [one for one in acquire.wanted.list_pending() if one.kind == "episode"] == []
+    assert (show / _TWO).exists()

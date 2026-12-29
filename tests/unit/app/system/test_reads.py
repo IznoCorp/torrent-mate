@@ -554,35 +554,41 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
 
 
 def test_the_files_filed_without_a_french_track_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:
-    """Certain apart from what cannot be said; a file gone, or one with French among others, is neither."""
+    """Only what is certain: no language left unsaid, none a reader made up, no trailer, no extra, no sample."""
     disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
-    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Film (2020)')", disk)
+    film = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Extras (2020)')", disk)
+    bonus = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Extras (2020)/Trailers')", disk)
     item = _item(config, "movie", nfo="valid", provider="tmdb")
     release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
-    held: tuple[tuple[int | None, tuple[str | None, ...]], ...] = (
-        (None, ("en",)),
-        (None, ("eng", "jpn")),
-        (None, ("en", "fr-CA")),
-        (None, ("fre",)),
-        (None, (None,)),
-        (None, ("en", "und")),
-        (100, ("en",)),
+    held: tuple[tuple[str, int, int | None, tuple[str | None, ...]], ...] = (
+        ("written.mkv", film, None, ("eng",)),
+        ("two.mkv", film, None, ("eng", "jpn")),
+        ("other-container.mp4", film, None, ("en",)),
+        ("made-up.mkv", film, None, ("en",)),  # MediaInfo's English for a Matroska track that names none
+        ("unwritten.mkv", film, None, (None,)),
+        ("undetermined.mkv", film, None, ("eng", "und")),
+        ("french-too.mkv", film, None, ("eng", "fr-CA")),
+        ("french.mkv", film, None, ("fre",)),
+        ("gone.mkv", film, 100, ("eng",)),
+        ("Extras (2020)-trailer.mp4", film, None, ("eng",)),
+        ("sample.mkv", film, None, ("eng",)),
+        ("teaser.mp4", bonus, None, ("eng",)),
     )
-    for index, (deleted_at, languages) in enumerate(held):
-        _file(config, release, folder, f"{index}.mkv", deleted_at=deleted_at)
+    for name, folder, deleted_at, languages in held:
+        _file(config, release, folder, name, deleted_at=deleted_at)
         for track, language in enumerate(languages):
             _sql(
                 config,
                 "INSERT INTO media_stream (file_id, idx, kind, lang)"
                 " VALUES ((SELECT id FROM media_file WHERE filename = ?), ?, 'audio', ?)",
-                f"{index}.mkv",
+                name,
                 track,
                 language,
             )
 
     [fact] = [one for one in _reads(config, store, clock).index_health() if one.id == "without_french"]
 
-    assert (fact.count, fact.state, fact.parts) == (2, None, {"unnamed": 2})
+    assert (fact.count, fact.state, fact.parts) == (3, None, {"unnamed": 3})
 
 
 def test_no_french_is_counted_where_another_audio_is_accepted(config: Config, store: AppStore, clock: _Clock) -> None:

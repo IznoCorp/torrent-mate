@@ -36,6 +36,7 @@ from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.languages import language_code
+from personalscraper.core.media_types import is_extras_path, is_sample_path, is_trailer_filename
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -73,6 +74,11 @@ LIBRARY_PAGE_SIZE: Final[int] = 24
 
 # How long a read waits on a writer's checkpoint before failing (the canonical set's value).
 _BUSY_TIMEOUT_MS: Final[int] = 5000
+
+#: The language MediaInfo gives a track of these containers that names none, as it writes it: read as written, it is
+#: three letters long.
+_DEFAULTED_LANGUAGE: Final = "en"
+_DEFAULTING_CONTAINERS: Final[frozenset[str]] = frozenset({".mkv", ".webm"})
 
 # Placeholder ids historical scrapes leaked into NFOs; they name no medium.
 _PLACEHOLDER_IDS: Final[frozenset[str]] = frozenset({"", "0", "none"})
@@ -1128,26 +1134,39 @@ class LibraryReader:
         )
 
     def _files_without_french(self) -> tuple[int, int]:
-        """Count the live files that hold no French audio track, as the index read them.
+        """Count the live episodes and films that hold no French audio track, as the index read them.
 
-        THE LANGUAGES ARE FOLDED ONCE, over the few the index holds (``fre``, ``fr-CA``…), then the files are counted
-        by the engine of the database: a library's tracks never all come up here.
+        THE LANGUAGES ARE FOLDED ONCE, over the few the index holds (``fre``, ``fr-CA``…), and the database's engine
+        keeps the files without a French one: a library's tracks never all come up here.
+
+        AN ENGLISH NOBODY WROTE IS NOT COUNTED: MediaInfo gives ``en`` to a Matroska track that names no language, where
+        the container's own reader gives what is written (``eng``). That file is one whose language is not known.
 
         Returns:
-            How many hold none for certain, and of how many it cannot be said, a track naming no language.
+            How many hold none for certain, and of how many it cannot be said, a track naming no language. A trailer, a
+            sample and an extra are no medium asked for: neither counts them.
         """
         named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
         french = [lang for lang in named if language_code(lang) == "fr"]
         unnamed = [lang for lang in named if lang is not None and language_code(lang) is None]
-        row = self._conn.execute(
-            "SELECT COALESCE(SUM(unnamed = 0), 0) AS without, COALESCE(SUM(unnamed > 0), 0) AS unsaid FROM ("
-            f" SELECT SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) AS french,"
-            f" SUM(s.lang IS NULL OR s.lang IN ({_marks(unnamed)})) AS unnamed"
-            " FROM media_stream s JOIN media_file f ON f.id = s.file_id"
-            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id) WHERE french = 0",
-            (*french, *unnamed),
-        ).fetchone()
-        return int(row["without"]), int(row["unsaid"])
+        rows = self._conn.execute(
+            "SELECT p.rel_path, f.filename,"
+            f" SUM(s.lang IS NULL OR s.lang IN ({_marks(unnamed)})) AS unnamed, SUM(COALESCE(s.lang = ?, 0)) AS given"
+            " FROM media_stream s JOIN media_file f ON f.id = s.file_id JOIN path p ON p.id = f.path_id"
+            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id"
+            f" HAVING SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) = 0",
+            (*unnamed, _DEFAULTED_LANGUAGE, *french),
+        )
+        without = unsaid = 0
+        for folder, filename, unwritten, given in rows:
+            below = Path(*Path(folder).parts[MEDIA_FOLDER_DEPTH:], filename)  # a series may be named « Extras »
+            if is_trailer_filename(filename) or is_sample_path(below) or is_extras_path(below):
+                continue
+            if unwritten or (given and below.suffix.lower() in _DEFAULTING_CONTAINERS):
+                unsaid += 1
+            else:
+                without += 1
+        return without, unsaid
 
     def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
         """Name the one item whose media folder holds each path, on the disks the index says are mounted.
