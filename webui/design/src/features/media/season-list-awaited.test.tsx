@@ -36,7 +36,7 @@ describe("SeasonList while the seasons are being read", () => {
     const html = markup(true);
     expect(html).toContain('data-part="season/awaited"');
     expect(html).toContain('aria-hidden="true"');
-    expect(html.match(/<details/g)).toHaveLength(CATALOG.length);
+    expect(html.match(/<summary>/g)).toHaveLength(CATALOG.length);
     expect(html).not.toContain('data-part="season"');
   });
 

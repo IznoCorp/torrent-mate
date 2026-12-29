@@ -142,7 +142,7 @@ describe("the section while the switches are being read", () => {
     expect(html).toContain('data-state="loading"');
     // THE FOUR OF « Système », and the account's own sign-ins.
     expect(html.match(/data-part="profile\/notification-awaited"/g)).toHaveLength(5);
-    expect(html).not.toContain('role="switch"');
+    expect(html).not.toContain('data-part="switch"');
     const read = html.replace(/<div class="invisible">.*?<\/div>(?=<\/div>)/gs, "");
     expect(read).not.toContain(i18next.t("notifications.types.account.sign_in.label"));
   });
