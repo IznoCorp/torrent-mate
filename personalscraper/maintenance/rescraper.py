@@ -211,14 +211,18 @@ def _detect_needs(
     # Artwork check — flag missing poster regardless of NFO state
     # (ID resolution is handled separately by _resolve_tmdb_id). Presence comes
     # from the ONE canonical detector (core.artwork_naming.artwork_status), the
-    # same union verify's PosterPresent gate consults — so the repair loop and
-    # the dispatch gate agree on whether a poster is on disk (F5 / DESIGN §9).
-    # The trigger keys on the (blocking) poster, mirroring verify's ERROR-level
-    # poster check; a folder.jpg-postered item is thus NOT re-fetched by
+    # same union verify's PosterPresent check consults — so the repair loop and
+    # that check agree on whether a poster is on disk (F5 / DESIGN §9).
+    # The trigger keys on the poster alone; a folder.jpg-postered item is thus NOT re-fetched by
     # `rescrape --only artwork`.
-    from personalscraper.core.artwork_naming import artwork_status  # noqa: PLC0415
+    from personalscraper.core.artwork_naming import artwork_inventory, artwork_status  # noqa: PLC0415
+    from personalscraper.core.image_file import image_state  # noqa: PLC0415
 
-    needs_artwork = not artwork_status(media_dir, media_type).poster
+    poster = artwork_inventory(media_dir)["poster"]
+    # An image of the video stands in for the poster nobody had that day: it is asked again.
+    needs_artwork = not artwork_status(media_dir, media_type).poster or (
+        poster is not None and image_state(media_dir / poster, whole=False).replaceable
+    )
 
     # Episode check (TV shows only)
     needs_episodes = False

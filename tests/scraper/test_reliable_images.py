@@ -6,6 +6,8 @@ The network is never reached: the session and the video's frame are stubbed, the
 from __future__ import annotations
 
 import errno
+import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +20,8 @@ import requests
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo
 from personalscraper.conf.models.config import Config
-from personalscraper.core.image_file import ImageState, UndecodableImage, image_state, write_image
+from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
+from personalscraper.maintenance.rescraper import _detect_needs
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper import artwork as artwork_module
@@ -28,6 +31,7 @@ from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.tv_service_episodes import _episode_payload
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
+from personalscraper.scraper.video_frame import frame_of
 from tests._images import jpeg, stand_in
 
 _MISSING = StepReasonCode.SCRAPE_IMAGE_MISSING
@@ -355,6 +359,32 @@ def test_a_video_that_gives_no_image_leaves_the_poster_missing(film: Path, monke
 
     assert said == [StepReason(_MISSING, {"part": "poster", "cause": "failed", "errorClass": "RuntimeError"})]
     assert not (film / "Film-poster.jpg").exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="takes a real frame of a real video")
+@pytest.mark.parametrize("upright", [True, False], ids=["poster", "landscape"])
+def test_the_frame_of_a_real_video_has_its_place_s_shape(tmp_path: Path, upright: bool) -> None:
+    """A whole JPEG, marked, a poster upright and a landscape wide; a file that is no video gives none."""
+    video = tmp_path / "v.mkv"
+    source = ["-f", "lavfi", "-i", "testsrc=duration=2:size=320x180:rate=10"]
+    subprocess.run(["ffmpeg", "-v", "error", *source, str(video)], check=True)
+
+    frame = frame_of(video, upright=upright)
+
+    assert frame is not None
+    (tmp_path / "p.jpg").write_bytes(frame)
+    assert image_state(tmp_path / "p.jpg") is ImageState.STAND_IN
+    assert fits(frame, upright=upright)
+    (tmp_path / "none.mkv").write_bytes(b"no video")
+    assert frame_of(tmp_path / "none.mkv", upright=upright) is None
+
+
+@pytest.mark.parametrize(("poster", "asked"), [(jpeg(), False), (stand_in(), True), (b"", True)])
+def test_a_rescrape_of_the_library_asks_again_for_a_poster_of_the_video(film: Path, poster: bytes, asked: bool) -> None:
+    """« --only artwork » skipped a film whose poster is the video's: nobody would have looked for a real one."""
+    (film / "Film-poster.jpg").write_bytes(poster)
+
+    assert _detect_needs(film, "movie", "artwork")[1] is asked
 
 
 def test_a_full_disk_is_said_as_such(film: Path, monkeypatch: pytest.MonkeyPatch, frames: list[Path]) -> None:
