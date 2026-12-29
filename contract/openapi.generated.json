@@ -6810,7 +6810,7 @@
       },
       "OffCatalogueAnswer": {
         "additionalProperties": false,
-        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.\n    unplaced: The shows with a video no episode holds.\n    corrections: The corrections made lately that stand: those that stopped, then the latest first.",
+        "description": "``readOffCatalogue``'s answer.\n\nAttributes:\n    shows: The shows with a file nobody answered.\n    accepted: The shows with a file somebody said is right, and those files.\n    compared: How many shows with files were compared with their catalogue; none, and an empty queue says nothing.\n    uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.\n    unplaced: The shows with a video no episode holds.\n    corrections: The corrections made lately that stand: those that stopped, then the latest first.",
         "properties": {
           "accepted": {
             "items": {
@@ -6818,6 +6818,10 @@
             },
             "title": "Accepted",
             "type": "array"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
           },
           "corrections": {
             "items": {
@@ -6848,6 +6852,7 @@
         "required": [
           "shows",
           "accepted",
+          "compared",
           "uncompared",
           "unplaced",
           "corrections"

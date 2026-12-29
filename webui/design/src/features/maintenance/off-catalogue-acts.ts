@@ -25,7 +25,7 @@ export type UnplacedShow = Schemas["UnplacedShow"];
 
 /** The queue as the server answers it. */
 type Queue = {
-  shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; uncompared: number; unplaced: UnplacedShow[]; corrections: EpisodeCorrection[];
+  shows: OffCatalogueShow[]; accepted: OffCatalogueShow[]; compared: number; uncompared: number; unplaced: UnplacedShow[]; corrections: EpisodeCorrection[];
 };
 
 /** What a person says a file is, within its show. */

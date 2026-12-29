@@ -16,7 +16,8 @@ const held = vi.hoisted(() => ({ notices: undefined as object | undefined }));
 
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
-  useQuery: () => ({ data: held.notices, isError: false, isPending: false, error: null, refetch: vi.fn() }),
+  // THE NOTICES ALONE ARE ANSWERED: the account and the machine's facts are not read here.
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === "/api/v1/notices" ? held.notices : undefined, isError: false, isPending: false, error: null, refetch: vi.fn() }),
 }));
 
 /** The notices block, as markup. */

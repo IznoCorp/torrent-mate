@@ -150,12 +150,14 @@ class OffCatalogueQueue:
     Attributes:
         shows: The shows with a file nobody answered, by sort title.
         accepted: The shows with a file somebody said is right, and those files alone.
+        compared: How many shows with files were compared with their catalogue.
         uncompared: How many shows with files have no catalogue to be compared with.
         unplaced: The shows with a video no episode holds, by sort title.
     """
 
     shows: tuple[OffCatalogueShow, ...]
     accepted: tuple[OffCatalogueShow, ...]
+    compared: int
     uncompared: int
     unplaced: tuple[UnplacedShow, ...] = ()
 
@@ -318,12 +320,13 @@ class OffCatalogue:
         """
         del actor  # authorised by ``@requires``
         with open_reader(self._index) as reader:
-            unknown, uncompared = self._unknown(reader)
+            unknown, compared, uncompared = self._unknown(reader)
             unplaced = _unplaced(reader)
         accepted = self._store.off_catalogue.accepted()
         return OffCatalogueQueue(
             shows=self._shown(_kept(unknown, accepted, said=False)),
             accepted=self._shown(_kept(unknown, accepted, said=True)),
+            compared=compared,
             uncompared=uncompared,
             unplaced=unplaced,
         )
@@ -372,7 +375,7 @@ class OffCatalogue:
         said = {replace(one, name=unicodedata.normalize("NFC", one.name)) for one in shown}
         episodes = {one.episodes for one in said}
         with open_reader(self._index) as reader:
-            unknown, _ = self._unknown(reader)
+            unknown = self._unknown(reader)[0]
         there = {
             show.shown(file)
             for show, files in _kept(unknown, self._store.off_catalogue.accepted(), said=not accepted)
@@ -423,7 +426,7 @@ class OffCatalogue:
             return None
         return ShowOfFile(row, *key, {(one.season, one.episode): one for one in catalogue})
 
-    def _unknown(self, reader: LibraryReader) -> tuple[_Unknown, int]:
+    def _unknown(self, reader: LibraryReader) -> tuple[_Unknown, int, int]:
         """Compare every show with its catalogue.
 
         Args:
@@ -431,7 +434,8 @@ class OffCatalogue:
 
         Returns:
             Each show with a file its catalogue does not know, and those files, the rows of one provider id being one
-            show, as an answer is kept by that id; then how many shows have no catalogue to be compared with.
+            show, as an answer is kept by that id; then how many shows were compared, and how many have no catalogue
+            to be compared with.
         """
         rows = {row.item_id: row for row in reader.live_items() if row.kind == "show"}
         by_show: dict[ItemId, list[EpisodeFile]] = {}
@@ -451,4 +455,4 @@ class OffCatalogue:
                 found.setdefault((show.provider, show.provider_id), (show, []))[1].extend(unknown)
         for _, files in found.values():
             files.sort(key=lambda file: (file.season, file.first, file.name))
-        return list(found.values()), uncompared
+        return list(found.values()), len(by_show) - uncompared, uncompared

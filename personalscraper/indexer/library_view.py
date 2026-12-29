@@ -1023,16 +1023,19 @@ class LibraryReader:
     def last_scan(self, mode: str | None = None) -> ScanRecord | None:
         """The newest scan, of one mode or of any.
 
+        A ``repair`` run is no scan: draining the outbox writes one to hang its events on, at the end of the scan
+        that drains it, and nobody launched it.
+
         Args:
-            mode: The mode; ``None`` for any.
+            mode: The mode; ``None`` for any that walks the library.
 
         Returns:
             The scan; ``None`` before the first.
         """
         row = self._conn.execute(
-            "SELECT id, mode, status, started_at FROM scan_run WHERE (? IS NULL OR mode = ?)"
+            "SELECT id, mode, status, started_at FROM scan_run WHERE mode = COALESCE(?, mode) AND mode <> 'repair'"
             " ORDER BY started_at DESC, id DESC LIMIT 1",
-            (mode, mode),
+            (mode,),
         ).fetchone()
         if row is None:
             return None

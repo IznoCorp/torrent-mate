@@ -10751,6 +10751,8 @@ export interface operations {
                         shows: components["schemas"]["OffCatalogueShow"][];
                         /** @description the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back */
                         accepted: components["schemas"]["OffCatalogueShow"][];
+                        /** @description how many shows with files were compared with their catalogue: at 0 the empty queue establishes nothing, and the interface says that nothing was compared */
+                        compared: number;
                         /** @description how many shows with files have no catalogue to be compared with: none of their files is listed */
                         uncompared: number;
                         /** @description the shows with a video that no episode holds: filed under its release's name, it is in no count and on no sheet. Said here, never moved nor removed */

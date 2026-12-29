@@ -20,7 +20,7 @@ vi.mock("./session-end", async (importOriginal) => ({
   useEndings: () => ({}),
 }));
 
-const { SessionsSection } = await import("./sessions-section");
+const { NoticesList, SessionsSection } = await import("./sessions-section");
 
 await i18next.changeLanguage("fr");
 
@@ -46,5 +46,31 @@ describe("a session's last use", () => {
     const [, other] = rows();
     expect(other).toContain("Dernière activité vers "); // french-ok: the rendered words
     expect(other).not.toContain(i18next.t(`${WORDS}.inUse`));
+  });
+});
+
+describe("a notice of a state that ended since", () => {
+  /**
+   * The notices' markup, over a refused start of the engine and an engine that answers now.
+   *
+   * @param role The account's role.
+   * @returns The markup.
+   */
+  function drawn(role: { kind: string; rights: string[] }): string {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/auth/me"], { id: "one", role: { id: "one", ...role }, forbiddenWrites: [] });
+    client.setQueryData(["/api/v1/notices"], { notices: [{ id: 1, code: "system.supervisor.boot_refused", params: {}, createdAt: 1_700_000_000 }] });
+    client.setQueryData(["/api/v1/system/services"], [{ id: "supervisor", state: "reachable", since: null, checkedAt: 1_700_000_060 }]);
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NoticesList)));
+  }
+
+  it("says that it ended under its date", () => {
+    const html = drawn({ kind: "ordinary", rights: ["system.view"] });
+    expect(html).toContain('data-part="profile/notice-ended"');
+    expect(html).toContain(i18next.t("noticeEnded.system_supervisor_boot_refused"));
+  });
+
+  it("says nothing of the machine to an account that may not see it", () => {
+    expect(drawn({ kind: "ordinary", rights: [] })).not.toContain('data-part="profile/notice-ended"');
   });
 });

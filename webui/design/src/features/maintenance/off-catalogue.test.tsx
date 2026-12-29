@@ -20,7 +20,7 @@ let answer: unknown;
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
   sharedQueryClient: undefined,
-  read: async () => ({ shows: [], accepted: [], uncompared: 0, corrections: [] }),
+  read: async () => ({ shows: [], accepted: [], compared: 1, uncompared: 0, corrections: [] }),
   send: async (_method: string, address: string, body: unknown) => {
     sent.push({ address, body });
     if (answer instanceof Error) throw answer;
@@ -77,9 +77,9 @@ let client: QueryClient;
 /** The queue's markup over what the server answered. */
 function drawn(
   shows: OffCatalogueShow[],
-  left: { accepted?: OffCatalogueShow[]; uncompared?: number; unplaced?: UnplacedShow[]; corrections?: EpisodeCorrection[] } = {},
+  left: { accepted?: OffCatalogueShow[]; compared?: number; uncompared?: number; unplaced?: UnplacedShow[]; corrections?: EpisodeCorrection[] } = {},
 ): string {
-  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], uncompared: 0, unplaced: [], corrections: [], ...left });
+  client.setQueryData(offCatalogueQuery.queryKey, { shows, accepted: [], compared: 1, uncompared: 0, unplaced: [], corrections: [], ...left });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OffCatalogue)));
 }
 
@@ -97,6 +97,12 @@ describe("the episodes the catalogue does not know", () => {
     expect(html).toContain("S01E10 Last");
     expect(html).toContain(written(say("catalogueReadAt", { date: dayOf(1_798_000_000) })));
     expect(html).toContain(written(say("right")));
+  });
+
+  it("says that nothing was compared, never that all is known, where no show was", () => {
+    const html = drawn([], { compared: 0 });
+    expect(html).toContain(written(say("nothingCompared")));
+    expect(html).not.toContain(written(say("empty")));
   });
 
   it("draws twenty files of a season and offers the rest", () => {
@@ -279,7 +285,7 @@ describe("the correction of an episode", () => {
   });
 
   it.each(["undo", "dismiss"] as const)("says that a correction ended elsewhere is over, and reads the list again: %s", async (act) => {
-    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [CORRECTION] });
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], compared: 1, uncompared: 0, unplaced: [], corrections: [CORRECTION] });
     answer = Object.assign(new Error("refused"), { status: 404, code: "library.correction_gone" });
     if (act === "undo") await undo(client, CORRECTION);
     else {
@@ -292,7 +298,7 @@ describe("the correction of an episode", () => {
   });
 
   it("says that a file renamed or accepted elsewhere waits no more, never an unknown medium", async () => {
-    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [] });
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], compared: 1, uncompared: 0, unplaced: [], corrections: [] });
     answer = Object.assign(new Error("refused"), { status: 404, code: "library.file_not_waiting" });
     await correct(client, show(file(12)), file(12), { season: 1, episode: 5, lastEpisode: 5 }, "seen");
     expect(toasts.at(-1)?.message).toBe(i18next.t("refusals.library.file_not_waiting"));

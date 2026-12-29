@@ -338,6 +338,25 @@ export function indexRow(fact: IndexFact): FactRow {
   };
 }
 
+/** The job that asks the recommendation sources. */
+const SUGGESTIONS_REFRESH: SchedulerFact["id"] = "suggestions-refresh";
+
+/**
+ * Whether the last refresh of the suggestions went well and asked no source: a deck still fresh is not asked again.
+ *
+ * « Dernier passage entier : 02 h 11 » stood beside « Trakt · dernier essai le 25 décembre », and nothing said why
+ * the two dates differ.
+ *
+ * @param fact The job.
+ * @param sources The recommendation sources, each with when it was last asked (in whole seconds).
+ * @returns True when no source was asked since the pass began.
+ */
+function askedNothing(fact: SchedulerFact, sources: readonly RecommendationSource[]): boolean {
+  if (fact.id !== SUGGESTIONS_REFRESH || fact.lastOutcome !== "success" || fact.lastAt === null) return false;
+  const began = Math.floor(fact.lastAt);
+  return sources.every((source) => source.at === null || source.at < began);
+}
+
 /**
  * When a job last ran, as its row says it.
  *
@@ -346,15 +365,17 @@ export function indexRow(fact: IndexFact): FactRow {
  *
  * @param fact The job.
  * @param now The moment it is read at, in milliseconds.
+ * @param sources The recommendation sources as last read, or undefined while nobody can tell.
  * @returns The phrase.
  */
-function lastPass(fact: SchedulerFact, now: number): string {
+function lastPass(fact: SchedulerFact, now: number, sources?: readonly RecommendationSource[]): string {
   if (fact.lastAt === null) {
     return i18next.t(fact.enabled ? "screens.system.noPassYet" : "screens.system.noPassOff");
   }
   const when = fact.state === "late"
     ? ageInWords(Math.max(0, now / 1000 - fact.lastAt), i18next.t.bind(i18next) as SayAge)
     : momentOf(fact.lastAt);
+  if (sources !== undefined && askedNothing(fact, sources)) return i18next.t("screens.system.lastPassNothingToAsk", { when });
   const key = fact.lastOutcome === "error" || fact.lastOutcome === "killed"
     ? "screens.system.lastPassFailed"
     : fact.lastOutcome === "incomplete"
@@ -390,9 +411,12 @@ const LAST_PASS_PILL: Readonly<Record<string, { words: string; tone: string }>> 
  *
  * @param fact The job.
  * @param now The moment a late job's age is read at, in milliseconds.
+ * @param sources The recommendation sources as last read, or undefined while nobody can tell.
  * @returns The row.
  */
-export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): FactRow {
+export function schedulerRow(
+  fact: SchedulerFact, now: number = Date.now(), sources?: readonly RecommendationSource[],
+): FactRow {
   const label = jobName(fact);
   if (!fact.enabled) {
     const cause = i18next.t(`screens.system.schedulerOffBy.${fact.offBy ?? "job"}`);
@@ -400,7 +424,7 @@ export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): Fac
       label,
       value: i18next.t("states.disabled"),
       tone: "neutral",
-      secondaryLine: `${cause} · ${lastPass(fact, now)}`,
+      secondaryLine: `${cause} · ${lastPass(fact, now, sources)}`,
     };
   }
   // A JOB ON TIME WHOSE LAST PASS FAILED IS NOT FINE: the pill said punctuality alone, green over a failure the
@@ -411,14 +435,14 @@ export function schedulerRow(fact: SchedulerFact, now: number = Date.now()): Fac
       label,
       value: i18next.t(ended.words),
       tone: ended.tone,
-      secondaryLine: `${scheduleInWords(fact.cron)} · ${i18next.t(`states.${fact.state}`)} · ${lastPass(fact, now)}`,
+      secondaryLine: `${scheduleInWords(fact.cron)} · ${i18next.t(`states.${fact.state}`)} · ${lastPass(fact, now, sources)}`,
     };
   }
   return {
     label,
     value: i18next.t(`states.${fact.state}`),
     tone: factTone(fact),
-    secondaryLine: `${scheduleInWords(fact.cron)} · ${lastPass(fact, now)}`,
+    secondaryLine: `${scheduleInWords(fact.cron)} · ${lastPass(fact, now, sources)}`,
   };
 }
 

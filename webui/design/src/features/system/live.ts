@@ -27,8 +27,18 @@ const ACTS_KEY = ["/api/v1/acts"];
 /** The pipeline's own state, which the levers draw. */
 const PIPELINE_KEY = ["/api/v1/pipeline/status"];
 
+/** How the last suggestions refresh's ask of each source ended. */
+const SOURCES_KEY = ["/api/v1/acquisition/recommendation-sources"];
+
 /** What a server event refreshes on the system page. */
 export const systemLiveRules: readonly LiveRule[] = [
+  {
+    types: ["RunSettled"],
+    keys: [SOURCES_KEY],
+    because:
+      "a suggestions refresh that ends asked the sources, or had nothing to ask them: its row says which by comparing "
+      + "its last pass with theirs, so the two are read again together",
+  },
   {
     types: ["ServiceStateChanged"],
     keys: [SERVICES_KEY, DEPENDENCIES_KEY, SCHEDULERS_KEY],

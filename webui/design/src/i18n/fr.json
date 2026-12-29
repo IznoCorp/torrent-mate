@@ -1559,6 +1559,7 @@
         "repair": "réparation"
       },
       "lastPass": "dernier passage entier : {{when}}",
+      "lastPassNothingToAsk": "dernier passage : {{when}}, sans rien à demander aux sources",
       "lastPassFailed": "dernier passage en échec : {{when}}",
       "lastPassIncomplete": "dernier passage incomplet : {{when}}",
       "lastPassWarned": "dernier passage avec des alertes : {{when}}",
@@ -2753,6 +2754,7 @@
         "guidance": "Le catalogue du fournisseur ne connaît pas ces numéros. Un fichier peut être juste (le catalogue est en retard, ou compte autrement) ou mal numéroté : vous seul pouvez le dire. Rien n'est renommé avant que les nouveaux noms vous soient montrés, et rien n'est jamais supprimé.",
         "errorSubject": "les épisodes hors catalogue",
         "empty": "Aucun épisode à vérifier : tous les numéros comparés sont connus du catalogue, ou confirmés.",
+        "nothingCompared": "Rien n'a été comparé : la médiathèque n'a aucun épisode à comparer à un catalogue.",
         "showLine_one": "{{title}} · {{count}} fichier",
         "showLine_other": "{{title}} · {{count}} fichiers",
         "catalogueHolds": "Le catalogue {{provider}} connaît : {{seasons}}.",
@@ -5727,9 +5729,32 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "Le superviseur n'a pas démarré : sa base de la médiathèque ou sa base des acquisitions a été refusée et il reste arrêté. La cause est dans le journal du serveur."
-      }
+        "boot_refused": "Le superviseur n'a pas démarré ce jour-là : sa base de la médiathèque ou sa base des acquisitions avait été refusée. Cause à lire dans le journal du serveur."
+      },
+      "disk_full": {
+        "line": "Disque presque plein : {{disk}} était sous son seuil d'espace libre.",
+        "followed": "Disque presque plein : {{disk}} était sous son seuil d'espace libre, {{item}} attendait de la place.",
+        "unreadable": "Espace libre illisible : celui de {{disk}} n'avait pas pu être lu, {{item}} attendait."
+      },
+      "service_down": {
+        "line": "Service injoignable : {{service}} ne répondait plus.",
+        "key_refused": "Clé refusée : {{service}} refusait la clé qui lui était donnée.",
+        "log_errors": "Erreurs relevées dans le journal : {{count}}.",
+        "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
+        "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
+        "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés."
+      },
+      "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
+  },
+  "noticeEnded": {
+    "system_supervisor_boot_refused": "Il a redémarré depuis.",
+    "system_supervisor_down": "Il tourne de nouveau depuis.",
+    "system_service_down": "Il répond de nouveau depuis.",
+    "system_service_down_key_refused": "La clé est acceptée depuis.",
+    "system_disk_full": "Il a de nouveau de la place.",
+    "system_service_down_disk_unmounted": "Il est monté de nouveau.",
+    "system_service_down_disks_unmounted": "Ils sont montés de nouveau."
   },
   "shell": {
     "splash": {
