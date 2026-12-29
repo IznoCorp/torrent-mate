@@ -8,6 +8,7 @@ from __future__ import annotations
 import errno
 import subprocess
 from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -29,8 +30,8 @@ from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonC
 from personalscraper.scraper import artwork as artwork_module
 from personalscraper.scraper import missing_images
 from personalscraper.scraper._shared import ScrapeResult
-from personalscraper.scraper._writeback import recover_artwork
-from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper._writeback import canonical_details, recover_artwork
+from personalscraper.scraper.artwork import ArtworkDownloader, FolderBusy
 from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.orchestrator import Scraper
@@ -128,12 +129,14 @@ class _Provider:
 
 @pytest.fixture(autouse=True)
 def _decoder(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have every whole image decode, where ``ffmpeg`` is not installed too: ``test_image_file.py`` asks the real one.
+    """Have every whole image decode, no cut one, where ``ffmpeg`` is not installed too.
+
+    ``test_image_file.py`` asks the real one.
 
     Args:
         monkeypatch: Pytest's patcher.
     """
-    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: True)
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *asked: asked[2:] != (True,))
 
 
 @pytest.fixture
@@ -431,11 +434,11 @@ def test_a_rescrape_of_the_library_asks_again_for_a_poster_of_the_video(film: Pa
 def test_a_full_disk_is_said_as_such(film: Path, monkeypatch: pytest.MonkeyPatch, frames: list[Path]) -> None:
     """The image came and could not be written: the disk is the cause, and no frame is tried on it."""
 
-    def full(*_: object) -> None:
+    def full(*_: object, **__: object) -> None:
         """Refuse the write."""
         raise OSError(errno.ENOSPC, "full")
 
-    monkeypatch.setattr(artwork_module, "write_image", full)
+    monkeypatch.setattr(artwork_module, "place_image", full)
     provider = _Provider("tmdb", [_poster("https://t.test/p.jpg")])
 
     said = _film_poster(_downloader(_Web({"p.jpg": jpeg()}), provider), film, _FILM)
@@ -957,3 +960,105 @@ def test_the_specials_poster_is_written_under_the_name_plex_documents(
     )
 
     assert [one.name for one in show.glob("*.jpg") if one.name != held] == written
+
+
+# ── the place, judged again right before the write ───────────────────────────
+
+
+@pytest.mark.parametrize("was", [None, stand_in()], ids=["free", "of-the-video"])
+def test_a_poster_dropped_during_the_download_stays(film: Path, frames: list[Path], was: bytes | None) -> None:
+    """A person puts one there while the provider's comes: it stays, and nothing is said to lack."""
+    place = film / "Film-poster.jpg"
+    if was is not None:
+        place.write_bytes(was)
+    web = _Web({"p.jpg": jpeg(200)})
+    ask = web.get
+
+    def slow(url: str, timeout: int) -> SimpleNamespace:
+        """Answer after the person came."""
+        place.write_bytes(jpeg(10))
+        return ask(url, timeout)
+
+    web.get = slow  # type: ignore[method-assign]
+
+    said = _film_poster(_downloader(web, _Provider("tmdb", [_poster("https://t.test/p.jpg")])), film, _FILM)
+
+    assert (place.read_bytes(), said, frames) == (jpeg(10), [], [])
+
+
+@pytest.mark.parametrize("name", ["Film-poster.jpg", "folder.jpg"])
+def test_a_poster_dropped_while_the_video_is_read_stays_alone(
+    film: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The worst case: an image of the video over a person's, or beside it."""
+
+    def frame(video: Path, *, upright: bool) -> bytes:
+        """Give a frame after the person came."""
+        (film / name).write_bytes(jpeg(10))
+        return stand_in()
+
+    monkeypatch.setattr(artwork_module, "frame_of", frame)
+
+    assert _film_poster(_downloader(_Web({}), _Provider("tmdb", [])), film, _FILM) == []
+    assert {one.name: one.read_bytes() for one in film.glob("*.jpg")} == {name: jpeg(10)}
+
+
+def test_a_link_whose_target_is_away_is_left_and_said(film: Path, frames: list[Path]) -> None:
+    """Its disk may be unplugged: the link stays, and the reason says the image could not be judged."""
+    (film / "Film-poster.jpg").symlink_to(film.parent / "away.jpg")
+    downloader = _downloader(_Web({"p.jpg": jpeg()}), _Provider("tmdb", [_poster("https://t.test/p.jpg")]))
+
+    said = _film_poster(downloader, film, _FILM)
+
+    assert (film / "Film-poster.jpg").is_symlink()
+    assert ([one.code for one in said], frames) == ([StepReasonCode.SCRAPE_IMAGE_UNREAD], [])
+
+
+def test_the_folder_is_held_for_the_write_alone(film: Path) -> None:
+    """No download goes on while a filing waits for the folder; the write is done while it is held."""
+    web = _Web({"p.jpg": jpeg()})
+    seen: list[tuple[int, bool]] = []
+
+    @contextmanager
+    def holding() -> Iterator[None]:
+        """Note what was asked, and what is written, on both sides."""
+        seen.append((len(web.asked), (film / "Film-poster.jpg").exists()))
+        yield
+        seen.append((len(web.asked), (film / "Film-poster.jpg").exists()))
+
+    downloader = _downloader(web, _Provider("tmdb", [_poster("https://t.test/p.jpg")]))
+    downloader._holding = holding
+
+    assert _film_poster(downloader, film, _FILM) == []
+    assert seen == [(1, False), (1, True)]
+
+
+def test_a_busy_folder_ends_the_try(film: Path, frames: list[Path]) -> None:
+    """Nothing here takes it for a failed download: it reaches the caller, nothing written nor taken from the video."""
+
+    def holding() -> AbstractContextManager[None]:
+        """Refuse."""
+        raise FolderBusy("Film")
+
+    downloader = _downloader(_Web({"p.jpg": jpeg()}), _Provider("tmdb", [_poster("https://t.test/p.jpg")]))
+    downloader._holding = holding
+
+    with pytest.raises(FolderBusy):
+        _film_poster(downloader, film, _FILM)
+
+    assert ([one.name for one in film.iterdir()], frames) == (["Film.mkv"], [])
+
+
+def test_a_film_s_recovered_images_bear_its_folder_s_title(film: Path) -> None:
+    """The provider renamed it since: its images go by the name its video bears.
+
+    Contract: an image is named after the folder's title, which Plex pairs with the video.
+    """
+    sheet = film / "Film.nfo"
+    sheet.write_text('<movie><title>Film</title><uniqueid type="tmdb">7</uniqueid></movie>', encoding="utf-8")
+    registry = MagicMock()
+    registry.get.return_value.get_movie.return_value = {**MOVIE, "title": "Renamed"}
+
+    details = canonical_details(sheet, film, kind="movie", registry=registry)
+
+    assert details["title"] == "Film"

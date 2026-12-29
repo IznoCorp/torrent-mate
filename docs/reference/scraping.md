@@ -175,6 +175,12 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   written, replaced or carried is decoded by `ffmpeg` too, which alone would accept a JPEG cut short. One in place that is
   broken is replaced; a real one never is. When `ffmpeg` cannot run, or the format is not JPEG, PNG or WebP, the image is
   unknown: nothing is replaced on a doubt. One of more than 200 million pixels, or 64 MiB, is refused or left unknown.
+  A JPEG that lacks only its end marker is real when `ffmpeg` decodes its data whole, broken when it was cut in it. A GIF
+  and an animated WebP are unknown whatever the `ffmpeg` installed can show.
+- Every write to an image's place goes through `take_place` (`core/image_file.py`), which judges the place again right
+  before the rename: a real image that came during the download or the reading of the video, a symbolic link (its disk may
+  be unplugged) and what cannot be judged are left, and the reason says which. `ArtworkDownloader(holding=...)` holds the
+  medium's folder for that write alone, and raises `FolderBusy` when it cannot.
 - An image written over is journaled first (`destructive_op`, `overwrite`, actor `scrape`). When the journal does not
   answer, the image in place stays and the cause is `untraced`.
 - An image is of its place's shape: never a banner as a poster, never an upright image as a landscape or an episode's.
@@ -191,7 +197,9 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
 - A medium with no poster is filed: `poster_present` is a warning.
 - A filing never loses a real image to one of the video (`dispatch/real_images.py`): a film's follows its new copy, a
-  show's stays, and an episode's takes the place of the frame in the staged season.
+  show's stays, and an episode's takes the place of the frame in the staged season. An image of the library that
+  cannot be read stays where it is: the staged one of its name is not merged. Before a merge's backup is removed, a real
+  image it holds that nothing real replaces is put back; when it cannot be, the backup stays.
 - `scraper.missing_images.repair_missing_image(folder, part, ...)` tries one image of a filed medium again, and answers
   `None` only when the disk then holds a real one. Its caller holds the folder's lock and decides when.
 

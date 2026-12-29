@@ -21,6 +21,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.image_file import ImageState
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import StepReasonCode
@@ -553,8 +554,9 @@ def test_a_held_show_says_what_its_folder_lacks(world: World, tmp_path: Path) ->
     season = folder / "Saison 01"
     season.mkdir(parents=True)
     (folder / "poster.jpg").write_bytes(stand_in())
-    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E01 - A-thumb.jpg", "S01E02 - B.mkv"):
+    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E02 - B.mkv"):
         (season / name).write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(jpeg())
     details = _show_details()
     world.tvdb.shows["391101"] = MediaDetails(**{**details.__dict__, "external_ids": {}})
 
@@ -567,6 +569,53 @@ def test_a_held_show_says_what_its_folder_lacks(world: World, tmp_path: Path) ->
         ("image_missing", "episode_image", 2),
         ("image_missing", "episode_nfo", 2),
     ]
+
+
+def test_a_sheet_judges_an_episode_s_image_by_its_content(world: World, tmp_path: Path) -> None:
+    """One of the video, a cut one, one under the episode's former title: found and judged as the repair does.
+
+    Contract: an episode's image is lacking by what it holds, never by its exact name.
+    """
+    season = _held_show(world, tmp_path) / "Saison 01"
+    season.mkdir(parents=True)
+    images = {"S01E01 - A": stand_in(), "S01E02 - B": b"<html>", "S01E03 - Former": jpeg(), "S01E04 - D": jpeg()}
+    for name, content in images.items():
+        (season / f"{name}-thumb.jpg").write_bytes(content)
+    for name in ("S01E01 - A", "S01E02 - B", "S01E03 - C", "S01E04 - D"):
+        (season / f"{name}.mkv").write_bytes(b"x")
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    said = [one for one in lacks if one.params["part"] == "episode_image"]
+    assert [(one.code.value.rpartition(".")[2], one.params["episode"]) for one in said] == [
+        ("image_stand_in", 1),
+        ("image_missing", 2),
+    ]
+
+
+def test_a_sheet_asks_its_images_to_the_judge_it_is_given(world: World, tmp_path: Path) -> None:
+    """A show has one an episode: the application's remembers what it judged, and opens none unchanged."""
+    season = _held_show(world, tmp_path) / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "S01E01 - A.mkv").write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(b"not read")
+    asked: list[str] = []
+
+    def judge(image: Path) -> ImageState:
+        """Remember it real."""
+        asked.append(image.name)
+        return ImageState.REAL
+
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
+        judging=lambda: judge,
+    )
+
+    lacks = sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert (asked, [one for one in lacks if one.params["part"] == "episode_image"]) == (["S01E01 - A-thumb.jpg"], [])
 
 
 def _held_show(world: World, tmp_path: Path) -> Path:

@@ -2810,6 +2810,42 @@ class TestRescrapeKeepsAMergedPacksSeason:
         assert actions == ["episode_nfo_regenerated: Show.S02E02.nfo"]
 
 
+def test_a_repaired_episode_nfo_has_its_plot_and_air_date(tmp_path: Path) -> None:
+    """A sheet written again says all the provider knows of the episode, as the first one does."""
+    from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
+    from personalscraper.maintenance.rescraper import _rescrape_episode_nfos
+    from personalscraper.scraper.nfo_generator import NFOGenerator
+
+    show = tmp_path / "Show (2025)"
+    show.mkdir()
+    video = show / "Show.S01E01.mkv"
+    video.write_bytes(b"x")
+    tvdb = create_autospec(TVDBClient, instance=True)
+    known = EpisodeInfo(episode_number=1, title="Pilot", overview="A pilot crashes.", air_date="2025-01-31")
+    tvdb.get_series_episodes.side_effect = lambda _series, season: SeasonDetails(
+        provider="tvdb", tv_id="451177", season_number=season, episodes=[known]
+    )
+    errors: list[str] = []
+
+    with patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None):
+        _rescrape_episode_nfos(
+            [video],
+            show,
+            _TWO_SEASONS,
+            "tvdb",
+            451177,
+            _mock_registry(tvdb=tvdb),
+            NFOGenerator(),
+            dry_run=False,
+            actions=[],
+            errors=errors,
+        )
+
+    assert errors == []
+    sheet = ET.parse(video.with_suffix(".nfo")).getroot()  # noqa: S314
+    assert (sheet.findtext("plot"), sheet.findtext("aired")) == ("A pilot crashes.", "2025-01-31")
+
+
 class TestRescrapeRequestsOnlySeasonsTheProviderLists:
     """A season only a loose file names, and the provider does not list, is never requested."""
 

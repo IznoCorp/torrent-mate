@@ -17,7 +17,8 @@ Mapping notes (from docs/reference/tvdb-api.md):
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -37,11 +38,15 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
 from personalscraper.core.image_file import (
     ImageState,
+    Judged,
+    PlaceKept,
     UndecodableImage,
     UnjudgedImage,
     fits,
     image_state,
-    write_image,
+    judged,
+    place_image,
+    whole_image,
 )
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
@@ -251,6 +256,10 @@ class _Listed:
     unanswered: tuple[str, ...] = ()
 
 
+class FolderBusy(Exception):
+    """The medium's folder could not be taken to write an image: the whole try waits, no image of it is judged."""
+
+
 class ArtworkDownloader:
     """Put a medium's images in place: from its providers in order, else from its own video.
 
@@ -273,6 +282,7 @@ class ArtworkDownloader:
         written: WrittenFiles | None = None,
         registry: ProviderRegistry | None = None,
         journal: DestructionPort | None = None,
+        holding: Callable[[], AbstractContextManager[None]] = nullcontext,
     ):
         """Initialize the artwork downloader.
 
@@ -286,7 +296,10 @@ class ArtworkDownloader:
             registry: The providers asked, in the settings' order, for an image a medium's details do not carry;
                 ``None`` asks none.
             journal: The destructive journal, which records each image written over; without one, none is.
+            holding: Takes the medium's folder for one write alone, no download nor video read being done meanwhile;
+                raises :class:`FolderBusy`, which every method here lets through, when it cannot.
         """
+        self._holding = holding
         self._journal = journal
         self._written = written or WrittenFiles(None)
         self.dry_run = dry_run
@@ -322,17 +335,20 @@ class ArtworkDownloader:
             requests.exceptions.HTTPError: On non-retryable HTTP errors (4xx).
             requests.exceptions.ConnectionError: After retry exhaustion.
             UndecodableImage: What was received is no whole image, or has another shape: what was there stays.
+            PlaceKept: An image that is not to be written over came meanwhile: it stays.
             OSError: The disk refused it: what was there stays.
         """
-        found = self._state_of(dest, upright)
-        if not found.replaceable:
-            log.info("artwork_exists_skip", filename=dest.name, state=found.value)
+        known = judged(dest, lambda place: self._state_of(place, upright))
+        if not known.state.replaceable:
+            log.info("artwork_exists_skip", filename=dest.name, state=known.state.value)
             return False
 
         if self.dry_run:
             log.info("artwork_would_download", url=url, dest=dest.name)
             return False
 
+        # Before the download: a folder that goes meanwhile is not made again.
+        dest.parent.mkdir(parents=True, exist_ok=True)
         response = self._session.get(url, timeout=30)
         response.raise_for_status()
 
@@ -342,8 +358,8 @@ class ArtworkDownloader:
 
         if upright is not None and not fits(response.content, upright=upright):
             raise UndecodableImage(f"{dest.name}: an image of another shape")
-        self._put(dest, response.content)
-        log.info("artwork_downloaded", filename=dest.name, bytes=len(response.content), replaced=found.value)
+        self._put(dest, response.content, upright, known)
+        log.info("artwork_downloaded", filename=dest.name, bytes=len(response.content), replaced=known.state.value)
         return True
 
     def _state_of(self, dest: Path, upright: bool | None) -> ImageState:
@@ -365,33 +381,62 @@ class ArtworkDownloader:
             return ImageState.UNREAD
         return ImageState.BROKEN if misplaced else found
 
-    def _put(self, dest: Path, content: bytes) -> None:
+    def _put(self, dest: Path, content: bytes, upright: bool | None, known: Judged) -> None:
         """Put an image in its place, remember it as the application's and tell the index.
+
+        The image is decoded first; the folder is held only for the write, the place judged again in it.
 
         Args:
             dest: Its place.
             content: The image.
+            upright: The shape of its place, as :meth:`_state_of` takes it.
+            known: What was there when it was last judged.
 
         Raises:
+            FolderBusy: The folder could not be taken: nothing was written.
             JournalUnreachable: An image is there, and the destructive journal does not answer: it stays.
+            PlaceKept: What is there now is not to be written over: it stays.
             UndecodableImage: It is no whole image: what was there stays.
             OSError: The disk refused it: what was there stays.
         """
-        if not dest.exists():
-            write_image(dest, content)
-        elif self._journal is None:
-            raise JournalUnreachable("no destructive journal is wired: an image is not written over untraced")
-        else:
-            journaled(
-                self._journal,
-                op=OP_OVERWRITE,
-                path=dest,
-                actor="scrape",
-                detail=_OVERWRITTEN,
-                act=lambda: write_image(dest, content),
+        if not known.state.replaceable:
+            raise PlaceKept(dest, known.state)
+        sure = whole_image(dest.name, content)
+        if not sure and known.mark is not None:
+            raise UnjudgedImage(f"{dest.name}: an image that could not be decoded here")
+        with self._holding():
+            place_image(
+                dest,
+                content,
+                judge=lambda place: self._state_of(place, upright),
+                known=known,
+                only_free=not sure,
+                over=lambda act: self._journaled(dest, act),
             )
-        self._written.note(dest)
+            self._written.note(dest)
+            self._tell_index(dest)
 
+    def _journaled(self, dest: Path, act: Callable[[], None]) -> None:
+        """Write over an image, with its lines in the destructive journal.
+
+        Args:
+            dest: The image.
+            act: What writes over it.
+
+        Raises:
+            JournalUnreachable: The journal does not answer: nothing is written over.
+            Exception: What *act* raises, traced as undone.
+        """
+        if self._journal is None:
+            raise JournalUnreachable("no destructive journal is wired: an image is not written over untraced")
+        journaled(self._journal, op=OP_OVERWRITE, path=dest, actor="scrape", detail=_OVERWRITTEN, act=act)
+
+    def _tell_index(self, dest: Path) -> None:
+        """Tell the index of an image written, best-effort.
+
+        Args:
+            dest: The image.
+        """
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
         # Skipped when _db_path is None (no config available at construction time)
         # or when the stem does not map to a whitelisted artwork ``kind`` — the
@@ -430,11 +475,8 @@ class ArtworkDownloader:
             Whether an image was downloaded, and why no real one is in place when none is.
         """
         before = self._state_of(place.dest, place.upright)
-        if before is ImageState.REAL:
-            log.info("artwork_exists_skip", filename=place.dest.name)
-            return False, []
-        if before is ImageState.UNREAD:
-            return False, [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        if not before.replaceable:
+            return False, self._left(place, before)
         still = _STANDS_IN if before is ImageState.STAND_IN else StepReasonCode.SCRAPE_IMAGE_MISSING
         failed: list[str] = []
         silent: set[str] = set()
@@ -448,9 +490,13 @@ class ArtworkDownloader:
             try:
                 if self.download_image(url, place.dest, upright=place.upright):
                     return True, []
-                if self.dry_run or not self._state_of(place.dest, place.upright).replaceable:
+                if self.dry_run:
                     return False, []
+                if not (now := self._state_of(place.dest, place.upright)).replaceable:
+                    return False, self._left(place, now)
                 failed.append("EmptyResponse")
+            except PlaceKept as exc:
+                return False, self._left(place, exc.state)
             except (requests.exceptions.HTTPError, UndecodableImage) as exc:
                 failed.append(type(exc).__name__)
             except requests.exceptions.RequestException as exc:
@@ -464,6 +510,25 @@ class ArtworkDownloader:
         failed += images.unanswered
         log.warning("artwork_not_obtained", part=place.part.value, filename=place.dest.name, failed=failed)
         return False, self._stand_in(place, before, failed, images.answered)
+
+    @staticmethod
+    def _left(place: _Place, state: ImageState) -> list[StepReason]:
+        """Say what an image left in place is, whether it was there first or came meanwhile.
+
+        Args:
+            place: What, and where.
+            state: What is there.
+
+        Returns:
+            Nothing for a real one; else that it could not be judged, or is no real one.
+        """
+        log.info("artwork_exists_skip", filename=place.dest.name, state=state.value)
+        if state is ImageState.REAL:
+            return []
+        if state is ImageState.UNREAD:
+            return [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        still = _STANDS_IN if state is ImageState.STAND_IN else StepReasonCode.SCRAPE_IMAGE_MISSING
+        return [place.reason(still, "failed", PlaceKept.__name__)]
 
     def _stand_in(self, place: _Place, before: ImageState, failed: list[str], answered: bool) -> list[StepReason]:
         """Take the image from the video, no provider having given one, and say why no real one is there.
@@ -491,8 +556,14 @@ class ArtworkDownloader:
             frame = frame_of(video, upright=place.upright) if video is not None else None
             if frame is None:
                 return [missing]
+            if (held := self._held_otherwise(place)) in (ImageState.REAL, ImageState.UNREAD):
+                return self._left(place, held)
             try:
-                self._put(place.dest, frame)
+                # Judged once the frame is there: the video took its time.
+                known = judged(place.dest, lambda dest: self._state_of(dest, place.upright))
+                self._put(place.dest, frame, place.upright, known)
+            except PlaceKept as exc:
+                return self._left(place, exc.state)
             except UndecodableImage as exc:
                 log.warning("artwork_frame_undecodable", filename=place.dest.name, error=str(exc))
                 return [missing]

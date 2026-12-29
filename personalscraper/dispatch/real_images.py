@@ -11,18 +11,36 @@ import os
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import artwork_names, season_of_poster
-from personalscraper.core.image_file import ImageState, image_state
-from personalscraper.io_utils import atomic_write_bytes
+from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, season_of_poster
+from personalscraper.core.image_file import (
+    ImageState,
+    PlaceKept,
+    drop_image,
+    image_state,
+    judged,
+    place_image,
+    take_place,
+)
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
+from personalscraper.scraper.episode_manager import episode_name_span
+from personalscraper.scraper.held_images import (
+    best_of,
+    episode_images,
+    images_of_season,
+    season_folders,
+    season_posters,
+)
 
-__all__ = ["carry_real_images", "drop_needless_stand_ins"]
+__all__ = ["carry_real_images", "keep_real_images", "restore_real_images"]
 
 log = get_logger("dispatcher.images")
 
 #: The images a scrape puts at the root of a medium's folder, by their kind in its inventory.
 _KINDS: Final = ("poster", "landscape")
+#: What an image taken from the video, or a broken one, never replaces.
+_KEPT: Final = (ImageState.REAL, ImageState.UNREAD)
 
 
 def carry_real_images(parked: Path, dest: Path) -> None:
@@ -41,7 +59,7 @@ def carry_real_images(parked: Path, dest: Path) -> None:
         try:
             if parked.is_dir():
                 _carry(kind, parked, dest)
-        except OSError as exc:
+        except (OSError, PlaceKept) as exc:
             log.warning("replace_image_not_carried", kind=kind, dest=str(dest), error=str(exc), exc_info=True)
 
 
@@ -55,9 +73,10 @@ def _carry(kind: str, parked: Path, dest: Path) -> None:
 
     Raises:
         OSError: A folder could not be listed, or a file not moved.
+        PlaceKept: What is at the place now is not to be written over.
     """
-    there = {name: image_state(dest / name, decode=True) for name in _named(dest, kind)}
-    if not all(state.replaceable for state in there.values()):
+    there = {name: judged(dest / name) for name in _named(dest, kind)}
+    if not all(one.state.replaceable for one in there.values()):
         return
     held = {name: image_state(parked / name, decode=True) for name in _named(parked, kind)}
     real = [name for name, state in held.items() if state is ImageState.REAL]
@@ -66,18 +85,18 @@ def _carry(kind: str, parked: Path, dest: Path) -> None:
         return
     # A bare name (``poster.jpg``) is a person's or another tool's: theirs is the one shown.
     kept.sort(key=lambda name: "-" in name)
-    given_up = [name for name, state in there.items() if real or state is ImageState.STAND_IN]
+    given_up = [name for name, one in there.items() if real or one.state is ImageState.STAND_IN]
     # The new copy's own name is kept when it has one: it goes by the title the folder now bears.
     place = next((name for name in given_up if Path(name).suffix == Path(kept[0]).suffix), kept[0])
-    if place in given_up or not (dest / place).exists():
-        os.replace(parked / kept[0], dest / place)
+    if place in given_up or not os.path.lexists(dest / place):
+        take_place(parked / kept[0], dest / place, known=there.get(place), only_free=place not in given_up)
         log.info("replace_image_carried", image=str(dest / place), judged=bool(real))
         for name in given_up:
             if name != place:
-                (dest / name).unlink()
+                drop_image(dest / name, there[name])
     for name in kept[1:]:
-        if not (dest / name).exists():
-            os.replace(parked / name, dest / name)
+        if not os.path.lexists(dest / name):
+            take_place(parked / name, dest / name, only_free=True)
 
 
 def _named(folder: Path, kind: str) -> list[str]:
@@ -96,44 +115,197 @@ def _named(folder: Path, kind: str) -> list[str]:
     return artwork_names([one.name for one in folder.iterdir() if one.is_file()], kind)
 
 
-def drop_needless_stand_ins(source: Path, dest: Path) -> None:
-    """Remove from a staged show the images taken from its video that its library folder holds for real.
+def keep_real_images(source: Path, dest: Path) -> frozenset[Path]:
+    """Ready a staged show so that its merge loses no image its library folder holds.
 
-    Only a file carrying the application's own mark is touched, and only in the staging: the merge that follows would
-    have written it over the library's. An episode's gives its place to the library's image instead: the merge moves
-    the former episode away with all it goes with, whenever its file bears another name.
+    Only the staging is written to. An image taken from the video goes when the library shows the same thing for real.
+    An episode's gives its place to a copy of the library's image, and so does an empty place: the merge moves the
+    former episode away with all it goes with. An image of the library that cannot be read cannot be copied: it stays
+    where it is, and no staged one of its name is merged over it.
 
     Args:
         source: The staged show.
         dest: Its library folder.
 
-    Raises:
-        OSError: A folder could not be read, or a file not removed.
-    """
-    from personalscraper.scraper.held_images import best_of  # noqa: PLC0415 — the scraper imports the dispatch
+    Returns:
+        The library's images the merge must leave where they are.
 
+    Raises:
+        OSError: A folder could not be read, or a staged file not removed.
+    """
     if not dest.is_dir():
+        return frozenset()
+    stay: set[Path] = set()
+    for season_dir in sorted(one for one in source.iterdir() if one.is_dir() and SEASON_DIR_RE.match(one.name)):
+        _keep_episode_images(season_dir, dest, stay)
+    for image in _images_below(source):
+        known = judged(image, image_state)
+        if image.parent == source and known.state is ImageState.STAND_IN:
+            real, state = best_of(_shown_alike(image, source, dest), decode=True)
+            if state in _KEPT and drop_image(image, known):
+                log.info("merge_stand_in_dropped", image=image.name, kept=str(real))
+                continue
+        theirs = dest / image.relative_to(source)
+        if os.path.lexists(theirs) and not _readable(theirs):
+            image.unlink()
+            stay.add(theirs)
+            log.warning("merge_image_not_written_over", image=str(theirs))
+    return frozenset(stay)
+
+
+def _keep_episode_images(season_dir: Path, dest: Path, stay: set[Path]) -> None:
+    """Copy into a staged season the real images its episodes lack and the library holds.
+
+    Args:
+        season_dir: The staged season.
+        dest: The show's library folder.
+        stay: Receives the library's images that cannot be read.
+
+    Raises:
+        OSError: A folder could not be read, or a staged file not written.
+    """
+    season = season_number_from_dir(season_dir.name)
+    if season is None:
         return
-    for image in sorted(source.rglob("*.jpg")):
-        if image.is_symlink() or image_state(image) is not ImageState.STAND_IN:
+    entries = sorted(season_dir.iterdir())
+    staged = images_of_season(entries)
+    library = [images_of_season(place.iterdir()) for place in season_folders(dest, season)]
+    for video in entries:
+        if video.suffix.lstrip(".").lower() not in VIDEO_EXTENSIONS or is_trailer_filename(video.name):
             continue
-        real, state = best_of(_shown_alike(image, source, dest), decode=True)
-        if real is None or state not in (ImageState.REAL, ImageState.UNREAD):
+        span = episode_name_span(video.name)
+        theirs = [one for held in library for one in held.get(span, [])] if span is not None else []
+        if span is None or not theirs:
             continue
-        if SEASON_DIR_RE.match(image.parent.name):
-            place = image.with_suffix(real.suffix)
-            try:
-                content = real.read_bytes()
-            except OSError as exc:
-                # What cannot be read cannot be kept: the episode is filed all the same.
-                log.warning("merge_image_not_kept", image=str(real), error=str(exc))
+        stay.update(one for one in theirs if not _readable(one))
+        ours = {one: judged(one) for one in staged.get(span, [])}
+        if any(not one.state.replaceable for one in ours.values()):
+            continue  # The last arrival's own is real: it is the one kept.
+        real, state = best_of([one for one in theirs if one not in stay], decode=True)
+        if real is None or state not in _KEPT:
+            continue
+        place = video.with_name(f"{video.stem}-thumb{real.suffix}")
+        try:
+            content = real.read_bytes()
+        except OSError as exc:
+            log.warning("merge_image_not_kept", image=str(real), error=str(exc))
+            stay.add(real)
+            continue
+        place_image(place, content, known=ours.get(place))
+        log.info("merge_real_image_kept", image=place.name, kept=str(real))
+        for one, known in ours.items():
+            if one != place:
+                drop_image(one, known)
+
+
+def restore_real_images(backup: Path, dest: Path) -> bool:
+    """Put back, once a show is merged, the real images its merge moved away and nothing real replaces.
+
+    A person may have put one there while the merge ran, which copies for minutes: the backup then holds the only copy.
+
+    Args:
+        backup: The merge's backup.
+        dest: The show's library folder, merged.
+
+    Returns:
+        Whether the backup holds no such image any more: it is then free to go.
+    """
+    settled = True
+    try:
+        moved = _images_below(backup)
+    except OSError as exc:
+        log.warning("merge_backup_images_unread", backup=str(backup), error=str(exc))
+        return False
+    for image in moved:
+        try:
+            if image_state(image, decode=True) not in _KEPT:
                 continue
-            atomic_write_bytes(place, content)
-            if place == image:
-                log.info("merge_real_image_kept", image=place.name, kept=str(real))
+            free = _place_of(image, backup, dest)
+            if free is None:
                 continue
-        image.unlink()
-        log.info("merge_stand_in_dropped", image=image.name, kept=str(real))
+            alike = _shown_alike(image, backup, dest) or [free]
+            shown, state = best_of([one for one in alike if os.path.lexists(one)], decode=True)
+            if state in _KEPT:
+                continue
+            place = shown.with_suffix(image.suffix) if shown is not None else free
+            known = judged(shown) if shown is not None else None
+            place.parent.mkdir(parents=True, exist_ok=True)
+            take_place(image, place)
+            if shown is not None and known is not None and place != shown:
+                drop_image(shown, known)
+            log.info("merge_real_image_restored", image=str(place))
+        except (OSError, PlaceKept) as exc:
+            log.warning("merge_real_image_not_restored", image=str(image), error=str(exc))
+            settled = False
+    return settled
+
+
+def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:
+    """Say where an image a merge moved away goes back, when nothing shows the same thing.
+
+    Args:
+        image: It.
+        backup: The merge's backup.
+        dest: The show's library folder, merged.
+
+    Returns:
+        Its former place, or beside the file its episode has now; ``None`` for the image of an episode's file that no
+        longer is, which goes with it.
+
+    Raises:
+        OSError: A folder could not be listed.
+    """
+    span = episode_name_span(image.name) if SEASON_DIR_RE.match(image.parent.name) else None
+    if span is None:
+        return dest / image.relative_to(backup)
+    season = dest / image.parent.relative_to(backup)
+    if not season.is_dir():
+        return None
+    for video in sorted(season.iterdir()):
+        if (
+            video.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            and not is_trailer_filename(video.name)
+            and episode_name_span(video.name) == span
+        ):
+            return video.with_name(f"{video.stem}-thumb{image.suffix}")
+    return None
+
+
+def _images_below(folder: Path) -> list[Path]:
+    """List the image files below a folder, links left out.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Them, in order.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    return sorted(
+        one
+        for one in folder.rglob("*")
+        if one.suffix.lower() in IMAGE_SUFFIXES and not one.is_symlink() and one.is_file()
+    )
+
+
+def _readable(image: Path) -> bool:
+    """Whether the disk gives a file whole.
+
+    Args:
+        image: The file.
+
+    Returns:
+        Whether it does.
+    """
+    try:
+        with image.open("rb") as file:
+            while file.read(1 << 20):
+                pass
+    except OSError:
+        return False
+    return True
 
 
 def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
@@ -150,13 +322,6 @@ def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
     Raises:
         OSError: A folder could not be listed.
     """
-    from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415
-    from personalscraper.scraper.held_images import (  # noqa: PLC0415
-        episode_images,
-        season_folders,
-        season_posters,
-    )
-
     if image.parent == source:
         season = season_of_poster(image.name)
         if season is not None:

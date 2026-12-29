@@ -1825,6 +1825,7 @@ def _build_library_services(
     from personalscraper.app.library.sheets import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         MediaSheets,
     )
+    from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1861,6 +1862,7 @@ def _build_library_services(
         language_posters=language_posters,
         language_synopses=language_synopses,
         owed=owed.of,
+        judging=lambda: ImageMarks(config.app_db_path).state,
     )
     return (
         view,

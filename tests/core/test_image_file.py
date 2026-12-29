@@ -10,7 +10,17 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.core import image_file
-from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
+from personalscraper.core.image_file import (
+    ImageState,
+    PlaceKept,
+    UndecodableImage,
+    drop_image,
+    fits,
+    image_state,
+    judged,
+    place_image,
+    write_image,
+)
 from tests._images import SAMPLES, jpeg, stand_in
 
 _READ = {name: one for name, one in SAMPLES.items() if name not in ("animated.webp", "other.gif")}
@@ -74,8 +84,9 @@ def test_a_whole_image_is_one_whatever_follows_it(tmp_path: Path, name: str, tra
 
 
 @pytest.mark.parametrize("name", _READ)
-def test_an_image_cut_anywhere_is_broken(tmp_path: Path, name: str) -> None:
-    """Every cut, down to the last byte: a viewer shows such a JPEG, grey from the cut on."""
+def test_an_image_cut_anywhere_is_broken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """Every cut, down to the last byte: a viewer shows such a JPEG, grey from the cut on. ``ffmpeg`` is stubbed."""
+    monkeypatch.setattr(image_file, "_decoded", lambda *_: False)
     whole = _READ[name]
 
     seen = {_state(tmp_path, whole[:end]) for end in range(len(whole))}
@@ -128,13 +139,139 @@ def test_a_banner_fits_nowhere() -> None:
 
 
 @_needs_ffmpeg
-@pytest.mark.parametrize("content", [*SAMPLES.values(), jpeg(), jpeg(255), jpeg(0, (1920, 1080)), stand_in()])
+@pytest.mark.parametrize("content", [*_READ.values(), jpeg(), jpeg(255), jpeg(0, (1920, 1080)), stand_in()])
 def test_the_decoder_shows_every_whole_image(tmp_path: Path, content: bytes) -> None:
     """The structure's « whole » is confirmed by ``ffmpeg``, trailing bytes included."""
     for one in (content, content + b"\x00" * 40):
         structure = image_file._structure(one)
         assert structure is not None
         assert image_file._decoded(one, structure) is True
+
+
+@pytest.mark.parametrize("shown", [True, False, None], ids=["shown", "refused", "not-built-for-it"])
+@pytest.mark.parametrize("name", ["other.gif", "animated.webp"])
+def test_a_format_not_read_here_is_unread_whatever_the_decoder_knows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, shown: bool | None
+) -> None:
+    """One ``ffmpeg`` shows an animated WebP, another was built without it: the answer is the same on both."""
+    monkeypatch.setattr(image_file, "_decoded", lambda *_: shown)
+
+    assert _state(tmp_path, SAMPLES[name], decode=True) is ImageState.UNREAD
+
+
+# ── a JPEG with no end marker ────────────────────────────────────────────────
+
+
+@_needs_ffmpeg
+@pytest.mark.parametrize("decode", [True, False], ids=["to-replace", "to-say"])
+@pytest.mark.parametrize("name", ["baseline.jpg", "progressive.jpg"])
+def test_a_jpeg_that_lacks_only_its_end_is_real(tmp_path: Path, name: str, decode: bool) -> None:
+    """Every viewer shows it whole: a person's, however its tool ended it."""
+    content = SAMPLES[name]
+    assert content.endswith(b"\xff\xd9")
+
+    assert _state(tmp_path, content[:-2], decode=decode) is ImageState.REAL
+
+
+@_needs_ffmpeg
+@pytest.mark.parametrize("filled", [b"", b"\x00" * 4000], ids=["cut", "cut-in-a-file-already-sized"])
+@pytest.mark.parametrize("name", ["baseline.jpg", "progressive.jpg"])
+def test_a_jpeg_cut_in_its_data_stays_broken(tmp_path: Path, name: str, filled: bytes) -> None:
+    """Its picture does not decode whole: a download cut short, zeros after it or not."""
+    whole = SAMPLES[name]
+    scan = whole.rindex(b"\xff\xda")
+
+    assert _state(tmp_path, whole[: scan + (len(whole) - scan) // 2] + filled) is ImageState.BROKEN
+
+
+def test_a_jpeg_with_no_end_nothing_could_decode_is_unread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without ``ffmpeg`` it is not known: it stays."""
+    monkeypatch.setattr(image_file, "_decoded", lambda *_: None)
+
+    assert _state(tmp_path, jpeg()[:-2]) is ImageState.UNREAD
+
+
+def test_our_own_image_with_no_end_is_broken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The application writes the end: without it, its writing was cut."""
+    monkeypatch.setattr(image_file, "_decoded", lambda *_: True)
+
+    assert _state(tmp_path, stand_in()[:-2]) is ImageState.BROKEN
+
+
+# ── the place, judged again at the last moment ───────────────────────────────
+
+
+@pytest.fixture
+def _shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every whole image decode.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+    """
+    monkeypatch.setattr(image_file, "_decoded", lambda *asked: asked[2:] != (True,))
+
+
+@pytest.mark.usefixtures("_shows")
+@pytest.mark.parametrize("was", [None, stand_in()], ids=["free", "of-the-video"])
+def test_an_image_that_came_since_the_place_was_judged_stays(tmp_path: Path, was: bytes | None) -> None:
+    """A person drops one while the new one downloads: it is judged again, right before the rename."""
+    place = tmp_path / "poster.jpg"
+    if was is not None:
+        place.write_bytes(was)
+    known = judged(place)
+    place.write_bytes(jpeg(10))
+
+    with pytest.raises(PlaceKept) as kept:
+        place_image(place, jpeg(200), known=known)
+
+    assert kept.value.state is ImageState.REAL
+    assert [(one.name, one.read_bytes()) for one in tmp_path.iterdir()] == [("poster.jpg", jpeg(10))]
+
+
+@pytest.mark.usefixtures("_shows")
+@pytest.mark.parametrize("target", [None, b"<html>"], ids=["away", "no-image"])
+def test_a_link_is_never_written_over(tmp_path: Path, target: bytes | None) -> None:
+    """Its disk may only be unplugged: the link is a person's, whatever it leads to today."""
+    place = tmp_path / "poster.jpg"
+    if target is not None:
+        (tmp_path / "elsewhere.jpg").write_bytes(target)
+    place.symlink_to(tmp_path / "elsewhere.jpg")
+
+    assert image_state(place) is ImageState.UNREAD
+    with pytest.raises(PlaceKept):
+        write_image(place, jpeg())
+
+    assert place.is_symlink()
+
+
+@pytest.mark.usefixtures("_shows")
+def test_an_image_changed_while_it_is_looked_at_stays(tmp_path: Path) -> None:
+    """The look itself lasts: what came during it is not what was judged."""
+    place = tmp_path / "poster.jpg"
+    place.write_bytes(stand_in())
+
+    def look(there: Path) -> ImageState:
+        """Judge it as ours, a person's coming the very moment after."""
+        there.write_bytes(jpeg(10, (300, 450)))
+        return ImageState.STAND_IN
+
+    with pytest.raises(PlaceKept):
+        place_image(place, jpeg(200), judge=look)
+
+    assert place.read_bytes() == jpeg(10, (300, 450))
+
+
+@pytest.mark.usefixtures("_shows")
+def test_an_image_given_up_goes_only_if_it_is_still_the_one_judged(tmp_path: Path) -> None:
+    """What gives way to another is removed under the same rule as what is written over."""
+    place = tmp_path / "poster.jpg"
+    place.write_bytes(stand_in())
+    known = judged(place)
+    place.write_bytes(jpeg(10))
+
+    assert not drop_image(place, known)
+    assert not drop_image(place, judged(place))
+    assert place.read_bytes() == jpeg(10)
 
 
 @_needs_ffmpeg
