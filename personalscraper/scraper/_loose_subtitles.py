@@ -27,7 +27,7 @@ from personalscraper.core.media_types import (
     is_trailer_filename,
 )
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing
+from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.scraper._film_subtitles import (
     _FLAGS_NAMED,
     _FRENCH_TAGS,
@@ -137,7 +137,7 @@ def _in_order(stem: str) -> tuple[int, str]:
 
 
 def _read_tree(root: Path) -> _Tree:
-    """List a medium's subtitles and videos, an extra's and a sample's left out.
+    """List a medium's subtitles and videos, an extra's, a sample's and what a dot hides left out.
 
     Args:
         root: The medium's folder.
@@ -156,8 +156,6 @@ def _read_tree(root: Path) -> _Tree:
         dirs[:] = sorted(
             one for one in dirs if not one.startswith(".") and _fold(one) not in SAMPLE_DIR_NAMES | EXTRAS_DIR_NAMES
         )
-        if is_merge_landing(folder):
-            continue
         below = folder.relative_to(root)
         tree.videos += [
             below / one

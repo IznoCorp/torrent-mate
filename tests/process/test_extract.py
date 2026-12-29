@@ -500,6 +500,14 @@ class TestExtractSubtitles:
         }
         assert (report.success_count, report.error_count) == (2, 0)
 
+    def test_a_video_that_is_no_feature_is_no_set_of_subtitles(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A sample beside a subtitle: the set held a video, and the one expected did not come out."""
+        subs, report = self._extract(monkeypatch, tmp_path, {"movie.subs.rar": {"sample.mkv": b"v", "a.srt": b"s"}})
+        assert (subs / "movie.subs.rar").exists()
+        assert report.error_count == 1
+
     def test_neither_video_nor_subtitle_keeps_the_archive(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

@@ -22,6 +22,7 @@ from personalscraper.scraper._film_subtitles import name_film_subtitles
 from personalscraper.scraper._loose_subtitles import attach_episode_subtitles, attach_film_subtitles
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._subtitle_text import languages_said
+from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.episode_manager import rename_episodes
 from personalscraper.scraper.orchestrator import Scraper
 from tests._destruction_journal import RecordingJournal
@@ -223,6 +224,36 @@ def test_a_subtitle_of_something_else_is_kept_and_said(tmp_path: Path, found: st
     assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: [found]}
 
 
+def test_the_plain_cuts_subtitle_is_not_the_extended_films(tmp_path: Path) -> None:
+    """A release's name without the cut the video bears is another version's; a bare language is this release's."""
+    files = {"Subs/Copper.Meridian.1950.1080p.x264-SBH.eng.srt": b"plain", "Subs/French.srt": b"lines"}
+    result = _film(tmp_path, files, former="Copper.Meridian.1950.EXTENDED.1080p.x264-SBH")
+    assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: ["Subs/Copper.Meridian.1950.1080p.x264-SBH.eng.srt"]}
+    assert _subtitles(tmp_path)["Copper Meridian.fr.srt"] == b"lines"
+
+
+def test_a_folder_that_cannot_be_read_is_said(tmp_path: Path) -> None:
+    """What it holds is unknown: it is never « no subtitle »."""
+    (tmp_path / "Subs").mkdir()
+    (tmp_path / "Subs").chmod(0)
+    try:
+        result = _film(tmp_path, {})
+    finally:
+        (tmp_path / "Subs").chmod(0o755)
+    assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: ["Subs"]}
+
+
+def test_a_film_named_already_has_its_silent_subtitle_read(tmp_path: Path) -> None:
+    """« Film.srt », beside « Film.mkv », gets the language its text is in."""
+    _write(tmp_path, {"Copper Meridian.mkv": b"video", "Copper Meridian.srt": _srt(_FRENCH)})
+    video = tmp_path / "Copper Meridian.mkv"
+    result = ScrapeResult(media_path=tmp_path, media_type="movie")
+    known: dict[str, Any] = {"former": video, "titles": ("Copper Meridian",), "years": (1950,), "dry_run": False}
+    assert name_film_subtitles(tmp_path, video, result, **known) is True
+    assert list(_subtitles(tmp_path)) == ["Copper Meridian.fr.srt"]
+    assert result.reasons == []
+
+
 def test_nothing_is_guessed_between_two_videos(tmp_path: Path) -> None:
     """Of two films in one folder, whose a subtitle is cannot be told."""
     result = _film(tmp_path, {"Other Film.mkv": b"video", "Subs/eng.srt": b"lines"})
@@ -326,6 +357,23 @@ def test_a_subtitle_of_no_known_episode_is_kept_and_said(tmp_path: Path) -> None
     assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: sorted(files)}
 
 
+def test_a_subtitle_without_a_number_is_not_the_placed_episodes_when_another_waits(tmp_path: Path) -> None:
+    """Of the episode placed and of the one that is not, whose « 2_English.srt » is cannot be told."""
+    _write(tmp_path, {"Ashen.Harbour.S01E09.1080p-SBH.mkv": b"video"})
+    result = _show(tmp_path, {f"{_PACK.format(n=1)}.mkv": (1, 1, "Part 1")}, {"Subs/2_English.srt": b"lines"})
+    assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: ["Subs/2_English.srt"]}
+
+
+def test_episode_a_hundred_is_not_episode_ten(tmp_path: Path) -> None:
+    """« S01E100.en.srt » begins by « S01E10 », and stays."""
+    files = {"Saison 01/S01E100.en.srt": b"lines"}
+    _write(tmp_path, {"Saison 01/S01E10.mkv": b"video", **files})
+    result = ScrapeResult(media_path=tmp_path, media_type="tvshow")
+    attach_episode_subtitles(tmp_path, result, found=[])
+    assert _subtitles(tmp_path) == files
+    assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: list(files)}
+
+
 def test_an_episode_left_as_named_keeps_its_subtitles(tmp_path: Path) -> None:
     """What came with a video the scrape did not place waits with it, whole: nothing more to say."""
     release = "Ashen.Harbour.S01E09.1080p-SBH"
@@ -399,6 +447,9 @@ def test_attaching_twice_changes_nothing(tmp_path: Path) -> None:
         ("これは何ですか。私はそれを知りません。あなたはどこへ行くのですか。".encode() * 3, ("ja",)),
         (b"[Script Info]\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,," + _ENGLISH.encode() * 3, ("en",)),
         (_srt("Yes. No. Stop!"), ()),
+        # french-ok: Danish, which two languages write alike, then invented words among which three are English
+        (_srt("Jeg er ikke her, og det er på en til deg i den for vi har du et med av som skal"), ()),
+        (_srt("Zorb quell vantu the mirrel oskav pellin dronta wixel. Farn obbet luzka trennim yolp hask."), ()),
         (b"", ()),
     ],
 )
@@ -455,6 +506,28 @@ def test_a_show_scraped_already_has_a_new_release_s_subtitles_attached(mock_regi
         scraper._repair_tvshow_dir(show, ScrapeResult(media_path=show, media_type="tvshow"))
     assert _subtitles(staged) == {"Saison 01/S01E01 - One.en.srt": b"lines"}
     assert _subtitles(filed) == {"Subs/Show.S01E01.x264/2_English.srt": b"lines"}
+
+
+@pytest.mark.parametrize("sheet", [True, False], ids=["complete", "to write again"])
+def test_an_automatic_scrape_of_a_show_placed_already(mock_registry: Any, test_config: Config, sheet: bool) -> None:
+    """Whether its sheet is whole or written again, with no video to place, what a release brought is attached."""
+    show = test_config.paths.staging_dir / "002-TVSHOWS" / "Show (2020)"
+    _write(show, {"Saison 01/S01E01 - One.mkv": b"video", "Subs/Show.S01E01.eng.srt": b"lines"})
+    scraper = _scraper(mock_registry, test_config)
+    data = {"id": 7, "name": "Show", "first_air_date": "2020-01-01", "genres": [], "seasons": [], "external_ids": {}}
+    match = MatchResult(api_id=7, api_title="Show", api_year=2020, confidence=1.0, source="tmdb")
+    with (
+        patch("personalscraper.scraper.tv_service._is_nfo_complete", return_value=sheet),
+        patch.object(scraper, "_verify_existing_scrape", return_value=(True, "")),
+        patch.object(scraper, "_check_missing_tvshow_artwork", return_value=[]),
+        patch.object(scraper, "_lookup_series", return_value=(match, data, 7, "Show")),
+        patch.object(scraper, "_classify_item", return_value="tv_shows"),
+        patch.object(scraper, "_apply_external_ids"),
+        patch.object(scraper._artwork, "download_tvshow_artwork", return_value=[]),
+    ):
+        result = scraper.scrape_tvshow(show)
+    assert result.error is None
+    assert _subtitles(show) == {"Saison 01/S01E01 - One.eng.srt": b"lines"}
 
 
 def _scraper(registry: Any, config: Config) -> Scraper:

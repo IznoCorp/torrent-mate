@@ -821,7 +821,7 @@ def test_a_scrape_that_passed_keeps_what_it_left_for_a_person(config: Config, mo
     tunnel = _tunnel()
     said = []
     for reasons in ([left, done], []):
-        _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", reasons=reasons))
+        _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=reasons))
         _kernels(config).scrape(tunnel, medium)
         said.append(take_remarks(config.paths.data_dir, tunnel.id))
         _kernels(config).scrape(tunnel, medium)
