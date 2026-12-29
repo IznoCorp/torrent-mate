@@ -97,19 +97,23 @@ def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
     return _LazyPush(store, service_account_file)
 
 
-def _corrected_of(store: AppStore) -> CorrectedMediaRead:
-    """Give the read of the torrents whose folder was corrected since; ``app.db`` is opened here, at a push.
+def _corrected_of(config: Config, store: AppStore) -> CorrectedMediaRead:
+    """Give the read of the torrents that hold another medium than asked; ``app.db`` is opened here, at a push.
 
     Args:
+        config: The typed configuration; it names the staging, whose folders' sheets are read.
         store: The environment's ``app.db``.
 
     Returns:
         The read.
     """
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — loaded at a push
-    from personalscraper.app.tunnels.plex import held_key  # noqa: PLC0415 — idem: every command imports this module
+    from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem: every command imports this module
+        held_key,
+        identification_under,
+    )
 
-    return CorrectedMediaRead(store.tunnels, held_key)
+    return CorrectedMediaRead(store.tunnels, held_key, identification_under(config.paths.staging_dir))
 
 
 def build_push_relay(
@@ -135,7 +139,7 @@ def build_push_relay(
             medium_title,
             lambda: build_acquire_store(config.acquire),
             torrent_client=torrent_client,
-            corrected=partial(_corrected_of, store),
+            corrected=partial(_corrected_of, config, store),
         ),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),

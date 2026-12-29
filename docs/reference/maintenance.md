@@ -124,6 +124,10 @@ error, a write error) is recorded in its record and counted, never raised.
 `RescrapeAction` per item (path, title, type, disk, category, `actions_taken`: `nfo_regenerated`,
 `episode_nfo_regenerated`, `artwork_downloaded`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
 `nfo` or `api_match`, the confidence and a timestamp). It is also the shape of `library_rescrape.json`.
+A rescrape of one item records on its run why each part failed, with the scrape's reason codes. An item that names no
+folder ends in one of three ways: deleted by the application meanwhile, it is a success with nothing done
+(`step.scrape.medium_gone`, known by the tombstone its deletion leaves); still in the index with its folder or its disk out of
+reach, a failure that says so (`step.scrape.folder_unreadable`); otherwise a failure without a cause.
 
 **What is destructive.** The cleaner deletes, irreversibly on `--apply`. The rescraper deletes no medium, but it
 overwrites an existing NFO and renames video files, which is why the interface counts it among the destructive actions.
