@@ -594,7 +594,7 @@ class TestAnswerJourneyAudio:
         client = v1_client(rights=_PILOT)
         _awaiting_audio(client)
 
-        [card] = client.get("/acquisition/to-handle").json()["blocked"]
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
 
         assert card["failedReason"]["code"] == "step.verify.audio_missing"
         assert card["failedReason"]["params"]["found"] == ["en"]
@@ -607,7 +607,7 @@ class TestAnswerJourneyAudio:
             "realResolution": "720p",
         }
         _awaiting_year(client)
-        [card] = client.get("/acquisition/to-handle").json()["blocked"]
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
         assert "tracksRead" not in card
 
 
