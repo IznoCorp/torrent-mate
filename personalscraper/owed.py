@@ -42,7 +42,8 @@ class OwedKindId(StrEnum):
 def note_owed(app_db: Path | None, medium: str, kind: OwedKindId, detail: str) -> None:
     """Remember that a medium is owed something; a write that fails is logged and never fails the act it follows.
 
-    A thing already owed is due at once again: what was tried before is of the former filing.
+    A thing already owed is due at once again, and owed since now: what was tried before is of the former filing, whose
+    deletion since must not take this one with it.
 
     Args:
         app_db: ``app.db``; ``None``, or a file not there, remembers nothing.
@@ -58,7 +59,8 @@ def note_owed(app_db: Path | None, medium: str, kind: OwedKindId, detail: str) -
             conn.execute(
                 "INSERT INTO owed (medium, kind, since, cause, detail, next_try, failing_since)"
                 " VALUES (?, ?, ?, 'failed', ?, ?, ?)"
-                " ON CONFLICT (medium, kind) DO UPDATE SET cause = 'failed', detail = excluded.detail, attempts = 0,"
+                " ON CONFLICT (medium, kind) DO UPDATE SET since = excluded.since, cause = 'failed',"
+                " detail = excluded.detail, attempts = 0,"
                 " next_try = excluded.next_try, failing_since = COALESCE(failing_since, excluded.failing_since)",
                 (medium, kind.value, now, detail, now, now),
             )

@@ -335,7 +335,8 @@ comes or its tries end.
   no try. **A refusal of the machine** (YouTube's bot check, TVDB down) closes the lane for every medium, 1 h then 3, 6, 12 and
   24 h, and spends no try.
 - **Waits count from the start of the pass**, not from the end of its work, and a pass takes what falls due within the half
-  hour after it: nothing misses its pass by a minute. A closed lane alone opens at its own time, never early.
+  hour after it: nothing misses its pass by a minute. A closed lane opens in time
+  for the pass its wait is meant for; a pause the source gave (YouTube's) is kept to the second.
 - **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again: the time of the
   pass that will try it, at the job's own minute. The health check reports what
   has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.

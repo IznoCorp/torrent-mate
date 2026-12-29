@@ -53,7 +53,7 @@ class ClosedLane:
         lane: The source.
         refused_since: Since when it refuses.
         refusals: How many times in a row.
-        closed_until: When it is asked again.
+        closed_until: From when a pass asks it again.
         detail: Its last words.
     """
 

@@ -1408,3 +1408,12 @@ def test_the_retry_told_is_the_pass_that_makes_it(world: _World) -> None:
     ]
 
     assert (step.reasons or ())[0].params["at"] == 22_280
+
+
+def test_a_first_retry_gone_by_is_the_next_pass_s(world: _World) -> None:
+    """Due at 13:45 and read at 13:50, it told 14:55 while the pass of 13:55 takes it."""
+    row = _without_trailer(world)  # asked again from 9000 on
+    steps = completed_steps(world.store, row, now=9300, next_pass=lambda due: 9600 if due <= 9600 else 13_200).steps
+    [step] = [one for one in steps if one.name == "trailers"]
+
+    assert (step.reasons or ())[0].params["at"] == 9600

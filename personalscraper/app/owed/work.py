@@ -464,6 +464,9 @@ class OwedWork:
     def _close(self, name: str, attempt: Attempt) -> None:
         """Close a lane: longer at each refusal in a row, and at least as long as its source says.
 
+        Its own wait ends early enough for the pass it is meant for, which starts a few seconds sooner or later than
+        this one; what the source says is kept to the second.
+
         Args:
             name: The lane.
             attempt: The refusal.
@@ -471,7 +474,7 @@ class OwedWork:
         before = self._owed.lanes().get(name)
         refusals = before.refusals + 1 if before is not None else 1
         wait = _LANE_WAITS_S[min(refusals, len(_LANE_WAITS_S)) - 1]
-        until = max(self._started + wait, attempt.until or 0.0)
+        until = max(self._started + wait - TAKEN_EARLY_S, attempt.until or 0.0)
         since = before.refused_since if before is not None else self._started
         self._owed.close_lane(ClosedLane(name, since, refusals, until, attempt.detail))
         log.warning("owed.lane_refused", lane=name, refusals=refusals, until=until, detail=attempt.detail)

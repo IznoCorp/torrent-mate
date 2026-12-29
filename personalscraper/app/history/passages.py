@@ -439,19 +439,22 @@ def _no_trailer(step: PipelineStepRecord) -> bool:
     return step.name == Rung.TRAILERS.value and step.status == _SKIPPED
 
 
-def _tried_at(due: float, opens: float, next_pass: Callable[[float], float | None] | None) -> int:
+def _tried_at(due: float, opens: float, now: float, next_pass: Callable[[float], float | None] | None) -> int:
     """When what falls due is really asked for: by the pass nearest to it, once its source is open.
 
     Args:
         due: When it falls due.
         opens: When its source answers again.
+        now: The present: a time gone by is the next pass's.
         next_pass: The first retry pass at or after an instant.
 
     Returns:
-        That pass's time; the due time where no pass is scheduled.
+        That pass's time. Where none is scheduled, the due time, or the hour that follows once it is gone by.
     """
-    fires = next_pass(max(due - TAKEN_EARLY_S, opens)) if next_pass is not None else None
-    return int(due if fires is None else fires)
+    fires = next_pass(max(due - TAKEN_EARLY_S, opens, now)) if next_pass is not None else None
+    if fires is not None:
+        return int(fires)
+    return int(due + max(0, (now - due) // HOUR_S + 1) * HOUR_S)
 
 
 def _trailer_since(
@@ -488,8 +491,7 @@ def _trailer_since(
     row, unowed = _owed_trailer(store, tunnel)
     if row is None or row.cause is None:
         next_try = max((step.ended_at or 0.0) + HOUR_S, opens, float(str(params.get("at", 0))))
-        # Asked hourly: a time gone by is the next hour's.
-        params["at"] = int(next_try + max(0, (now - next_try) // HOUR_S + 1) * HOUR_S)
+        params["at"] = int(next_try)
         if unowed and now > next_try + DAY_S:
             # The library is looked at every day: a medium still not owed is gone from it, or asks for no trailer.
             params.pop("at")
@@ -500,7 +502,7 @@ def _trailer_since(
     else:
         params["at"] = int(max(row.next_try, opens))
     if "at" in params:
-        params["at"] = _tried_at(float(str(params["at"])), opens, next_pass)
+        params["at"] = _tried_at(float(str(params["at"])), opens, now, next_pass)
     if row is not None and row.cause is not None:
         params["cause"] = _SAID.get(row.cause, "failed")
     if lane is not None and "ended" not in params and params.get("cause") != "none":
