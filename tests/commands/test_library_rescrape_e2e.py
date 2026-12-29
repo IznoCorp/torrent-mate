@@ -43,6 +43,7 @@ def _make_rescrape_item_dir(base: Path, title: str, nfo: bool = False, poster: b
         parsed_title = title.split(" (")[0]
         poster_path = item_dir / f"{parsed_title}-poster.jpg"
         poster_path.write_bytes(jpeg())
+        (item_dir / f"{parsed_title}-landscape.jpg").write_bytes(jpeg())
     return item_dir
 
 
@@ -108,7 +109,7 @@ def test_rescrape_dry_run_no_writes(tmp_path, test_config, monkeypatch) -> None:
 
 
 def test_rescrape_skips_already_conforming_items(tmp_path, test_config, monkeypatch) -> None:
-    """Item with valid NFO + poster is skipped without API calls."""
+    """Item with a valid NFO and its images is skipped without API calls."""
     from tests.commands._e2e_helpers import mock_tmdb_client, mock_tvdb_client
 
     mock_tmdb_client(monkeypatch)
