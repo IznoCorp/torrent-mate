@@ -235,6 +235,16 @@ def test_an_episode_keeps_its_real_image_when_its_file_changes(tmp_path: Path, s
     assert held == {staged: b"new", Path(thumb).name: jpeg(10, (160, 90))}
 
 
+def test_the_specials_real_poster_is_kept_under_its_other_name(tmp_path: Path) -> None:
+    """``season-specials-poster.jpg`` is season 0's, for Plex as for us."""
+    library = _folder(tmp_path / "library", {"season-specials-poster.jpg": jpeg(10)})
+    staged = _folder(tmp_path / "staged", {"season00-poster.jpg": stand_in(), "poster.jpg": stand_in()})
+
+    drop_needless_stand_ins(staged, library)
+
+    assert [one.name for one in staged.iterdir()] == ["poster.jpg"], "it is no poster of the show"
+
+
 def test_a_season_s_real_poster_is_found_by_its_number(tmp_path: Path) -> None:
     """A person named it as Plex reads it too."""
     library = _folder(tmp_path / "library", {"Saison 01/Season01.jpg": jpeg(10)})

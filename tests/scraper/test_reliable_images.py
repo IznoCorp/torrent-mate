@@ -6,7 +6,6 @@ The network is never reached: the session and the video's frame are stubbed, the
 from __future__ import annotations
 
 import errno
-import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -403,7 +402,7 @@ def test_a_video_that_gives_no_image_leaves_the_poster_missing(film: Path, monke
     assert not (film / "Film-poster.jpg").exists()
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="takes a real frame of a real video")
+@pytest.mark.usefixtures("ffmpeg")
 @pytest.mark.parametrize("upright", [True, False], ids=["poster", "landscape"])
 def test_the_frame_of_a_real_video_has_its_place_s_shape(tmp_path: Path, upright: bool) -> None:
     """A whole JPEG, marked, a poster upright and a landscape wide; a file that is no video gives none."""
@@ -453,7 +452,7 @@ def test_a_poster_under_another_name_is_no_missing_one(film: Path, frames: list[
 
 
 def test_a_show_says_each_image_it_lacks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One reason an image: the show's two, then each season's own, the specials' included."""
+    """One reason an image: the show's two, then each season's own, the specials' among them."""
     monkeypatch.setattr(artwork_module, "frame_of", lambda video, *, upright: None)
     show = tmp_path / "Show (2020)"
     for season in ("Saison 00", "Saison 02"):

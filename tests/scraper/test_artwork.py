@@ -7,6 +7,7 @@ skip-existing behavior, dry-run mode, and movie/tvshow artwork methods.
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from personalscraper.naming_patterns import NamingPatterns
@@ -441,8 +442,21 @@ class TestDownloadTvshowArtwork:
         assert mock_dl.call_args_list[1].args[0].endswith("/show-poster.jpg")
         assert mock_dl.call_args_list[1].args[1].name == "season17-poster.jpg"
 
-    def test_skips_specials_season(self, tmp_path: Path) -> None:
-        """Season 0 (specials) should not get a poster."""
+    @pytest.mark.parametrize("folder", ["Saison 00", "Specials"])
+    def test_the_specials_get_their_own_poster(self, tmp_path: Path, folder: str) -> None:
+        """Season 0 is a season as the others, whatever its folder's name."""
+        downloader = ArtworkDownloader()
+        (tmp_path / folder).mkdir()
+
+        with patch.object(downloader, "download_image", return_value=True) as mock_dl:
+            downloader.download_tvshow_artwork(SAMPLE_TVSHOW_DATA, tmp_path, NamingPatterns())
+
+        address, dest = mock_dl.call_args_list[-1].args
+        assert "specials.jpg" in address
+        assert dest.name == "season00-poster.jpg"
+
+    def test_no_poster_for_specials_the_show_does_not_hold(self, tmp_path: Path) -> None:
+        """Season 0 without a folder gets none, as any season."""
         downloader = ArtworkDownloader()
         patterns = NamingPatterns()
 

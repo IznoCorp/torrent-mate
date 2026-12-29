@@ -586,6 +586,26 @@ def _held_show(world: World, tmp_path: Path) -> Path:
     return tmp_path / "disk1" / "series" / "Outer Range (2022)"
 
 
+@pytest.mark.parametrize(
+    ("poster", "lacking"),
+    [(None, [0]), ("season00-poster.jpg", []), ("season-specials-poster.jpg", [])],
+    ids=["none", "numbered", "specials"],
+)
+def test_the_specials_poster_is_looked_for_under_both_its_names(
+    world: World, tmp_path: Path, poster: str | None, lacking: list[int]
+) -> None:
+    """Season 0 lacks its poster as any season does, and it never passes for the show's own."""
+    folder = _held_show(world, tmp_path)
+    (folder / "Saison 00").mkdir(parents=True)
+    if poster is not None:
+        (folder / poster).write_bytes(jpeg())
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [one.params["season"] for one in lacks if one.params["part"] == "season_poster"] == lacking
+    assert "poster" in [one.params["part"] for one in lacks], "the show's own is still missing"
+
+
 def test_an_image_nothing_could_judge_does_not_pass_for_a_good_one(world: World, tmp_path: Path) -> None:
     """It is there, and could not be checked: the sheet says so."""
     folder = _held_show(world, tmp_path)

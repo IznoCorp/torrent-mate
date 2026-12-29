@@ -543,6 +543,20 @@ class TestCheckMissingArtwork:
         assert validator.patterns.tvshow_poster in missing
         assert validator.patterns.tvshow_landscape in missing
 
+    @pytest.mark.parametrize("name", [None, "season00-poster.jpg", "season-specials-poster.jpg"])
+    @pytest.mark.parametrize("folder", ["Saison 00", "Specials"])
+    def test_the_specials_poster_is_known_under_either_name(
+        self, tmp_path: Path, folder: str, name: str | None
+    ) -> None:
+        """« Specials » is season 0, and a real poster under its other name is not asked again at every scrape."""
+        (tmp_path / folder).mkdir()
+        if name is not None:
+            (tmp_path / name).write_bytes(jpeg())
+
+        missing = _make_validator()._check_missing_tvshow_artwork(tmp_path)
+
+        assert ("season00-poster.jpg" in missing) is (name is None)
+
     def test_missing_tvshow_season_poster_listed(self, tmp_path: Path) -> None:
         """A missing per-season poster is appended to the list."""
         validator = _make_validator()

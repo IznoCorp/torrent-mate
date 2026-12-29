@@ -57,8 +57,8 @@ SEASON_ARTWORK_RE = re.compile(r"^season(?:\d+|-specials)-", re.IGNORECASE)
 IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 
 
-#: A season's poster, beside its show's or in its own folder; the specials' has a second name, which bears no number.
-_SEASON_POSTER_RE = re.compile(r"^season(?:[ ]?0*(\d+)(?:-poster)?|-specials-poster)\.(?:jpe?g|png)$", re.IGNORECASE)
+#: A season's poster, beside its show's or in its own folder.
+_SEASON_POSTER_RE = re.compile(r"^season(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
 
 
 def season_of_poster(name: str) -> int | None:

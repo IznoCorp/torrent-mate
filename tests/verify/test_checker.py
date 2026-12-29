@@ -210,6 +210,17 @@ class TestCheckTvshow:
         assert len(failed) >= 1
         assert failed[0].severity == Severity.WARNING
 
+    def test_a_specials_folder_has_its_poster_under_either_name(self, checker: MediaChecker, tmp_path: Path) -> None:
+        """« Specials » is season 0: its check runs, and knows both names of its poster."""
+        d = _make_tvshow_dir(tmp_path)
+        (d / "Specials").mkdir()
+        missing = [r.message for r in checker.check_tvshow(d) if r.name == "season_posters" and not r.passed]
+        (d / "season-specials-poster.jpg").write_bytes(b"x")
+        held = [r for r in checker.check_tvshow(d) if r.name == "season_posters" and not r.passed]
+
+        assert len(missing) == 1 and "season00-poster.jpg" in missing[0]
+        assert held == []
+
     def test_title_less_fallback_episode_accepted(self, checker: MediaChecker, tmp_path: Path) -> None:
         """Title-less SxxExx.ext (fallback rename) must satisfy episode checks.
 
