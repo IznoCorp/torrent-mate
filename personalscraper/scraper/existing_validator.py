@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, cast
 from personalscraper._fs_utils import name_key
 from personalscraper.core.image_file import image_state
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
+from personalscraper.naming_patterns import (
+    SEASON_DIR_RE,
+    NamingPatterns,
+    is_merge_landing,
+    season_number_from_dir,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -77,6 +82,7 @@ from personalscraper.scraper.existing_validator_repair import (
     _fetch_season_episodes,
     _fetch_season_episodes_tvdb,
 )
+from personalscraper.scraper.held_images import best_of, season_posters
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.text_utils import sanitize_filename
 
@@ -511,9 +517,9 @@ class ExistingValidatorMixin:
         for season_dir in show_dir.iterdir():
             if not season_dir.is_dir() or not SEASON_DIR_RE.match(season_dir.name):
                 continue
-            season_num = int(season_dir.name.split()[-1])
-            poster_name = self.patterns.format("season_poster", Season=season_num)
-            if image_state(show_dir / poster_name).replaceable:
+            season = season_number_from_dir(season_dir.name) or 0
+            poster_name = self.patterns.format("season_poster", Season=season)
+            if best_of(season_posters(show_dir, season))[1].replaceable:
                 missing.append(poster_name)
         return missing
 

@@ -49,8 +49,8 @@ ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
     "characterart": re.compile(r"(?:^|.+-)characterart\.(?:jpe?g|png)$", re.IGNORECASE),
 }
 
-#: Season-level artwork (``seasonNN-poster.jpg``) — excluded from item flags.
-SEASON_ARTWORK_RE = re.compile(r"^season\d+-", re.IGNORECASE)
+#: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags.
+SEASON_ARTWORK_RE = re.compile(r"^season(?:\d+|-specials)-", re.IGNORECASE)
 
 
 #: The images Plex and Kodi read beside a file.
@@ -58,7 +58,7 @@ IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 
 
 #: A season's poster, beside its show's or in its own folder.
-_SEASON_POSTER_RE = re.compile(r"^season[ ]?0*(\d+)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
+_SEASON_POSTER_RE = re.compile(r"^season(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
 
 
 def season_of_poster(name: str) -> int | None:
@@ -68,10 +68,10 @@ def season_of_poster(name: str) -> int | None:
         name: The file's name.
 
     Returns:
-        It; ``None`` when it says none.
+        It, 0 for the specials; ``None`` when it says none.
     """
     named = _SEASON_POSTER_RE.match(name)
-    return int(named[1]) if named else None
+    return int(named[1] or 0) if named else None
 
 
 def artwork_names(names: Iterable[str], kind: str) -> list[str]:

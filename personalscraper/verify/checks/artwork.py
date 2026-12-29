@@ -6,9 +6,9 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from personalscraper.core.artwork_naming import artwork_status
+from personalscraper.core.artwork_naming import artwork_status, season_of_poster
 from personalscraper.i18n import t
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -218,11 +218,12 @@ class SeasonPosters:
             (d for d in show_dir.iterdir() if d.is_dir() and SEASON_DIR_RE.match(d.name)),
             key=lambda d: d.name,
         )
+        posters = {season_of_poster(one.name) for one in show_dir.iterdir()}
         results: list[CheckResult] = []
         for sd in season_dirs:
-            season_num = int(sd.name.split()[-1])
+            season_num = season_number_from_dir(sd.name)
             poster_name = ctx.patterns.format("season_poster", Season=season_num)
-            if not (show_dir / poster_name).exists():
+            if season_num not in posters:
                 results.append(
                     CheckResult(
                         name="season_posters",
