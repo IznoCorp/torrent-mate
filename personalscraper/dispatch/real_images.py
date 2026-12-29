@@ -1,18 +1,23 @@
-"""A real image of the library is never lost to one the application took from a video.
+"""The images a library holds stay when its medium is filed again: one rule for a film replaced and a show merged.
 
-A scrape that found no poster at any provider leaves one taken from the video in the staged folder. The library may
-hold a real one for the same medium, from another day or put there by a person: it stays, or follows the new copy.
-Whatever it is named: every name Plex reads counts, and an episode's image is known by its episode's number.
+A real image of the library, or one nothing can judge, is a person's choice or a provider's: the one a filing brings
+gives way to it. It takes an empty place alone, a broken image's, or one the application took from the video. « The last
+arrival is kept » is said of the videos. Whatever an image is named: every name Plex reads counts, and an episode's
+image is known by its episode's number.
+
+Only the SAME medium comes here: a filing into a folder whose sheet names another one, or none, is refused before
+anything moves (``_identity.py``).
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, season_of_poster
+from personalscraper.core.artwork_naming import ARTWORK_KIND_RES, IMAGE_SUFFIXES, artwork_names, season_of_poster
 from personalscraper.core.image_file import (
     ImageState,
     PlaceKept,
@@ -39,6 +44,7 @@ from personalscraper.verify.unplaced import is_unplaced
 __all__ = [
     "carry_real_images",
     "holds_images_alone",
+    "images_brought",
     "keep_images_alone",
     "keep_real_images",
     "restore_real_images",
@@ -47,25 +53,20 @@ __all__ = [
 
 log = get_logger("dispatcher.images")
 
-#: The images a scrape puts at the root of a medium's folder, by their kind in its inventory.
-_KINDS: Final = ("poster", "landscape")
-#: What an image taken from the video, or a broken one, never replaces.
+#: What the library holds that an image of the staging never replaces.
 _KEPT: Final = (ImageState.REAL, ImageState.UNREAD)
 
 
 def carry_real_images(parked: Path, dest: Path) -> None:
-    """Move the replaced film's real posters and landscapes into its new copy, when that one has no real one.
+    """Move the replaced film's images into its new copy, over those the new copy brought.
 
-    An image the new copy holds for real is never written over, and one the application took from the video never
-    replaces the library's, judged or not. A library image that could not be judged takes no other image's place. A
-    move that fails changes nothing of the replacement, nor of the next image: the old one goes with the old copy, as
-    it always did.
+    A move that fails changes nothing of the replacement, nor of the images of another kind.
 
     Args:
         parked: The replaced copy, parked.
         dest: The new copy, in place.
     """
-    for kind in _KINDS:
+    for kind in ARTWORK_KIND_RES:
         try:
             if parked.is_dir():
                 _carry(kind, parked, dest)
@@ -85,28 +86,28 @@ def _carry(kind: str, parked: Path, dest: Path) -> None:
         OSError: A folder could not be listed, or a file not moved.
         PlaceKept: What is at the place now is not to be written over.
     """
-    there = {name: judged(dest / name) for name in _named(dest, kind)}
-    if not all(one.state.replaceable for one in there.values()):
-        return
     held = {name: image_state(parked / name, decode=True) for name in _named(parked, kind)}
-    real = [name for name, state in held.items() if state is ImageState.REAL]
-    kept = real or [name for name, state in held.items() if state is ImageState.UNREAD]
+    # The real ones first, and of them a bare name (``poster.jpg``): a person's or another tool's.
+    kept = sorted(
+        (name for name, state in held.items() if state in _KEPT),
+        key=lambda name: (held[name] is not ImageState.REAL, "-" in name),
+    )
     if not kept:
         return
-    # A bare name (``poster.jpg``) is a person's or another tool's: theirs is the one shown.
-    kept.sort(key=lambda name: "-" in name)
-    given_up = [name for name, one in there.items() if real or one.state is ImageState.STAND_IN]
-    # The new copy's own name is kept when it has one: it goes by the title the folder now bears.
-    place = next((name for name in given_up if Path(name).suffix == Path(kept[0]).suffix), kept[0])
-    if place in given_up or not os.path.lexists(dest / place):
-        take_place(parked / kept[0], dest / place, known=there.get(place), only_free=place not in given_up)
-        log.info("replace_image_carried", image=str(dest / place), judged=bool(real))
-        for name in given_up:
-            if name != place:
-                drop_image(dest / name, there[name])
-    for name in kept[1:]:
-        if not os.path.lexists(dest / name):
-            take_place(parked / name, dest / name, only_free=True)
+    brought = {name: judged(dest / name) for name in _named(dest, kind)}
+    taken: set[str] = set()
+    for name in kept:
+        place = name
+        if len(kept) == 1 and name not in brought:
+            # The new copy's own name is kept when it has one: it goes by the title its video now bears.
+            place = next((one for one in brought if Path(one).suffix == Path(name).suffix), name)
+        known = brought.get(place)
+        take_place(parked / name, dest / place, known=known, only_free=known is None, gives_way=known is not None)
+        taken.add(place)
+        log.info("replace_image_carried", image=str(dest / place), judged=held[name] is ImageState.REAL)
+    for name, known in brought.items():
+        if name not in taken:
+            drop_image(dest / name, known, gives_way=True)
 
 
 def _named(folder: Path, kind: str) -> list[str]:
@@ -128,9 +129,9 @@ def _named(folder: Path, kind: str) -> list[str]:
 def keep_real_images(source: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> frozenset[Path]:
     """Ready a staged show so that its merge loses no image its library folder holds.
 
-    Only the staging is written to. An image taken from the video goes when the library shows the same thing for real.
-    An episode's gives its place to a copy of the library's image, and so does an empty place: the merge moves the
-    former episode away with all it goes with. An image of the library that cannot be read cannot be copied: it stays
+    Only the staging is written to. A staged image goes when the library shows the same thing for real. An episode's
+    gives its place to a copy of the library's image, and so does an empty place: the merge moves the former episode
+    away with all it goes with. An image of the library that cannot be read cannot be copied: it stays
     where it is, and no staged one of its name is merged over it.
 
     Args:
@@ -153,13 +154,14 @@ def keep_real_images(source: Path, dest: Path, leave: frozenset[Path] = frozense
     for image in _images_below(source):
         if is_unplaced(image.relative_to(source), leave):
             continue
-        known = judged(image, image_state)
-        if image.parent == source and known.state is ImageState.STAND_IN:
-            real, state = best_of(_shown_alike(image, source, dest), decode=True)
-            if state in _KEPT and drop_image(image, known):
-                log.info("merge_stand_in_dropped", image=image.name, kept=str(real))
-                continue
         theirs = dest / image.relative_to(source)
+        if _season_dir_of(image, source) is None or episode_name_span(image.name) is None:
+            known = judged(image, image_state)
+            alike = _shown_alike(image, source, dest) or ([theirs] if os.path.lexists(theirs) else [])
+            held, state = best_of(alike, decode=True)
+            if state in _KEPT and drop_image(image, known, gives_way=True):
+                log.info("merge_library_image_kept", image=image.name, kept=str(held), staged=known.state.value)
+                continue
         if os.path.lexists(theirs) and not _readable(theirs):
             image.unlink()
             stay.add(theirs)
@@ -168,7 +170,7 @@ def keep_real_images(source: Path, dest: Path, leave: frozenset[Path] = frozense
 
 
 def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay: set[Path]) -> None:
-    """Copy into a staged season the real images its episodes lack and the library holds.
+    """Copy into a staged season the images the library holds of its episodes, over those it brings.
 
     Args:
         season_dir: The staged season.
@@ -192,35 +194,77 @@ def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay
         if span is None or not theirs:
             continue
         stay.update(one for one in theirs if not _readable(one))
+        held = {one: image_state(one, decode=True) for one in theirs if one not in stay}
         ours = {one: judged(one) for one in staged.get(span, [])}
-        if any(not one.state.replaceable for one in ours.values()):
-            continue  # The last arrival's own is real: it is the one kept.
-        real, state = best_of([one for one in theirs if one not in stay], decode=True)
-        if real is None or state not in _KEPT:
-            continue
-        place = video.with_name(f"{video.stem}-thumb{real.suffix}")
-        try:
-            content = real.read_bytes()
-        except OSError as exc:
-            log.warning("merge_image_not_kept", image=str(real), error=str(exc))
-            stay.add(real)
-            continue
-        place_image(place, content, known=ours.get(place))
-        log.info("merge_real_image_kept", image=place.name, kept=str(real))
-        for one, known in ours.items():
-            if one != place:
-                drop_image(one, known)
+        taken: set[Path] = set()
+        for one in sorted(
+            (one for one in held if held[one] in _KEPT), key=lambda one: held[one] is not ImageState.REAL
+        ):
+            place = video.with_name(f"{video.stem}{'-thumb' if one.stem.endswith('-thumb') else ''}{one.suffix}")
+            if place in taken:
+                continue
+            try:
+                content = one.read_bytes()
+            except OSError as exc:
+                log.warning("merge_image_not_kept", image=str(one), error=str(exc))
+                stay.add(one)
+                continue
+            place_image(place, content, known=ours.get(place), gives_way=place in ours)
+            taken.add(place)
+            log.info("merge_library_image_kept", image=place.name, kept=str(one))
+        if taken:
+            for one, known in ours.items():
+                if one not in taken:
+                    drop_image(one, known, gives_way=True)
 
 
-def restore_real_images(backup: Path, dest: Path, moved_back: Callable[[Path, Path], None] | None = None) -> bool:
-    """Put back, once a show is merged, the real images its merge moved away and nothing real replaces.
+def images_brought(source: Path) -> frozenset[bytes]:
+    """Tell the images a filing brings from any other, by their content.
+
+    Args:
+        source: The staged show, merged.
+
+    Returns:
+        The digest of each; one that cannot be read is left out.
+    """
+    try:
+        return frozenset(digest for one in _images_below(source) if (digest := _digest(one)) is not None)
+    except OSError:
+        return frozenset()
+
+
+def _digest(image: Path) -> bytes | None:
+    """Digest a file.
+
+    Args:
+        image: The file.
+
+    Returns:
+        It; ``None`` when it cannot be read.
+    """
+    try:
+        return hashlib.sha256(image.read_bytes()).digest()
+    except OSError:
+        return None
+
+
+def restore_real_images(
+    backup: Path,
+    dest: Path,
+    moved_back: Callable[[Path, Path], None] | None = None,
+    brought: frozenset[bytes] = frozenset(),
+) -> bool:
+    """Put back, once a show is merged, the real images its merge moved away.
 
     A person may have put one there while the merge ran, which copies for minutes: the backup then holds the only copy.
+    It takes the place of nothing, of a broken image, of one of the video and of the one the merge brought; any other
+    came since, and stays.
 
     Args:
         backup: The merge's backup.
         dest: The show's library folder, merged.
         moved_back: Called with the former and the new place of each image put back.
+        brought: What the merge brought (:func:`images_brought`).
 
     Returns:
         Whether the backup holds no such image any more: it is then free to go.
@@ -239,17 +283,21 @@ def restore_real_images(backup: Path, dest: Path, moved_back: Callable[[Path, Pa
             if free is None:
                 continue
             alike = _shown_alike(image, backup, dest) or [free]
-            shown, state = best_of([one for one in alike if os.path.lexists(one)], decode=True)
-            if state in _KEPT:
+            digests = {one: _digest(one) for one in alike if os.path.lexists(one)}
+            own = _digest(image)
+            if own is not None and own in digests.values():
+                continue
+            shown, state = best_of(digests, decode=True)
+            if state in _KEPT and any(image_state(one) in _KEPT and digests[one] not in brought for one in digests):
                 continue
             place = shown.with_suffix(image.suffix) if shown is not None else free
             known = judged(shown) if shown is not None else None
             place.parent.mkdir(parents=True, exist_ok=True)
-            take_place(image, place)
+            take_place(image, place, known=known if place == shown else None, gives_way=place == shown)
             if moved_back is not None:
                 moved_back(image, place)
             if shown is not None and known is not None and place != shown:
-                drop_image(shown, known)
+                drop_image(shown, known, gives_way=True)
             log.info("merge_real_image_restored", image=str(place))
         except (OSError, PlaceKept) as exc:
             log.warning("merge_real_image_not_restored", image=str(image), error=str(exc))
@@ -392,6 +440,21 @@ def _readable(image: Path) -> bool:
     return True
 
 
+def _season_dir_of(image: Path, show: Path) -> int | None:
+    """The season of the folder an image is in.
+
+    Args:
+        image: It.
+        show: Its show's folder.
+
+    Returns:
+        It; ``None`` for one that lies in no season's folder.
+    """
+    if image.parent == show or not SEASON_DIR_RE.match(image.parent.name):
+        return None
+    return season_number_from_dir(image.parent.name)
+
+
 def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
     """List the library's images of what a staged one shows.
 
@@ -406,13 +469,13 @@ def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
     Raises:
         OSError: A folder could not be listed.
     """
+    poster_of = season_of_poster(image.name)
+    if poster_of is not None and (image.parent == source or _season_dir_of(image, source) == poster_of):
+        return season_posters(dest, poster_of)
     if image.parent == source:
-        season = season_of_poster(image.name)
-        if season is not None:
-            return season_posters(dest, season)
-        kind = next((kind for kind in _KINDS if image.name in artwork_names([image.name], kind)), None)
+        kind = next((kind for kind in ARTWORK_KIND_RES if image.name in artwork_names([image.name], kind)), None)
         return [dest / name for name in _named(dest, kind)] if kind is not None else []
-    season = season_number_from_dir(image.parent.name) if SEASON_DIR_RE.match(image.parent.name) else None
+    season = _season_dir_of(image, source)
     span = episode_name_span(image.name)
     if season is None or span is None:
         return []

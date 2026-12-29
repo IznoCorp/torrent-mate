@@ -193,9 +193,8 @@ def replace(
 
     Phase 1 (Transfer): rsync source → the new copy, verified against the source
     Phase 2 (Atomic swap): rename dest → the parked original, rename the new copy → dest
-    Phase 3 (Cleanup, non-critical): keep the original's trailer, poster and landscape when the new
-    copy has none (or only one of the video), then remove
-    the parked original and source
+    Phase 3 (Cleanup, non-critical): keep the original's images, and its trailer when the new copy has
+    none, then remove the parked original and source
 
     The new copy and the parked original are :func:`replace_tmp_dirs`: hidden,
     beside the category folders, so no Plex section scans them.
