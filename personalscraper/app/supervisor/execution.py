@@ -13,7 +13,7 @@ import sqlite3
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Final, Protocol
 
 import structlog.contextvars
 
@@ -36,6 +36,7 @@ from personalscraper.indexer.db import (
     ensure_library_schema,
     open_db,
 )
+from personalscraper.indexer.ghost_items import GHOST_REASON
 from personalscraper.indexer.repos import item_repo, log_repo
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -455,12 +456,20 @@ class _SignedJournal:
         return self._journal.reachable()
 
 
-def _nothing_to_rescrape(conn: sqlite3.Connection, item_id: int) -> StepReason | None:
+#: What a rescrape says of a row removed since, by its tombstone's reason; any other was removed for another row's.
+_REMOVED_FOR: Final[dict[str | None, StepReasonCode]] = {
+    TOMBSTONE_REASON: StepReasonCode.SCRAPE_MEDIUM_GONE,
+    GHOST_REASON: StepReasonCode.SCRAPE_FOLDER_REMOVED,
+}
+
+
+def _nothing_to_rescrape(conn: sqlite3.Connection, item_id: int) -> StepReason:
     """Say why a rescrape found no folder for its library row.
 
     A DELETION IS KNOWN BY ITS OWN TRACE, never by an absence: only a row the application deleted, that no other
     medium bears since, is gone. An absent disk or a missing folder keeps its row and is a failure, as is a row
-    removed for another reason (merged into another, identified again) or an id nothing ever bore.
+    removed for another reason (its folder left the disks, merged into another, identified again) or an id nothing
+    bears any trace of.
 
     Args:
         conn: The open index.
@@ -468,27 +477,27 @@ def _nothing_to_rescrape(conn: sqlite3.Connection, item_id: int) -> StepReason |
 
     Returns:
         ``SCRAPE_MEDIUM_GONE`` for a medium deleted meanwhile, ``SCRAPE_FOLDER_UNREADABLE`` for one still in the
-        library; ``None`` when nothing says which medium it was.
+        library, ``SCRAPE_FOLDER_REMOVED`` for one the index let go since its folder left the disks,
+        ``SCRAPE_ROW_REPLACED`` for a row removed for another's, ``SCRAPE_ROW_UNKNOWN`` when no trace says.
     """
     item = item_repo.get_by_id(conn, item_id)
     if item is not None:
         return StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": item.title})
     removal = log_repo.last_removal_of(conn, item_id)
-    if removal is None or removal[0] != TOMBSTONE_REASON:
-        return None
-    return StepReason(StepReasonCode.SCRAPE_MEDIUM_GONE, {"name": removal[1] or str(item_id)})
+    if removal is None:
+        return StepReason(StepReasonCode.SCRAPE_ROW_UNKNOWN, {"id": item_id})
+    why, title = removal
+    return StepReason(_REMOVED_FOR.get(why, StepReasonCode.SCRAPE_ROW_REPLACED), {"name": title or str(item_id)})
 
 
-def _end_with_no_candidate(
-    run_rec: RunRecorder | None, console: Console, item_id: int, nothing: StepReason | None
-) -> int:
+def _end_with_no_candidate(run_rec: RunRecorder | None, console: Console, item_id: int, nothing: StepReason) -> int:
     """End a rescrape that found no folder, its run saying why.
 
     Args:
         run_rec: The run's row, when it has one.
         console: Where the run prints.
         item_id: The row asked for.
-        nothing: Why (:func:`_nothing_to_rescrape`); ``None`` when nothing says it.
+        nothing: Why (:func:`_nothing_to_rescrape`).
 
     Returns:
         ``0`` when the medium was deleted from the library meanwhile: nothing failed.
@@ -496,12 +505,11 @@ def _end_with_no_candidate(
     Raises:
         _RescrapeFailed: Otherwise.
     """
-    gone = nothing is not None and nothing.code is StepReasonCode.SCRAPE_MEDIUM_GONE
-    if run_rec is not None and nothing is not None:
+    gone = nothing.code is StepReasonCode.SCRAPE_MEDIUM_GONE
+    if run_rec is not None:
         counts = {"fixed": 0, "skipped": 0, "errors": 0 if gone else 1, "artwork_recovered": 0}
         run_rec.record_counts(counts, reasons=[nothing])
-    if nothing is not None:
-        console.print(reason_in_words(nothing), markup=False, highlight=False, soft_wrap=True)
+    console.print(reason_in_words(nothing), markup=False, highlight=False, soft_wrap=True)
     if gone:
         return 0
     console.print(

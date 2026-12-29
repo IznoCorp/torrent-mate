@@ -3481,6 +3481,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
+      "remarks": "Note: {{said}}.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
       "tracks": {
         "asked": {
@@ -6021,7 +6022,10 @@
         "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
         "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
-        "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed."
+        "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
+        "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
+        "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
+        "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun."
       },
       "cleanup": {
         "removed": "Removed: {{path}}",
@@ -6124,6 +6128,12 @@
             "gone": "files of the former title not removed, folder not found; check its disk, then run it again",
             "disk": "files of the former title not removed, disk error; check it, then run it again",
             "unknown": "files of the former title not removed; check their disk, then run it again"
+          },
+          "subtitle_left": {
+            "unknown": "subtitle left aside, its video is not recognised"
+          },
+          "subtitle_language_unknown": {
+            "unknown": "subtitle attached without a language, it could not be read"
           },
           "rename_failed": {
             "unknown": "folder not renamed; check its disk, then run it again"

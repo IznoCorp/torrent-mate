@@ -46,6 +46,7 @@ import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type Acquis
 import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
+import { reasonInWords } from "../../lib/reasons";
 import { notAskedSaid } from "../../lib/not-asked";
 import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
@@ -331,6 +332,8 @@ function followPanel(
       ...(facts.acquisitionCard?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: facts.acquisitionCard.folderHolds.join(", ") }),
       }]),
+      // WHAT ITS SCRAPE LEFT FOR A PERSON, each in its whole sentence: the files are named here.
+      ...(facts.acquisitionCard?.remarks ?? []).map((one) => ({ type: "note" as const, text: reasonInWords(one) })),
       ...facts.failures.map((text) => ({ type: "note" as const, text })),
       primary.length ? { type: "actions", actions: primary } : null,
       // WHAT « SUIVRE » BRINGS TO A SERIES HELD IN PART, in the words of the search result's own panel.

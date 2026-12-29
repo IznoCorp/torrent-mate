@@ -721,6 +721,8 @@ class Card:
     tracker_key_refused: bool = False
     #: Every episode or video its folder holds, when the folder holds more than the card's release; empty else.
     folder_holds: tuple[str, ...] = ()
+    #: What its scrape, though it passed, left for a person: a subtitle whose video cannot be told.
+    remarks: tuple[StepReason, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1633,6 +1635,7 @@ class CardReads:
         held_title: Callable[[Path, str], str | None] | None = None,
         held_key: Callable[[Path, str | None], str | None] | None = None,
         sheet_medium: Callable[[Path], SheetMedium] | None = None,
+        remarks: Callable[[TunnelId], tuple[StepReason, ...]] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1669,7 +1672,9 @@ class CardReads:
                 carries; ``None`` when none is wired, and a failed correction leads to the medium it was filed as.
             sheet_medium: Reads the medium a folder's own sheet names; ``None`` when none is wired, and a medium
                 identified otherwise than asked is named by its folder, with no poster.
+            remarks: Reads what a journey's scrape left for a person; ``None`` when none is wired, and none is said.
         """
+        self._remarks = remarks
         self._sheet_medium = sheet_medium
         self._lost = lost
         self._videos = videos
@@ -2173,6 +2178,7 @@ class CardReads:
             season=season,
             episode=episode,
             folder_holds=holds,
+            remarks=() if self._remarks is None else self._remarks(tunnel.id),
             release=tunnel.release_name,
             asked_for=acquisition.title if other is not None and acquisition is not None else None,
             taken_instead=next(

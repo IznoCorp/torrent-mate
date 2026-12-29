@@ -4,6 +4,7 @@
 // on its card as in its panel (play of 2026-12-27).
 import { beforeEach, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
+import { reasonInWords } from "../../lib/reasons";
 import type { PanelCache } from "../../ui/panel/contract";
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -95,6 +96,26 @@ it("says it on the chip of a followed medium's panel too", () => {
   const said = i18next.t("surfaces.ladder.causeShort.pipeline_paused");
   expect(panelOf(cardHeldBy("pipeline_paused"), "acquisition", undefined, [follow])?.puce?.[1]).toBe(said);
   expect(panelOf(cardHeldBy(), "acquisition", undefined, [follow])?.puce?.[1]).not.toBe(said);
+});
+
+it("says what a scrape that passed left for a person: in few words on the card, with its files on both sheets", () => {
+  const left = { code: "step.scrape.subtitle_left" as const, params: { name: "Drift", files: ["Subs/eng.srt"] } };
+  const kept = { ...cardHeldBy("pipeline_paused"), remarks: [left, left] };
+  const words = (markup: string) => markup.replace(/<[^>]*>/g, " ").replaceAll("&#39;", "'").replace(/\s+/g, " ");
+  const said = i18next.t("surfaces.card.remarks", { said: i18next.t("reasons.short.step.scrape.subtitle_left.unknown") });
+  const flat = said.replace(/\s+/g, " ");
+  const card = words(mediumCardMarkup(kept));
+  expect(card).toContain(i18next.t("surfaces.ladder.reasons.pipeline_paused").replace(/\s+/g, " "));
+  expect(card.split(flat)).toHaveLength(2);
+  expect(words(mediumCardMarkup(cardHeldBy()))).not.toContain(flat);
+  expect(notesOf(kept)).toContain(reasonInWords(left));
+  expect(notesOf(kept, "acquisition")).toContain(reasonInWords(left));
+});
+
+it("says it no more on a card whose journey is closed", () => {
+  const kept = { ...cardHeldBy(), closure: { reason: "abandoned" as const, at: 1 },
+    remarks: [{ code: "step.scrape.subtitle_left" as const, params: { name: "Drift", files: ["Subs/eng.srt"] } }] };
+  expect(mediumCardMarkup(kept as never)).not.toContain(i18next.t("reasons.short.step.scrape.subtitle_left.unknown").split(",")[0]);
 });
 
 it("names everything a shared folder holds, on both sheets of its card", () => {

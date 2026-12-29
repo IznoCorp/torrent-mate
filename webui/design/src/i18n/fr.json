@@ -3481,6 +3481,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
+      "remarks": "À savoir : {{said}}.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "tracks": {
         "asked": {
@@ -6021,7 +6022,10 @@
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
         "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
-        "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié."
+        "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
+        "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
+        "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
+        "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez."
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",
@@ -6124,6 +6128,12 @@
             "gone": "fichiers de l'ancien titre non retirés, dossier introuvable ; vérifiez son disque, puis relancez",
             "disk": "fichiers de l'ancien titre non retirés, erreur du disque ; vérifiez-le, puis relancez",
             "unknown": "fichiers de l'ancien titre non retirés ; vérifiez leur disque, puis relancez"
+          },
+          "subtitle_left": {
+            "unknown": "sous-titre laissé à part, sa vidéo n'est pas reconnue"
+          },
+          "subtitle_language_unknown": {
+            "unknown": "sous-titre joint sans langue, elle n'a pas pu être lue"
           },
           "rename_failed": {
             "unknown": "dossier non renommé ; vérifiez son disque, puis relancez"
