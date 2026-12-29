@@ -24,10 +24,13 @@ const MENU_BUTTON = '[data-part="shell/header"] [data-drawer]';
 const NO_ACCESS = "no-access";
 
 /**
- * The page an account is moved to from the home page it does not open, or nothing.
+ * The page an account is moved to from the home page it does not open, or from « opens no page » when it opens one.
  *
  * THE BARE ROOT, a sign-in and Retour's floor all stand on `HOME_PAGE` before the account is read: a role without
  * Acquisition signed in and read « this address leads nowhere » (dev, 2026-12-26, twice).
+ *
+ * « OPENS NO PAGE » IS THE ACCOUNT'S STATE, not an address: typed, or kept open while its role was given rights, it
+ * said so to an account that opens some.
  *
  * @param rights What the account may do.
  * @param page The page drawn.
@@ -35,8 +38,13 @@ const NO_ACCESS = "no-access";
  * @returns The account's entry page, or undefined when it is not moved.
  */
 export function movedFromHome(rights: Rights & { known: boolean }, page: string, pathname: string): string | undefined {
+  if (!rights.known) return undefined;
+  if (page === NO_ACCESS && pathname === PAGE_PATHS[NO_ACCESS]) {
+    const entry = entryPageFor(rights);
+    return entry === NO_ACCESS ? undefined : entry;
+  }
   const home = rowFor(HOME_PAGE);
-  if (!rights.known || page !== HOME_PAGE || pathname !== PAGE_PATHS[HOME_PAGE]) return undefined;
+  if (page !== HOME_PAGE || pathname !== PAGE_PATHS[HOME_PAGE]) return undefined;
   return home === undefined || opensFor(home, rights) ? undefined : entryPageFor(rights);
 }
 

@@ -15,24 +15,12 @@ import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
+import { PAUSED, pauseAct } from "./follow-pause";
 import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
 
 const say = (key: string) => i18next.t(`panels.follow.${key}`);
-
-/** The suffix of the generic pause's words when the follow has more than one requester. */
-const FOR_ALL = "ForAll";
-
-/**
- * The suffix that makes the generic pause say it acts for every requester.
- *
- * @param follow The follow, with its requesters when the server serves them.
- * @returns « ForAll » when more than one account asked for it, else nothing.
- */
-function forAll(follow: { requesters?: readonly unknown[] }): string {
-  return (follow.requesters?.length ?? 0) > 1 ? FOR_ALL : "";
-}
 
 // THE IDS THE PANEL'S ACTS CARRY BESIDE THEIR VERB (served-state P1): the tunnel's journey key, the
 // follow's key, the acquisition's id. An act whose id the facts do not hold is NOT OFFERED — it is never
@@ -59,8 +47,6 @@ function noReleaseYet(follow: { releaseDate?: string | null; releaseUndated?: bo
 
 // The status of a follow whose grab is running.
 const BEING_ACQUIRED = "acquiring";
-// The status of a follow its requesters paused, as the contract names it.
-const PAUSED = "disabled";
 // WHAT « COMPLÉTER » CARRIES ON A FOLLOWED SERIES WHOSE SEARCH THIS ACCOUNT IS NOT OFFERED (row 836, L1): the verb
 // then says so instead of sending a search the server refuses (pilot, own-scoped).
 export const COMPLETE_SEARCH = "complete-search";
@@ -195,10 +181,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   // A PAUSED FOLLOW IS NOT SEARCHED: the engine skips it, and « recherche en file » promised a result that never
   // came. What a tap can do for it is resume it, and that is what the panel leads with.
   if (facts.isFollowed && idOffered(facts.followKey) && follow.status === PAUSED)
-    return {
-      text: say((facts.isFilm ? "resumeSearchingFilm" : "resumeSeries") + forAll(follow)),
-      icone: icons.play, ton: "primary", target: { pause: follow.title, ...onFollow(facts) },
-    };
+    return { ...pauseAct(follow, facts.followKey, facts.isFilm), ton: "primary" };
   // A FOLLOW THAT WANTS NOTHING HAS NOTHING TO SEARCH: the search the server queues for it runs idle and says so
   // to nobody. It leads to its sheet, or its journey, below.
   // NOR HAS A FILM NO RELEASE CAN EXIST OF YET.
@@ -321,21 +304,9 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // Pausing or dropping a follow requires a follow. An incomplete series in
     // the library is not one: nothing is watching it, so there is nothing to
     // stop.
-    // THE ACT TOGGLES, AND ITS LABEL SAYS WHICH WAY (row 817): on a paused follow it resumes, and « Mettre en pause »
-    // there named the opposite of what a tap does. The verb, its target and its key are the same either way.
-    // AND WHOM IT PAUSES (row 875): with several requesters it stops the follow for every one of them, drawn beside
-    // « Mettre en pause pour moi », and the two read alike unless this one says « pour tous ».
     // NOT TWICE: where the panel leads with the resume, it is not offered again below.
     facts.isFollowed && idOffered(facts.followKey) && lead?.target?.pause === undefined
-      ? follow.status === PAUSED
-        ? {
-            text: say((isFilm ? "resumeSearchingFilm" : "resumeSeries") + forAll(follow)),
-            icone: icons.play, target: { pause: follow.title, ...onFollow(facts) },
-          }
-        : {
-            text: say((isFilm ? "stopSearchingFilm" : "pauseSeries") + forAll(follow)),
-            icone: icons.pause, target: { pause: follow.title, ...onFollow(facts) },
-          }
+      ? pauseAct(follow, facts.followKey, isFilm)
       : null,
     facts.isFollowed && idOffered(facts.followKey)
       ? {

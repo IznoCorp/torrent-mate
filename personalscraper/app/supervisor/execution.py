@@ -19,6 +19,7 @@ import structlog.contextvars
 
 from personalscraper.acquire.events import WatcherRunTriggered
 from personalscraper.app.composition import attach_tracker_health, build_app_context
+from personalscraper.app.library.deletion import TOMBSTONE_REASON
 from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
@@ -35,8 +36,11 @@ from personalscraper.indexer.db import (
     ensure_library_schema,
     open_db,
 )
+from personalscraper.indexer.repos import item_repo, log_repo
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reason_words import reason_in_words
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.run_journal import LogTailHandler
 from personalscraper.subscribers.debug_log import DebugLogSubscriber
 from personalscraper.trailers.state import TrailerStepFailed
@@ -52,7 +56,6 @@ if TYPE_CHECKING:
     from personalscraper.core.app_context import AppContext
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
-    from personalscraper.reports.reasons import StepReason
     from personalscraper.subscribers.plex import PlexSubscriber
     from personalscraper.subscribers.redis_stream import RedisEventPublisher
     from personalscraper.subscribers.rich_console import RichConsoleSubscriber
@@ -452,6 +455,65 @@ class _SignedJournal:
         return self._journal.reachable()
 
 
+def _nothing_to_rescrape(conn: sqlite3.Connection, item_id: int) -> StepReason | None:
+    """Say why a rescrape found no folder for its library row.
+
+    A DELETION IS KNOWN BY ITS OWN TRACE, never by an absence: only a row the application deleted, that no other
+    medium bears since, is gone. An absent disk or a missing folder keeps its row and is a failure, as is a row
+    removed for another reason (merged into another, identified again) or an id nothing ever bore.
+
+    Args:
+        conn: The open index.
+        item_id: The row asked for.
+
+    Returns:
+        ``SCRAPE_MEDIUM_GONE`` for a medium deleted meanwhile, ``SCRAPE_FOLDER_UNREADABLE`` for one still in the
+        library; ``None`` when nothing says which medium it was.
+    """
+    item = item_repo.get_by_id(conn, item_id)
+    if item is not None:
+        return StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": item.title})
+    removal = log_repo.last_removal_of(conn, item_id)
+    if removal is None or removal[0] != TOMBSTONE_REASON:
+        return None
+    return StepReason(StepReasonCode.SCRAPE_MEDIUM_GONE, {"name": removal[1] or str(item_id)})
+
+
+def _end_with_no_candidate(
+    run_rec: RunRecorder | None, console: Console, item_id: int, nothing: StepReason | None
+) -> int:
+    """End a rescrape that found no folder, its run saying why.
+
+    Args:
+        run_rec: The run's row, when it has one.
+        console: Where the run prints.
+        item_id: The row asked for.
+        nothing: Why (:func:`_nothing_to_rescrape`); ``None`` when nothing says it.
+
+    Returns:
+        ``0`` when the medium was deleted from the library meanwhile: nothing failed.
+
+    Raises:
+        _RescrapeFailed: Otherwise.
+    """
+    gone = nothing is not None and nothing.code is StepReasonCode.SCRAPE_MEDIUM_GONE
+    if run_rec is not None and nothing is not None:
+        counts = {"fixed": 0, "skipped": 0, "errors": 0 if gone else 1, "artwork_recovered": 0}
+        run_rec.record_counts(counts, reasons=[nothing])
+    if nothing is not None:
+        console.print(reason_in_words(nothing), markup=False, highlight=False, soft_wrap=True)
+    if gone:
+        return 0
+    console.print(
+        t(
+            "cli_library.analyze.item_not_found",
+            label="[yellow]" + t("cli_library.analyze.warning_label") + "[/yellow]",
+            item_id=item_id,
+        )
+    )
+    raise _RescrapeFailed(1)
+
+
 def rescrape_item(
     config: Config,
     settings: Settings,
@@ -479,7 +541,8 @@ def rescrape_item(
             the rescraper's own ``maintenance``; ``None`` leaves the rows as the rescraper writes them.
 
     Returns:
-        The exit code: 0 on success, 1 on an unreachable index, a bad combination or an unresolved item.
+        The exit code: 0 on success, or when the medium was deleted from the library meanwhile; 1 on an unreachable
+        index, a bad combination or an unresolved item.
     """
     from personalscraper.maintenance.rescraper import (  # noqa: PLC0415 — patched at source by tests
         episodes_kept_lines,
@@ -539,6 +602,7 @@ def rescrape_item(
                 )
                 # The index shows what the rescrape wrote as soon as it ends, not at the next pipeline run.
                 publish_rescrape_to_index(conn, config, result)
+                nothing = _nothing_to_rescrape(conn, item_id) if result.candidate_count == 0 else None
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates
                 # (item_id combined with disk/category filter).
@@ -554,14 +618,7 @@ def rescrape_item(
             # but has nothing to do legitimately produces 0 work and must NOT be
             # reported as not-found.
             if result.candidate_count == 0:
-                console.print(
-                    t(
-                        "cli_library.analyze.item_not_found",
-                        label="[yellow]" + t("cli_library.analyze.warning_label") + "[/yellow]",
-                        item_id=item_id,
-                    )
-                )
-                raise _RescrapeFailed(1)
+                return _end_with_no_candidate(run_rec, console, item_id, nothing)
 
             if run_rec is not None:
                 artwork_recovered = sum(1 for action in result.items if "artwork_downloaded" in action.actions_taken)

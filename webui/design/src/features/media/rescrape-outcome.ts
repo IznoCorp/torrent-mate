@@ -16,8 +16,14 @@ const LONGEST_WAIT_MILLISECONDS = 10_000;
 /** How long a rescrape is followed; past it, the next arrival of the page takes it up. */
 const FOLLOWED_FOR_MILLISECONDS = 5 * 60_000;
 
-/** What a rescrape came to: metadata written, the medium left as it was, or a failure. */
-type RescrapeOutcome = "refreshed" | "unchanged" | "failed";
+/** What a rescrape came to: metadata written, the medium left as it was, gone from the library, or a failure. */
+type RescrapeOutcome = "refreshed" | "unchanged" | "gone" | "failed";
+
+/** The reason of a rescrape whose medium was deleted from the library while it waited: nothing failed. */
+const MEDIUM_GONE = "step.scrape.medium_gone";
+
+/** The sentence of each outcome that is no failure. */
+const SAID = { refreshed: "rescrapeRefreshed", unchanged: "rescrapeUnchanged", gone: "rescrapeGone" } as const;
 
 const NO_SESSION = 401;
 
@@ -40,10 +46,12 @@ function counted(run: Schemas["RunDetail"], figure: string): number {
  *
  * @param run The run, ended.
  * @returns `failed` for a run that failed or counted an error, `refreshed` when it wrote for an item,
- *     `unchanged` when it left every item as it was.
+ *     `gone` when the medium had left the library, `unchanged` when it left every item as it was.
  */
 function outcomeOf(run: Schemas["RunDetail"]): RescrapeOutcome {
   if (run.outcome === "error" || run.outcome === "killed" || counted(run, "errors") > 0) return "failed";
+  // NEVER « LEFT AS IT IS »: there was no medium left to leave.
+  if (run.steps.some((step) => step.reasons?.some((why) => why.code === MEDIUM_GONE))) return "gone";
   return counted(run, "fixed") > 0 ? "refreshed" : "unchanged";
 }
 
@@ -57,7 +65,7 @@ function outcomeOf(run: Schemas["RunDetail"]): RescrapeOutcome {
 function outcomeWords(run: Schemas["RunDetail"], title: string): string {
   const say = (key: string, facts?: Record<string, string>) => i18next.t(`verbs.media.${key}`, { title, ...facts });
   const came = outcomeOf(run);
-  if (came !== "failed") return say(came === "refreshed" ? "rescrapeRefreshed" : "rescrapeUnchanged");
+  if (came !== "failed") return say(SAID[came]);
   // WHY ITS FIRST PART FAILED, in the few words a card says it with; else its whole sentence, else the run's own error.
   const [why] = run.steps.flatMap((step) => step.reasons ?? []);
   const short = why === undefined ? null : shortReasonInWords(why);

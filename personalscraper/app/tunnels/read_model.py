@@ -100,6 +100,7 @@ __all__ = [
     "StagedFolder",
     "StagedFolderFacts",
     "StagingBuckets",
+    "identified_otherwise",
     "kind_named_by",
     "media_id_for",
     "staged_card_journeys",
@@ -1204,6 +1205,64 @@ def _correction_unfinished(tunnel: Tunnel) -> bool:
     return tunnel.corrected_in_place and tunnel.rung is Rung.SCRAPE
 
 
+def _key_held_by(tunnel: Tunnel, held_key: Callable[[Path, str | None], str | None] | None) -> str | None:
+    """The medium a tunnel's folder holds: what the library holds in it while its correction is unfinished.
+
+    A CORRECTION MAY STOP PAST ITS NEW SHEET, the former film's files not removed: the library holds the medium
+    chosen while the journey still carries the former one, whose sheet is of nothing the library has.
+
+    Args:
+        tunnel: The tunnel.
+        held_key: Reads the key a library folder's own sheet names, given the journey's; ``None`` when none is wired.
+
+    Returns:
+        Its key; ``None`` for a medium not identified.
+    """
+    if held_key is None or tunnel.filed_path is None or not _correction_unfinished(tunnel):
+        return tunnel.media_key
+    return held_key(Path(tunnel.filed_path), tunnel.media_key)
+
+
+def identified_otherwise(
+    tunnel: Tunnel,
+    asked: frozenset[str],
+    *,
+    staging_root: PurePath,
+    sheet_medium: Callable[[Path], SheetMedium] | None,
+    held_key: Callable[[Path, str | None], str | None] | None = None,
+) -> SheetMedium | None:
+    """The medium a tunnel's folder was identified as, when it is another than the one asked for.
+
+    THE ONE READING of « identified otherwise »: En cours and Trackers name one torrent alike by it. Two media are told
+    apart by a provider that names both, never by the lack of one: a film keyed by TVDB and asked for by TMDB is the
+    same until its sheet gives a TMDB id that differs.
+
+    Args:
+        tunnel: The tunnel.
+        asked: The keys of the medium asked for, ``"<provider>:<id>"``.
+        staging_root: The staging root a tunnel's folder is relative to.
+        sheet_medium: Reads the medium a folder's own sheet names; ``None`` when none is wired.
+        held_key: Reads the key a library folder's own sheet names, given the journey's; ``None`` when none is wired.
+
+    Returns:
+        The medium identified, named by its sheet, else by its folder; ``None`` when it is the one asked for, when
+        nothing tells them apart, or before it is identified.
+    """
+    key = _key_held_by(tunnel, held_key)
+    if key is None or key in asked:
+        return None
+    folder = tunnel.filed_path or tunnel.staging_path
+    medium = SheetMedium(frozenset({key}))
+    if folder is not None and sheet_medium is not None:
+        sheet = sheet_medium(Path(staging_root) / folder)
+        # A sheet of another medium than the journey's says nothing of it: a later folder can bear the same name.
+        medium = sheet if key in sheet.keys else medium
+    compared = {one.partition(":")[0] for one in medium.keys} & {one.partition(":")[0] for one in asked}
+    if not compared or medium.keys & asked:
+        return None
+    return medium if medium.title is not None else replace(medium, title=_filed_title(folder))
+
+
 def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """The failing step's own reason, as the block of its step error kept it (row 949).
 
@@ -2231,33 +2290,19 @@ class CardReads:
     def _identified_otherwise(self, tunnel: Tunnel, acquisition: Acquisition | None) -> SheetMedium | None:
         """The medium a tunnel's folder was identified as, when it is another than the one its request asked for.
 
-        Two media are told apart by a provider that names both, never by the lack of one: a film keyed by TVDB and
-        asked for by TMDB is the same until its sheet gives a TMDB id that differs.
-
         Args:
             tunnel: The tunnel.
             acquisition: What was asked for; ``None`` when the tunnel is no request's.
 
         Returns:
-            The medium identified, named by its sheet, else by its folder; ``None`` when it is the one asked for,
-            when nothing tells them apart, or before it is identified.
+            It (:func:`identified_otherwise`).
         """
-        key = self._key_held(tunnel)
-        if acquisition is None or key is None:
+        if acquisition is None:
             return None
         asked = acquisition.asked_keys or frozenset(filter(None, [acquisition.media_key]))
-        if key in asked:
-            return None
-        folder = tunnel.filed_path or tunnel.staging_path
-        medium = SheetMedium(frozenset({key}))
-        if folder is not None and self._sheet_medium is not None:
-            sheet = self._sheet_medium(Path(self._staging_root) / folder)
-            # A sheet of another medium than the journey's says nothing of it: a later folder can bear the same name.
-            medium = sheet if key in sheet.keys else medium
-        compared = {one.partition(":")[0] for one in medium.keys} & {one.partition(":")[0] for one in asked}
-        if not compared or medium.keys & asked:
-            return None
-        return medium if medium.title is not None else replace(medium, title=_filed_title(folder))
+        return identified_otherwise(
+            tunnel, asked, staging_root=self._staging_root, sheet_medium=self._sheet_medium, held_key=self._held_key
+        )
 
     def _kept_title(self, tunnel: Tunnel) -> str | None:
         """The title of the medium a correction's folder is still held as, its scrape not passed.
@@ -2277,10 +2322,7 @@ class CardReads:
         return self._held_title(Path(tunnel.filed_path), tunnel.media_key)
 
     def _key_held(self, tunnel: Tunnel) -> str | None:
-        """The medium a tunnel's card leads to: what the library holds in its folder while its correction is unfinished.
-
-        A CORRECTION MAY STOP PAST ITS NEW SHEET, the former film's files not removed: the library holds the medium
-        chosen while the journey still carries the former one, whose sheet is of nothing the library has.
+        """The medium a tunnel's card leads to (:func:`_key_held_by`).
 
         Args:
             tunnel: The tunnel.
@@ -2288,9 +2330,7 @@ class CardReads:
         Returns:
             Its key; ``None`` for a medium not identified.
         """
-        if self._held_key is None or tunnel.filed_path is None or not _correction_unfinished(tunnel):
-            return tunnel.media_key
-        return self._held_key(Path(tunnel.filed_path), tunnel.media_key)
+        return _key_held_by(tunnel, self._held_key)
 
     def _filed_as_series(self, tunnel: Tunnel) -> bool | None:
         """Whether the library category a tunnel's medium is filed in holds series.

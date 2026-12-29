@@ -61,7 +61,7 @@ async function screen(): Promise<string> {
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null }),
+      createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null }),
     ),
   );
 }

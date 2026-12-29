@@ -45,13 +45,16 @@ import { useLiveCard } from "./film-acquisition";
 import { acquisitionStanding } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
+import type { Action } from "../../ui/panel/contract";
 
 /**
  * What the route hands the screen, owned by other features, so they compose in
- * the route: the follows, and the cross-seed block drawn for the address.
+ * the route: the follows and their pauses, and the cross-seed block drawn for the address.
  */
 export type MediaScreenProperties = {
   readFollows: () => unknown[];
+  /** The pauses the account is offered on a follow, the acquisition feature's own acts. */
+  followPauses: (follow: Follow) => Action[];
   crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
   /**
    * What the address says the medium is, when it says (`?kind=`, row 533): a
@@ -65,7 +68,7 @@ export type MediaScreenProperties = {
 /** The provider whose numbers name a series alone. */
 const SERIES_PROVIDER = "tvdb";
 
-export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -369,7 +372,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

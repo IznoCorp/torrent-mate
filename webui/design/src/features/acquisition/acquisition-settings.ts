@@ -28,7 +28,7 @@ const PART = "|";
  * @returns The act (its verb gated by `act-rights`), and the note, or null when nothing is paused.
  */
 export function pauseOffer(
-  follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused"> & Partial<Pick<Schemas["Follow"], "ids" | "kind">>,
+  follow: Pick<Schemas["Follow"], "title" | "ownPaused" | "paused"> & { ids?: Record<string, string | number> | null; kind?: string },
   rights: Rights,
 ) {
   // A PAUSE OF ONE'S OWN EXISTS ONLY UNDER THE RIGHT: a setting left from a role

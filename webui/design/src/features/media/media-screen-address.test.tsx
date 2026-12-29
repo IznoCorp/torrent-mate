@@ -52,7 +52,7 @@ async function rendered(kind?: "movie" | "show"): Promise<{ bar: string; screen:
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null, kind }),
+      createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null, kind }),
     ),
   );
   const text = (markup: string) => markup.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");

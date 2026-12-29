@@ -53,7 +53,7 @@ async function sheetText(): Promise<string> {
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null }),
+      createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null }),
     ),
   );
   return html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");

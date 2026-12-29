@@ -13,6 +13,7 @@ import pytest
 
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.lost_files import Loss, LossMarks
+from personalscraper.app.composition import _build_tracker_services
 from personalscraper.app.library.one_title import OneTitle
 from personalscraper.app.notifications.wiring import build_push_relay
 from personalscraper.app.trackers.corrected import CorrectedMediaRead
@@ -309,3 +310,117 @@ def test_its_notification_names_the_folder_held(world: _World, kind: str, suffix
     assert title() == f"Autumn Quarry{suffix}"
     world.correct()
     assert title() == f"Winter Harbour (2021){suffix}"
+
+
+_POSTER = "https://image.tmdb.org/t/p/original/harbour.jpg"
+
+
+def _wired_card(world: _World, monkeypatch: pytest.MonkeyPatch) -> Download:
+    """Read the torrent's card as the application composes the read, over the test's stores and client.
+
+    Args:
+        world: The stores.
+        monkeypatch: The patcher.
+
+    Returns:
+        The card.
+    """
+    monkeypatch.setattr("personalscraper.app.composition._AppTunnels", lambda _store: world.tunnels)
+    services = _build_tracker_services(world.config, MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    read = services.downloads._downloads
+    read._open_store, read._session, read._pairs = world.stores.open, world.session, world.pairs
+    [card] = read.read().downloads
+    return card
+
+
+def _staged_as(world: _World, *ids: tuple[str, str], title: str = "Harbour Lights, the film") -> None:
+    """Stage the grabbed torrent, scraped and not filed yet, its folder's sheet naming a medium.
+
+    Args:
+        world: The stores.
+        *ids: The sheet's ids, by provider; the first is the journey's.
+        title: The sheet's title.
+    """
+    relative = "001-MOVIES/Harbour Lights (2020)"
+    folder = Path(world.config.paths.staging_dir) / relative
+    folder.mkdir(parents=True)
+    said = "".join(f"<uniqueid type='{provider}'>{value}</uniqueid>" for provider, value in ids)
+    (folder / "Harbour Lights.nfo").write_text(
+        f"<movie><title>{title}</title>{said}<thumb aspect='poster'>{_POSTER}</thumb></movie>", encoding="utf-8"
+    )
+    provider, value = ids[0]
+    world._save(
+        "grab",
+        f"{provider}:{value}",
+        NOW,
+        info_hash=HASH_A,
+        kind=TunnelKind.MOVIE,
+        staging_path=relative,
+        rung=Rung.DISPATCH,
+    )
+
+
+def test_a_medium_identified_otherwise_before_filing_is_the_one_named_and_drawn(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """En cours named the film identified while Trackers still named, drew and linked the one asked for."""
+    world.grab(journey=False)
+    _staged_as(world, ("tmdb", "7000002"), ("imdb", "tt7000002"))
+
+    card = _wired_card(world, monkeypatch)
+
+    assert (card.title, card.poster, card.asked_for) == ("Harbour Lights, the film", _POSTER, "Autumn Quarry")
+    assert card.ids == MediaRef(tmdb_id=7000002, imdb_id="tt7000002")
+    assert (card.kind, card.season, card.held_poster) == ("movie", None, None)
+
+
+@pytest.mark.parametrize("ids", [[("tmdb", "603")], [("tvdb", "90"), ("imdb", "tt603")], [("tvdb", "90")]])
+def test_a_medium_identified_as_asked_or_told_apart_by_nothing_stays_the_requests(
+    world: _World, monkeypatch: pytest.MonkeyPatch, ids: list[tuple[str, str]]
+) -> None:
+    """Two media are told apart by a provider that names both, as En cours reads it."""
+    world.grab(journey=False)
+    _staged_as(world, *ids)
+
+    card = _wired_card(world, monkeypatch)
+
+    assert (card.title, card.ids, card.poster, card.asked_for) == (
+        "Autumn Quarry",
+        _ASKED,
+        "https://image/asked.jpg",
+        None,
+    )
+
+
+def test_a_release_of_another_film_is_named_by_what_it_was_identified_as(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its release named another film, with neither ids nor poster: its identification says more."""
+    world.grab(journey=False)
+    world.stores.seeding.follow.set_release(1, release_date="2031-12-17", unreleased=True, read_at=NOW)
+    world.stores.seeding.provenance.upsert_grab(
+        HASH_A,
+        followed_id=1,
+        media_ref=_ASKED,
+        kind="movie",
+        grabbed_at=1,
+        release_name="Autumn.Quarry.2003.1080p.WEB-GRP",
+    )
+    assert _wired_card(world, monkeypatch).ids is None
+
+    _staged_as(world, ("tmdb", "7000002"))
+
+    card = _wired_card(world, monkeypatch)
+    assert (card.title, card.ids) == ("Harbour Lights, the film", MediaRef(tmdb_id=7000002))
+
+
+def test_a_folder_corrected_back_into_the_medium_asked_for_is_the_requests(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Identified otherwise, filed, then corrected into the film asked for: the correction has the last word."""
+    world.grab(filed_as="tmdb:7000002")
+    world.correct("tmdb:603")
+
+    card = _wired_card(world, monkeypatch)
+
+    assert (card.title, card.ids, card.asked_for) == ("Autumn Quarry", _ASKED, None)

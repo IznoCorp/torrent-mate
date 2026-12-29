@@ -7,6 +7,7 @@ asserted is the ``pipeline_run`` row a failed rescrape leaves behind, not a call
 from __future__ import annotations
 
 import io
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -17,12 +18,14 @@ from unittest.mock import MagicMock
 import pytest
 from rich.console import Console
 
+from personalscraper.app.library.deletion import TOMBSTONE_REASON
 from personalscraper.app.supervisor.execution import rescrape_item
 from personalscraper.commands._cli_run_row import cli_run_row
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import t
 from personalscraper.indexer import migrations
 from personalscraper.indexer.db import IndexerInvalidPathError, ensure_library_schema
+from personalscraper.indexer.deletion import remove_items
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
@@ -388,3 +391,106 @@ def test_a_rescrape_leaves_the_index_showing_what_it_wrote(test_config, monkeypa
     check.close()
     assert pending == 0, "the rescrape's index write is still waiting for the next pipeline run"
     assert read == (_RESCRAPED_AT, "Second read."), "the index still holds the earlier read of the NFO"
+
+
+def _held_item(test_config) -> tuple[Path, int, Path]:
+    """Index a film of the library, its folder on its disk.
+
+    Args:
+        test_config: The synthetic configuration.
+
+    Returns:
+        The index, the film's row and its folder.
+    """
+    db_path = _migrated_index(test_config)
+    disk = test_config.disks[0]
+    folder = disk.path / "cat_movies" / "Primer (2004)"
+    folder.mkdir(parents=True)
+    (folder / "Primer (2004).mkv").write_bytes(b"\x00")
+    (folder / "Primer.nfo").write_text(_NFO.format(plot="First read."), encoding="utf-8")
+    with sqlite3.connect(db_path) as conn:
+        item_id = scan_and_stage_dir(conn, folder, disk, "movies", "movie")
+        assert item_id is not None
+        conn.execute(
+            "INSERT OR REPLACE INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)",
+            (item_id, str(folder)),
+        )
+    return db_path, item_id, folder
+
+
+def _rescraped(test_config, item_id: int) -> tuple[int, str, str | None, list[dict[str, object]]]:
+    """Rescrape a row for real, its run recorded for real.
+
+    Args:
+        test_config: The synthetic configuration.
+        item_id: The row.
+
+    Returns:
+        The exit code, the run's outcome and error, and the steps it recorded.
+    """
+    code = rescrape_item(
+        test_config,
+        MagicMock(),
+        item_id,
+        console=Console(quiet=True),
+        run_row=cli_run_row,
+        step_boundary=_step_boundary,
+    )
+    with sqlite3.connect(test_config.app_db_path) as conn:
+        [(outcome, error, steps)] = conn.execute("SELECT outcome, error, steps_json FROM pipeline_run").fetchall()
+    return code, outcome, error, json.loads(steps) if steps else []
+
+
+def test_a_medium_deleted_meanwhile_ends_its_rescrape_done_and_says_so(
+    test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deletion of the application took it out while its rescrape waited: nothing failed."""
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    db_path, item_id, _folder = _held_item(test_config)
+    remove_items(db_path, [item_id], journal=None, actor="web:1", reason=TOMBSTONE_REASON)
+
+    code, outcome, error, steps = _rescraped(test_config, item_id)
+
+    assert (code, outcome, error) == (0, "success", None)
+    [step] = steps
+    assert step["reason_codes"] == [{"code": "step.scrape.medium_gone", "params": {"name": "Primer"}}]
+
+
+@pytest.mark.parametrize("lost", ["merged", "folder", "disk", "never"])
+def test_a_medium_not_deleted_whose_rescrape_finds_nothing_stays_a_failure(
+    test_config, monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    """A row merged into another, a missing folder, an absent disk, an id nothing bore: none is a deletion."""
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    db_path, item_id, folder = _held_item(test_config)
+    if lost == "merged":
+        remove_items(db_path, [item_id], journal=None, actor="web:1", reason="merged_duplicate")
+    elif lost == "folder":
+        folder.rename(folder.with_name("Elsewhere"))
+    elif lost == "disk":
+        test_config.disks[0].path.rename(test_config.disks[0].path.with_name("unplugged"))
+    else:
+        item_id += 1
+
+    code, outcome, error, steps = _rescraped(test_config, item_id)
+
+    assert (code, outcome, error) == (1, "error", "1")
+    unreadable = [{"code": "step.scrape.folder_unreadable", "params": {"name": "Primer"}}]
+    assert [step["reason_codes"] for step in steps] == ([unreadable] if lost in ("folder", "disk") else [])
+
+
+def test_a_row_deleted_whose_id_another_medium_took_since_is_not_said_gone(
+    test_config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index gives an id again: a tombstone says nothing of the medium that bears it now."""
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    db_path, item_id, folder = _held_item(test_config)
+    remove_items(db_path, [item_id], journal=None, actor="web:1", reason=TOMBSTONE_REASON)
+    with sqlite3.connect(db_path) as conn:
+        again = scan_and_stage_dir(conn, folder, test_config.disks[0], "movies", "movie")
+    assert again == item_id
+    folder.rename(folder.with_name("Elsewhere"))
+
+    code, outcome, _error, _steps = _rescraped(test_config, item_id)
+
+    assert (code, outcome) == (1, "error")

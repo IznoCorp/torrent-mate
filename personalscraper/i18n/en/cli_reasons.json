@@ -100,7 +100,9 @@
       "episodes_not_renamed_one": "{{name}}: {{count}} episode not renamed",
       "episodes_not_renamed_other": "{{name}}: {{count}} episodes not renamed",
       "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
-      "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}"
+      "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
+      "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
+      "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed."
     },
     "cleanup": {
       "removed": "Removed: {{path}}",

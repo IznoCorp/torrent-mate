@@ -92,6 +92,26 @@ describe("what an accepted rescrape came to", () => {
     expect(world.said).toEqual([ASKED(), i18next.t("verbs.media.rescrapeUnchanged", { title: TITLE })]);
   });
 
+  it("says the medium left the library when it was deleted while its rescrape waited", async () => {
+    world.runs = [run("success", { fixed: 0, errors: 0 }, {
+      reasons: [{ code: "step.scrape.medium_gone", params: { name: "Invented Film" } }],
+    })];
+
+    await rescrape();
+
+    expect(world.said).toEqual([ASKED(), i18next.t("verbs.media.rescrapeGone", { title: TITLE })]);
+  });
+
+  it("says a folder that could not be read as the failure it is, with its cause", async () => {
+    const why = { code: "step.scrape.folder_unreadable", params: { name: "Invented Film" } };
+    world.runs = [run("error", { fixed: 0, errors: 1 }, { reasons: [why] })];
+
+    await rescrape();
+
+    const reason = i18next.t("reasons.step.scrape.folder_unreadable", why.params);
+    expect(world.said).toEqual([ASKED(), i18next.t("verbs.media.rescrapeFailedSaid", { title: TITLE, reason })]);
+  });
+
   it("says the metadata refreshed when the run wrote", async () => {
     world.runs.push(run("success", { fixed: 1, skipped: 0, errors: 0 }));
 
