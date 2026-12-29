@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.seasons import HeldShow, IndexedShows
+from personalscraper.app.errors import AppConflict, AppForbidden, RefusalCode
+from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.model import (
     AcquisitionJob,
     JobKind,
@@ -39,7 +42,9 @@ from personalscraper.app.supervisor.model import (
     Settlement,
 )
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import SchedulesConfig
+from personalscraper.config import Settings
 from personalscraper.core.identity import MediaRef
 
 ClientFactory = Callable[..., TestClient]
@@ -198,6 +203,30 @@ def test_a_search_is_answered_en_file_with_the_runs_uid(v1_client: ClientFactory
     assert (first.status_code, second.status_code) == (202, 202)
     ((uid, _),) = _jobs(client, JobKind.SEARCH)
     assert first.json() == second.json() == {"queued": True, "runUid": uid}
+
+
+def test_the_search_an_answer_asks_is_the_one_the_button_asks(v1_client: ClientFactory, test_config: Config) -> None:
+    """« Look for another », from the journey's worker: the account's own search of that follow, one run for both.
+
+    Refused as the button is: a paused follow, and an account whose sign-in is cut, start nothing.
+    """
+    client = v1_client()
+    _follow(client)
+    _offer(client, "Silo S01E01 1080p-AAA", "pending")
+    ask = partial(worker._ask_search, test_config, Settings(_env_file=None))  # type: ignore[call-arg]
+
+    uid = ask("account-1", 1)
+
+    ((queued, job),) = _jobs(client, JobKind.SEARCH)
+    assert (queued, job) == (uid, AcquisitionJob(JobKind.SEARCH, followed_id=1))
+    assert client.post(f"/acquisition/followed/{SILO_KEY}/search").json()["runUid"] == uid
+    with pytest.raises(AppForbidden) as gone:
+        ask("account-nobody", 1)
+    assert gone.value.code is RefusalCode.RIGHT_MISSING
+    assert client.patch(f"/acquisition/followed/{SILO_KEY}", json={"status": "disabled"}).status_code == 200
+    with pytest.raises(AppConflict) as paused:
+        ask("account-1", 1)
+    assert paused.value.code is RefusalCode.FOLLOW_PAUSED
 
 
 @pytest.mark.parametrize(("paused", "code"), [(True, "follow.paused"), (False, "acquisition.nothing_sought")])

@@ -5588,7 +5588,7 @@
       },
       "LiftedBlockModel": {
         "additionalProperties": false,
-        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.",
+        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.\n    search: What the search its answer asked was answered. Left out of a block whose answer asked none.",
         "properties": {
           "reason": {
             "enum": [
@@ -5617,6 +5617,16 @@
           "resumedAt": {
             "title": "Resumedat",
             "type": "number"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchAskedModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "title": "Since",
@@ -11768,6 +11778,40 @@
           "query"
         ],
         "title": "SearchAsk",
+        "type": "object"
+      },
+      "SearchAskedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SearchAsked``: what the search a person's \u00ab look for another \u00bb asked was answered.\n\nAttributes:\n    run_uid: The search's run, ``None`` when it was refused.\n    refused: The refusal's code, ``None`` when it was asked.",
+        "properties": {
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
+          "runUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runuid"
+          }
+        },
+        "required": [
+          "runUid",
+          "refused"
+        ],
+        "title": "SearchAskedModel",
         "type": "object"
       },
       "SearchDegradedModel": {

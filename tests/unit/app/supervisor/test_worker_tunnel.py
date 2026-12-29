@@ -341,7 +341,10 @@ def test_the_engines_kernels_file_by_the_records_of_the_environments_store(
     handed: list[object] = []
 
     @contextmanager
-    def open_engine_kernels(config: Config, settings: object, *, filings: object) -> Iterator[dict[Rung, RungKernel]]:
+    def open_engine_kernels(
+        config: Config, settings: object, *, filings: object, ask_search: object
+    ) -> Iterator[dict[Rung, RungKernel]]:
+        assert callable(ask_search)
         handed.append(filings)
         yield {}
 

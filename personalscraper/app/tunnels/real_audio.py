@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 from personalscraper.app.library.copies import frame_size_name
 from personalscraper.app.tunnels.blocks import step_reason_kept
-from personalscraper.app.tunnels.model import AudioVerdict, TracksRead, Tunnel, TunnelState
+from personalscraper.app.tunnels.model import AudioVerdict, BlockDetails, LiftedBlock, TracksRead, Tunnel, TunnelState
 from personalscraper.app.tunnels.staged_contents import journeys_on, units_of
 from personalscraper.app.tunnels.video_owners import bringers
 from personalscraper.core.languages import language_code
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AudioAnswer",
     "NoOther",
+    "SearchAsked",
     "StreamReader",
     "VideoRead",
     "answer_details",
@@ -47,10 +48,13 @@ __all__ = [
     "awaits_audio",
     "may_look_again",
     "is_show",
+    "keep_search",
     "own_videos",
     "place_back",
     "read_streams",
     "read_videos",
+    "search_asked",
+    "search_owed",
     "tracks_said",
     "unplace",
     "with_companions",
@@ -96,6 +100,13 @@ class StreamReader(Protocol):
 
 #: The detail an answer is kept under, in the block it lifts.
 DETAIL_ANSWER: Final = "audio_answer"
+
+#: The account that gave it: the search its « look for another » asks is asked in its name.
+DETAIL_ANSWERED_BY: Final = "audio_answered_by"
+
+#: What that search was answered: the run's uid, or the code it was refused with. One of them, once it was asked.
+DETAIL_SEARCH_RUN: Final = "audio_search_run"
+DETAIL_SEARCH_REFUSED: Final = "audio_search_refused"
 
 #: The fact of the reason that says why no other release can be looked for (:class:`NoOther`); absent when one can.
 PARAM_REQUEST: Final = "request"
@@ -369,16 +380,17 @@ def may_look_again(tunnel: Tunnel) -> bool:
     return reason is not None and PARAM_REQUEST not in reason.params
 
 
-def answer_details(answer: AudioAnswer) -> dict[str, str | int | float | None]:
+def answer_details(answer: AudioAnswer, account_id: str) -> dict[str, str | int | float | None]:
     """What the block an answer lifts keeps of it.
 
     Args:
         answer: The answer.
+        account_id: The account that gives it.
 
     Returns:
         The details to add to the block's own.
     """
-    return {DETAIL_ANSWER: answer.value}
+    return {DETAIL_ANSWER: answer.value, DETAIL_ANSWERED_BY: account_id}
 
 
 def answer_given(tunnel: Tunnel) -> AudioAnswer | None:
@@ -392,8 +404,78 @@ def answer_given(tunnel: Tunnel) -> AudioAnswer | None:
     Returns:
         The answer; ``None`` when none was given.
     """
-    given = (block.details.get(DETAIL_ANSWER) for block in reversed(tunnel.blocks))
-    return next((AudioAnswer(one) for one in given if one in set(AudioAnswer)), None)
+    block = _answered(tunnel)
+    return None if block is None else AudioAnswer(str(block.details[DETAIL_ANSWER]))
+
+
+def _answered(tunnel: Tunnel) -> LiftedBlock | None:
+    """The block the last answer about a journey's audio lifted.
+
+    Args:
+        tunnel: The journey.
+
+    Returns:
+        It; ``None`` when no answer was given.
+    """
+    answers = set(AudioAnswer)
+    return next((block for block in reversed(tunnel.blocks) if block.details.get(DETAIL_ANSWER) in answers), None)
+
+
+@dataclass(frozen=True, slots=True)
+class SearchAsked:
+    """What the search of « look for another » was answered: its run, or the refusal that kept it from starting.
+
+    Attributes:
+        run_uid: The search's run; ``None`` when it was refused.
+        refused: The refusal's code; ``None`` when it was asked.
+    """
+
+    run_uid: str | None
+    refused: str | None
+
+
+def search_asked(details: BlockDetails) -> SearchAsked | None:
+    """What a block keeps of the search its answer asked.
+
+    Args:
+        details: The block's details.
+
+    Returns:
+        It; ``None`` where none was asked yet, or ever.
+    """
+    run_uid, refused = details.get(DETAIL_SEARCH_RUN), details.get(DETAIL_SEARCH_REFUSED)
+    if run_uid is None and refused is None:
+        return None
+    return SearchAsked(None if run_uid is None else str(run_uid), None if refused is None else str(refused))
+
+
+def search_owed(tunnel: Tunnel) -> str | None:
+    """The account whose « look for another » has asked no search yet.
+
+    Args:
+        tunnel: The journey.
+
+    Returns:
+        It; ``None`` when that was not answered, or its search was asked already.
+    """
+    block = _answered(tunnel)
+    if block is None or block.details[DETAIL_ANSWER] != AudioAnswer.REPLACE or search_asked(block.details) is not None:
+        return None
+    return str(block.details.get(DETAIL_ANSWERED_BY, ""))
+
+
+def keep_search(tunnel: Tunnel, asked: SearchAsked) -> None:
+    """Keep what the search was answered in the block the answer lifted, beside it.
+
+    Args:
+        tunnel: The journey, answered « look for another ».
+        asked: What the search was answered.
+    """
+    block = _answered(tunnel)
+    assert block is not None  # a search is asked for an answer
+    said = {DETAIL_SEARCH_RUN: asked.run_uid, DETAIL_SEARCH_REFUSED: asked.refused}
+    kept = {**block.details, **{key: value for key, value in said.items() if value is not None}}
+    tunnel.blocks[tunnel.blocks.index(block)] = replace(block, details=kept)
 
 
 @dataclass(frozen=True, slots=True)
