@@ -272,7 +272,8 @@ export const keyValueRow = cva(
     "[&>span:last-child]:min-w-0 [&>span:last-child]:[overflow-wrap:anywhere] " +
     // A WRAPPED VALUE STAYS AT THE RIGHT EDGE with its neighbours: once it wraps it fills the row, and
     // without these its lines would start beside the caption (review 1457 c1).
-    "[&>span:last-child]:justify-end [&>span:last-child]:text-end " +
+    // A sentence alone in its row has no caption to face: it starts where the captions do.
+    "[&>span+span:last-child]:justify-end [&>span+span:last-child]:text-end " +
     // A VALUE STILL READ IS NO HIGHER THAN ITS CAPTION: the row does not move when it lands.
     "[&_[data-skeleton]]:h-7",
   {

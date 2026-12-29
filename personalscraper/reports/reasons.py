@@ -146,7 +146,7 @@ class StepReasonCode(StrEnum):
 
     SCRAPE_FOLDER_REMOVED = "step.scrape.folder_removed"  # name: out of the index since its folder left the disks
     SCRAPE_ROW_REPLACED = "step.scrape.row_replaced"  # name: its row went for another's: merged, identified again
-    SCRAPE_ROW_UNKNOWN = "step.scrape.row_unknown"  # the library holds no such medium, and no trace says why
+    SCRAPE_ROW_UNKNOWN = "step.scrape.row_unknown"  # id: the library holds no such row, and no trace says why
 
     CLEANUP_REMOVED = "step.cleanup.removed"  # path
     CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path

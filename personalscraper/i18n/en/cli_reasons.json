@@ -263,6 +263,18 @@
           "disk": "files of the former title not removed, disk error; check it, then run it again",
           "unknown": "files of the former title not removed; check their disk, then run it again"
         },
+        "category_defaulted": {
+          "unknown": "genres unread at TVDB and TMDB, filed by default"
+        },
+        "season_unread": {
+          "unknown": "season unread at its provider, its episodes wait for the next scan"
+        },
+        "subtitle_left": {
+          "unknown": "subtitle left aside, its video is not recognised"
+        },
+        "subtitle_language_unknown": {
+          "unknown": "subtitle attached without a language, it could not be read"
+        },
         "rename_failed": {
           "unknown": "folder not renamed; check its disk, then run it again"
         },

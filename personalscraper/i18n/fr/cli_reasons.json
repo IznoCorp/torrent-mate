@@ -263,6 +263,18 @@
           "disk": "fichiers de l'ancien titre non retirés, erreur du disque ; vérifiez-le, puis relancez",
           "unknown": "fichiers de l'ancien titre non retirés ; vérifiez leur disque, puis relancez"
         },
+        "category_defaulted": {
+          "unknown": "genres illisibles chez TVDB et TMDB, rangé par défaut"
+        },
+        "season_unread": {
+          "unknown": "saison illisible chez le fournisseur, ses épisodes attendent la prochaine analyse"
+        },
+        "subtitle_left": {
+          "unknown": "sous-titre laissé à part, sa vidéo n'est pas reconnue"
+        },
+        "subtitle_language_unknown": {
+          "unknown": "sous-titre joint sans langue, elle n'a pas pu être lue"
+        },
         "rename_failed": {
           "unknown": "dossier non renommé ; vérifiez son disque, puis relancez"
         },
