@@ -7,6 +7,7 @@ webui/design/src/features/account/account-delete.ts
 webui/design/src/features/account/panel-account-password.tsx
 webui/design/src/features/account/roster-panels.ts
 webui/design/src/features/acquisition/abandon-verb.ts
+webui/design/src/features/acquisition/audio-verbs.ts
 webui/design/src/features/acquisition/delete-set-aside-verb.ts
 webui/design/src/features/acquisition/episode-set-aside.ts
 webui/design/src/features/acquisition/journey-verbs.ts

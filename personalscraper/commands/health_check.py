@@ -89,6 +89,19 @@ def _check_unmounted_disks(state: AppCtx) -> list[str]:
     return health_check_job.check_unmounted_disks(state.config)
 
 
+def _check_media_owed(state: AppCtx) -> list[str]:
+    """Report what the filed media miss and has been failing to come for more than a day.
+
+    Args:
+        state: CLI state carrying the loaded config.
+
+    Returns:
+        A one-element anomaly list, else empty.
+    """
+    assert state.config is not None
+    return health_check_job.check_media_owed(state.config)
+
+
 def _reap_stale_runs(state: AppCtx) -> int:
     """Close the ``running`` journal rows whose process is gone (never an anomaly).
 
@@ -163,6 +176,7 @@ def health_check(
             *_check_recent_errors(lookback_minutes),
             *_check_stuck_lock(state, max_run_minutes),
             *_check_unmounted_disks(state),
+            *_check_media_owed(state),
         ]
 
     result = health_check_job.run(

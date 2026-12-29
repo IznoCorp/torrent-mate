@@ -18,6 +18,7 @@ import json5
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.config_service import _compute_shadowed_keys
+from personalscraper.conf.genre_table import renumbered
 from personalscraper.conf.loader import (
     LOCAL_FILENAME,
     MASTER_FILENAME,
@@ -75,7 +76,8 @@ class LoadedFile:
     """One file as it was read.
 
     Attributes:
-        values: What it holds, by top-level key.
+        values: What it holds, by top-level key, as the loader applies it: a misnumbered TVDB genre table is
+            the right one (:mod:`personalscraper.conf.genre_table`).
         digest: The SHA-256 of the very bytes ``values`` was parsed from.
     """
 
@@ -103,7 +105,7 @@ def load_file(path: Path) -> LoadedFile:
         values = dict(json5.loads(content.decode("utf-8")))
     except Exception as exc:
         raise ConfigValidationError(f"JSON5 parse error in {path}: {exc}") from exc
-    return LoadedFile(values=values, digest=hashlib.sha256(content).hexdigest())
+    return LoadedFile(values=renumbered(values)[0], digest=hashlib.sha256(content).hexdigest())
 
 
 def load_files(config_dir: Path) -> dict[str, LoadedFile]:

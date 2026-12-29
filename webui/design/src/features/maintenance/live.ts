@@ -8,6 +8,8 @@ const DESTRUCTIVE_LOG_KEY = ["/api/v1/maintenance/destructive-log"];
 
 /** What the staging's quarantine holds. */
 const QUARANTINE_KEY = ["/api/v1/staging/quarantine"];
+/** What the filed media still miss. */
+const OWED_KEY = ["/api/v1/maintenance/owed"];
 /** The episodes the catalogue does not know, and the corrections made lately. */
 const OFF_CATALOGUE_KEY = ["/api/v1/library/off-catalogue"];
 
@@ -37,6 +39,12 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
     because:
       "a trial that settles opens « Lancer pour de vrai » (O-3), with the "
       + "panel it was asked from still open",
+  },
+  {
+    types: ["RunSettled", "LibraryItemsDeleted"],
+    keys: [OWED_KEY],
+    because:
+      "the hourly retry settles with what it obtained and what it dates anew, and a medium deleted misses nothing any more",
   },
   {
     types: ["OffCatalogueAnswered", "LibraryEpisodesCorrected", "LibraryItemsDeleted", "ItemDispatched", "LibraryScanCompleted"],

@@ -63,6 +63,7 @@ _KEY_OPERATIONS: Final[dict[str, tuple[str, ...]]] = {
     "/api/v1/maintenance/disks": ("readDisks",),
     "/api/v1/maintenance/index-health": ("readIndexHealth",),
     "/api/v1/maintenance/locks": ("readLocks",),
+    "/api/v1/maintenance/owed": ("readOwedMedia",),
     "/api/v1/system/dependencies": ("readDependencies",),
     "/api/v1/system/services": ("readServices",),
     "/api/v1/acquisition/recommendation-sources": ("readRecommendationSources",),

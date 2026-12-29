@@ -142,6 +142,7 @@ class RefusalCode(StrEnum):
     JOURNEY_RUNNING = "journey.running"
     JOURNEY_NOT_FILED = "journey.not_filed"
     JOURNEY_YEAR_NOT_AWAITED = "journey.year_not_awaited"
+    JOURNEY_AUDIO_NOT_AWAITED = "journey.audio_not_awaited"
     JOURNEY_NOTHING_TO_CONFIRM = "journey.nothing_to_confirm"
     TUNNEL_MEDIUM_FILED = "tunnel.medium_filed"
     DECISION_NOT_FOUND = "decision.not_found"

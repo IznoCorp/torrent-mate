@@ -505,7 +505,8 @@
       "schedules.jobs.seed-sweep.cron": "The seeding obligations met are recorded.",
       "schedules.jobs.seed-purge.cron": "The preproduction's torrents are removed.",
       "schedules.jobs.library-catalogue-refresh.cron": "The air dates of followed series are read again.",
-      "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search."
+      "schedules.jobs.cross-seed-sweep.cron": "Torrents already complete are queued for a cross-seed search.",
+      "schedules.jobs.owed-retry.cron": "What the filed media miss (trailer, episode titles) is asked for again."
     },
     "invalidReasons": {
       "isolation": "This setting was not saved: it points at something that belongs to another environment.",
@@ -1049,6 +1050,20 @@
       "catalogueKnown": "known",
       "owned": "Owned",
       "file": "File",
+      "tracks": {
+        "image": "Picture",
+        "audio": "Audio",
+        "subtitles": "Subtitles",
+        "noLanguage": "language not stated",
+        "forced": "forced",
+        "external": "separate file",
+        "noAudio": "none",
+        "noSubtitles": "none",
+        "episodeUnknown": "episode not recognised",
+        "foldersUnread": "folders not read: {{count}}",
+        "some": "{{fact}} ({{count}} of {{total}})",
+        "unread": "not read: {{count}}"
+      },
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
@@ -1569,7 +1584,8 @@
         "outbox": "Pending writes",
         "nfo": "Sheets to look at",
         "soft_deleted": "Vanished files",
-        "unidentified": "Titles with no id"
+        "unidentified": "Titles with no id",
+        "without_french": "Files with no French track"
       },
       "indexTitles_one": "{{figure}} title",
       "indexTitles_other": "{{figure}} titles",
@@ -1583,14 +1599,17 @@
         "invalid_one": "{{figure}} invalid",
         "invalid_other": "{{figure}} invalid ones",
         "missing_one": "{{figure}} missing",
-        "missing_other": "{{figure}} missing ones"
+        "missing_other": "{{figure}} missing ones",
+        "unnamed_one": "{{figure}} file of unknown language",
+        "unnamed_other": "{{figure}} files of unknown language"
       },
       "indexNothing": {
         "repair_queue": "the queue is empty",
         "outbox": "nothing left to propagate",
         "nfo": "every sheet is in order",
         "soft_deleted": "no file marked absent",
-        "unidentified": "every title is identified"
+        "unidentified": "every title is identified",
+        "without_french": "every file whose language is known has a French track"
       },
       "indexSome": {
         "repair_queue_one": "{{figure}} repair to do",
@@ -1602,8 +1621,11 @@
         "soft_deleted_one": "{{figure}} file marked absent",
         "soft_deleted_other": "{{figure}} files marked absent",
         "unidentified_one": "{{figure}} title",
-        "unidentified_other": "{{figure}} titles"
+        "unidentified_other": "{{figure}} titles",
+        "without_french_one": "{{figure}} file",
+        "without_french_other": "{{figure}} files"
       },
+      "withoutFrenchRead": "Counted when the files were last read",
       "scanFrozen": "nothing was indexed: of {{asked}} files sampled, {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable. Check the disk, then run the scan again from the command line with --confirm-bulk-change",
       "scanMode": {
         "quick": "quick scan",
@@ -1680,7 +1702,8 @@
         "seed-sweep": "Seed obligations follow-up",
         "seed-purge": "Preprod torrent purge",
         "library-catalogue-refresh": "Refresh the aired catalogue",
-        "cross-seed-sweep": "Cross-seed catch-up"
+        "cross-seed-sweep": "Cross-seed catch-up",
+        "owed-retry": "Catching up what the media miss"
       },
       "errorsDetail_one": "{{total}} run out of {{over}} in 7 days · last: {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} runs out of {{over}} in 7 days · last: {{last}} — {{what}}",
@@ -1830,7 +1853,11 @@
         "rescraped": "identified again",
         "asked": "asked",
         "blocked_one": "{{count}} blocked",
-        "blocked_other": "{{count}} blocked"
+        "blocked_other": "{{count}} blocked",
+        "found": "missing things found",
+        "tried": "tries",
+        "obtained": "obtained",
+        "still_owed": "still awaited"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -1873,7 +1900,9 @@
         "log_errors_one": "{{count}} error in the application's log.",
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
-        "unrecorded": "This run did not record which: it predates their keeping."
+        "unrecorded": "This run did not record which: it predates their keeping.",
+        "media_owed_one": "{{count}} missing item (trailer, titles) has not come for more than a day.",
+        "media_owed_other": "{{count}} missing items (trailers, titles) have not come for more than a day."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -2275,6 +2304,7 @@
       "todoEmptyBody": "What is moving is in “In progress”.",
       "todoSetAside": "Set aside",
       "todoYearFoot": "Enter the year",
+      "todoAudioFoot": "Choose",
       "todoRequeueFoot": "Rerun",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
@@ -2941,6 +2971,13 @@
         "takenBy": "“{{name}}” already bears one of these names: that file is never overwritten.",
         "replacesNfo": "The sheet (NFO) “{{name}}”, left there by an earlier correction, is replaced.",
         "stoppedNext": "Undo it to put everything back, then correct the file again."
+      },
+      "owed": {
+        "heading_one": "{{count}} medium missing something",
+        "heading_other": "{{count}} media missing something",
+        "note": "What could not be fetched when they were filed is asked for again automatically, a few media an hour.",
+        "errorSubject": "what the media are missing",
+        "sheet": "Open the sheet"
       }
     },
     "settings": {
@@ -3524,6 +3561,20 @@
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
+      "tracks": {
+        "asked": {
+          "VF": "French",
+          "VOSTFR": "French subtitles",
+          "VO": "original version"
+        },
+        "unknown": "Audio language unknown: the file does not say it.",
+        "unknownEpisodes": "Audio language unknown for {{episodes}}: the files do not say it.",
+        "unsure": "Audio asked for ({{asked}}) not confirmed: the file only says {{found}}.",
+        "unsureEpisodes": "Audio asked for ({{asked}}) not confirmed for {{episodes}}: the files only say {{found}}.",
+        "absent": "Without the audio asked for ({{asked}}): the file holds {{found}}.",
+        "absentEpisodes": "Without the audio asked for ({{asked}}) for {{episodes}}: the files hold {{found}}.",
+        "lower": "Announced as {{announced}}, received as {{real}}."
+      },
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -4256,6 +4307,10 @@
             "name": "Lost changes",
             "found": "changes that never reached the index: {{count}}. A full index scan catches them up"
           },
+          "filings_unindexed": {
+            "name": "Filed titles carried to the library",
+            "found": "filed or corrected titles the library has not finished reading for more than a day: {{count}}. They are tried again on their own"
+          },
           "merkle_drift": {
             "name": "Index unchanged since the last index scan",
             "found": "disks whose index changed since their last index scan: {{count}}. A full index scan settles them"
@@ -4266,7 +4321,7 @@
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",
-            "found": "folders missing from the disks: {{count}}. A full indexing takes them out of the index; those whose files still count there, after several passes without seeing them"
+            "found": "folders missing from the disks: {{count}}. They leave the index within the hour; those whose files still count there, after several index scans without seeing them"
           },
           "nfo_missing": {
             "name": "NFO of the titles",
@@ -4392,6 +4447,8 @@
       "yearLabel": "Release year of the film",
       "yearSend": "Save the year",
       "yearCorrect": "Correct the year",
+      "audioKeep": "Keep as it is",
+      "audioReplace": "Look for another version",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -4826,6 +4883,25 @@
       "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",
       "rescrapeRefused": "The rescrape did not go through."
+    },
+    "audio": {
+      "keepAsked": "Kept as it is: the journey goes on to the library.",
+      "keepQueued": "Kept as it is: the journey goes on once the pipeline is free.",
+      "keepHeld": "Answer kept on this device — waiting for the network.",
+      "keepRefused": "The answer was not saved: nothing changed.",
+      "replaceAsked": "Version set aside: another is looked for as soon as its files are put away.",
+      "replaceQueued": "Version set aside once the pipeline is free, then another is looked for at once.",
+      "replaceHeld": "Answer kept on this device — waiting for the network.",
+      "replaceRefused": "The answer was not saved: nothing changed.",
+      "replaceHeading": "Look for another version of “{{title}}”?",
+      "replaceFiles": "The files received go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
+      "replaceEpisodes": "The files of {{episodes}} go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
+      "replaceNext": "Another version is looked for at once, without “{{release}}”, as “Search now” does. What the search finds is said here.",
+      "searchNotStarted": "“{{title}}”: version set aside, but the search did not start. {{why}}",
+      "searchNext": "Next automatic search: {{when}}.",
+      "searchUnplanned": "No automatic search is planned: use “Search now”.",
+      "replaceConfirm": "Set this version aside",
+      "replaceCancel": "Cancel"
     },
     "follows": {
       "added": "“{{title}}” added to your list — it appears at the top of “Follows”, marked New.",
@@ -5509,6 +5585,7 @@
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
       "year_not_awaited": "This journey waits on no year: another cause blocks it, or it has resumed.",
+      "audio_not_awaited": "This journey asks nothing about its audio, or no longer.",
       "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
@@ -5587,7 +5664,8 @@
       "seed-sweep": "Seed obligations follow-up",
       "seed-purge": "Preprod torrent purge",
       "library-catalogue-refresh": "Refresh the aired catalogue",
-      "cross-seed-sweep": "Cross-seed catch-up"
+      "cross-seed-sweep": "Cross-seed catch-up",
+      "owed-retry": "Catching up what the media miss"
     },
     "generic": {
       "title": "TorrentMate",
@@ -5740,6 +5818,10 @@
         "disks_unmounted": {
           "title": "Disks not mounted",
           "body": "{{disk}} are not mounted. See System."
+        },
+        "media_owed": {
+          "title": "Some media stay incomplete",
+          "body": "A trailer or titles have not come for more than a day. See Maintenance."
         }
       },
       "supervisor_down": {
@@ -5850,7 +5932,8 @@
         "log_errors": "Errors found in the log: {{count}}.",
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
-        "disks_unmounted": "Disks not mounted: {{disk}} were not mounted."
+        "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
+        "media_owed": "Incomplete media: a trailer or titles had not come for more than a day."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
@@ -5974,6 +6057,12 @@
         "would_strip_sample": "Sample that would be removed: {{path}}",
         "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",
         "sample_dir_kept": "The sample folder {{path}} holds a full-size video, kept",
+        "left_out_one": "{{name}}: {{count}} file of the release left out",
+        "left_out_other": "{{name}}: {{count}} files of the release left out",
+        "would_leave_out_one": "{{name}}: {{count}} file of the release would be left out",
+        "would_leave_out_other": "{{name}}: {{count}} files of the release would be left out",
+        "leave_out_failed": "{{path}}: file of the release that could not be left out, kept ({{errorClass}})",
+        "unknown_kept": "{{path}}: unknown file, kept and filed with the medium",
         "renamed": "{{name}} → renamed {{newName}}",
         "would_rename": "{{name}} → would be renamed {{newName}}",
         "rename_propagated": "Rename carried over to {{disksSaid}}",
@@ -5997,6 +6086,8 @@
         "queued_for_decision": "{{name}}: waiting for your choice",
         "already_done": "{{name}}: already identified",
         "no_category": "{{name}}: no category",
+        "category_defaulted": "{{name}}: neither TVDB nor TMDB gave its genres, filed by default with “{{folder}}”",
+        "season_unread": "{{name}}: season {{season}} could not be read from the provider, its episodes wait for the next scan",
         "skipped": "{{name}}: left aside ({{action}})",
         "match_failed": "{{name}}: matching failed ({{errorClass}})",
         "details_failed": "{{name}}: {{errorClassSaid}}",
@@ -6008,6 +6099,8 @@
         "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
         "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
         "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
+        "subtitle_left": "{{name}}: subtitle(s) kept where they are, Plex will not offer them — which video they go with is unknown: {{filesSaid}}",
+        "subtitle_language_unknown": "{{name}}: subtitle(s) put beside the video without a language, it could not be read: {{filesSaid}}",
         "orphan_video_kept": "{{name}}: {{file}} kept as it is ({{errorClass}})",
         "root_videos_kept_one": "{{name}}: {{count}} video at the root, none removed without a proven merge",
         "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
@@ -6055,7 +6148,15 @@
         "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
         "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
         "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
-        "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
+        "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+        "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
+        "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
+        "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
+        "audio_missingEpisodesClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Their request is closed, no other version will be looked for: keep these files as they are, or abandon them.",
+        "audio_missingShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
+        "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
+        "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
       },
       "trailers": {
         "state_locked": "The trailers' state is held by another process",
@@ -6141,6 +6242,10 @@
             "undated": "the film's year is unknown",
             "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
             "unknown": "points not met, {{checksSaid}}"
+          },
+          "audio_missing": {
+            "unknown": "the audio asked for is not in the file",
+            "episodes": "the audio asked for is missing from {{episodesSaid}}"
           }
         },
         "sort": {
@@ -6211,5 +6316,54 @@
   "elision": {
     "whole": "of ",
     "short": "of "
+  },
+  "owed": {
+    "when": {
+      "soon": "within the hour",
+      "today": "today around {{time}}",
+      "day": "on {{day}}"
+    },
+    "trailer": {
+      "coming": "Trailer to come, next try {{when}}.",
+      "noneFound": "No trailer found, next try {{when}}.",
+      "noneFoundEnded": "No trailer found.",
+      "failedEnded": "The trailer could not be fetched."
+    },
+    "episode_titles": {
+      "coming": "Episode titles in your language to come, next try {{when}}.",
+      "noneFound": "No episode title found in this language, next try {{when}}.",
+      "noneFoundEnded": "No episode title found in this language.",
+      "failedEnded": "The episode titles could not be read again."
+    },
+    "poster": {
+      "coming": "Poster to come, next try {{when}}.",
+      "noneFound": "No poster found, next try {{when}}.",
+      "noneFoundEnded": "No poster found.",
+      "failedEnded": "The poster could not be fetched."
+    },
+    "landscape": {
+      "coming": "Background image to come, next try {{when}}.",
+      "noneFound": "No background image found, next try {{when}}.",
+      "noneFoundEnded": "No background image found.",
+      "failedEnded": "The background image could not be fetched."
+    },
+    "season_poster": {
+      "coming": "Season poster to come, next try {{when}}.",
+      "noneFound": "No poster found for a season, next try {{when}}.",
+      "noneFoundEnded": "No poster found for a season.",
+      "failedEnded": "A season poster could not be fetched."
+    },
+    "episode_image": {
+      "coming": "Episode image to come, next try {{when}}.",
+      "noneFound": "No image found for an episode, next try {{when}}.",
+      "noneFoundEnded": "No image found for an episode.",
+      "failedEnded": "An episode image could not be fetched."
+    },
+    "episode_nfo": {
+      "coming": "Episode sheet to come, next try {{when}}.",
+      "noneFound": "No sheet found for an episode, next try {{when}}.",
+      "noneFoundEnded": "No sheet found for an episode.",
+      "failedEnded": "An episode sheet could not be written."
+    }
   }
 }

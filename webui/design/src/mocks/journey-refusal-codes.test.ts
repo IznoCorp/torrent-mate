@@ -146,3 +146,39 @@ describe("the year of a film no source dates", () => {
     expect(refusal(ask(undatedCard().journeyId, "year", { year }))).toEqual([400, "request.invalid"]);
   });
 });
+
+describe("answerJourneyAudio", () => {
+  /** A card of « À traiter » that asks about its audio, posed on one a tunnel carries. */
+  function deafCard(request?: string): any {
+    const card = mockState().blocked.find((one) => acquisitionKey(one) === keyOfJourney(unfiledCard().journeyId)) as any;
+    card.failedStep = "verify";
+    card.failedReason = { code: "step.verify.audio_missing", params: {
+      name: card.title, release: "r", accepted: ["VF"], found: ["en"], episodes: [], ...(request ? { request } : {}),
+    } };
+    return unfiledCard();
+  }
+
+  it("takes each answer once, then waits on none", () => {
+    for (const answer of ["keep", "replace"]) {
+      resetMockState();
+      const { journeyId } = deafCard();
+      expect(ask(journeyId, "audio", { answer }).status).toBe(200);
+      expect(refusal(ask(journeyId, "audio", { answer }))).toEqual([409, "journey.audio_not_awaited"]);
+    }
+  });
+
+  it("names the search of the other release on the journey, and moves it on", () => {
+    const { journeyId } = deafCard();
+    ask(journeyId, "audio", { answer: "replace" });
+    const ladder = call("GET", `/acquisition/journeys/${encodeURIComponent(journeyId)}`).payload;
+    const [search] = ladder.flatMap((rung: any) => rung.blocks ?? []).flatMap((block: any) => block.search ?? []);
+    expect(search).toEqual({ runUid: expect.any(String), refused: null });
+    expect(mockState().searchRuns).toHaveProperty(search.runUid);
+  });
+
+  it("refuses another release for a closed request, and an answer that is none", () => {
+    const { journeyId } = deafCard("closed");
+    expect(refusal(ask(journeyId, "audio", { answer: "replace" }))).toEqual([409, "journey.audio_not_awaited"]);
+    expect(refusal(ask(journeyId, "audio", { answer: "maybe" }))).toEqual([400, "request.invalid"]);
+  });
+});

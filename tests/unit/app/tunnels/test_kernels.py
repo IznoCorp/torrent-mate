@@ -42,7 +42,9 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
+from personalscraper.app.tunnels.remarks import take_remarks
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
+from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
@@ -435,6 +437,29 @@ def test_the_sort_tells_the_tunnel_the_episodes_its_season_pack_carries(config: 
     )
 
 
+def test_the_sort_keeps_what_the_disk_knows_its_videos_by(config: Config) -> None:
+    """Whose file a video is, is read off the file, wherever the staging renames it: never off its episode's number."""
+    pack = _folder(config, "097-TEMP", "Drift.S01.1080p.WEB-GRP")
+    for name in ("Drift.S01E01.mkv", "Drift.S01E02.mkv", "Drift.S01E01.srt", "sample.mkv"):
+        (pack / name).write_bytes(name.encode())
+    tunnel = _tunnel()
+
+    folder = _kernels(config).sort(tunnel, pack)
+
+    assert folder is not None and len(tunnel.brought_files) == 3  # the one `_folder` puts there too
+    first = next(folder.rglob("*E01.mkv"))
+    renamed = first.rename(folder / "Renamed.mkv")
+    assert set(videos_brought(renamed)) < set(tunnel.brought_files)
+
+
+def test_a_release_still_in_an_archive_keeps_no_identity(tmp_path: Path) -> None:
+    """Its videos are not all there yet: a list that lacks one would give that one to another journey."""
+    for name in ("Drift.S01E01.mkv", "Drift.S01E02.rar"):
+        (tmp_path / name).write_bytes(name.encode())
+
+    assert videos_brought(tmp_path) == ()
+
+
 def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) -> None:
     """A film's files cover no episode: nothing is learned."""
     medium = _folder(config, "097-TEMP", "Inception.2010.1080p.BluRay.x264")
@@ -812,6 +837,23 @@ def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: py
 
     with pytest.raises(RungRefused, match="awaits a decision: ambiguous"):
         _kernels(config).scrape(_tunnel(), medium)
+
+
+def test_a_scrape_that_passed_keeps_what_it_left_for_a_person(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subtitle it could not place waits for the journey's line; the next scrape's remarks replace it."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    left = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": ["Subs/eng.srt"]})
+    done = StepReason(StepReasonCode.SCRAPE_REPAIRED, {})
+    tunnel = _tunnel()
+    said = []
+    for reasons in ([left, done], []):
+        _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=reasons))
+        _kernels(config).scrape(tunnel, medium)
+        said.append(take_remarks(config.paths.data_dir, tunnel.id))
+        _kernels(config).scrape(tunnel, medium)
+    params = {"name": "Inception (2010)", "files": ["Subs/eng.srt"]}
+    assert said == [[{"code": "step.scrape.subtitle_left", "params": params}], []]
+    assert take_remarks(config.paths.data_dir, tunnel.id) == []
 
 
 @pytest.mark.parametrize(

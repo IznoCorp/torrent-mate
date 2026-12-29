@@ -505,7 +505,8 @@
       "schedules.jobs.seed-sweep.cron": "Les obligations de partage atteintes sont notées.",
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
-      "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed."
+      "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
+      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé."
     },
     "invalidReasons": {
       "isolation": "Ce réglage n'a pas été enregistré : il désigne ce qui appartient à un autre environnement.",
@@ -1049,6 +1050,20 @@
       "catalogueKnown": "connu",
       "owned": "Possédé",
       "file": "Fichier",
+      "tracks": {
+        "image": "Image",
+        "audio": "Audio",
+        "subtitles": "Sous-titres",
+        "noLanguage": "langue non précisée",
+        "forced": "forcés",
+        "external": "fichier à part",
+        "noAudio": "aucun",
+        "noSubtitles": "aucun",
+        "episodeUnknown": "épisode non reconnu",
+        "foldersUnread": "dossiers non lus : {{count}}",
+        "some": "{{fact}} ({{count}} sur {{total}})",
+        "unread": "non lus : {{count}}"
+      },
       "seasons": "Saisons",
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
@@ -1569,7 +1584,8 @@
         "outbox": "Écritures en attente",
         "nfo": "Fiches à revoir",
         "soft_deleted": "Fichiers disparus",
-        "unidentified": "Titres sans identifiant"
+        "unidentified": "Titres sans identifiant",
+        "without_french": "Fichiers sans piste française"
       },
       "indexTitles_one": "{{figure}} titre",
       "indexTitles_other": "{{figure}} titres",
@@ -1583,14 +1599,17 @@
         "invalid_one": "{{figure}} invalide",
         "invalid_other": "{{figure}} invalides",
         "missing_one": "{{figure}} manquante",
-        "missing_other": "{{figure}} manquantes"
+        "missing_other": "{{figure}} manquantes",
+        "unnamed_one": "{{figure}} fichier de langue inconnue",
+        "unnamed_other": "{{figure}} fichiers de langue inconnue"
       },
       "indexNothing": {
         "repair_queue": "la file est vide",
         "outbox": "rien ne reste à propager",
         "nfo": "toutes les fiches sont en ordre",
         "soft_deleted": "aucun fichier marqué absent",
-        "unidentified": "chaque titre est identifié"
+        "unidentified": "chaque titre est identifié",
+        "without_french": "chaque fichier dont la langue est connue a une piste française"
       },
       "indexSome": {
         "repair_queue_one": "{{figure}} réparation à faire",
@@ -1602,8 +1621,11 @@
         "soft_deleted_one": "{{figure}} fichier marqué absent",
         "soft_deleted_other": "{{figure}} fichiers marqués absents",
         "unidentified_one": "{{figure}} titre",
-        "unidentified_other": "{{figure}} titres"
+        "unidentified_other": "{{figure}} titres",
+        "without_french_one": "{{figure}} fichier",
+        "without_french_other": "{{figure}} fichiers"
       },
+      "withoutFrenchRead": "Comptés à la dernière lecture des fichiers",
       "scanFrozen": "rien n'a été indexé : sur {{asked}} fichiers sondés, {{gone}} disparus, {{changed}} modifiés, {{unreadable}} illisibles. Vérifier le disque, puis relancer le balayage en ligne de commande avec --confirm-bulk-change",
       "scanMode": {
         "quick": "balayage rapide",
@@ -1680,7 +1702,8 @@
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-        "cross-seed-sweep": "Rattrapage du cross-seed"
+        "cross-seed-sweep": "Rattrapage du cross-seed",
+        "owed-retry": "Rattrapage de ce qui manque aux médias"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1830,7 +1853,11 @@
         "errors": "erreurs",
         "rescraped": "identifiés à nouveau",
         "blocked_one": "{{count}} bloqué",
-        "blocked_other": "{{count}} bloqués"
+        "blocked_other": "{{count}} bloqués",
+        "found": "manques constatés",
+        "tried": "essais",
+        "obtained": "obtenus",
+        "still_owed": "encore attendus"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -1873,7 +1900,9 @@
         "log_errors_one": "{{count}} erreur dans le journal de l'application.",
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
-        "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation."
+        "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
+        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres) n'arrive pas depuis plus d'un jour.",
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres) n'arrivent pas depuis plus d'un jour."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -2275,6 +2304,7 @@
       "todoEmptyBody": "Ce qui avance est dans « En cours ».",
       "todoSetAside": "Mis de côté",
       "todoYearFoot": "Indiquer l'année",
+      "todoAudioFoot": "Choisir",
       "todoRequeueFoot": "Relancer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
@@ -2941,6 +2971,13 @@
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
+      },
+      "owed": {
+        "heading_one": "{{count}} média auquel il manque quelque chose",
+        "heading_other": "{{count}} médias auxquels il manque quelque chose",
+        "note": "Ce qui n'a pas pu être récupéré au rangement est redemandé automatiquement, quelques médias par heure.",
+        "errorSubject": "ce qui manque aux médias",
+        "sheet": "Voir la fiche"
       }
     },
     "settings": {
@@ -3524,6 +3561,20 @@
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
+      "tracks": {
+        "asked": {
+          "VF": "français",
+          "VOSTFR": "sous-titres français",
+          "VO": "version originale"
+        },
+        "unknown": "Langue de la bande son inconnue : le fichier ne la dit pas.",
+        "unknownEpisodes": "Langue de la bande son inconnue pour {{episodes}} : les fichiers ne la disent pas.",
+        "unsure": "Bande son demandée ({{asked}}) non confirmée : le fichier dit seulement {{found}}.",
+        "unsureEpisodes": "Bande son demandée ({{asked}}) non confirmée pour {{episodes}} : les fichiers disent seulement {{found}}.",
+        "absent": "Sans la bande son demandée ({{asked}}) : le fichier contient {{found}}.",
+        "absentEpisodes": "Sans la bande son demandée ({{asked}}) pour {{episodes}} : les fichiers contiennent {{found}}.",
+        "lower": "Annoncé en {{announced}}, reçu en {{real}}."
+      },
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -4256,6 +4307,10 @@
             "name": "Changements perdus",
             "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
           },
+          "filings_unindexed": {
+            "name": "Médias rangés portés à la médiathèque",
+            "found": "médias rangés ou corrigés que la médiathèque n'a pas fini de lire depuis plus d'un jour : {{count}}. De nouveaux essais ont lieu tout seuls"
+          },
           "merkle_drift": {
             "name": "Index inchangé depuis la dernière indexation",
             "found": "disques dont l'index a changé depuis leur dernière indexation : {{count}}. Une indexation complète les remet d'accord"
@@ -4266,7 +4321,7 @@
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
-            "found": "dossiers absents des disques : {{count}}. Une indexation complète les retire de l'index ; ceux dont des fichiers y comptent encore, après plusieurs passages sans les revoir"
+            "found": "dossiers absents des disques : {{count}}. Ils quittent l'index dans l'heure ; ceux dont des fichiers y comptent encore, après plusieurs indexations sans les revoir"
           },
           "nfo_missing": {
             "name": "NFO des médias",
@@ -4392,6 +4447,8 @@
       "yearLabel": "Année de sortie du film",
       "yearSend": "Valider l'année",
       "yearCorrect": "Corriger l'année",
+      "audioKeep": "Garder tel quel",
+      "audioReplace": "Chercher une autre version",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -4826,6 +4883,25 @@
       "rescrapeQueued": "Re-scrape demandé : il partira dès que le pipeline sera disponible.",
       "rescrapeHeld": "Re-scrape demandé — en attente du réseau.",
       "rescrapeRefused": "Le re-scrape n'a pas abouti."
+    },
+    "audio": {
+      "keepAsked": "Gardé tel quel : le passage reprend vers la médiathèque.",
+      "keepQueued": "Gardé tel quel : le passage reprendra dès que le pipeline sera disponible.",
+      "keepHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
+      "keepRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
+      "replaceAsked": "Version écartée : une autre est cherchée dès que ses fichiers sont mis de côté.",
+      "replaceQueued": "Version écartée dès que le pipeline sera disponible, puis une autre sera cherchée aussitôt.",
+      "replaceHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
+      "replaceRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
+      "replaceHeading": "Chercher une autre version de « {{title}} » ?",
+      "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
+      "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
+      "replaceNext": "Une autre version est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
+      "searchNotStarted": "« {{title}} » : version écartée, mais la recherche n'est pas partie. {{why}}",
+      "searchNext": "Prochaine recherche automatique : {{when}}.",
+      "searchUnplanned": "Aucune recherche automatique n'est prévue : lancez « Chercher maintenant ».",
+      "replaceConfirm": "Écarter cette version",
+      "replaceCancel": "Annuler"
     },
     "follows": {
       "added": "« {{title}} » ajouté à votre liste — il apparaît en tête de « Suivis », marqué Nouveau.",
@@ -5509,6 +5585,7 @@
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
+      "audio_not_awaited": "Ce parcours ne pose aucune question sur sa bande son, ou n'en pose plus.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
@@ -5587,7 +5664,8 @@
       "seed-sweep": "Suivi des obligations de seed",
       "seed-purge": "Purge des torrents de la préproduction",
       "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-      "cross-seed-sweep": "Rattrapage du cross-seed"
+      "cross-seed-sweep": "Rattrapage du cross-seed",
+      "owed-retry": "Rattrapage de ce qui manque aux médias"
     },
     "generic": {
       "title": "TorrentMate",
@@ -5740,6 +5818,10 @@
         "disks_unmounted": {
           "title": "Disques non montés",
           "body": "{{disk}} ne sont pas montés. Voir Système."
+        },
+        "media_owed": {
+          "title": "Des médias restent incomplets",
+          "body": "Une bande-annonce ou des titres n'arrivent pas depuis plus d'un jour. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -5850,7 +5932,8 @@
         "log_errors": "Erreurs relevées dans le journal : {{count}}.",
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
-        "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés."
+        "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
+        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
@@ -5974,6 +6057,12 @@
         "would_strip_sample": "Échantillon qui serait retiré : {{path}}",
         "sample_strip_failed": "L'échantillon {{path}} n'a pas pu être retiré ({{errorClass}})",
         "sample_dir_kept": "Le dossier d'échantillon {{path}} contient une vidéo de taille normale, conservé",
+        "left_out_one": "{{name}} : {{count}} fichier de la release écarté",
+        "left_out_other": "{{name}} : {{count}} fichiers de la release écartés",
+        "would_leave_out_one": "{{name}} : {{count}} fichier de la release serait écarté",
+        "would_leave_out_other": "{{name}} : {{count}} fichiers de la release seraient écartés",
+        "leave_out_failed": "{{path}} : fichier de la release qui n'a pas pu être écarté, conservé ({{errorClass}})",
+        "unknown_kept": "{{path}} : fichier inconnu, conservé et rangé avec le média",
         "renamed": "{{name}} → renommé {{newName}}",
         "would_rename": "{{name}} → serait renommé {{newName}}",
         "rename_propagated": "Renommage reporté sur {{disksSaid}}",
@@ -5997,6 +6086,8 @@
         "queued_for_decision": "{{name}} : attend votre choix",
         "already_done": "{{name}} : déjà identifié",
         "no_category": "{{name}} : aucune catégorie",
+        "category_defaulted": "{{name}} : ses genres n'ont pu être lus ni chez TVDB ni chez TMDB, rangé par défaut avec « {{folder}} »",
+        "season_unread": "{{name}} : la saison {{season}} n'a pas pu être lue chez le fournisseur, ses épisodes attendent la prochaine analyse",
         "skipped": "{{name}} : laissé de côté ({{action}})",
         "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
         "details_failed": "{{name}} : {{errorClassSaid}}",
@@ -6008,6 +6099,8 @@
         "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
         "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
         "video_rename_failed": "{{name}} : {{file}} non renommé ({{errorClass}})",
+        "subtitle_left": "{{name}} : sous-titre(s) gardé(s) à leur place, Plex ne les proposera pas — on ne sait pas à quelle vidéo ils vont : {{filesSaid}}",
+        "subtitle_language_unknown": "{{name}} : sous-titre(s) joint(s) à la vidéo sans langue, elle n'a pas pu être lue : {{filesSaid}}",
         "orphan_video_kept": "{{name}} : {{file}} gardé tel quel ({{errorClass}})",
         "root_videos_kept_one": "{{name}} : {{count}} vidéo à la racine, aucune retirée sans fusion prouvée",
         "root_videos_kept_other": "{{name}} : {{count}} vidéos à la racine, aucune retirée sans fusion prouvée",
@@ -6055,7 +6148,15 @@
         "fixed": "{{name}} : corrigé ({{categorySaid}}) — {{checksSaid}}",
         "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
         "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
-        "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}."
+        "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
+        "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
+        "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
+        "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
+        "audio_missingEpisodesClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Leur demande est close, aucune autre version ne sera cherchée : gardez ces fichiers tels quels, ou abandonnez-les.",
+        "audio_missingShared": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ce fichier, aucune ne peut donc être écartée seule : gardez-le tel quel, ou abandonnez-le.",
+        "audio_missingEpisodesShared": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ces fichiers, aucune ne peut donc être écartée seule : gardez-les tels quels, ou abandonnez-les.",
+        "audio_missingEpisodesGivenUp": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez ces fichiers tels quels, ou abandonnez-les.",
+        "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
       },
       "trailers": {
         "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
@@ -6141,6 +6242,10 @@
             "undated": "l'année du film est inconnue",
             "undatedAmong": "l'année du film est inconnue ; autres points non remplis : {{othersSaid}}",
             "unknown": "points non remplis, {{checksSaid}}"
+          },
+          "audio_missing": {
+            "unknown": "la bande son demandée n'est pas dans le fichier",
+            "episodes": "la bande son demandée manque dans {{episodesSaid}}"
           }
         },
         "sort": {
@@ -6211,5 +6316,54 @@
   "elision": {
     "whole": "de ",
     "short": "d'"
+  },
+  "owed": {
+    "when": {
+      "soon": "dans l'heure",
+      "today": "aujourd'hui vers {{time}}",
+      "day": "le {{day}}"
+    },
+    "trailer": {
+      "coming": "Bande-annonce à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune bande-annonce trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune bande-annonce trouvée.",
+      "failedEnded": "La bande-annonce n'a pas pu être récupérée."
+    },
+    "episode_titles": {
+      "coming": "Titres des épisodes dans votre langue à venir, prochain essai {{when}}.",
+      "noneFound": "Aucun titre d'épisode trouvé dans cette langue, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucun titre d'épisode trouvé dans cette langue.",
+      "failedEnded": "Les titres des épisodes n'ont pas pu être relus."
+    },
+    "poster": {
+      "coming": "Affiche à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée.",
+      "failedEnded": "L'affiche n'a pas pu être récupérée."
+    },
+    "landscape": {
+      "coming": "Image de fond à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune image de fond trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune image de fond trouvée.",
+      "failedEnded": "L'image de fond n'a pas pu être récupérée."
+    },
+    "season_poster": {
+      "coming": "Affiche de saison à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée pour une saison, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée pour une saison.",
+      "failedEnded": "Une affiche de saison n'a pas pu être récupérée."
+    },
+    "episode_image": {
+      "coming": "Image d'épisode à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune image trouvée pour un épisode, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune image trouvée pour un épisode.",
+      "failedEnded": "Une image d'épisode n'a pas pu être récupérée."
+    },
+    "episode_nfo": {
+      "coming": "Fiche d'épisode à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune fiche trouvée pour un épisode, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune fiche trouvée pour un épisode.",
+      "failedEnded": "Une fiche d'épisode n'a pas pu être écrite."
+    }
   }
 }

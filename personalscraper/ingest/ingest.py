@@ -26,6 +26,7 @@ from personalscraper.api.torrent._errors import (
     TorrentLockoutError,
     TorrentUnreachableError,
 )
+from personalscraper.brought_files import BroughtFiles, sort_out
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
@@ -833,17 +834,19 @@ def _same_content(first: Path, second: Path) -> bool:
                 return True
 
 
-def _uncovered_by(source: Path, filed: Path) -> str | None:
+def _uncovered_by(source: Path, filed: Path, brought: BroughtFiles) -> str | None:
     """Name the first file left in *source* that the filed medium does not hold, byte for byte.
 
     The filing renames the files, so names prove nothing: a source file is covered when the filed
-    medium holds a file of the same size and the same content. Sizes are compared first, for every
+    medium holds a file of the same size and the same content. A file the clean left out of the medium
+    on purpose needs no copy there; a source holding nothing else is not covered. Sizes are compared first, for every
     file, so that nothing is read when one file has no candidate. An entry that cannot be listed or
     read on either side covers nothing.
 
     Args:
         source: What the move left in the download root (a folder or a file).
         filed: The library folder the medium was filed in.
+        brought: What releases brought beside their videos: the clean leaves these files out of what is filed.
 
     Returns:
         ``None`` when every file of the source is in the filed medium, else the relative path of the
@@ -860,7 +863,17 @@ def _uncovered_by(source: Path, filed: Path) -> str | None:
     by_size: dict[int, list[str]] = {}
     for rel, size in filed_sizes.items():
         by_size.setdefault(size, []).append(rel)
-    wanted = sorted(source_sizes)
+    left_out: set[str] = set()
+    if source.is_dir():
+        try:
+            left_out = {
+                path.relative_to(source).as_posix() for path in sort_out(source, brought.held_by(source)).left_out
+            }
+        except Exception as exc:  # noqa: BLE001 — nothing is known to be left out: each file asks for its copy
+            log.warning("left_source_unread", source=str(source), filed=str(filed), error=str(exc))
+    wanted = sorted(rel for rel in source_sizes if rel not in left_out)
+    if not wanted:
+        return "."
     for rel in wanted:
         if source_sizes[rel] not in by_size:
             return rel
@@ -951,7 +964,7 @@ def _filed_copy_frees(torrent: TorrentItem, source: Path, ctx: IngestContext) ->
     if held is not None:
         log.info("left_source_held", source=str(source), reason=held)
         return False
-    uncovered = _uncovered_by(source, filed)
+    uncovered = _uncovered_by(source, filed, BroughtFiles(ctx.config.app_db_path))
     if uncovered is not None:
         log.info("left_source_not_covered", source=str(source), filed=str(filed), first=uncovered)
         return False
@@ -1255,6 +1268,7 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
         report.skip_count += 1
         tally.skipped_present.append(name)
         # Still mark as ingested to avoid re-checking
+        BroughtFiles(config.app_db_path).note(dest)
         tracker.mark_ingested(torrent_hash, name, "skipped_exists", dest_path=str(dest))
         _record_staged(torrent, dest, ctx)
         _mark_taken(torrent, ctx)
@@ -1335,6 +1349,8 @@ def ingest_one(torrent: TorrentItem, ctx: IngestContext) -> IngestOutcome:
             )
         )
         if not ctx.dry_run:
+            # Before the tracker says it done: what the release brought is told from a person's files by this alone.
+            BroughtFiles(config.app_db_path).note(dest)
             tracker.mark_ingested(
                 torrent_hash, name, SOURCE_LEFT_ACTION if source_left else action, dest_path=str(dest)
             )

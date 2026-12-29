@@ -52,6 +52,12 @@
       "would_strip_sample": "Sample that would be removed: {{path}}",
       "sample_strip_failed": "The sample {{path}} could not be removed ({{errorClass}})",
       "sample_dir_kept": "The sample folder {{path}} holds a full-size video, kept",
+      "left_out_one": "{{name}}: {{count}} file of the release left out",
+      "left_out_other": "{{name}}: {{count}} files of the release left out",
+      "would_leave_out_one": "{{name}}: {{count}} file of the release would be left out",
+      "would_leave_out_other": "{{name}}: {{count}} files of the release would be left out",
+      "leave_out_failed": "{{path}}: file of the release that could not be left out, kept ({{errorClass}})",
+      "unknown_kept": "{{path}}: unknown file, kept and filed with the medium",
       "renamed": "{{name}} → renamed {{newName}}",
       "would_rename": "{{name}} → would be renamed {{newName}}",
       "rename_propagated": "Rename carried over to {{disksSaid}}",
@@ -75,6 +81,8 @@
       "queued_for_decision": "{{name}}: waiting for your choice",
       "already_done": "{{name}}: already identified",
       "no_category": "{{name}}: no category",
+      "category_defaulted": "{{name}}: neither TVDB nor TMDB gave its genres, filed by default with “{{folder}}”",
+      "season_unread": "{{name}}: season {{season}} could not be read from the provider, its episodes wait for the next scan",
       "skipped": "{{name}}: left aside ({{action}})",
       "match_failed": "{{name}}: matching failed ({{errorClass}})",
       "details_failed": "{{name}}: {{errorClassSaid}}",
@@ -86,6 +94,8 @@
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
       "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
+      "subtitle_left": "{{name}}: subtitle(s) kept where they are, Plex will not offer them — which video they go with is unknown: {{filesSaid}}",
+      "subtitle_language_unknown": "{{name}}: subtitle(s) put beside the video without a language, it could not be read: {{filesSaid}}",
       "orphan_video_kept": "{{name}}: {{file}} kept as it is ({{errorClass}})",
       "root_videos_kept_one": "{{name}}: {{count}} video at the root, none removed without a proven merge",
       "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
@@ -133,7 +143,15 @@
       "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
       "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
       "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
-      "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
+      "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+      "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
+      "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
+      "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
+      "audio_missingEpisodesClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Their request is closed, no other version will be looked for: keep these files as they are, or abandon them.",
+      "audio_missingShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+      "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
+      "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
+      "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
     },
     "trailers": {
       "state_locked": "The trailers' state is held by another process",
@@ -201,6 +219,10 @@
           "undated": "the film's year is unknown",
           "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
           "unknown": "points not met, {{checksSaid}}"
+        },
+        "audio_missing": {
+          "unknown": "the audio asked for is not in the file",
+          "episodes": "the audio asked for is missing from {{episodesSaid}}"
         }
       },
       "sort": {

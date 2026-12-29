@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from enum import StrEnum
-from typing import Final, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
 from personalscraper.api.metadata import MediaDetails
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
@@ -26,6 +26,9 @@ from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode,
 from personalscraper.core import ApiError
 from personalscraper.indexer.library_view import fold
 from personalscraper.logger import get_logger
+
+if TYPE_CHECKING:
+    from personalscraper.app.owed.reads import OwedThing
 
 log = get_logger("app.library.facts")
 
@@ -267,6 +270,7 @@ class MediaSheetFacts:
             when the library does not hold the medium or no follow holds a poster for it.
         provider_refusal: Why the provider gave nothing of a medium the library holds, whose own facts are then
             all the sheet has; ``None`` when it answered.
+        owed: What the filed medium still misses, and when each thing is tried again.
     """
 
     title: str
@@ -298,6 +302,7 @@ class MediaSheetFacts:
     held_ids: Mapping[str, int | str] = field(default_factory=dict)
     language_poster_url: str | None = None
     provider_refusal: RefusalCode | None = None
+    owed: tuple[OwedThing, ...] = ()
 
 
 @dataclass(frozen=True)

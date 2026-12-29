@@ -17,7 +17,7 @@
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
 import { filmYearOf } from "../../lib/film-year";
-import { asksYear, folderLost } from "../../lib/reasons";
+import { asksAudio, asksYear, folderLost, mayLookAgain } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -26,7 +26,9 @@ import { mediumOfKey } from "../follow-key";
 import { forgetLadder, ladderOf } from "./ladder";
 import { SETTLED_LISTS, beginCheck, waitsOnPlex } from "./plex-question";
 import { acquisitionKey } from "../../lib/arrival-slots";
+import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
+import { emit } from "../stream";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
@@ -73,6 +75,7 @@ const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
 const JOURNEY_ENDED = "That journey has ended.";
 const JOURNEY_RUNNING = "That journey is running.";
 const NO_YEAR_AWAITED = "That journey waits on no year.";
+const NO_AUDIO_AWAITED = "That journey asks nothing about its audio.";
 const JOURNEY_NOT_FILED = "That journey's medium is not filed.";
 
 // AN ABANDONED JOURNEY IS HELD AGAINST THE STATE it was abandoned on: a reset forgets it with
@@ -235,6 +238,24 @@ function closeFiledJourney(key: string): void {
   abandoned.set(state, (abandoned.get(state) ?? new Set<string>()).add(key));
 }
 
+/** How long the layer takes to set a release's files aside, in milliseconds. */
+const SET_ASIDE_MILLISECONDS = 500;
+
+/**
+ * Sets a journey's release aside and asks the search of another, which the journey then names (`SearchAsked`).
+ *
+ * @param key The key its card served.
+ */
+function searchAnother(key: string): void {
+  const ladder = structuredClone(stagesOf(key));
+  closeFiledJourney(key);
+  const now = Date.now() / 1000;
+  const asked = { reason: "step_error" as const, since: now, resumedAt: now, search: { runUid: openSearchRun(), refused: null } };
+  if (ladder.length > 0) ladder[0].blocks = [...(ladder[0].blocks ?? []), asked];
+  mockState().journeyStages[key] = ladder;
+  setTimeout(() => emit("TunnelDone"), SET_ASIDE_MILLISECONDS);
+}
+
 /**
  * Why a journey cannot be abandoned, in the server's order: ended, then not filed, then running.
  *
@@ -340,6 +361,29 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         delete card.failedReason;
         card.typedYear = year;
         restart(key, true);
+        return { queued: queued(), runUid: null };
+      },
+    ),
+    route(
+      "answerJourneyAudio",
+      POST,
+      "/acquisition/journeys/{journeyId}/audio",
+      (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        const { answer } = request.body as { answer?: unknown };
+        if (answer !== "keep" && answer !== "replace")
+          return refused(400, "No such answer.", "request.invalid", { fields: ["answer"] });
+        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksAudio(one.failedReason));
+        if (card === undefined || (answer === "replace" && !mayLookAgain(card.failedReason)))
+          return refused(CONFLICT, NO_AUDIO_AWAITED, "journey.audio_not_awaited");
+        // SET ASIDE, its journey ends and another is searched for; KEPT, it goes on to the library.
+        if (answer === "replace") searchAnother(key);
+        else {
+          delete card.failedStep;
+          delete card.failedReason;
+          restart(key, true);
+        }
         return { queued: queued(), runUid: null };
       },
     ),

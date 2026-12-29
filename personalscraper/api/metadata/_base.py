@@ -57,9 +57,10 @@ class SearchResult:
             search response carries these inline, which lets the interactive TV
             search correlate a TVDB row with its TMDB counterpart at zero extra
             API cost. Empty for providers (and rows) that name none.
-        display_title: The title the add screen shows when the provider holds a translation in
-            the client's language (TVDB ``translations[<language>]``), else empty and ``title`` is
-            shown. DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
+        display_title: The title the screens offer (the add screen, the candidates of a decision) when
+            the provider holds a translation in the client's language, else in English (TVDB
+            ``translations``); empty when it holds neither, and ``title`` is shown.
+            DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
             keys all stay on ``title``, ``original_title`` and ``aliases``).
     """
 
@@ -374,6 +375,8 @@ class EpisodeInfo:
             the provider's default language because the client's has none, a placeholder
             (« Episode N »), or empty. An already filed episode is never renamed to such a
             title.
+        title_unread: ``True`` when *title* is a fallback only because the list in the client's language
+            did not answer: that language may name the episode, and is to be asked again.
     """
 
     episode_number: int
@@ -385,6 +388,7 @@ class EpisodeInfo:
     still_url: str = ""
     external_ids: dict[str, str] = field(default_factory=dict)
     title_fallback: bool = False
+    title_unread: bool = False
 
 
 @dataclass(frozen=True)

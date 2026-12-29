@@ -369,6 +369,7 @@ class DispatchStep:
         Returns:
             The step's report.
         """
+        from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing
         from personalscraper.app.tunnels.film_ending import FilmJourneys
         from personalscraper.dispatch.run import run_dispatch
         from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
@@ -385,59 +386,46 @@ class DispatchStep:
             carried_torrents=FilmJourneys(ctx.app.config.app_db_path).torrents_on_their_way,
         )
         try:
-            # Permit/recorder resolution is the shared single owner (F2 parity with
-            # the standalone ``personalscraper dispatch`` CLI command).
-            report, results = run_dispatch(
-                ctx.app.settings,
-                config=ctx.app.config,
-                dry_run=ctx.dry_run,
-                verified=ctx.extras.get("verified"),
-                event_bus=ctx.app.event_bus,
-                # Boot's _recover_from_previous_run owns the once-per-run orphan
-                # sweep (PIPELINE-CORE-07) — don't sweep again here.
-                recover_orphans=False,
-                destruction=ctx.app.destruction,
-                **resolve_dispatch_authority(ctx.app),
-            )
+            with owing_filings(ctx.app.config, no_post_maintenance=bool(ctx.extras.get("no_post_maintenance", False))):
+                # Permit/recorder resolution is the shared single owner (F2 parity with
+                # the standalone ``personalscraper dispatch`` CLI command).
+                report, results = run_dispatch(
+                    ctx.app.settings,
+                    config=ctx.app.config,
+                    dry_run=ctx.dry_run,
+                    verified=ctx.extras.get("verified"),
+                    event_bus=ctx.app.event_bus,
+                    # Boot's _recover_from_previous_run owns the once-per-run orphan
+                    # sweep (PIPELINE-CORE-07) — don't sweep again here.
+                    recover_orphans=False,
+                    destruction=ctx.app.destruction,
+                    **resolve_dispatch_authority(ctx.app),
+                )
 
-            # Post-dispatch index maintenance (DESIGN index-sync) is triggered
-            # through the single owner shared with the standalone
-            # ``personalscraper dispatch`` CLI command (PIPELINE-CORE-01): the
-            # enablement resolution, touched-disk collection, and dry-run guard live
-            # in one place so both entry points behave identically.
-            #
-            # D4 — this call is INSIDE the try on purpose. Its incremental scan is
-            # what actually indexes the freshly dispatched files (the earlier
-            # in-dispatch enrich scan completes before the outbox move lands), so it
-            # is the scan whose LibraryScanCompleted must reach the reconcile
-            # subscriber. Running it after the ``finally`` unsubscribed that
-            # subscriber, which is half of why owned wanted rows stayed 'grabbed'.
-            from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
-
-            maybe_run_post_dispatch_maintenance(
-                ctx.app.config,
-                results,
-                dry_run=ctx.dry_run,
-                # D4 — the process bus: a fresh EventBus() reaches nobody.
-                event_bus=ctx.app.event_bus,
-                no_post_maintenance=bool(ctx.extras.get("no_post_maintenance", False)),
-            )
-
-            # A show filed after the day's catalogue refresh has no catalogue yet: fill it now, the scan
-            # above having put it in the library (fail-soft, as the tunnel and the standalone command).
-            from personalscraper.app.jobs.catalogue import fill_after_dispatch
-
-            fill_after_dispatch(ctx.app.config, ctx.app.provider_registry, results, dry_run=ctx.dry_run)
-
-            # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
-            # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
-            # peut donc tomber pendant que la médiathèque est encore réécrite (un dispatch
-            # qui FUSIONNE une série renomme tous les épisodes en conflit, et la réponse de
-            # possession d'une saison est tout-ou-rien). Ce second passage est
-            # DÉTERMINISTE : toute la maintenance post-dispatch a rendu la main, la
-            # médiathèque est stable par construction et non par chance.
-            if reconcile_sub is not None:
-                reconcile_sub.settle()
+                # Post-dispatch index maintenance (DESIGN index-sync) is triggered
+                # through the single owner shared with the standalone
+                # ``personalscraper dispatch`` CLI command (PIPELINE-CORE-01): the
+                # enablement resolution, touched-disk collection, and dry-run guard live
+                # in one place so both entry points behave identically.
+                #
+                # D4 — this call is INSIDE the try on purpose. Its incremental scan is
+                # what actually indexes the freshly dispatched files (the earlier
+                # in-dispatch enrich scan completes before the outbox move lands), so it
+                # is the scan whose LibraryScanCompleted must reach the reconcile
+                # subscriber. Running it after the ``finally`` unsubscribed that
+                # subscriber, which is half of why owned wanted rows stayed 'grabbed'.
+                # The catalogue, the reconcile (§14.3: once the whole maintenance has returned, the library is
+                # settled by construction) and the read of the files' quality follow. What fails is owed.
+                settle_filing(
+                    ctx.app.config,
+                    results,
+                    # D4 — the process bus: a fresh EventBus() reaches nobody.
+                    event_bus=ctx.app.event_bus,
+                    registry=ctx.app.provider_registry,
+                    reconcile=reconcile_sub.settle if reconcile_sub is not None else None,
+                    dry_run=ctx.dry_run,
+                    no_post_maintenance=bool(ctx.extras.get("no_post_maintenance", False)),
+                )
         finally:
             if reconcile_sub is not None:
                 reconcile_sub.close()

@@ -181,6 +181,22 @@ def _cross_seed_sweep(config: Config, settings: Settings, event_bus: EventBus) -
     return cross_seed_sweep.run(config, settings, event_bus=event_bus, row=None)
 
 
+def _owed_retry(config: Config, settings: Settings, event_bus: EventBus) -> JobResult:
+    """Try again what the library's filed media still miss.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        event_bus: Hears what the job emits.
+
+    Returns:
+        The pass's result.
+    """
+    from personalscraper.app.jobs import owed_retry  # noqa: PLC0415
+
+    return owed_retry.run(config, settings, event_bus=event_bus, row=None)
+
+
 #: Every job the worker runs, by id: all but the acquisition passes.
 SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
     {
@@ -193,5 +209,6 @@ SCHEDULED_JOBS: Final[Mapping[JobId, ScheduledBody]] = MappingProxyType(
         JobId.SEED_PURGE: ScheduledBody("seed-purge", _seed_purge),
         JobId.CATALOGUE_REFRESH: ScheduledBody("library-catalogue-refresh", _catalogue),
         JobId.CROSS_SEED_SWEEP: ScheduledBody("cross-seed-sweep", _cross_seed_sweep),
+        JobId.OWED_RETRY: ScheduledBody("owed-retry", _owed_retry),
     }
 )

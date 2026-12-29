@@ -196,7 +196,7 @@ class GenreMapping(_StrictModel):
     Attributes:
         tmdb_movies: TMDB Movies genre_id → category_id.
         tmdb_tv: TMDB TV genre_id → category_id.
-        tvdb: TVDB genre_id → category_id.
+        tvdb: TVDB genre_id → category_id; its order settles a series holding several mapped genres.
         default_movies_category: Fallback if no movie genre matches.
         default_tv_category: Fallback if no TV genre matches.
     """

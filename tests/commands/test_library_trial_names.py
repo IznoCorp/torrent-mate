@@ -622,7 +622,7 @@ def test_fix_nfo_trial_says_what_it_could_not_read(
     ("failure", "season"),
     [
         ("season_unreachable", True),
-        ("season_refused", False),
+        ("season_refused", True),
         ("show_data", False),
         ("matching", False),
         ("nfo", False),

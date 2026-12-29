@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.tunnels.audio_check import AskSearch, AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
@@ -65,6 +66,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
+from personalscraper.app.tunnels.remarks import keep_remarks
 from personalscraper.app.tunnels.renames import (
     Following,
     JourneysOnFolder,
@@ -87,6 +89,7 @@ from personalscraper.app.tunnels.typed_year import (
     last_year_typed,
     typed_year,
 )
+from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
@@ -266,6 +269,7 @@ class EngineKernels:
             files and settles no decision.
         destruction: The destructive journal, given by the composition root; ``None`` records
             nothing.
+        ask_search: What asks the search of a request whose release a person set aside; ``None`` asks none.
     """
 
     config: Config
@@ -278,11 +282,18 @@ class EngineKernels:
     mounted: Callable[[str], bool] = field(default=is_mounted)
     decisions: DecisionPort | None = None
     destruction: DestructionPort | None = None
+    ask_search: AskSearch | None = None
 
     @property
     def _provenance(self) -> StagingProvenanceWriter | None:
         """The acquire store's advisory provenance writer, when there is one."""
         return getattr(getattr(self.acquire, "store", None), "provenance", None)
+
+    @property
+    def _audio(self) -> AudioCheck:
+        """The check of what the received files hold against the audio asked."""
+        store = getattr(self.acquire, "store", None)
+        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.
@@ -685,7 +696,7 @@ class EngineKernels:
             """
             return folder is None or media_root_for(destination, staging_dir) == folder
 
-        carried = _carried_by(medium)
+        carried, videos = _carried_by(medium), videos_brought(medium)
         result = sort_one(
             medium,
             self.config,
@@ -704,6 +715,7 @@ class EngineKernels:
                 params={"status": result.status, "detail": detail},
             )
         _learn_sorted(tunnel, carried)
+        tunnel.brought_files = videos
         return media_root_for(result.destination, staging_dir)
 
     def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -847,6 +859,7 @@ class EngineKernels:
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
+        keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
         return result.media_path
 
     def _keyed(self, result: ScrapeResult) -> str | None:
@@ -1253,12 +1266,15 @@ class EngineKernels:
             The folder after a fix renamed it.
 
         Raises:
-            RungRefused: No medium, or it is blocked.
+            RungRefused: No medium, or it is blocked; or it lacks the audio asked, which a person answers.
+            RungOwned: A person asked for another release: its files are set aside.
         """
         from personalscraper.verify.film_year import lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = self._dated(tunnel, self._staged(tunnel, medium))
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged)
+        folder = self._dated(tunnel, staged)
         with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
@@ -1392,8 +1408,9 @@ class EngineKernels:
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
         After the filing: the records of what it placed, the post-dispatch maintenance and the
-        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
-        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them. The medium
+        is filed, so the rung has passed whatever they raise: what fails is owed and tried again
+        (:mod:`.filed_index`).
 
         The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
         reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
@@ -1415,23 +1432,19 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
+        from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
-            collect_touched_destinations,
-            maybe_run_post_dispatch_maintenance,
-            read_filed_files,
-        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
         )
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        verified = verify_one(
-            self._staged(tunnel, medium), self.settings, self.config, fix=False, event_bus=self.event_bus
-        )
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged, code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH)
+        self._audio.part_others(tunnel, staged)
+        verified = verify_one(staged, self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
             checks = "; ".join(verified.error_codes)
             raise RungRefused(
@@ -1456,58 +1469,56 @@ class EngineKernels:
             carried_torrents=journeys.torrents_on_their_way,
         )
         try:
-            result = dispatch_one(
-                verified,
-                self.settings,
-                self.config,
-                event_bus=self.event_bus,
-                disk_lock=True,
-                precedence=precedence,
-                destruction=self.destruction,
-                **self._dispatch_authority(tunnel, verified),
-            )
-            if result.action == _SUPERSEDED and result.winner is not None:
-                raise RungSuperseded(result.winner)
-            if result.action not in _FILED:
-                _raise_lack_of_room(result, verified.category)
-                params = {"action": result.action, "reason": result.reason or _NO_REASON}
-                # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
-                # run page says it plainly; the reason itself stays the log's.
-                if (
-                    result.step_reason is not None
-                    and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
-                ):
-                    params["refusal"] = "outside_sandbox"
-                # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
-                # A skip that gave none says the batch's own « filing failed ».
-                said = result.step_reason or StepReason(
-                    StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+            with owing_filings(self.config):
+                result = dispatch_one(
+                    verified,
+                    self.settings,
+                    self.config,
+                    event_bus=self.event_bus,
+                    disk_lock=True,
+                    precedence=precedence,
+                    destruction=self.destruction,
+                    **self._dispatch_authority(tunnel, verified),
                 )
-                raise RungRefused(
-                    f"dispatch {result.action}: {result.reason}",
-                    code=RunErrorCode.DISPATCH_REFUSED,
-                    params=params,
-                    step_reason=said,
+                if result.action == _SUPERSEDED and result.winner is not None:
+                    raise RungSuperseded(result.winner)
+                if result.action not in _FILED:
+                    _raise_lack_of_room(result, verified.category)
+                    params = {"action": result.action, "reason": result.reason or _NO_REASON}
+                    # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
+                    # run page says it plainly; the reason itself stays the log's.
+                    if (
+                        result.step_reason is not None
+                        and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
+                    ):
+                        params["refusal"] = "outside_sandbox"
+                    # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
+                    # A skip that gave none says the batch's own « filing failed ».
+                    said = result.step_reason or StepReason(
+                        StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+                    )
+                    raise RungRefused(
+                        f"dispatch {result.action}: {result.reason}",
+                        code=RunErrorCode.DISPATCH_REFUSED,
+                        params=params,
+                        step_reason=said,
+                    )
+                if result.destination is not None:
+                    # The dispatch's template announced it already; said again for whatever filed without it, and
+                    # so that a folder the runner could not save then is saved before what follows.
+                    announce_filing_complete(result.destination)
+                    tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+                # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
+                # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+                # commit, and this says it again for whatever filed without one of them.
+                announce_filed()
+                settle_filing(
+                    self.config,
+                    [result],
+                    event_bus=self.event_bus,
+                    registry=self.registry,
+                    reconcile=reconcile.settle if reconcile is not None else None,
                 )
-            if result.destination is not None:
-                # The dispatch's template announced it already; said again for whatever filed without it, and
-                # so that a folder the runner could not save then is saved before what follows.
-                announce_filing_complete(result.destination)
-                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
-            # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
-            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
-            # commit, and this says it again for whatever filed without one of them.
-            announce_filed()
-            try:
-                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
-                # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-                fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
-                if reconcile is not None:
-                    reconcile.settle()
-                # Last: nothing waits on the quality of what was filed.
-                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
-            except Exception:  # the batch's next maintenance and reconcile catch up
-                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
             if reconcile is not None:
                 reconcile.close()
@@ -1626,6 +1637,10 @@ class EngineKernels:
             for key in covered:
                 if key not in brought or brought[key].chosen_at < other.chosen_at:
                     brought[key] = EpisodeOwner(other, other.chosen_at)
+        # The file itself says whose it is, where its journey kept what the disk knows it by.
+        for key, one in placed_by(Path(tunnel.staging_path), list(sharing.values())).items():
+            if one.chosen_at is not None:
+                brought[key] = EpisodeOwner(one, one.chosen_at)
         return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(
@@ -1982,7 +1997,11 @@ def _required(medium: Path | None) -> Path:
 
 @contextmanager
 def open_engine_kernels(
-    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+    config: Config,
+    settings: Settings,
+    *,
+    filings: FilingRecords | None = None,
+    ask_search: AskSearch | None = None,
 ) -> Iterator[RungKernels]:
     """Open the engine's kernels over the CLI's per-step boundary, and close it after.
 
@@ -1991,6 +2010,7 @@ def open_engine_kernels(
         settings: Loaded settings.
         filings: The records of what is in place, which the dispatch files by; ``None`` files as the
             batch does.
+        ask_search: What asks the search of a request whose release a person set aside; ``None`` asks none.
 
     Yields:
         The kernel of each rung the engine runs.
@@ -2013,6 +2033,7 @@ def open_engine_kernels(
             filings=filings,
             decisions=app.decisions,
             destruction=app.destruction,
+            ask_search=ask_search,
         )
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
         yield kernels.by_rung()

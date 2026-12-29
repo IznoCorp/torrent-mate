@@ -1156,7 +1156,9 @@ def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMoc
     def season(_show_id: int, number: int) -> SimpleNamespace:
         return SimpleNamespace(
             episodes=[
-                SimpleNamespace(episode_number=episode, title=title, title_fallback=False, external_ids={})
+                SimpleNamespace(
+                    episode_number=episode, title=title, title_fallback=False, title_unread=False, external_ids={}
+                )
                 for episode, title in episodes_by_season.get(number, {}).items()
             ]
         )

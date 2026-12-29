@@ -1503,6 +1503,19 @@
         "type": "schedule",
         "raw": "25 * * * *",
         "fallback": "25 * * * *"
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.owed-retry.enabled",
+        "type": "boolean",
+        "raw": true
+      },
+      {
+        "file": "schedules",
+        "key": "schedules.jobs.owed-retry.cron",
+        "type": "schedule",
+        "raw": "35 * * * *",
+        "fallback": "35 * * * *"
       }
     ]
   }

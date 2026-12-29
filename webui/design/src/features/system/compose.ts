@@ -311,7 +311,7 @@ function indexLine(fact: IndexFact): string | undefined {
 }
 
 /** The figures whose « none » is said in the masculine. */
-const MASCULINE_FIGURES: ReadonlySet<IndexFact["id"]> = new Set(["soft_deleted", "unidentified"]);
+const MASCULINE_FIGURES: ReadonlySet<IndexFact["id"]> = new Set(["soft_deleted", "unidentified", "without_french"]);
 
 /**
  * One row of the index's health: a quantity, or a state with what it counts.
@@ -351,6 +351,20 @@ export function indexRow(fact: IndexFact): FactRow {
       value: counted("screens.system.indexSome.soft_deleted", fact.count ?? 0),
       tone: "info",
       secondaryLine: i18next.t("screens.system.filesGoneKept"),
+    };
+  }
+  // FILES WITH NO FRENCH TRACK ARE A FIGURE TOO: no act of this page gives a file the track it lacks. HOW MANY CANNOT BE
+  // SAID stands beside it, a file that names no language being neither right nor wrong.
+  if (fact.id === "without_french") {
+    const unnamed = fact.parts?.unnamed ?? 0;
+    return {
+      label: i18next.t("screens.system.indexFact.without_french"),
+      value: fact.state === null ? counted("screens.system.indexSome.without_french", fact.count ?? 0) : value,
+      tone: factTone(fact) ?? "info",
+      secondaryLine: [
+        fact.count === 0 ? i18next.t("screens.system.indexNothing.without_french") : i18next.t("screens.system.withoutFrenchRead"),
+        ...(unnamed === 0 ? [] : [counted("screens.system.indexPart.unnamed", unnamed)]),
+      ].join(" — "),
     };
   }
   return {

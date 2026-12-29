@@ -610,7 +610,7 @@ class NFOGenerator:
 
         return render_nfo(root)
 
-    def write_nfo(self, xml_content: str, path: Path) -> None:
+    def write_nfo(self, xml_content: str, path: Path, *, category_by_person: bool = False) -> None:
         """Write NFO XML content to a file with fsync durability.
 
         Delegates to :func:`atomic_write_text` which fsyncs the file *and*
@@ -620,9 +620,10 @@ class NFOGenerator:
         Args:
             xml_content: UTF-8 XML string to write.
             path: Destination file path.
+            category_by_person: A person chose the category it holds: no later scrape judges it again.
         """
         atomic_write_text(path, xml_content)
-        self._written.note(path)
+        self._written.note(path, category_by_person=category_by_person)
 
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
         # Skipped when _db_path is None (no config available at construction time).

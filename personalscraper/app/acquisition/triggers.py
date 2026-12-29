@@ -31,6 +31,7 @@ from personalscraper.acquire.film_release import SEARCH_LEAD_DAYS, followed_film
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
+from personalscraper.app.acquisition.model import FollowId
 from personalscraper.app.acquisition.refusals import (
     refuse_ambiguous,
     refuse_not_found,
@@ -42,7 +43,7 @@ from personalscraper.app.acquisition.refusals import (
 )
 from personalscraper.app.acquisition.releases import release_handle
 from personalscraper.app.acquisition.search_schedule import search_crons
-from personalscraper.app.errors import AppBadRequest, RefusalCode
+from personalscraper.app.errors import AppBadRequest, AppNotFound, RefusalCode
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunKind
 from personalscraper.conf.environment import Environment, current_environment
@@ -175,6 +176,27 @@ class AcquisitionRuns:
             _refuse_idle_search(store, int(follow.id), key, date.fromtimestamp(self._clock()))
         job = AcquisitionJob(JobKind.SEARCH, followed_id=int(follow.id))
         return str(self._runs.ask_acquisition(actor, job).uid)
+
+    @requires("searchForFollow")
+    def search_follow(self, actor: Actor, followed_id: int) -> str:
+        """Ask the same search of a follow named by its row, as the engine names it.
+
+        Args:
+            actor: Who asks.
+            followed_id: The ``followed_series`` row.
+
+        Returns:
+            The uid of the request answering the ask.
+
+        Raises:
+            AppNotFound: ``acquisition.not_found`` when no such row stands.
+            AppRefusal: What :meth:`search` refuses it with.
+        """
+        with closing(self._open_store()) as store:
+            follow = FollowRepository(store).get_by_id(FollowId(followed_id))
+        if follow is None:
+            raise AppNotFound("No acquisition stands under that row.", code=RefusalCode.ACQUISITION_NOT_FOUND)
+        return self.search(actor, follow.key)
 
     @requires("grabForFollow")
     def grab(self, actor: Actor, key: AcquisitionKey, release_id: str | None) -> str:

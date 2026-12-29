@@ -469,6 +469,57 @@
         "title": "AskReplacementBody",
         "type": "object"
       },
+      "AudioTrackModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.",
+        "properties": {
+          "atmos": {
+            "title": "Atmos",
+            "type": "boolean"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "language",
+          "codec",
+          "channels",
+          "atmos"
+        ],
+        "title": "AudioTrackModel",
+        "type": "object"
+      },
       "BootProcess": {
         "description": "The long-running processes that hold the configuration they started with.",
         "enum": [
@@ -645,6 +696,16 @@
         ],
         "title": "CatalogueSeasonModel",
         "type": "object"
+      },
+      "Cause": {
+        "description": "Why the last try gave nothing.",
+        "enum": [
+          "none_found",
+          "failed",
+          "asked"
+        ],
+        "title": "Cause",
+        "type": "string"
       },
       "ChangeOwnPasswordBody": {
         "additionalProperties": false,
@@ -4403,7 +4464,8 @@
               "outbox",
               "nfo",
               "soft_deleted",
-              "unidentified"
+              "unidentified",
+              "without_french"
             ],
             "title": "Id",
             "type": "string"
@@ -4636,6 +4698,25 @@
           "runUid"
         ],
         "title": "JourneyAsked",
+        "type": "object"
+      },
+      "JourneyAudio": {
+        "additionalProperties": false,
+        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release.",
+        "properties": {
+          "answer": {
+            "enum": [
+              "keep",
+              "replace"
+            ],
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "JourneyAudio",
         "type": "object"
       },
       "JourneyStageModel": {
@@ -5582,7 +5663,7 @@
       },
       "LiftedBlockModel": {
         "additionalProperties": false,
-        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.",
+        "description": "The contract's ``LiftedBlock``: a block the engine lifted.\n\nAttributes:\n    reason: Why it was blocked.\n    since: When it was blocked, epoch seconds.\n    resumed_at: When it was resumed, epoch seconds.\n    stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.\n    search: What the search its answer asked was answered. Left out of a block whose answer asked none.",
         "properties": {
           "reason": {
             "enum": [
@@ -5611,6 +5692,16 @@
           "resumedAt": {
             "title": "Resumedat",
             "type": "number"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchAskedModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "since": {
             "title": "Since",
@@ -5918,7 +6009,7 @@
       },
       "MediaFiles": {
         "additionalProperties": false,
-        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.\n    unplaced_subtitles: The subtitle files of a show that no episode is known to go with.",
         "properties": {
           "sideBytes": {
             "title": "Sidebytes",
@@ -5935,6 +6026,13 @@
           "trailerFiles": {
             "title": "Trailerfiles",
             "type": "integer"
+          },
+          "unplacedSubtitles": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackModel"
+            },
+            "title": "Unplacedsubtitles",
+            "type": "array"
           },
           "unread": {
             "title": "Unread",
@@ -5954,7 +6052,8 @@
           "trailerBytes",
           "sideFiles",
           "sideBytes",
-          "unread"
+          "unread",
+          "unplacedSubtitles"
         ],
         "title": "MediaFiles",
         "type": "object"
@@ -6061,7 +6160,7 @@
       },
       "MediaSheet": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.",
+        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned\n        when it answered.\n    owed: What the filed medium still misses; unassigned when nothing.",
         "properties": {
           "cast": {
             "items": {
@@ -6174,6 +6273,20 @@
               }
             ],
             "title": "Overview"
+          },
+          "owed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OwedThingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed"
           },
           "owned": {
             "title": "Owned",
@@ -6456,6 +6569,7 @@
               "system.service_down.log_unreadable",
               "system.service_down.disk_unmounted",
               "system.service_down.disks_unmounted",
+              "system.service_down.media_owed",
               "system.supervisor_down"
             ],
             "title": "Code",
@@ -7094,6 +7208,126 @@
           "catalogueReadAt"
         ],
         "title": "OffCatalogueShowModel",
+        "type": "object"
+      },
+      "OwedKindId": {
+        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer.",
+        "enum": [
+          "trailer",
+          "episode_titles",
+          "poster",
+          "landscape",
+          "season_poster",
+          "episode_image",
+          "episode_nfo"
+        ],
+        "title": "OwedKindId",
+        "type": "string"
+      },
+      "OwedMediaModel": {
+        "additionalProperties": false,
+        "description": "``readOwedMedia``'s answer.\n\nAttributes:\n    media: The media, by title.",
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/OwedMediumModel"
+            },
+            "title": "Media",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media"
+        ],
+        "title": "OwedMediaModel",
+        "type": "object"
+      },
+      "OwedMediumModel": {
+        "additionalProperties": false,
+        "description": "A medium of the library that misses something.\n\nAttributes:\n    ref: Its provider identity.\n    kind: A film or a show.\n    title: Its title.\n    year: Its year.\n    things: What it misses, one at least.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "things": {
+            "items": {
+              "$ref": "#/components/schemas/OwedThingModel"
+            },
+            "title": "Things",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "title",
+          "year",
+          "things"
+        ],
+        "title": "OwedMediumModel",
+        "type": "object"
+      },
+      "OwedThingModel": {
+        "additionalProperties": false,
+        "description": "One thing a filed medium misses.\n\nAttributes:\n    kind: What.\n    cause: Why the last try gave nothing: it exists nowhere today, it did not come, or another act was asked to\n        do it; null before the first try.\n    next_try_at: When it is tried again; null when it is tried no more.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "none_found",
+              "failed",
+              "asked",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwedKindId"
+          },
+          "nextTryAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "epoch seconds",
+            "title": "Nexttryat"
+          }
+        },
+        "required": [
+          "kind",
+          "cause",
+          "nextTryAt"
+        ],
+        "title": "OwedThingModel",
         "type": "object"
       },
       "OwnSessionModel": {
@@ -8503,7 +8737,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    tracks_read: What its files really hold, once its verification read them, where it differs from what was asked\n        or announced; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -8948,6 +9182,16 @@
               }
             ],
             "title": "Trackerkeyrefused"
+          },
+          "tracksRead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TracksReadModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "trigger": {
             "enum": [
@@ -9862,6 +10106,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.year_not_awaited",
+          "journey.audio_not_awaited",
           "journey.nothing_to_confirm",
           "tunnel.medium_filed",
           "decision.not_found",
@@ -11159,7 +11404,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -11668,7 +11913,8 @@
               "seed-sweep",
               "seed-purge",
               "library-catalogue-refresh",
-              "cross-seed-sweep"
+              "cross-seed-sweep",
+              "owed-retry"
             ],
             "title": "Id",
             "type": "string"
@@ -11770,6 +12016,40 @@
           "query"
         ],
         "title": "SearchAsk",
+        "type": "object"
+      },
+      "SearchAskedModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SearchAsked``: what the search a person's \u00ab look for another \u00bb asked was answered.\n\nAttributes:\n    run_uid: The search's run, ``None`` when it was refused.\n    refused: The refusal's code, ``None`` when it was asked.",
+        "properties": {
+          "refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refused"
+          },
+          "runUid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runuid"
+          }
+        },
+        "required": [
+          "runUid",
+          "refused"
+        ],
+        "title": "SearchAskedModel",
         "type": "object"
       },
       "SearchDegradedModel": {
@@ -13119,6 +13399,10 @@
           "step.clean.would_strip_sample",
           "step.clean.sample_strip_failed",
           "step.clean.sample_dir_kept",
+          "step.clean.left_out",
+          "step.clean.would_leave_out",
+          "step.clean.leave_out_failed",
+          "step.clean.unknown_kept",
           "step.clean.renamed",
           "step.clean.would_rename",
           "step.clean.rename_propagated",
@@ -13136,6 +13420,8 @@
           "step.scrape.queued_for_decision",
           "step.scrape.already_done",
           "step.scrape.no_category",
+          "step.scrape.category_defaulted",
+          "step.scrape.season_unread",
           "step.scrape.skipped",
           "step.scrape.match_failed",
           "step.scrape.details_failed",
@@ -13146,6 +13432,8 @@
           "step.scrape.failed",
           "step.scrape.merge_incomplete",
           "step.scrape.video_rename_failed",
+          "step.scrape.subtitle_left",
+          "step.scrape.subtitle_language_unknown",
           "step.scrape.orphan_video_kept",
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
@@ -13184,6 +13472,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.audio_missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",
@@ -13371,6 +13660,38 @@
           "status"
         ],
         "title": "StepTiming",
+        "type": "object"
+      },
+      "SubtitleTrackModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.",
+        "properties": {
+          "external": {
+            "title": "External",
+            "type": "boolean"
+          },
+          "forced": {
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "language",
+          "forced",
+          "external"
+        ],
+        "title": "SubtitleTrackModel",
         "type": "object"
       },
       "SuggestionModel": {
@@ -14369,6 +14690,72 @@
         "title": "TrackerOutageModel",
         "type": "object"
       },
+      "TracksReadModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TracksRead``: what a release's files really hold, where that has something to say.\n\nAttributes:\n    audio: ``present``, ``absent`` (certainly: every audio track names a language, none is the one asked) or\n        ``unknown`` (a track names none, or no file could be read).\n    accepted: The audio its request accepts.\n    found: The languages held by the files that verdict is about.\n    episodes: Those files' episodes; empty for a film.\n    announced_resolution: The resolution the release's name says, when its files' is lower; left out else.\n    real_resolution: Theirs; left out with it.",
+        "properties": {
+          "accepted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "announcedResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announcedresolution"
+          },
+          "audio": {
+            "enum": [
+              "present",
+              "absent",
+              "unknown"
+            ],
+            "title": "Audio",
+            "type": "string"
+          },
+          "episodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "found": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "realResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realresolution"
+          }
+        },
+        "required": [
+          "audio",
+          "accepted",
+          "found",
+          "episodes"
+        ],
+        "title": "TracksReadModel",
+        "type": "object"
+      },
       "TrailerModel": {
         "additionalProperties": false,
         "description": "The contract's ``Trailer``: a trailer's key beside its name.\n\nAttributes:\n    key: The YouTube key.\n    name: The trailer's title.\n    language: Its language code, as the provider gives it.",
@@ -14672,7 +15059,7 @@
       },
       "VideoFileModel": {
         "additionalProperties": false,
-        "description": "The contract's ``VideoFile``: one video of a medium, as it is filed.\n\nAttributes:\n    name: The file's own name.\n    size_bytes: Its size, in bytes.",
+        "description": "The contract's ``VideoFile``: one video of a medium, as it is filed.\n\nAttributes:\n    name: The file's own name.\n    size_bytes: Its size, in bytes.\n    tracks: Its quality, its audio and its subtitles; ``None`` while no pass has read it.",
         "properties": {
           "name": {
             "title": "Name",
@@ -14681,13 +15068,74 @@
           "sizeBytes": {
             "title": "Sizebytes",
             "type": "integer"
+          },
+          "tracks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoTracksModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "name",
-          "sizeBytes"
+          "sizeBytes",
+          "tracks"
         ],
         "title": "VideoFileModel",
+        "type": "object"
+      },
+      "VideoTracksModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``VideoTracks``: what a video holds, read from the file itself.\n\nAttributes:\n    resolution: Its resolution.\n    codec: Its video codec.\n    audio: Its audio tracks.\n    subtitles: Its subtitles.",
+        "properties": {
+          "audio": {
+            "items": {
+              "$ref": "#/components/schemas/AudioTrackModel"
+            },
+            "title": "Audio",
+            "type": "array"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "subtitles": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackModel"
+            },
+            "title": "Subtitles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "resolution",
+          "codec",
+          "audio",
+          "subtitles"
+        ],
+        "title": "VideoTracksModel",
         "type": "object"
       },
       "WaitReason": {
@@ -17709,6 +18157,139 @@
           }
         },
         "summary": "Abandon Journey"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/audio": {
+      "post": {
+        "description": "Answer a journey whose files hold none of the audio asked: keep them, or look for another release (\u00a7 6).\n\nArgs:\n    journey_id: The journey.\n    body: The answer.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId`` under ``acquisition.pilot.any``.\n    AppConflict: ``journey.ended`` or ``journey.audio_not_awaited``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,\n        an unknown one included.",
+        "operationId": "answerJourneyAudio",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JourneyAudio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyAsked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Answer Journey Audio"
       }
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {
@@ -26221,6 +26802,85 @@
           }
         },
         "summary": "Read Locks"
+      }
+    },
+    "/maintenance/owed": {
+      "get": {
+        "description": "The filed media that miss something (a trailer, their episode titles), and when each is tried again.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The list.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readOwedMedia",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwedMediaModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Owed Media"
       }
     },
     "/maintenance/schedulers": {

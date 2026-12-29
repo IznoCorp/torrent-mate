@@ -80,7 +80,8 @@ def fill_after_dispatch(
         fill: The catalogue fill.
 
     Returns:
-        The fill's report, or ``None`` when nothing was filed, the databases are not configured, or it failed.
+        The fill's report, which counts one failure when it could not run; ``None`` when nothing was filed or the
+        databases are not configured.
     """
     from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415 — the dispatch tree loads only when a filing asks
         collect_touched_destinations,
@@ -100,7 +101,7 @@ def fill_after_dispatch(
         return fill(store, index, clients, now=time.time(), max_shows=max_shows, filed=filed)
     except Exception as exc:  # noqa: BLE001 — fail-soft: the catalogue never fails a filing
         log.warning("app.jobs.catalogue.fill_after_dispatch_failed", error=str(exc))
-        return None
+        return CatalogueRefreshReport(failed=1)
     finally:
         if index is not None:
             index.close()

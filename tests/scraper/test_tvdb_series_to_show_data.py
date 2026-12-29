@@ -14,9 +14,26 @@ typed branch must populate the phase-27 fields the parser fills
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from personalscraper.api.metadata._base import MediaDetails, SeasonInfo
 from personalscraper.scraper.models import ScraperExternalIds
 from personalscraper.scraper.tv_service import _tvdb_series_to_show_data
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        MediaDetails(provider="tvdb", provider_id="1", origin_countries=["JP"]),
+        {"id": 1, "name": "Show", "originalCountry": "jpn"},
+    ],
+    ids=["typed", "raw"],
+)
+def test_the_country_tvdb_gives_is_kept(series: MediaDetails | dict[str, Any]) -> None:
+    """It tells an anime from an animation: lost, every Japanese one is filed with the animations."""
+    assert _tvdb_series_to_show_data(series, tvdb_id=1)["origin_country"] == ["JP"]
 
 
 class TestTypedBranch:
@@ -50,14 +67,16 @@ class TestTypedBranch:
             provider="tvdb",
             provider_id="1",
             seasons=[
-                SeasonInfo(season_number=0, poster_url="http://x/specials.jpg"),  # specials skipped
+                SeasonInfo(season_number=0, poster_url="http://x/specials.jpg"),
                 SeasonInfo(season_number=1, poster_url="http://x/s1.jpg"),
                 SeasonInfo(season_number=2, poster_url=""),
             ],
         )
         out = _tvdb_series_to_show_data(md, tvdb_id=1)
-        # Specials (season 0) are skipped; positive seasons survive.
-        assert {s["season_number"] for s in out["seasons"]} == {1, 2}
+        # The specials keep their poster, and are no season of the show's count.
+        assert {s["season_number"]: s["poster_path"] for s in out["seasons"]}[0] == "http://x/specials.jpg"
+        assert {s["season_number"] for s in out["seasons"]} == {0, 1, 2}
+        assert out["number_of_seasons"] == 2
         # Poster URL preserved (empty string for missing posters).
         s1 = next(s for s in out["seasons"] if s["season_number"] == 1)
         assert s1["poster_path"] == "http://x/s1.jpg"

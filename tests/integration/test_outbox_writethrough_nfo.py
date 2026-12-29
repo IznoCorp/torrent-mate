@@ -5,8 +5,6 @@ Verifies the full write-through path introduced in sub-phase 5.3c:
      disk_id_for_path (both hooked into the real outbox module).
   2. Exactly one ``index_outbox`` row is inserted with op='nfo_write'.
   3. drain_if_present drains the row and marks it 'done'.
-  4. If the drainer cannot resolve a media_item (best-effort contract), the
-     test still passes — primary assertion is outbox presence + drain status.
 """
 
 from __future__ import annotations
@@ -20,6 +18,7 @@ from personalscraper.indexer.outbox._drain import drain_if_present
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.scraper.nfo_generator import NFOGenerator
+from tests.commands._e2e_helpers import seed_owned_folder
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -85,13 +84,6 @@ def test_write_nfo_publishes_outbox_row_and_drains(tmp_path: Path) -> None:
     - Assert exactly one index_outbox row with op='nfo_write'.
     - Drain the outbox with drain_if_present(conn).
     - Assert the outbox row is marked 'done'.
-
-    Per the Bug 3 fix, _apply_nfo_write now resolves path_id via the parent
-    directory of the .nfo FILE path in rel_path (not the path directly).
-    The path row for "Movies/Test (2024)" is not seeded in this test (scope
-    is intentionally light: outbox round-trip only), so _apply_nfo_write
-    will log a path_not_found warning and return silently — the row is still
-    marked 'done' by the drainer per the best-effort contract (DESIGN §9.1).
     """
     db_path = tmp_path / "library.db"
 
@@ -131,7 +123,7 @@ def test_write_nfo_publishes_outbox_row_and_drains(tmp_path: Path) -> None:
 
     # --- Drain the outbox ---
     # drain_if_present opens no extra connection; it uses the conn we pass.
-    # The drainer's _apply_nfo_write may not find a media_item (best-effort).
+    seed_owned_folder(conn, target_dir)
     drain_if_present(conn)
 
     # --- Assert the outbox row is marked 'done' ---

@@ -31,11 +31,12 @@ import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import { filingLine, filingShare } from "../../lib/filing-progress";
 import { notAskedSaid } from "../../lib/not-asked";
+import { tracksSaid } from "../../lib/real-tracks";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
-import { isStop, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
+import { asksAudio, isStop, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
 
@@ -107,6 +108,8 @@ export type MediumCard = {
   episode?: number | null;
   /** Every episode or video its staged folder holds, when the folder holds more than this journey's own. */
   folderHolds?: string[];
+  /** What its files really hold, where that differs from what was asked or announced. */
+  tracksRead?: Schemas["TracksRead"];
   /** Who launched it: a person's ask, or the engine's own rule — null when not known. */
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
@@ -663,7 +666,7 @@ export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
 /**
  * A card's reason line, led by what was asked for when the medium was identified as another.
  *
- * IT ADDS TO THE REASON, never replaces it: a stop still says its cause.
+ * IT ADDS TO THE REASON, never replaces it: a stop still says its cause. WHAT ITS FILES REALLY HOLD comes last.
  *
  * @param medium The medium.
  * @param reason The card's reason, as markup.
@@ -671,7 +674,12 @@ export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
  */
 function afterNotAsked(medium: MediumCard, reason: string | undefined): string | undefined {
   const notAsked = notAskedSaid(medium.k ?? medium.kind, medium.askedFor);
-  return notAsked === null ? reason : [escapeMarkup(notAsked), reason].filter(Boolean).join(" ");
+  // WHAT ITS FILES REALLY HOLD follows the reason: a language nothing says, a frame smaller than announced.
+  const tracks = tracksSaid(medium.tracksRead, asksAudio(medium.failedReason));
+  // A SHORT REASON ENDS WITHOUT A STOP: one is put where a sentence follows it.
+  if (tracks !== null && reason !== undefined && !/[.?!]$/.test(reason.replace(/<[^>]*>/g, ""))) reason += ".";
+  const said = [notAsked === null ? "" : escapeMarkup(notAsked), reason, tracks === null ? "" : escapeMarkup(tracks)];
+  return said.filter(Boolean).join(" ") || undefined;
 }
 
 /**

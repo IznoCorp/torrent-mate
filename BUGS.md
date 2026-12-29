@@ -24,9 +24,6 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- The preprod's two Plex sections cover « films » and « series » alone, and dev's leave out the animated and documentary
-  shows, the programmes, the stand-up and the theatre: a medium filed in another folder never shows in Plex. Système
-  now names those folders; they are added in Plex, by hand. Production covers every film and show. Read 2026-12-29.
 - A match made by hand in Plex on a medium just filed, before its journey's Plex check has ended, can be replaced by the
   one of the id held: Plex does not say who made a match, and an item the filing brought is put right. A match made
   once the check has ended, or confirmed on the card, stands. Code, 2026-12-29.
@@ -36,22 +33,35 @@ Nothing known.
 - A torrent already published on a tracker when its film is corrected is not reported: what is online describes the
   former film. Only a draft says so (`corrected_since`, `app/trackers/pairs.py`).
 
-## 4. Rare or cosmetic — fixed in groups by module, after the journeys
+## 4. Takes something away from the person — before section 5
 
-- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
-  journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
-  time. Seen on dev, 2026-12-28.
+What is done, read or attached less than the person was given to expect, however rare.
+
+- A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
+  or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
+  asks the index and Plex to follow.
+- What a scrape that passed left for a person (a subtitle whose video cannot be told, one whose language is unknown) is
+  said on the journey's line in Système's history, and neither on its card nor by a notification
+  (`app/tunnels/remarks.py`).
 - A rescrape of a medium whose folder was removed by hand, once the index has dropped its row, is a failed run in Système
   without its cause: only a deletion made by the application leaves the trace that tells it (`_nothing_to_rescrape`,
   `app/supervisor/execution.py`).
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
   the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
   decomposed whatever form is written, so a video and its subtitle never differ there.
+- A trailer filed before 2026-12-27 was never recorded as the application's own: when its medium is corrected into another,
+  it stays in the folder and passes for the new medium's, which is then owed none (`written_files.py`, `remove_former`).
+
+## 5. Late or cosmetic — fixed in groups by module, after the journeys
+
+Nothing is lost by it: it comes late, or shows nowhere.
+
+- The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
+  journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
+  time. Seen on dev, 2026-12-28.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
-- Subtitles in a `Subs/` folder of a film's release keep their name, so Plex does not attach them: only those beside the
-  video are renamed (`scraper/_film_subtitles.py`).
 
-## 5. Not defects: not built
+## 6. Not defects: not built
 
 Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.

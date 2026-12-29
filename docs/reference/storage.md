@@ -24,6 +24,9 @@ accepts. Nothing in the code knows a disk's name, its size or its brand.
 - A category is one of the eleven built-in ids (`movies`, `movies_animation`, `movies_documentary`, `tv_shows`,
   `tv_shows_animation`, `tv_shows_documentary`, `anime`, `audiobooks`, `standup`, `theater`, `tv_programs`) or a custom
   id declared in `config/categories.json5`, which also carries each category's folder name on the disks.
+- A medium already held joins its folder, whatever category it would take today: a show is never split between two
+  categories, and the index keeps the category of the folder. No scrape, rescrape nor correction moves a folder
+  from one category to another.
 - A category may sit on several disks; a disk may take several categories.
 - Paths may contain spaces: quote them in a shell. The macOS file system is case-insensitive: rename a file whose case
   changes in two steps.

@@ -1,0 +1,142 @@
+[
+ {
+  "id": 1,
+  "name": "Soap"
+ },
+ {
+  "id": 2,
+  "name": "Science Fiction"
+ },
+ {
+  "id": 3,
+  "name": "Reality"
+ },
+ {
+  "id": 4,
+  "name": "News"
+ },
+ {
+  "id": 5,
+  "name": "Mini-Series"
+ },
+ {
+  "id": 6,
+  "name": "Horror"
+ },
+ {
+  "id": 7,
+  "name": "Home and Garden"
+ },
+ {
+  "id": 8,
+  "name": "Game Show"
+ },
+ {
+  "id": 9,
+  "name": "Food"
+ },
+ {
+  "id": 10,
+  "name": "Fantasy"
+ },
+ {
+  "id": 11,
+  "name": "Family"
+ },
+ {
+  "id": 12,
+  "name": "Drama"
+ },
+ {
+  "id": 13,
+  "name": "Documentary"
+ },
+ {
+  "id": 14,
+  "name": "Crime"
+ },
+ {
+  "id": 15,
+  "name": "Comedy"
+ },
+ {
+  "id": 16,
+  "name": "Children"
+ },
+ {
+  "id": 17,
+  "name": "Animation"
+ },
+ {
+  "id": 18,
+  "name": "Adventure"
+ },
+ {
+  "id": 19,
+  "name": "Action"
+ },
+ {
+  "id": 21,
+  "name": "Sport"
+ },
+ {
+  "id": 22,
+  "name": "Suspense"
+ },
+ {
+  "id": 23,
+  "name": "Talk Show"
+ },
+ {
+  "id": 24,
+  "name": "Thriller"
+ },
+ {
+  "id": 25,
+  "name": "Travel"
+ },
+ {
+  "id": 26,
+  "name": "Western"
+ },
+ {
+  "id": 27,
+  "name": "Anime"
+ },
+ {
+  "id": 28,
+  "name": "Romance"
+ },
+ {
+  "id": 29,
+  "name": "Musical"
+ },
+ {
+  "id": 30,
+  "name": "Podcast"
+ },
+ {
+  "id": 31,
+  "name": "Mystery"
+ },
+ {
+  "id": 32,
+  "name": "Indie"
+ },
+ {
+  "id": 33,
+  "name": "History"
+ },
+ {
+  "id": 34,
+  "name": "War"
+ },
+ {
+  "id": 35,
+  "name": "Martial Arts"
+ },
+ {
+  "id": 36,
+  "name": "Awards Show"
+ }
+]

@@ -61,5 +61,15 @@
     "parts": null,
     "at": null,
     "mode": null
+  },
+  {
+    "id": "without_french",
+    "count": 12,
+    "state": null,
+    "parts": {
+      "unnamed": 34
+    },
+    "at": null,
+    "mode": null
   }
 ]

@@ -14,9 +14,12 @@ import re
 import sqlite3
 import unicodedata
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from personalscraper._fs_utils import name_key, name_variants
+from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemRow
 from personalscraper.logger import get_logger
 
@@ -638,6 +641,27 @@ class ItemMatch:
     matched_by: str
 
 
+def _left_its_folder(conn: sqlite3.Connection, item_id: int, dispatch_path: str | None) -> bool:
+    """Whether a stored row's folder became the one being written: a correction, not a second folder.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: The stored row.
+        dispatch_path: The media folder being written, or ``None``.
+
+    Returns:
+        ``True`` when the row records that very folder, or one its mounted disk no longer lists.
+    """
+    recorded = get_attr(conn, item_id, _ATTR_DISPATCH_PATH)
+    if dispatch_path is None or recorded is None or not recorded.value:
+        return False
+    if dispatch_path_key(recorded.value) == dispatch_path_key(dispatch_path):
+        return True
+    mounts = [str(row[0]) for row in conn.execute("SELECT mount_path FROM disk WHERE mount_path IS NOT NULL")]
+    mount = next((Path(one) for one in mounts if Path(recorded.value).is_relative_to(one)), None)
+    return mount is not None and is_mounted(mount) and listed_absent(Path(recorded.value), mount)
+
+
 def match_existing(
     conn: sqlite3.Connection, row: MediaItemRow, *, existing_id: int | None = None, dispatch_path: str | None = None
 ) -> ItemMatch:
@@ -655,18 +679,20 @@ def match_existing(
     canonical = _canonical_title(row.title)
     by_id = get_by_canonical_id(conn, row)
     if isinstance(by_id, MediaItemRow) and by_id.year is not None and row.year is not None and by_id.year != row.year:
-        # One id, two explicit years: two real folders (a misdated one beside
-        # the right one). Folding them would leave one row whose year and
+        # One id, two explicit years: folding them would leave one row whose year and
         # dispatch target contradict each other, so the title path keeps them
         # apart as before — the same year-compatibility rule it applies.
-        log.warning(
-            "indexer.upsert.external_id_year_mismatch",
-            title=canonical,
-            kind=row.kind,
-            item_id=by_id.id,
-            stored_year=by_id.year,
-            incoming_year=row.year,
-        )
+        named = {
+            "title": canonical,
+            "kind": row.kind,
+            "item_id": by_id.id,
+            "stored_year": by_id.year,
+            "incoming_year": row.year,
+        }
+        if _left_its_folder(conn, by_id.id, dispatch_path):
+            log.info("indexer.upsert.corrected_folder_new_row", **named)
+        else:
+            log.warning("indexer.upsert.external_id_year_mismatch", **named)
         by_id = None
     matched_by = "provider_id"
     if by_id == "ambiguous":
@@ -1097,7 +1123,7 @@ def hold_one_id(first: str | None, second: str | None) -> bool:
     return any(theirs.get(provider) == value for provider, value in ours.items())
 
 
-def _ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[int]:
+def ids_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> list[int]:
     """Return every item recording a media folder as its own.
 
     Args:
@@ -1129,7 +1155,7 @@ def withdraw_folder(conn: sqlite3.Connection, path: str, item_id: int, external_
         external_ids_json: The ids its NFO names.
     """
     named = _provider_ids(external_ids_json)
-    for other in _ids_by_dispatch_path(conn, path):
+    for other in ids_by_dispatch_path(conn, path):
         row = get_by_id(conn, other) if other != item_id else None
         if row is None or hold_one_id(row.external_ids_json, external_ids_json):
             continue
@@ -1158,7 +1184,7 @@ def find_id_by_dispatch_path(conn: sqlite3.Connection, dispatch_path: str) -> in
     Returns:
         The owning ``media_item.id``, or ``None`` when no item carries the path.
     """
-    return min(_ids_by_dispatch_path(conn, dispatch_path), default=None)
+    return min(ids_by_dispatch_path(conn, dispatch_path), default=None)
 
 
 def find_by_normalized_name(

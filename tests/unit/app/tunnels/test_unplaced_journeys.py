@@ -21,6 +21,7 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.arrivals import StagingTree
+from personalscraper.app.tunnels.audio_check import AskSearch
 from personalscraper.app.tunnels.kernels import EngineKernels
 from personalscraper.app.tunnels.model import BlockReason, FilingUnit, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.read_model import (
@@ -147,12 +148,13 @@ def run(config: Config, store: AppStore, monkeypatch: pytest.MonkeyPatch) -> Cal
     monkeypatch.setattr("personalscraper.app.jobs.catalogue.fill_after_dispatch", lambda *_a, **_k: None)
     clock = itertools.count(1000).__next__
 
-    def one(name: str, acquire: object = None) -> TunnelRunOutcome:
+    def one(name: str, acquire: object = None, ask_search: AskSearch | None = None) -> TunnelRunOutcome:
         """Run one journey.
 
         Args:
             name: Its id.
             acquire: The acquire lobe its filing records with, if any.
+            ask_search: What asks the search of a release set aside, if anything does.
 
         Returns:
             How its run ended.
@@ -166,6 +168,7 @@ def run(config: Config, store: AppStore, monkeypatch: pytest.MonkeyPatch) -> Cal
             acquire=cast("AcquireContext | None", acquire),
             destruction=RecordingJournal(),
             filings=store.tunnels,
+            ask_search=ask_search,
         )
         context = TunnelRunContext(
             tunnels=store.tunnels,

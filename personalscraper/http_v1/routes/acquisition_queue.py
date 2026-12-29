@@ -17,7 +17,7 @@ The domain refusals are answered here, each under the code that says it (NE-DOIT
   showed no item for ``journey.nothing_to_confirm``; a closure marked seen on a journey not closed
   ``journey.not_closed``; an abandon of a journey that runs ``journey.running``, of one whose medium
   is not filed ``journey.not_filed``; a year typed for a journey that waits on none
-  ``journey.year_not_awaited``.
+  ``journey.year_not_awaited``, an answer about an audio nothing is asked of ``journey.audio_not_awaited``.
 
 A relaunch of a journey already queued or running is never refused: it joins that request (202, the
 same ``runUid``).
@@ -35,6 +35,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest, RefusalCode
 from personalscraper.app.services import AppServices
 from personalscraper.app.tunnels.model import TunnelId
+from personalscraper.app.tunnels.real_audio import AudioAnswer
 from personalscraper.app.tunnels.refusals import journey_answers, unknown_journey
 from personalscraper.app.tunnels.service import (
     PlexCorrectionRefused,
@@ -45,6 +46,7 @@ from personalscraper.http_v1.deps import actor, services
 from personalscraper.http_v1.models.acquisition_queue import (
     AcquisitionQueueModel,
     JourneyAsked,
+    JourneyAudio,
     JourneyYear,
     PlexMatchAnswered,
     PlexMatchAsk,
@@ -204,6 +206,41 @@ def set_journey_year(
     """
     with journey_answers():
         asked = app_services.tunnels.tunnels.set_year(signed_in, TunnelId(journey_id), body.year)
+    return JourneyAsked.from_asked(asked, waits=app_services.runs.tunnel_held_back(asked.uid))
+
+
+@router.post(
+    "/acquisition/journeys/{journeyId}/audio",
+    operation_id="answerJourneyAudio",
+    response_model=JourneyAsked,
+    status_code=202,
+    responses=_RELAUNCH_RESPONSES,
+)
+def answer_journey_audio(
+    journey_id: JourneyIdParam,
+    body: JourneyAudio,
+    signed_in: Annotated[Actor, Depends(actor)],
+    app_services: Annotated[AppServices, Depends(services)],
+) -> JourneyAsked:
+    """Answer a journey whose files hold none of the audio asked: keep them, or look for another release (§ 6).
+
+    Args:
+        journey_id: The journey.
+        body: The answer.
+        signed_in: The signed-in actor.
+        app_services: The application services.
+
+    Returns:
+        Whether the request answering waits, and its uid.
+
+    Raises:
+        AppBadRequest: ``request.invalid`` naming ``journeyId`` under ``acquisition.pilot.any``.
+        AppConflict: ``journey.ended`` or ``journey.audio_not_awaited``.
+        AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,
+            an unknown one included.
+    """
+    with journey_answers():
+        asked = app_services.tunnels.tunnels.answer_audio(signed_in, TunnelId(journey_id), AudioAnswer(body.answer))
     return JourneyAsked.from_asked(asked, waits=app_services.runs.tunnel_held_back(asked.uid))
 
 

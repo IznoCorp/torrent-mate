@@ -113,16 +113,16 @@ class TestCreateSeasonDirs:
         result = create_season_dirs(tmp_path, episodes, patterns)
         assert len(result) == 1
 
-    def test_skips_specials(self, tmp_path: Path, patterns: NamingPatterns) -> None:
-        """Should skip season 0 (specials)."""
+    def test_specials_have_their_folder(self, tmp_path: Path, patterns: NamingPatterns) -> None:
+        """Season 0 (specials) has its folder, as any season."""
         episodes = [
             {"season_number": 0, "episode_number": 1},
             {"season_number": 1, "episode_number": 1},
         ]
         result = create_season_dirs(tmp_path, episodes, patterns)
 
-        assert len(result) == 1
-        assert not (tmp_path / "Saison 00").exists()
+        assert len(result) == 2
+        assert (tmp_path / "Saison 00").is_dir()
 
     def test_dry_run(self, tmp_path: Path, patterns: NamingPatterns) -> None:
         """Dry run should not create directories."""

@@ -8,12 +8,14 @@ import time
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from personalscraper._fs_utils import name_variants
 from personalscraper.core.listed_absent import absence
 from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.drift import soft_delete_live_files_under
-from personalscraper.indexer.outbox._disk import _ensure_path_id, _resolve_path_id
+from personalscraper.indexer.outbox._disk import _ensure_path_id
 from personalscraper.indexer.outbox._types import OutboxPayloadError
+from personalscraper.indexer.repos.item_repo import ids_by_dispatch_path
 from personalscraper.indexer.schema import ItemAttributeRow
 from personalscraper.logger import get_logger
 
@@ -45,6 +47,80 @@ class RemovalUnanswered(RuntimeError):
     A failed row is retried by the drains of :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S`;
     marked ``done``, the files left unread would stay live for good.
     """
+
+
+class MediumNotKnownYet(RuntimeError):
+    """A file was written for a medium the index does not hold yet: nothing is written, the row waits.
+
+    The scrape publishes its NFO and its artwork before the scan that gives the folder its row. Marked ``done``
+    then, the fact was lost until the next full scan. The row stays ``pending`` for the drains of
+    :data:`~personalscraper.indexer.outbox._drain.FAILED_RETRY_WINDOW_S`, then fails and is counted.
+    """
+
+
+def _items_recorded_at(conn: sqlite3.Connection, disk_id: int, rel_dir: str) -> list[int]:
+    """The media a folder is known to be: by the files it holds, else by the folder a medium records as its own.
+
+    Read in every spelling: the walk stores what the volume lists (decomposed), the scrape publishes what it wrote
+    (composed). Compared byte for byte, no accented folder was ever found.
+
+    Args:
+        conn: Open SQLite connection.
+        disk_id: PK of the disk.
+        rel_dir: The folder, relative to the disk's mount point; empty for the mount point itself.
+
+    Returns:
+        Their ids, each once.
+    """
+    spellings = sorted(name_variants(rel_dir))
+    marks = ",".join("?" * len(spellings))
+    found = [
+        int(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT mr.item_id FROM media_file mf JOIN media_release mr ON mr.id = mf.release_id"  # noqa: S608
+            f" JOIN path p ON p.id = mf.path_id WHERE p.disk_id = ? AND p.rel_path IN ({marks})"
+            " AND mr.item_id IS NOT NULL",
+            (disk_id, *spellings),
+        )
+    ]
+    mount = conn.execute("SELECT mount_path FROM disk WHERE id = ?", (disk_id,)).fetchone()
+    if mount is not None and mount[0]:
+        found.extend(ids_by_dispatch_path(conn, f"{mount[0]}/{rel_dir}" if rel_dir else str(mount[0])))
+    return list(dict.fromkeys(found))
+
+
+def _media_of_file(conn: sqlite3.Connection, op: str, disk_id: int, rel_path: str) -> tuple[list[int], bool]:
+    """The media a written file belongs to, and whether it lies in their own folder.
+
+    A file in a folder below its medium's (a season's NFO, a trailer of a show) belongs to that medium.
+
+    Args:
+        conn: Open SQLite connection.
+        op: The row's operation, for the log.
+        disk_id: PK of the disk holding the file.
+        rel_path: The file, relative to the disk's mount point.
+
+    Returns:
+        Their ids, and ``True`` when the file's own folder is theirs. No id when the file is gone from its disk: a
+        folder renamed or deleted since takes its fact with it, and what replaced it published its own.
+
+    Raises:
+        MediumNotKnownYet: The index holds no medium there yet, and the file is there or its disk does not answer.
+    """
+    folder = PurePosixPath(rel_path).parent
+    own = "" if str(folder) == "." else str(folder)
+    if found := _items_recorded_at(conn, disk_id, own):
+        return found, True
+    # Never the category's folder nor the mount point: no medium is one of them.
+    for above in [one for one in folder.parents if len(one.parts) > 1]:
+        if found := _items_recorded_at(conn, disk_id, str(above)):
+            return found, False
+    row = conn.execute("SELECT mount_path FROM disk WHERE id = ?", (disk_id,)).fetchone()
+    mount = Path(row[0]) if row is not None and row[0] else None
+    if mount is not None and is_mounted(mount) and absence(mount / rel_path, mount) is True:
+        log.info("indexer.outbox.file_gone", op=op, disk_id=disk_id, rel_path=rel_path)
+        return [], False
+    raise MediumNotKnownYet(f"no medium of the index holds {rel_path!r} yet")
 
 
 def _apply_removal(conn: sqlite3.Connection, disk_id: int, src_rel_path: str) -> None:
@@ -340,36 +416,26 @@ def _apply_move(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
 def _apply_nfo_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
     """Apply an ``nfo_write`` outbox row: UPDATE ``media_item.nfo_status`` and IDs.
 
-    Resolved by ``(disk_id, rel_dir)`` → nearest ``media_item`` via ``path`` table.
-    ``rel_path`` in the payload is the .nfo FILE path; ``path`` table stores
-    directories, so we resolve via the parent directory.
+    ``rel_path`` in the payload is the .nfo FILE path: the media are those of its folder
+    (:func:`_media_of_file`).
     Idempotent when current values equal payload.
 
     Args:
         conn: Open SQLite connection.
         payload: Parsed JSON payload with keys:
             ``disk_id``, ``rel_path``, ``item_kind``, ``tmdb_id``, ``imdb_id``.
+
+    Raises:
+        MediumNotKnownYet: No row of the index holds the folder yet.
     """
     disk_id: int = int(payload["disk_id"])
     rel_path: str = str(payload["rel_path"])
     tmdb_id: int | None = payload.get("tmdb_id")
     imdb_id: str | None = payload.get("imdb_id")
 
-    # rel_path points at the .nfo file; resolve via its parent directory
-    # because the path table stores directories, not individual files.
-    rel_dir = str(Path(rel_path).parent) if "/" in rel_path else ""
-    if rel_dir == ".":
-        rel_dir = ""  # disk-root edge case
-
-    path_id = _resolve_path_id(conn, disk_id, rel_dir)
-    if path_id is None:
-        log.warning(
-            "indexer.outbox.nfo_write.path_not_found",
-            disk_id=disk_id,
-            rel_path=rel_path,
-            rel_dir=rel_dir,
-        )
-        return
+    items, own = _media_of_file(conn, "nfo_write", disk_id, rel_path)
+    if not own:
+        return  # an episode's NFO says nothing of its show's
 
     now = int(time.time())
     # Build the JSON patch for ``external_ids_json``. We only merge the
@@ -384,12 +450,7 @@ def _apply_nfo_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
 
     patch_json = _json.dumps(patch_obj) if patch_obj else None
 
-    # Primary path: resolve item via media_file → media_release.  Fallback
-    # path: resolve via item_attribute(key='dispatch_path') so files still
-    # in Stage A (release_id=NULL because enrich / release_linker has not
-    # run yet) are not silently dropped.  The fallback matches the
-    # absolute on-disk media directory: mount_path + parent(rel_path).
-    cursor = conn.execute(
+    cursor = conn.executemany(
         """
         UPDATE media_item SET
             nfo_status = 'valid',
@@ -398,29 +459,10 @@ def _apply_nfo_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> None:
                 ELSE json_patch(COALESCE(external_ids_json, '{}'), ?)
             END,
             date_modified = ?
-        WHERE id IN (
-            SELECT DISTINCT mr.item_id
-              FROM media_file mf
-              JOIN media_release mr ON mr.id = mf.release_id
-             WHERE mf.path_id = ?
-            UNION
-            SELECT mi.id
-              FROM media_item mi
-              JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path'
-              JOIN path p ON p.id = ?
-              JOIN disk d ON d.id = p.disk_id
-             WHERE ia.value = d.mount_path || CASE WHEN p.rel_path = '' THEN '' ELSE '/' || p.rel_path END
-        )
+        WHERE id = ?
         """,
-        (patch_json, patch_json, now, path_id, path_id),
+        [(patch_json, patch_json, now, item_id) for item_id in items],
     )
-    if cursor.rowcount == 0:
-        log.warning(
-            "indexer.outbox.nfo_write.no_item_matched",
-            disk_id=disk_id,
-            rel_path=rel_path,
-            path_id=path_id,
-        )
     log.info(
         "indexer.outbox.applied.nfo_write",
         disk_id=disk_id,
@@ -435,8 +477,8 @@ def _apply_artwork_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> N
     Uses SQLite JSON1 ``json_set`` to toggle the ``kind`` key to ``true``.
     Idempotent: replaying when the bit is already set is a no-op.
 
-    ``rel_path`` in the payload is the artwork FILE path; ``path`` table stores
-    directories, so we resolve via the parent directory.
+    ``rel_path`` in the payload is the artwork FILE path: the media are those of its folder
+    (:func:`_media_of_file`).
 
     Args:
         conn: Open SQLite connection.
@@ -445,6 +487,7 @@ def _apply_artwork_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> N
 
     Raises:
         OutboxPayloadError: If ``kind`` is not in :data:`_ALLOWED_ARTWORK_KINDS`.
+        MediumNotKnownYet: No row of the index holds the folder yet.
     """
     disk_id: int = int(payload["disk_id"])
     rel_path: str = str(payload["rel_path"])
@@ -455,55 +498,21 @@ def _apply_artwork_write(conn: sqlite3.Connection, payload: dict[str, Any]) -> N
     if kind not in _ALLOWED_ARTWORK_KINDS:
         raise OutboxPayloadError(f"unknown artwork kind: {kind!r}")
 
-    # rel_path points at the artwork file; resolve via its parent directory
-    # because the path table stores directories, not individual files.
-    rel_dir = str(Path(rel_path).parent) if "/" in rel_path else ""
-    if rel_dir == ".":
-        rel_dir = ""  # disk-root edge case
-
-    path_id = _resolve_path_id(conn, disk_id, rel_dir)
-    if path_id is None:
-        log.warning(
-            "indexer.outbox.artwork_write.path_not_found",
-            disk_id=disk_id,
-            rel_path=rel_path,
-            rel_dir=rel_dir,
-        )
-        return
+    items, own = _media_of_file(conn, "artwork_write", disk_id, rel_path)
+    if not own:
+        return  # an image in a folder below is not the medium's own
 
     now = int(time.time())
     # Use json_set on the artwork_json column; initialise to '{}' if NULL.
-    # Same fallback semantics as _apply_nfo_write — Stage A files have
-    # release_id=NULL so we resolve via dispatch_path attribute too.
-    cursor = conn.execute(
+    cursor = conn.executemany(
         f"""
         UPDATE media_item SET
             artwork_json = json_set(COALESCE(artwork_json, '{{}}'), '$.{kind}', json('true')),
             date_modified = ?
-        WHERE id IN (
-            SELECT DISTINCT mr.item_id
-              FROM media_file mf
-              JOIN media_release mr ON mr.id = mf.release_id
-             WHERE mf.path_id = ?
-            UNION
-            SELECT mi.id
-              FROM media_item mi
-              JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path'
-              JOIN path p ON p.id = ?
-              JOIN disk d ON d.id = p.disk_id
-             WHERE ia.value = d.mount_path || CASE WHEN p.rel_path = '' THEN '' ELSE '/' || p.rel_path END
-        )
+        WHERE id = ?
         """,
-        (now, path_id, path_id),
+        [(now, item_id) for item_id in items],
     )
-    if cursor.rowcount == 0:
-        log.warning(
-            "indexer.outbox.artwork_write.no_item_matched",
-            disk_id=disk_id,
-            rel_path=rel_path,
-            kind=kind,
-            path_id=path_id,
-        )
     log.info(
         "indexer.outbox.applied.artwork_write",
         disk_id=disk_id,
@@ -518,61 +527,25 @@ def _apply_trailer_download(conn: sqlite3.Connection, payload: dict[str, Any]) -
 
     Idempotent: replaying with the same ``trailer_path`` is a no-op.
 
-    ``rel_path`` in the payload is the trailer FILE path; ``path`` table stores
-    directories, so we resolve via the parent directory.
+    ``rel_path`` in the payload is the trailer FILE path: the medium is its folder's, or the one
+    of the folder above (:func:`_media_of_file`).
 
     Args:
         conn: Open SQLite connection.
         payload: Parsed JSON payload with keys:
             ``disk_id``, ``rel_path``, ``trailer_path``.
+
+    Raises:
+        MediumNotKnownYet: No row of the index holds the folder yet.
     """
     disk_id: int = int(payload["disk_id"])
     rel_path: str = str(payload["rel_path"])
     trailer_path: str = str(payload["trailer_path"])
 
-    # rel_path points at the trailer file; resolve via its parent directory
-    # because the path table stores directories, not individual files.
-    rel_dir = str(Path(rel_path).parent) if "/" in rel_path else ""
-    if rel_dir == ".":
-        rel_dir = ""  # disk-root edge case
-
-    path_id = _resolve_path_id(conn, disk_id, rel_dir)
-    if path_id is None:
-        log.warning(
-            "indexer.outbox.trailer_download.path_not_found",
-            disk_id=disk_id,
-            rel_path=rel_path,
-            rel_dir=rel_dir,
-        )
+    items, _own = _media_of_file(conn, "trailer_download", disk_id, rel_path)
+    if not items:
         return
-
-    # Find item_id via path → media_file → media_release → media_item,
-    # with the same dispatch_path fallback used by nfo_write / artwork_write
-    # so Stage A files (release_id NULL) still resolve to their owning item.
-    conn.row_factory = sqlite3.Row
-    item_row = conn.execute(
-        """
-        SELECT DISTINCT mr.item_id AS item_id
-          FROM media_file mf
-          JOIN media_release mr ON mr.id = mf.release_id
-         WHERE mf.path_id = ?
-        UNION
-        SELECT mi.id AS item_id
-          FROM media_item mi
-          JOIN item_attribute ia ON ia.item_id = mi.id AND ia.key = 'dispatch_path'
-          JOIN path p ON p.id = ?
-          JOIN disk d ON d.id = p.disk_id
-         WHERE ia.value = d.mount_path || CASE WHEN p.rel_path = '' THEN '' ELSE '/' || p.rel_path END
-        LIMIT 1
-        """,
-        (path_id, path_id),
-    ).fetchone()
-
-    if item_row is None:
-        log.warning("indexer.outbox.trailer_download.item_not_found", disk_id=disk_id, rel_path=rel_path)
-        return
-
-    item_id: int = item_row["item_id"]
+    item_id = items[0]
     attr = ItemAttributeRow(item_id=item_id, key="trailer_found", value=trailer_path)
     conn.execute(
         """

@@ -26,6 +26,7 @@ from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_st
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.ownership import OwnershipUnknown
 from personalscraper.indexer.events import LibraryScanCompleted
 from personalscraper.subscribers.dispatch_reconcile import (
     PostDispatchReconcileSubscriber,
@@ -316,5 +317,30 @@ class TestSettleClosesWhatTheScanRaceMissed:
         sub = PostDispatchReconcileSubscriber(bus, store, exploding)
         try:
             sub.settle()  # must not raise
+        finally:
+            sub.close()
+
+    def test_a_library_that_cannot_answer_leaves_the_part_undone(self, store: ConcreteAcquireStore) -> None:
+        """Nothing was reconciled: the filing's acquisition is still owed, though nothing raised."""
+        blind = MagicMock()
+        blind.owns.side_effect = OwnershipUnknown("scan_running")
+        followed_id = store.follow.add(
+            FollowedSeries(media_ref=MediaRef(tmdb_id=1), title="X", added_at=1, kind="movie")
+        )
+        store.wanted.add(
+            WantedItem(
+                media_ref=MediaRef(tmdb_id=1),
+                kind="movie",
+                status="pending",
+                enqueued_at=1_750_000_000,
+                followed_id=followed_id,
+            )
+        )
+        sub = PostDispatchReconcileSubscriber(EventBus(), store, blind)
+        try:
+            assert sub.settle() is False
+            blind.owns.side_effect = None
+            blind.owns.return_value = False
+            assert sub.settle() is True
         finally:
             sub.close()

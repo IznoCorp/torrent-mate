@@ -30,6 +30,7 @@ class JobId(StrEnum):
     SEED_PURGE = "seed-purge"
     CATALOGUE_REFRESH = "library-catalogue-refresh"
     CROSS_SEED_SWEEP = "cross-seed-sweep"
+    OWED_RETRY = "owed-retry"
 
 
 class JobScheduleConfig(_StrictModel):

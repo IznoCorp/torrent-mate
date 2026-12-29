@@ -13,6 +13,7 @@ import type { MediaSheetFields } from "./sheet-fields";
 import { heroImage, heroMeta, heroNote, heroText, heroTitle, heroWrap, noInfo, ratingSource, trailerPlay, trailerRow, trailerSourcePlace } from "./variants";
 import { chip } from "../../ui/variants";
 import { ratingOf } from "../../lib/byte-size";
+import { owedWords } from "../../lib/owed-words";
 
 /**
  * The wide visual the banner draws: the backdrop, unless its picture failed.
@@ -81,6 +82,8 @@ export function MediaHero({
   // too; a backdrop that fails is no backdrop, and the banner falls back the same way.
   const backdrop = wideVisual(served, useFailedPicture(served));
   const artwork = backdrop ?? poster;
+  const owed = sheet?.owed ?? [];
+  const trailerOwed = owed.some((thing) => thing.kind === "trailer");
   return (
     <>
       <div
@@ -224,7 +227,7 @@ export function MediaHero({
         </a>
       ) : inFlight ? (
         <p className={noInfo()}><SkeletonLine width="half" /></p>
-      ) : (
+      ) : trailerOwed ? null : (
         // A SENTENCE THAT SPEAKS FOR THE PROVIDER cannot be printed over a
         // read that never reached it. « Aucune bande-annonce fournie par le
         // provider » is an answer; after a failure the honest word is that
@@ -235,6 +238,10 @@ export function MediaHero({
         <NoInfo>{t(sheet?.trailerFiled === true ? "screens.media.trailerFiled"
           : failed ? "screens.media.trailerUnread" : "screens.media.noTrailer")}</NoInfo>
       )}
+      {/* WHAT THE FILED MEDIUM STILL MISSES, said even over a trailer to play: that one is the provider's page, not
+        * a file of the library.
+        */}
+      {owed.map((thing) => <NoInfo key={thing.kind}>{owedWords(thing)}</NoInfo>)}
     </>
   );
 }

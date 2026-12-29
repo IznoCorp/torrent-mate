@@ -390,12 +390,13 @@ class ArtworkDownloader:
             for path in show_dir.iterdir()
             if path.is_dir() and path.name.startswith("Saison ") and path.name.split()[-1].isdigit()
         }
+        if any((show_dir / name).exists() for name in patterns.season_poster_names(0)):
+            handled_seasons.add(0)  # the specials' poster is there, under either of its names
 
         # Season posters (only for seasons that exist on disk)
         for season in show_data.get("seasons", []):
-            season_num = season.get("season_number", 0)
-            # Skip specials (season 0)
-            if season_num == 0:
+            season_num = season.get("season_number")
+            if season_num is None or season_num in handled_seasons:
                 continue
             # Only download poster if Saison XX/ directory exists
             season_dir_name = patterns.format("season_dir", Season=season_num)

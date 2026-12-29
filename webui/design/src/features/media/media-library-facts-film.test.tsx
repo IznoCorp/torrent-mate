@@ -29,12 +29,13 @@ const FILM: Props = {
 };
 
 /**
- * The text of the « Fichier » row of a film's sheet over one files read.
+ * The text of one row of a film's sheet over one files read, « Fichier » by default.
  *
  * @param files What the files read reports.
+ * @param label The row's label.
  * @returns The row's value.
  */
-function fileRow(files: FilesRead): string {
+function fileRow(files: FilesRead, label = fr.screens.media.file): string {
   void i18next.changeLanguage("fr");
   const html = renderToStaticMarkup(
     createElement(
@@ -44,13 +45,13 @@ function fileRow(files: FilesRead): string {
     ),
   );
   const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
-  const at = text.indexOf(`|${fr.screens.media.file}|`);
-  return text.slice(at + fr.screens.media.file.length + 2).split("|")[0];
+  const at = text.indexOf(`|${label}|`);
+  return text.slice(at + label.length + 2).split("|")[0];
 }
 
 /** A files read that has landed. */
-const landed = (videos: { name: string; sizeBytes: number }[]): FilesRead =>
-  ({ isPending: false, isError: false, data: { videos, trailerFiles: 0, trailerBytes: 0, sideFiles: 4, sideBytes: 335, unread: 0 } }) as unknown as FilesRead;
+const landed = (videos: { name: string; sizeBytes: number; tracks?: unknown }[]): FilesRead =>
+  ({ isPending: false, isError: false, data: { videos, trailerFiles: 0, trailerBytes: 0, sideFiles: 4, sideBytes: 335, unread: 0, unplacedSubtitles: [] } }) as unknown as FilesRead;
 
 describe("a film's « Fichier » row", () => {
   it("states the name the library holds, never one composed from the title", () => {
@@ -76,7 +77,20 @@ describe("a film's « Fichier » row", () => {
   });
 
   it("says the file is unread when the folder could not be measured", () => {
-    const shown = fileRow({ isPending: false, isError: false, data: { videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 1 } } as unknown as FilesRead);
+    const shown = fileRow({ isPending: false, isError: false, data: { videos: [], trailerFiles: 0, trailerBytes: 0, sideFiles: 0, sideBytes: 0, unread: 1, unplacedSubtitles: [] } } as unknown as FilesRead);
     expect(shown).toBe(fr.screens.media.unread);
+  });
+
+  it("states the image, the audio and the subtitles the file holds, and that they are not read when they are not", () => {
+    const tracks = {
+      resolution: "1080p", codec: "x264", audio: [{ language: "fr", codec: "AC3", channels: 6, atmos: false }],
+      subtitles: [{ language: "fr", forced: false, external: true }],
+    };
+    const rows = fr.screens.media.tracks;
+    const read = landed([{ name: "Casino.mkv", sizeBytes: 1, tracks }]);
+    expect([rows.image, rows.audio, rows.subtitles].map((label) => fileRow(read, label)))
+      .toEqual(["1080p · x264", "français (AC3 5.1)", "français (fichier à part)"]);
+    const unread = landed([{ name: "Casino.mkv", sizeBytes: 1, tracks: null }]);
+    expect(fileRow(unread, rows.audio)).toBe(fr.screens.media.unread);
   });
 });

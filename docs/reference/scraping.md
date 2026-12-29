@@ -52,6 +52,8 @@ A folder identified as another medium keeps nothing the application wrote for th
 (`written_file` in `app.db`, `personalscraper/written_files.py`). Once the new sheet is written, `remove_former` removes
 the files recorded for another medium only, each journaled first. A file whose content is not recorded stays: a person's,
 one a person edited, or one written before the record existed. A video or a subtitle is never a candidate.
+What a release carried beside its video is left out before the scrape: `pipeline-internals.md`, « What a release carries
+beside its video ».
 A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
 written is not recorded. The sheets an episode correction writes are recorded too.
 
@@ -61,6 +63,27 @@ language comes after `sdh`: Plex's reader of local files takes the last word for
 Kurdish's code; its server finds `sdh` between any two dots. A name given once is kept. Nothing is renamed over a file,
 and a subtitle of another cut, year, title or video keeps its name. In the library, the subtitles follow the video only
 when a correction renames it.
+
+**The subtitles a release puts elsewhere** are brought beside their video while it is staged
+(`scraper/_loose_subtitles.py`), a film's and an episode's alike: `Subs/2_English.srt`,
+`Subs/<episode's release>/3_French.srt`, `<episode's release>/Subs/eng.srt`, `French/<release>.srt`. Whose one is, its
+own name says, else the nearest folder that names an episode, else the only episode there is; the season its folders say
+is the one that counts. IT IS MOVED ON A CERTAINTY ALONE (`scraper/_subtitle_episodes.py`): a season contradicted or not
+read, a name of more episodes than one reading of it holds (« S01E01 & E02 »), folders that disagree, an episode a video
+that was not placed may bear too, leave it where it is. Its language and its marks
+come from its name wherever they stand, then from its folders, then from the file (`scraper/_subtitle_text.py`): an index
+writes it down, a text is told by its script or its small words, and only when it is clearly ahead of each neighbour
+(Czech and Slovak, Danish and Norwegian). The emptied folder goes, and it alone. Two of one
+language are numbered. Two outcomes are said, as reasons of the scrape:
+
+- `step.scrape.subtitle_left`: whose it is cannot be told, or it is another cut's or another year's. It stays where it is.
+- `step.scrape.subtitle_language_unknown`: beside its video, without a language (images, or too short a text).
+
+A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
+with it.
+Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
+A journey keeps these reasons, with every other problem a scrape that passed said, for its line in Système's history
+(`app/tunnels/remarks.py`).
 
 **A filed film's correction that fails** gives the folder, the video and the subtitles their former names back until the
 new sheet is written, the seeding records with the folder. The library lists a film by the sheet bearing its folder's
@@ -209,6 +232,22 @@ On the next run a resolved folder holds a valid NFO and reads `skipped_already_d
 Each enqueued item emits `ItemProgressed(step="scrape", status="queued_for_decision", details={trigger, confidence,
 candidates_count})` on the bus. The `StepReport` counts `queued_for_decision` apart and lists the enqueued paths with the
 unmatched ones.
+
+## The category of a series
+
+`scraper/series_category.py` names it from the genres of the provider that matched the series, found by the
+application or chosen by a person, by `genre_mapping` and `anime_rule` (`conf/classifier.py`). TVDB's genre ids travel
+apart (`tvdb_genre_ids`): the two providers number other genres alike.
+
+- **The other provider is asked** when these genres are missing (none at all, or an animation of no known country) or
+  contradictory (a documentary that is also reality TV, reality TV that is also a drama, an « Anime » made outside the anime rule's countries). Its
+  answer is taken when it is clearer.
+- **No genre at either**: the default category, with the reason `step.scrape.category_defaulted` in the step's report.
+  Genres none of which names a category (a drama) are an answer: the default category is theirs, and nothing is said.
+- **A rescrape finds the category again** when an earlier scrape found it. A category a person wrote in the sheet stays,
+  through every rescrape after it: the sheet written over theirs is recorded with it (`written_file.category_by_person`).
+  A sheet set aside because it had drifted is still read for it. Where the record cannot be read, the category stays.
+- `tests/fixtures/series_categories/` holds what both providers answered for known series, and TVDB's list of genres.
 
 ## Three semantics (Provider Registry)
 

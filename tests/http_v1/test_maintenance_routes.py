@@ -117,7 +117,7 @@ def test_the_index_health_is_figures(index: Path, reader: TestClient) -> None:
 
     assert response.status_code == 200
     figures = {figure["id"]: figure for figure in response.json()}
-    assert list(figures) == ["items", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified"]
+    assert list(figures) == ["items", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified", "without_french"]
     assert figures["items"] == {
         "id": "items",
         "count": 0,
@@ -171,12 +171,12 @@ def test_the_locks_answer_without_an_index(reader: TestClient) -> None:
 
 
 def test_the_schedulers_are_the_jobs_and_their_cadences(index: Path, reader: TestClient) -> None:
-    """The twelve jobs; with no engine, each is offline."""
+    """The thirteen jobs; with no engine, each is offline."""
     response = reader.get("/maintenance/schedulers")
 
     assert response.status_code == 200
     facts = response.json()
-    assert len(facts) == 12
+    assert len(facts) == 13
     assert set(facts[0]) == {
         "id",
         "enabled",
