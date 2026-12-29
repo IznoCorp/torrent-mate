@@ -53,7 +53,8 @@
         "tests/scraper/test_reliable_images.py::test_a_film_without_a_poster_at_the_first_provider_asks_the_next",
         "tests/scraper/test_reliable_images.py::test_a_missing_poster_is_repaired",
         "tests/scraper/test_reliable_images.py::test_a_real_image_is_never_replaced",
-        "tests/scraper/test_reliable_images.py::test_a_real_poster_takes_the_place_of_the_video_s"
+        "tests/scraper/test_reliable_images.py::test_a_real_poster_takes_the_place_of_the_video_s",
+        "tests/scraper/test_reliable_images.py::test_a_show_whose_first_provider_has_no_poster_gets_the_other_s"
       ]
     },
     "nfo-invariants": {
