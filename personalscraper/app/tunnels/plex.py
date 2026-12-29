@@ -46,7 +46,7 @@ read by the card and the correction), what is held (``held_title``, ``held_key``
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.app.library.facts import https_url
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
+from personalscraper.app.tunnels.facts import keys_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
 from personalscraper.app.tunnels.plex_wait import (
     CAUSE_NOT_FOUND,
@@ -64,7 +65,7 @@ from personalscraper.app.tunnels.plex_wait import (
     RECHECK_WAIT_S,
     asked_again_only,
 )
-from personalscraper.app.tunnels.read_model import SheetMedium
+from personalscraper.app.tunnels.read_model import SheetMedium, identified_otherwise
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
@@ -86,6 +87,7 @@ from personalscraper.nfo_utils import glob_nfo_candidates
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
+    from personalscraper.core.identity import MediaRef
 
 __all__ = [
     "CAUSE_NOT_FOUND",
@@ -274,6 +276,37 @@ def sheet_medium(folder: Path) -> SheetMedium:
     metadata = _held(folder).metadata
     keys = frozenset(f"{provider}:{value}" for provider, value in metadata.provider_ids.items())
     return SheetMedium(keys, metadata.title, https_url(metadata.poster_url))
+
+
+def identification_under(staging_root: Path) -> Callable[[Tunnel, Sequence[MediaRef]], SheetMedium | None]:
+    """Give the reading of « identified otherwise than asked », bound to the folders' own sheets.
+
+    Args:
+        staging_root: The staging root a tunnel's folder is relative to.
+
+    Returns:
+        Reads the medium a journey was identified as when it is none of those asked for (:func:`identified_otherwise`).
+    """
+
+    def read(tunnel: Tunnel, asked: Sequence[MediaRef]) -> SheetMedium | None:
+        """Read it.
+
+        Args:
+            tunnel: The journey.
+            asked: The medium asked for, as each record of the request names it.
+
+        Returns:
+            The medium identified; ``None`` when it is the one asked for, or nothing tells them apart.
+        """
+        return identified_otherwise(
+            tunnel,
+            frozenset().union(*map(keys_of, asked)),
+            staging_root=staging_root,
+            sheet_medium=sheet_medium,
+            held_key=held_key,
+        )
+
+    return read
 
 
 def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]:

@@ -13,7 +13,7 @@ import pytest
 
 import personalscraper.app.store as app_store_package
 from personalscraper.acquire.lost_files import Loss, LossMarks
-from personalscraper.app.composition import _build_tracker_services
+from personalscraper.app.composition import _build_tracker_services, _build_tunnel_services
 from personalscraper.app.library.one_title import OneTitle
 from personalscraper.app.notifications.wiring import build_push_relay
 from personalscraper.app.trackers.corrected import CorrectedMediaRead
@@ -163,30 +163,45 @@ class _World:
         return bool(read.read(ref, kind))  # type: ignore[arg-type]
 
     def titles(self) -> set[str | None]:
-        """Read what each screen that names a torrent owed calls it.
+        """Read what each screen that names a torrent owed calls it, over the test's own reads.
 
         Returns:
             The titles: one, where the screens agree.
         """
-        rows = {
-            row.info_hash: row
-            for row in ObligationsRead(self.stores.open, economies={}, corrected=self.corrected).read()
-        }
+        return self.titles_of(
+            ObligationsRead(self.stores.open, economies={}, corrected=self.corrected),
+            AcquireLostSeeds(self.stores.open, self.corrected),
+            TrackerRoster(
+                self.config,
+                self.stores.open,
+                Session(FakeClient([])),
+                pairs=self.pairs,
+                switches=lambda: self.config,
+                corrected=self.corrected,
+            ),
+        )
+
+    def titles_of(
+        self, obligations: ObligationsRead, lost_seeds: AcquireLostSeeds, roster: TrackerRoster
+    ) -> set[str | None]:
+        """Break the torrent's obligation and read what each of the three lists calls it.
+
+        Args:
+            obligations: Every obligation, the cross-seed's origin included.
+            lost_seeds: The lost seeds of « À traiter ».
+            roster: The trackers and their broken obligations.
+
+        Returns:
+            The titles: one, where the screens agree.
+        """
+        rows = {row.info_hash: row for row in obligations.read()}
         origin = rows[HASH_B].cross_seed_of
         assert origin is not None
         store = self.stores.seeding
         [row] = [one for one in store.seed.list_unreleased() if one.id == self.obligation]
         LossMarks(store).write(row, Loss.BROKEN, NOW)
         store.seed.mark_breached(self.obligation, NOW)
-        [lost] = AcquireLostSeeds(self.stores.open, self.corrected).lost_seeds()
-        roster = TrackerRoster(
-            self.config,
-            self.stores.open,
-            Session(FakeClient([])),
-            pairs=self.pairs,
-            switches=lambda: self.config,
-            corrected=self.corrected,
-        )
+        [lost] = lost_seeds.lost_seeds()
         [broken] = next(one for one in roster.read() if one.name == "c411").broken_obligations
         return {rows[HASH_A].title, origin.title, lost.title, broken.title}
 
@@ -296,20 +311,28 @@ def test_what_is_owed_on_it_is_named_alike(world: _World, kind: str, former: str
     assert (held if corrected else former) in world.titles()
 
 
+def _pushed_title(world: _World) -> str | None:
+    """Ask the title of a push about the torrent, as a process composes the relay.
+
+    Args:
+        world: The stores.
+
+    Returns:
+        It.
+    """
+    config = world.config.model_copy(update={"acquire": world.stores._config})
+    relay = build_push_relay(config, SimpleNamespace(tunnels=world.tunnels), MagicMock())  # type: ignore[arg-type]
+    return relay._title_of(HASH_A, None)
+
+
 @pytest.mark.parametrize(("kind", "suffix"), [("movie", ""), ("season", " S02")])
 def test_its_notification_names_the_folder_held(world: _World, kind: str, suffix: str) -> None:
     """A push about its share named the follow's medium."""
     world.grab(kind=kind)
 
-    def title() -> str | None:
-        """Ask the title of its push."""
-        config = world.config.model_copy(update={"acquire": world.stores._config})
-        relay = build_push_relay(config, SimpleNamespace(tunnels=world.tunnels), MagicMock())  # type: ignore[arg-type]
-        return relay._title_of(HASH_A, None)
-
-    assert title() == f"Autumn Quarry{suffix}"
+    assert _pushed_title(world) == f"Autumn Quarry{suffix}"
     world.correct()
-    assert title() == f"Winter Harbour (2021){suffix}"
+    assert _pushed_title(world) == f"Winter Harbour (2021){suffix}"
 
 
 _POSTER = "https://image.tmdb.org/t/p/original/harbour.jpg"
@@ -331,6 +354,33 @@ def _wired_card(world: _World, monkeypatch: pytest.MonkeyPatch) -> Download:
     read._open_store, read._session, read._pairs = world.stores.open, world.session, world.pairs
     [card] = read.read().downloads
     return card
+
+
+def _wired_lists(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ObligationsRead, AcquireLostSeeds, TrackerRoster]:
+    """Give the lists that name a torrent owed as the application composes them, over the test's stores.
+
+    Args:
+        world: The stores.
+        monkeypatch: The patcher.
+
+    Returns:
+        The obligations, the lost seeds and the trackers.
+    """
+    monkeypatch.setattr("personalscraper.app.composition._AppTunnels", lambda _store: world.tunnels)
+    app_store = MagicMock(tunnels=world.tunnels)
+    trackers = _build_tracker_services(world.config, app_store, MagicMock(), MagicMock(), MagicMock())
+    obligations, roster = trackers.downloads._obligations, trackers.roster._roster
+    obligations._open_store = roster._open_store = world.stores.open
+    obligations._session = roster._session = Session(FakeClient([]))
+    roster._pairs = world.pairs
+    parts = (MagicMock(), MagicMock(), app_store, MagicMock(), MagicMock(), None)
+    cards = _build_tunnel_services(world.config, *parts).cards()
+    lost = cards._lost
+    assert isinstance(lost, AcquireLostSeeds)
+    lost._open_store = world.stores.open
+    return obligations, lost, roster
 
 
 def _staged_as(world: _World, *ids: tuple[str, str], title: str = "Harbour Lights, the film") -> None:
@@ -372,6 +422,41 @@ def test_a_medium_identified_otherwise_before_filing_is_the_one_named_and_drawn(
     assert (card.title, card.poster, card.asked_for) == ("Harbour Lights, the film", _POSTER, "Autumn Quarry")
     assert card.ids == MediaRef(tmdb_id=7000002, imdb_id="tt7000002")
     assert (card.kind, card.season, card.held_poster) == ("movie", None, None)
+
+
+def test_what_is_owed_on_it_before_filing_is_named_as_what_it_is(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its obligation, its copy's origin, its lost seed, its broken share and its push still named the request."""
+    world.grab(journey=False)
+    _staged_as(world, ("tmdb", "7000002"))
+
+    assert _pushed_title(world) == "Harbour Lights, the film"
+    [origin] = [row.cross_seed_of for row in _wired_lists(world, monkeypatch)[0].read() if row.cross_seed_of]
+    assert origin.media == MediaRef(tmdb_id=7000002)
+    assert world.titles_of(*_wired_lists(world, monkeypatch)) == {"Harbour Lights, the film"}
+
+
+def test_a_season_identified_otherwise_keeps_its_season(world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With no sheet that reads, its folder names it; the season asked for is the one it holds."""
+    world.grab(kind="season", journey=False)
+    folder = "002-TVSHOWS/Harbour Lights (2020)"
+    world._save("grab", "tmdb:7000002", NOW, info_hash=HASH_A, kind=TunnelKind.SEASON, staging_path=folder)
+
+    assert _pushed_title(world) == "Harbour Lights S02"
+    # A cross-seed's origin says no season, whoever names it.
+    assert world.titles_of(*_wired_lists(world, monkeypatch)) == {"Harbour Lights S02", "Harbour Lights"}
+
+
+def test_what_is_owed_on_a_medium_identified_as_asked_keeps_the_requests_name(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The film asked for, its sheet titled otherwise: nothing tells them apart."""
+    world.grab(journey=False)
+    _staged_as(world, ("tmdb", "603"))
+
+    assert _pushed_title(world) == "Autumn Quarry"
+    assert world.titles_of(*_wired_lists(world, monkeypatch)) == {"Autumn Quarry"}
 
 
 @pytest.mark.parametrize("ids", [[("tmdb", "603")], [("tvdb", "90"), ("imdb", "tt603")], [("tvdb", "90")]])
