@@ -246,6 +246,20 @@ class TMDBClient(
             params["first_air_date_year"] = year
         return self._search_paginated("/search/tv", params, max_pages)
 
+    def search_multi(self, title: str) -> list[SearchResult]:
+        """Search TMDB's films and shows in ONE call, the first page only.
+
+        Args:
+            title: Title to search for.
+
+        Returns:
+            List of SearchResult, films and shows mixed, sorted by TMDB relevance; the people it answers are left out.
+        """
+        params: dict[str, object] = {"query": unicodedata.normalize("NFC", title), "language": self._language, "page": 1}
+        raw = self._transport.get("/search/multi", params=params)
+        rows = raw.get("results") or [] if isinstance(raw, dict) else []
+        return [parse_search_result(row, "tmdb") for row in rows if row.get("media_type") in ("movie", "tv")]
+
     # -- TMDB-specific: details ---------------------------------------------
 
     def get_movie(self, movie_id: str | int) -> MediaDetails:

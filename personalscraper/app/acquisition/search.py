@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
@@ -37,13 +37,20 @@ from personalscraper.app.errors import AppBadRequest, AppUnavailable, RefusalCod
 from personalscraper.app.library.facts import refuse_not_found
 from personalscraper.core import ApiError
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from personalscraper.indexer.ownership import HeldShow, IndexerOwnershipChecker
 from personalscraper.logger import get_logger
 from personalscraper.scraper.search_ranking import (
     RankedResult,
     TvProvidersFailed,
     gather_tv_candidates,
+    identify_shows,
+    is_answered,
+    is_near,
+    plain_names,
     rank_search_results,
+    shorter_texts,
+    show_to_name_again,
+    shows_by_name,
 )
 
 if TYPE_CHECKING:
@@ -94,6 +101,9 @@ _YEAR_TYPED: Final[re.Pattern[str]] = re.compile(r"(?P<title>.*\S)\s+[(\[]?(?P<y
 #: The field a malformed identifier is refused on.
 _ID_FIELD: Final[str] = "id"
 
+#: The shortest IMDb id, « tt » and seven digits: shorter, it may be a title.
+_IMDB_ID_FROM: Final[int] = 9
+
 #: How each source writes an identifier: digits for TMDB and TVDB, « tt » and digits for IMDb.
 _ID_FORMAT: Final[dict[str, re.Pattern[str]]] = {
     "tmdb": re.compile(r"[0-9]{1,18}"),
@@ -111,6 +121,10 @@ class _OwnershipProbe(Protocol):
 
     def owned_pairs(self, media_ref: MediaRef) -> set[tuple[int, int]]:
         """The ``(season, episode)`` pairs a live file holds for the show."""
+        ...
+
+    def shows_of(self, year: int) -> list[HeldShow]:
+        """The shows held that began in one year, as the library names them."""
         ...
 
     def close(self) -> None:
@@ -148,6 +162,8 @@ class SearchedMedium:
             follow do not). By id, never by title. ``False`` when no follow store is wired.
         owned_copy: The copy the library holds of an owned film, as the replacement dialog reads it (row 1012);
             ``None`` for a show, a film not owned, or when no reader is wired.
+        external_ids: The ids the other providers know a show by (``{"tmdb": "720"}``): the library or a follow may
+            hold it under one of them alone. Empty for a film.
     """
 
     provider: str
@@ -161,6 +177,7 @@ class SearchedMedium:
     owned: bool = False
     followed: bool = False
     owned_copy: OwnedCopy | None = None
+    external_ids: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -301,6 +318,8 @@ class ProviderSearch:
             AppUnavailable: ``provider.unavailable`` when the provider registry cannot be built
                 or the movie chain fails.
         """
+        if _ID_FORMAT["imdb"].fullmatch(query.strip()) and len(query.strip()) >= _IMDB_ID_FROM:
+            return self._by_identifier(actor, query.strip(), kind, offset, limit)
         cached = self._cache.get(query, kind)
         degraded: tuple[DegradedProvider, ...] = ()
         if cached is not None:
@@ -313,12 +332,35 @@ class ProviderSearch:
                 self._cache.put(query, kind, ranked)
         page = [_medium_of(item) for item in ranked[offset : offset + limit]]
         return SearchPage(
-            results=tuple(self._flag_facts(actor, page)),
+            results=tuple(self._flag_facts(actor, page, [item.result for item in ranked])),
             total=len(ranked),
             offset=offset,
             limit=limit,
             degraded=degraded,
         )
+
+    def _by_identifier(
+        self, actor: Actor, imdb_id: str, kind: SearchKind | None, offset: int, limit: int
+    ) -> SearchPage:
+        """Answer an IMDb id typed in place of a title: no title is written so, and searched it found nothing.
+
+        Args:
+            actor: Who searches.
+            imdb_id: The identifier.
+            kind: The kind restriction, or ``None`` for both.
+            offset: Zero-based index of the first row to return.
+            limit: Most rows to return.
+
+        Returns:
+            The media under that id, as a page.
+
+        Raises:
+            AppUnavailable: ``provider.unavailable`` when TMDB cannot resolve it.
+        """
+        with self._clients() as (tmdb_client, _tvdb_client):
+            found = [one for one in self._by_imdb(tmdb_client, imdb_id) if one is not None and kind in (None, one.kind)]
+        page = self._flag_facts(actor, found[offset : offset + limit])
+        return SearchPage(results=tuple(page), total=len(found), offset=offset, limit=limit)
 
     @requires("searchProviderById")
     def by_id(self, actor: Actor, provider: str, id: int, kind: SearchKind) -> SearchedMedium:
@@ -460,6 +502,7 @@ class ProviderSearch:
             poster_url=_poster_url_of(details),
             overview=overview if isinstance(overview, str) and overview.strip() else None,
             score=1.0,
+            external_ids=dict(getattr(details, "external_ids", None) or {}) if kind == "tv" else {},
         )
 
     def _ranked(self, query: str, kind: SearchKind | None) -> tuple[list[RankedResult], tuple[DegradedProvider, ...]]:
@@ -512,27 +555,39 @@ class ProviderSearch:
                     if not candidates:
                         raise provider_refusal(_TV_PROVIDER, *exc.failures) from exc
                     logger.warning("acquisition_search_tv_failed_partial_lot", query=query)
-        # ONE ranking pass over the union, never one per kind. Popularity is normalised against
-        # the most popular candidate in the lot, so ranking each kind separately runs that
-        # normalisation on two different maxima and yields two incomparable 1.000s. Measured in
-        # production 2026-08-05: 'monarch' put « Monarch City » (popularity 2.19, merely the best
-        # of a weak film lot) ahead of « Monarch: Legacy of Monsters » (popularity 34.45), a 16x
-        # gap erased, with recency then breaking the tie the wrong way.
-        now_year = datetime.now(tz=UTC).year
-        candidates = list({(one.provider, one.media_type, one.provider_id): one for one in candidates}.values())
-        ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=now_year)
-        if stem is not None:
-            by_title = rank_search_results(stem, candidates, kind=kind or "all", now_year=now_year, query_year=year)
-            # Each at the better of its two readings, so « blade runner 2049 » keeps the film of that name first.
-            best = {id(one.result): one for one in sorted([*ranked, *by_title], key=lambda one: one.score)}
-            ranked = sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)
+            texts = (query,) if stem is None else (query, stem)
+            shorter: list[SearchResult] = []
+            if not any(is_answered(text, candidates) for text in texts):
+                # A show TVDB joined is not brought back by the shorter text as another one.
+                joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
+                shorter = [
+                    one
+                    for one in _searched_shorter(tmdb_client, stem or query, kind)
+                    if str(one.media_type) != "tv" or one.provider_id not in joined
+                ]
+                candidates.extend(shorter)
+            candidates = list({(one.provider, one.media_type, one.provider_id): one for one in candidates}.values())
+            candidates = identify_shows(candidates, [])
+            ranked = _in_order(query, candidates, kind, stem, year, mistyped=bool(shorter))
+            unnamed = show_to_name_again(stem or query, ranked)
+            if unnamed is not None and not any(provider == _TV_PROVIDER for provider, _failure in failed):
+                try:
+                    named = identify_shows(candidates, tvdb_client.search_series(unnamed.title))
+                except Exception as exc:
+                    # The lot stands, a show of it under its TMDB id: said partial, so it is asked again.
+                    logger.warning("acquisition_search_show_not_named", query=query, error=str(exc))
+                    failed.append((_TV_PROVIDER, exc))
+                else:
+                    ranked = _in_order(query, named, kind, stem, year, mistyped=bool(shorter))
         degraded = tuple(
             DegradedProvider(provider, "key_refused" if refuses_key(failure) else "unavailable")
             for provider, failure in failed
         )
         return ranked, degraded
 
-    def _flag_facts(self, actor: Actor, media: list[SearchedMedium]) -> list[SearchedMedium]:
+    def _flag_facts(
+        self, actor: Actor, media: list[SearchedMedium], lot: list[SearchResult] | None = None
+    ) -> list[SearchedMedium]:
         """Flag what the library and the follows already hold, by provider id.
 
         ``owned``: the pipeline REPLACES an existing version, so the interface asks before
@@ -546,6 +601,8 @@ class ProviderSearch:
         Args:
             actor: The reader: a follow it does not read is not told to it.
             media: The media to flag.
+            lot: Every candidate of the search the media are a page of, for a show no id tells
+                (:func:`_owned_by_name`); ``None`` for a lookup, which asks by id.
 
         Returns:
             The same media, in the same order, with ``owned``, ``followed`` and ``owned_copy`` set.
@@ -557,6 +614,8 @@ class ProviderSearch:
             checker = self._ownership(Path(self._indexer_db))
             try:
                 flagged = [replace(medium, owned=_is_owned(checker, medium)) for medium in flagged]
+                if lot is not None:
+                    flagged = _owned_by_name(checker, flagged, lot)
             finally:
                 checker.close()
         follows, reads = self._follows, self._reads
@@ -585,6 +644,75 @@ class ProviderSearch:
         return flagged
 
 
+def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | None) -> list[SearchResult]:
+    """Search again with a shorter text, for a title typed with a mistake that nothing answered.
+
+    Two calls at most, one page each: fewer than the search itself made. A failure leaves the lot as it was, the
+    search itself having been answered.
+
+    Args:
+        tmdb_client: The TMDB client.
+        query: The title typed.
+        kind: The kind restriction, or ``None`` for both.
+
+    Returns:
+        The media found whose title is almost the one typed; empty when there is none.
+    """
+    near: list[SearchResult] = []
+    for text in shorter_texts(query):
+        try:
+            if kind is None:
+                rows = tmdb_client.search_multi(text)
+            elif kind == "movie":
+                rows = tmdb_client.search_movie(text, max_pages=1)
+            else:
+                rows = tmdb_client.search_tv(text, max_pages=1)
+        except Exception as exc:
+            logger.warning("acquisition_search_shorter_failed", query=query, error=str(exc))
+            return near
+        near.extend(row for row in rows if is_near(query, row))
+        if is_answered(query, near):
+            break
+    return near
+
+
+def _in_order(
+    query: str,
+    candidates: list[SearchResult],
+    kind: SearchKind | None,
+    stem: str | None,
+    year: int | None,
+    *,
+    mistyped: bool,
+) -> list[RankedResult]:
+    """Rank the candidates of a search, films and shows in ONE pass.
+
+    Each kind ranked apart gave two incomparable scales: measured in production 2026-08-05, 'monarch' put « Monarch
+    City » (popularity 2.19, merely the best of a weak film lot) ahead of « Monarch: Legacy of Monsters » (34.45).
+
+    Args:
+        query: The title searched.
+        candidates: The candidates, each once.
+        kind: The kind restriction, or ``None`` for both.
+        stem: The title without the year typed after it; ``None`` when no year was typed.
+        year: That year.
+        mistyped: Whether a shorter text brought some of them.
+
+    Returns:
+        The candidates, best first.
+    """
+    now_year = datetime.now(tz=UTC).year
+    ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=now_year, mistyped=mistyped)
+    if stem is None:
+        return ranked
+    by_title = rank_search_results(
+        stem, candidates, kind=kind or "all", now_year=now_year, query_year=year, mistyped=mistyped
+    )
+    # Each at the better of its two readings, so « blade runner 2049 » keeps the film of that name first.
+    best = {id(one.result): one for one in sorted([*ranked, *by_title], key=lambda one: one.score)}
+    return sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)
+
+
 def _poster_url_of(details: Any) -> str | None:
     """Return the first poster URL among a details object's artwork.
 
@@ -608,15 +736,18 @@ def _poster_url_of(details: Any) -> str | None:
 
 
 def _ref_of(medium: SearchedMedium) -> MediaRef:
-    """Return the provider id the medium is known by, as the stores key it.
+    """Return the provider ids the medium is known by, as the stores key it.
 
     Args:
         medium: The medium.
 
     Returns:
-        A :class:`MediaRef` holding the medium's TMDB or TVDB id.
+        A :class:`MediaRef` holding the medium's own id, and the one the other provider knows a show by.
     """
-    return MediaRef(tmdb_id=medium.provider_id) if medium.provider == "tmdb" else MediaRef(tvdb_id=medium.provider_id)
+    other = "tvdb" if medium.provider == "tmdb" else "tmdb"
+    known = medium.external_ids.get(other, "")
+    ids = {medium.provider: medium.provider_id, other: int(known) if known.isdigit() else None}
+    return MediaRef(tmdb_id=ids["tmdb"], tvdb_id=ids["tvdb"])
 
 
 def _is_owned(checker: _OwnershipProbe, medium: SearchedMedium) -> bool:
@@ -631,6 +762,44 @@ def _is_owned(checker: _OwnershipProbe, medium: SearchedMedium) -> bool:
     """
     ref = _ref_of(medium)
     return checker.owns(ref, kind="movie") if medium.kind == "movie" else len(checker.owned_pairs(ref)) > 0
+
+
+def _owned_by_name(
+    checker: _OwnershipProbe, media: list[SearchedMedium], lot: list[SearchResult]
+) -> list[SearchedMedium]:
+    """Flag the shows the library holds under an id they do not name, said only when it is certain.
+
+    « La Bande à Picsou » (2017) is held under its TVDB id; the row only TMDB answered was offered as not owned.
+    Certain is: the same name, the same year, one show of the library and one of the search, and no id of the
+    provider that answered on the library's, which would have told.
+
+    Args:
+        checker: The ownership probe.
+        media: The media of the page, flagged by their ids.
+        lot: Every candidate of the search.
+
+    Returns:
+        The same media, in the same order.
+    """
+    asked = {one.year for one in media if one.kind == "tv" and one.provider == "tmdb" and not one.owned and one.year}
+    held = {year: checker.shows_of(year) for year in asked}
+    if not any(held.values()):
+        return media
+    named = shows_by_name(lot)
+    certain: set[int] = set()
+    for year, shows in held.items():
+        names = [plain_names(show.names) for show in shows]
+        for place, show in enumerate(shows):
+            alike = {(one.provider, one.provider_id) for name in names[place] for one in named.get((name, year), [])}
+            alone = not any(names[place] & other for at, other in enumerate(names) if at != place)
+            if alone and len(alike) == 1 and "tmdb" not in show.providers:
+                provider, provider_id = alike.pop()
+                if provider == "tmdb" and provider_id.isdigit():
+                    certain.add(int(provider_id))
+    return [
+        replace(one, owned=True) if one.kind == "tv" and one.provider == "tmdb" and one.provider_id in certain else one
+        for one in media
+    ]
 
 
 def _flag_followed(
@@ -723,4 +892,5 @@ def _medium_of(candidate: RankedResult) -> SearchedMedium:
         poster_url=result.poster_url or None,
         overview=result.overview or None,
         score=candidate.score,
+        external_ids=result.external_ids if str(result.media_type) == "tv" else {},
     )
