@@ -312,6 +312,8 @@ comes or its tries end.
 - **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again. The health check reports what
   has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.
 
+A trailer that comes also closes its line of the journeys that filed the medium without it, read on their folders after a
+pass that obtained something, and once a day for one a person put there.
 The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, the same days and 8 at least, the finder
 remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
 asked; it renames the episodes of a show owed its titles, which no other rescrape does.
