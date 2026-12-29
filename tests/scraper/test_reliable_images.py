@@ -12,28 +12,40 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo
+from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.models.config import Config
+from personalscraper.core import image_file
+from personalscraper.core.event_bus import EventBus
 from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
-from personalscraper.maintenance.rescraper import _detect_needs
+from personalscraper.maintenance.rescraper import _detect_needs, rescrape_library
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper import artwork as artwork_module
 from personalscraper.scraper import missing_images
+from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.nfo_generator import NFOGenerator
+from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.tv_service_episodes import _episode_payload
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.video_frame import frame_of
-from tests._images import jpeg, stand_in
+from tests._destruction_journal import RecordingJournal
+from tests._images import SAMPLES, jpeg, stand_in
+from tests.scraper.test_writeback_characterization import _MOVIE_DATA
+from tests.scraper.test_writeback_characterization import _SHOW_DATA as SHOW
 
+MOVIE = {**_MOVIE_DATA, "images": {}}
+#: The decoder itself, which the tests stub elsewhere.
+_REAL_DECODER = image_file._decoded
 _MISSING = StepReasonCode.SCRAPE_IMAGE_MISSING
 _STAND_IN = StepReasonCode.SCRAPE_IMAGE_STAND_IN
 _FILM = {"id": 7, "title": "Film", "external_ids": {"imdb_id": "tt7"}}
@@ -174,7 +186,7 @@ def _downloader(web: _Web, *providers: _Provider) -> ArtworkDownloader:
     """
     registry = MagicMock()
     registry.providers_for.return_value = list(providers)
-    downloader = ArtworkDownloader(artwork_language="fr", registry=registry)
+    downloader = ArtworkDownloader(artwork_language="fr", registry=registry, journal=RecordingJournal())
     downloader._session = web  # type: ignore[assignment]
     return downloader
 
@@ -536,7 +548,7 @@ def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: 
     registry = MagicMock()
     registry.providers_for.return_value = [_Provider("tmdb", [_poster("https://t.test/p.jpg")])]
     registry.get.return_value.get_movie.return_value = dict(_FILM)
-    facts: dict[str, Any] = {"config": test_config, "registry": registry}
+    facts: dict[str, Any] = {"config": test_config, "registry": registry, "journal": RecordingJournal()}
 
     still = missing_images.repair_missing_image(film, MissingPart.POSTER, **facts)
     assert still == StepReason(
@@ -547,6 +559,24 @@ def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: 
     assert missing_images.repair_missing_image(film, MissingPart.POSTER, **facts) is None
     assert image_state(film / "Film-poster.jpg") is ImageState.REAL
     assert not (film / "Film-landscape.jpg").exists(), "the one image asked, no other"
+
+
+def test_a_repair_writes_over_nothing_when_the_environment_s_journal_is_away(
+    film: Path, test_config: Config, repairs: _Web, frames: list[Path]
+) -> None:
+    """No journal is given: the environment's own is asked, and this one has no store."""
+    (film / "Film.nfo").write_text(
+        '<movie><title>Film</title><uniqueid type="tmdb" default="true">7</uniqueid></movie>', encoding="utf-8"
+    )
+    (film / "Film-poster.jpg").write_bytes(stand_in())
+    repairs.answers["p.jpg"] = jpeg()
+    registry = MagicMock()
+    registry.providers_for.return_value = [_Provider("tmdb", [_poster("https://t.test/p.jpg")])]
+    registry.get.return_value.get_movie.return_value = dict(_FILM)
+
+    said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=registry)
+    assert said is not None and said.params["cause"] == "untraced"
+    assert (film / "Film-poster.jpg").read_bytes() == stand_in()
 
 
 def test_a_provider_down_keeps_the_image_missing(film: Path, test_config: Config, repairs: _Web) -> None:
@@ -574,7 +604,7 @@ def test_an_episode_s_image_is_repaired(
         '<tvshow><title>Show</title><uniqueid type="tvdb" default="true">5</uniqueid></tvshow>', encoding="utf-8"
     )
     listed = {(1, 3): {"still_path": "https://t.test/e.jpg"}}
-    monkeypatch.setattr(missing_images, "_fetch_season_episodes_tvdb", lambda client, show, seasons: listed)
+    monkeypatch.setattr(missing_images, "_fetch_season_episodes_tvdb", lambda client, show, seasons, failed: listed)
     repairs.answers["e.jpg"] = jpeg(size=(160, 90))
     facts: dict[str, Any] = {"config": test_config, "registry": MagicMock(), "season": 1}
 
@@ -591,3 +621,293 @@ def test_a_part_that_is_no_image_is_refused(film: Path, test_config: Config) -> 
     for part in (MissingPart.EPISODE_NFO, MissingPart.SEASON_POSTER):
         with pytest.raises(ValueError, match="no image to repair"):
             missing_images.repair_missing_image(film, part, config=test_config, registry=MagicMock())
+
+
+@pytest.mark.parametrize(
+    ("part", "facts"),
+    [(MissingPart.SEASON_POSTER, {"season": 4}), (MissingPart.EPISODE_IMAGE, {"season": 1, "episode": 9})],
+    ids=["no-such-season", "no-such-episode"],
+)
+def test_a_repair_with_nothing_to_illustrate_is_no_success(
+    tmp_path: Path, test_config: Config, repairs: _Web, part: MissingPart, facts: dict[str, int]
+) -> None:
+    """The season's folder is gone: « repaired » was answered, and nothing had been looked for."""
+    show = tmp_path / "Show (2020)"
+    show.mkdir()
+    (show / "tvshow.nfo").write_text("<tvshow><title>Show</title></tvshow>", encoding="utf-8")
+
+    said = missing_images.repair_missing_image(show, part, config=test_config, registry=_nobody(), **facts)
+
+    assert said is not None
+    assert (said.code, said.params["cause"]) == (_MISSING, "gone")
+
+
+def _nobody() -> MagicMock:
+    """A registry with no provider.
+
+    Returns:
+        It.
+    """
+    registry = MagicMock()
+    registry.providers_for.return_value = []
+    registry.get.side_effect = UnknownProviderError("tmdb")
+    return registry
+
+
+@pytest.mark.parametrize("sheet", ["<movie><title>Film</title></movie>", None], ids=["no-id", "no-sheet"])
+def test_a_repair_that_could_ask_nobody_does_not_say_nobody_has_it(
+    film: Path, test_config: Config, repairs: _Web, frames: list[Path], sheet: str | None
+) -> None:
+    """« No provider has one » is false when none was asked: the cause is its own, and the video's image is there."""
+    if sheet is not None:
+        (film / "Film.nfo").write_text(sheet, encoding="utf-8")
+
+    said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=_nobody())
+
+    assert said is not None
+    assert (said.code, said.params["cause"]) == (_STAND_IN, "unasked")
+
+
+def test_a_repair_whose_season_was_not_answered_says_so(
+    tmp_path: Path, test_config: Config, repairs: _Web, frames: list[Path]
+) -> None:
+    """The provider is down: the listing swallowed it, and « no provider has one » was said."""
+    season = tmp_path / "Show (2020)" / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "S01E03 - T.mkv").write_bytes(b"video")
+    (season.parent / "tvshow.nfo").write_text(
+        '<tvshow><title>Show</title><uniqueid type="tvdb" default="true">5</uniqueid></tvshow>', encoding="utf-8"
+    )
+    registry = MagicMock()
+    registry.get.return_value.get_series_episodes.side_effect = ConnectionError("down")
+
+    said = missing_images.repair_missing_image(
+        season.parent, MissingPart.EPISODE_IMAGE, config=test_config, registry=registry, season=1, episode=3
+    )
+
+    assert said is not None
+    assert (said.code, said.params["cause"]) == (_STAND_IN, "failed")
+
+
+def test_a_repair_never_calls_an_unjudged_image_a_success(
+    film: Path, test_config: Config, repairs: _Web, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An image nothing could judge is there: it is left alone, and said."""
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: None)
+    for name in ("Film-poster.jpg", "poster.jpg"):
+        (film / name).write_bytes(jpeg())
+
+        said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=_nobody())
+
+        assert said is not None
+        assert said.code.value == "step.scrape.image_unread"
+        (film / name).unlink()
+
+
+# ── a film named by its IMDb id alone ────────────────────────────────────────
+
+
+def _imdb_film(film: Path) -> Path:
+    """Give a film a sheet with an IMDb id alone.
+
+    Args:
+        film: Its folder.
+
+    Returns:
+        The sheet.
+    """
+    sheet = film / "Film.nfo"
+    sheet.write_text('<movie><title>Film</title><uniqueid type="imdb">tt7</uniqueid></movie>', encoding="utf-8")
+    return sheet
+
+
+def test_a_film_with_an_imdb_id_alone_gets_its_poster(film: Path) -> None:
+    """TMDB finds it by that id: it had no image, in silence."""
+    tmdb = _Provider("tmdb", [_poster("https://t.test/p.jpg")])
+    downloader = _downloader(_Web({"p.jpg": jpeg()}), tmdb)
+    registry = MagicMock()
+    registry.get.return_value.find_ids_by_imdb.return_value = {"movie": 7}
+    registry.get.return_value.get_movie.return_value = dict(_FILM)
+    result = ScrapeResult(media_path=film, media_type="movie")
+
+    recover_artwork(
+        _imdb_film(film), film, result, kind="movie", registry=registry, artwork=downloader, patterns=PATTERNS
+    )
+
+    registry.get.return_value.get_movie.assert_called_once_with(7)
+    assert (result.action, image_state(film / "Film-poster.jpg")) == ("artwork_recovered", ImageState.REAL)
+
+
+def test_a_film_no_provider_can_find_says_what_it_lacks(film: Path, frames: list[Path]) -> None:
+    """Its id leads nowhere: its images are the video's, and the scrape's reasons say it."""
+    registry = MagicMock()
+    registry.get.return_value.find_ids_by_imdb.return_value = {}
+    result = ScrapeResult(media_path=film, media_type="movie")
+
+    recover_artwork(
+        _imdb_film(film),
+        film,
+        result,
+        kind="movie",
+        registry=registry,
+        artwork=_downloader(_Web({})),
+        patterns=PATTERNS,
+    )
+
+    assert [(one.code, one.params["part"], one.params["cause"]) for one in result.reasons] == [
+        (_STAND_IN, "poster", "unasked"),
+        (_STAND_IN, "landscape", "unasked"),
+    ]
+
+
+# ── what is written over leaves its trace ────────────────────────────────────
+
+
+def _over(film: Path, journal: RecordingJournal | None) -> list[StepReason]:
+    """Replace a film's image of the video by a real one.
+
+    Args:
+        film: Its folder.
+        journal: The destructive journal.
+
+    Returns:
+        What was said.
+    """
+    (film / "Film-poster.jpg").write_bytes(stand_in())
+    downloader = ArtworkDownloader(registry=_downloader(_Web({}))._registry, journal=journal)
+    downloader._session = _Web({"p.jpg": jpeg()})  # type: ignore[assignment]
+    images = {"posters": [{"file_path": "https://t.test/p.jpg"}]}
+    return _film_poster(downloader, film, {**_FILM, "images": images})
+
+
+def test_an_image_written_over_is_in_the_destructive_journal(film: Path) -> None:
+    """Its intent, then the act; a free place destroys nothing, and writes no row."""
+    journal = RecordingJournal()
+
+    assert _over(film, journal) == []
+
+    poster = str(film / "Film-poster.jpg")
+    assert [(row["op"], row["path"], row["actor"]) for row in journal.rows] == [("overwrite", poster, "scrape")] * 2
+
+
+@pytest.mark.parametrize("journal", [None, RecordingJournal(reachable=False)], ids=["none", "silent"])
+def test_an_image_is_not_written_over_without_a_trace(film: Path, journal: RecordingJournal | None) -> None:
+    """The journal does not answer: what was there stays, and the reason names no other cause."""
+    [said] = _over(film, journal)
+
+    assert (said.code, said.params["cause"]) == (_STAND_IN, "untraced")
+    assert (film / "Film-poster.jpg").read_bytes() == stand_in()
+
+
+# ── no header stops a scrape ─────────────────────────────────────────────────
+
+
+def _huge(kind: str) -> bytes:
+    """An image whose header announces a size no memory holds, whole otherwise.
+
+    Args:
+        kind: Its format.
+
+    Returns:
+        Its bytes.
+    """
+    if kind == "jpeg":
+        content = jpeg()
+        size = content.index(b"\xff\xc0") + 5
+        return content[:size] + b"\xff\xff\xff\xfe" + content[size + 4 :]
+    if kind == "png":
+        content = SAMPLES["poster.png"]
+        return content[:16] + b"\x7f\xff\xff\xff" * 2 + content[24:]
+    content = SAMPLES["lossy.webp"]
+    size = content.index(b"\x9d\x01\x2a") + 3
+    return content[:size] + b"\xff\x3f\xff\x3f" + content[size + 4 :]
+
+
+@pytest.mark.parametrize("held", [True, False], ids=["in-place", "received"])
+@pytest.mark.parametrize("kind", ["jpeg", "png", "webp"])
+def test_no_announced_size_stops_a_scrape(
+    film: Path, monkeypatch: pytest.MonkeyPatch, frames: list[Path], kind: str, held: bool
+) -> None:
+    """A 179-megapixel poster stopped the whole scrape: whatever a header says, the next address is asked, or none.
+
+    The real judge runs, ``ffmpeg`` where it is installed.
+    """
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", _REAL_DECODER)
+    posters = [{"file_path": "https://t.test/huge.jpg"}, {"file_path": "https://t.test/p.jpg"}]
+    if held:
+        (film / "Film-poster.jpg").write_bytes(_huge(kind))
+    web = _Web({"huge.jpg": _huge(kind), "/p.jpg": jpeg()})
+
+    said = _film_poster(_downloader(web), film, {**_FILM, "images": {"posters": posters}})
+
+    assert (film / "Film-poster.jpg").read_bytes() == (_huge(kind) if held else jpeg())
+    assert [one.code.value for one in said] == (["step.scrape.image_unread"] if held else [])
+
+
+# ── the wirings: each falls when its line goes ───────────────────────────────
+
+
+@pytest.fixture
+def scraper(mock_registry: Any) -> Scraper:
+    """A scraper with no provider for the images, and no network.
+
+    Args:
+        mock_registry: The stubbed registry.
+
+    Returns:
+        It.
+    """
+    built = Scraper(MagicMock(), PATTERNS, event_bus=EventBus(), registry=mock_registry, journal=RecordingJournal())
+    built._artwork._session = _Web({})  # type: ignore[assignment]
+    return built
+
+
+def test_a_film_s_scrape_carries_up_what_it_lacks(scraper: Scraper, film: Path, frames: list[Path]) -> None:
+    """``MovieService`` hands its reasons to the artwork."""
+    with (
+        patch.object(scraper._registry.get("tmdb"), "get_movie", return_value=dict(MOVIE)),
+        patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+    ):
+        result = scraper.scrape_movie_forced(film, 603)
+
+    assert {"poster", "landscape"} <= {one.params.get("part") for one in result.reasons}, result.error
+
+
+def test_a_show_s_scrape_carries_up_what_it_lacks(scraper: Scraper, tmp_path: Path, frames: list[Path]) -> None:
+    """``TvServiceWrite`` does too: the show's images, its season's and its episode's."""
+    show = tmp_path / "Fallout.S01"
+    show.mkdir()
+    (show / "Fallout.S01E01.mkv").write_bytes(b"video")
+    data = {**SHOW, "images": {}, "seasons": []}
+    with (
+        patch("personalscraper.scraper.tv_service_write.fetch_show_data", return_value=(data, 66732)),
+        patch.object(scraper, "_build_episode_map", return_value={(1, 1): {"title": "The End", "still_path": ""}}),
+        patch.object(scraper, "_xref_enrichment", return_value=None),
+        patch("personalscraper.scraper.scraper.extract_stream_info", return_value=None),
+    ):
+        result = scraper.scrape_tvshow_forced(show, "tvdb", 420001)
+
+    parts = {one.params.get("part") for one in result.reasons}
+    assert {"poster", "landscape", "season_poster", "episode_image"} <= parts, result.error
+
+
+def test_the_scrape_s_images_are_asked_to_every_provider(scraper: Scraper, mock_registry: Any) -> None:
+    """The orchestrator gives the downloader the providers and the journal."""
+    assert (scraper._artwork._registry, scraper._artwork._journal) == (mock_registry, scraper._journal)
+
+
+def test_the_library_rescrape_s_images_are_too(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The library's rescrape builds its own downloader."""
+    built: list[dict[str, Any]] = []
+
+    def build(**facts: Any) -> MagicMock:
+        """Keep what it is built with."""
+        built.append(facts)
+        return MagicMock()
+
+    monkeypatch.setattr(artwork_module, "ArtworkDownloader", build)
+    registry, journal = MagicMock(), RecordingJournal()
+
+    rescrape_library(test_config, event_bus=EventBus(), registry=registry, journal=journal)
+
+    assert [(one["registry"], one["journal"]) for one in built] == [(registry, journal)]

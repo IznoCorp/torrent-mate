@@ -1658,6 +1658,7 @@ def rescrape_library(
         db_path=config.indexer.db_path,
         written=written,
         registry=registry,
+        journal=journal,
     )
     patterns = NamingPatterns()
 

@@ -56,6 +56,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg, stand_in
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -1484,6 +1485,34 @@ def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch
     _kernels(config).dispatch(tunnel, medium)
 
     assert tunnel.filed_path == str(filed)
+
+
+def test_a_filed_journey_lacks_only_what_its_library_folder_lacks(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filing kept the library's real poster: the card said it was missing."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filed = config.paths.staging_dir.parent / "disk_a" / "movies" / "Dune (2021)"
+    filed.mkdir(parents=True)
+    (filed / "Dune.mkv").write_bytes(b"video")
+    (filed / "folder.jpg").write_bytes(jpeg())
+    (filed / "Dune-landscape.jpg").write_bytes(stand_in())
+    _filing(monkeypatch, DispatchResult(source=medium, destination=filed, action="moved", disk="disk_a"))
+    tunnel = _chosen()
+    named = {"name": "Dune (2021)", "cause": "none"}
+    other = StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "Dune (2021)", "errorClass": "OSError"})
+    tunnel.lacks = (
+        StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {**named, "part": "poster"}),
+        StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {**named, "part": "landscape"}),
+        other,
+    )
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert tunnel.lacks == (
+        StepReason(StepReasonCode.SCRAPE_IMAGE_STAND_IN, {**named, "part": "landscape"}),
+        other,
+    )
 
 
 def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -119,11 +119,14 @@ class StepReasonCode(StrEnum):
     SCRAPE_LIBRARY_FOLDER_TAKEN = "step.scrape.library_folder_taken"  # folder: another library folder, nothing moved
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
-    # The part is a MissingPart. The cause is ``none`` (no provider has one), ``failed`` (the download or a provider
-    # did), else what the disk refused (``denied``, ``full``, ``gone``, ``disk``).
+    # The part is a MissingPart. The cause: ``none`` (a provider answered, none has one), ``unasked`` (no provider could
+    # be asked), ``failed`` (the download or a provider did), ``unjudged`` (nothing could check what was received),
+    # ``untraced`` (the destructive journal does not answer), or the disk's: ``denied``, ``full``, ``gone``, ``disk``.
     SCRAPE_IMAGE_MISSING = "step.scrape.image_missing"  # name, part, cause, season, episode, errorClass
     # An image of the video is there meanwhile.
     SCRAPE_IMAGE_STAND_IN = "step.scrape.image_stand_in"  # name, part, cause, season, episode, errorClass
+    # Something is there that nothing could judge: left as it is.
+    SCRAPE_IMAGE_UNREAD = "step.scrape.image_unread"  # name, part, season, episode
     SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, part, season, episode, errorClass
     SCRAPE_EPISODE_NFO_UNREADABLE = "step.scrape.episode_nfo_unreadable"  # name, season, episode, errorClass: kept
     SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
@@ -247,6 +250,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
         StepReasonCode.SCRAPE_IMAGE_MISSING,
+        StepReasonCode.SCRAPE_IMAGE_UNREAD,
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_UNREADABLE,
         StepReasonCode.SCRAPE_EPISODE_EXISTS,

@@ -990,6 +990,7 @@
       "trailerFiled": "Bande-annonce rangée dans la médiathèque.",
       "lacks": "Il manque",
       "standsIn": "Image de la vidéo, faute de mieux",
+      "unchecked": "Présent, mais non vérifié",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",
@@ -3460,6 +3461,7 @@
         "filedMissing": "Rangé, il manque {{what}}.",
         "missing": "Il manque {{what}}.",
         "standIn": "Faute de mieux, une image de la vidéo remplace {{what}}.",
+        "unread": "Présent, mais impossible à vérifier : {{what}}.",
         "part": {
           "poster": "l'affiche",
           "landscape": "l'image de fond",
@@ -5858,6 +5860,9 @@
     "imageCause": {
       "none": "Aucun fournisseur n'en propose.",
       "failed": "Son téléchargement a échoué.",
+      "unasked": "Aucun fournisseur n'a pu être interrogé : vérifiez son identité et vos fournisseurs.",
+      "unjudged": "L'image reçue n'a pas pu être vérifiée, elle n'a rien remplacé.",
+      "untraced": "Le journal des modifications ne répond pas : rien n'a été remplacé.",
       "denied": "Le disque y refuse l'écriture : vérifiez qu'il accepte l'écriture et que ce dossier n'est pas protégé.",
       "full": "Son disque est plein : libérez de la place.",
       "gone": "Son dossier ou son fichier est introuvable : vérifiez que son disque est branché.",
@@ -5971,6 +5976,7 @@
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
         "image_missing": "{{name}} : il manque {{partSaid}}. {{causeSaid}}",
         "image_stand_in": "{{name}} : une image de la vidéo remplace {{partSaid}}. {{causeSaid}}",
+        "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",

@@ -33,16 +33,26 @@ from tenacity import (
 )
 
 from personalscraper.api._contracts import MediaType
-from personalscraper.core.artwork_naming import artwork_inventory
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
-from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
+from personalscraper.core.image_file import (
+    ImageState,
+    UndecodableImage,
+    UnjudgedImage,
+    fits,
+    image_state,
+    write_image,
+)
+from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
-from personalscraper.scraper.image_sources import MediumImages, ids_of, order_images
+from personalscraper.scraper.held_images import best_of, images_showing
+from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
 from personalscraper.scraper.video_frame import frame_of
 from personalscraper.written_files import WrittenFiles
 
@@ -147,8 +157,8 @@ def select_best_image(
 
 #: How many addresses are tried for one image: past them, what fails is the network or the disk, not one picture.
 _MOST_TRIED: Final = 4
-#: The parts of a medium its folder's own inventory names, whatever spelling a person or another tool gave them.
-_INVENTORIED: Final = {MissingPart.POSTER: "poster", MissingPart.LANDSCAPE: "landscape"}
+#: What the destructive journal says of an image written over.
+_OVERWRITTEN: Final = "image taken from the video, broken or misshapen, replaced"
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,18 +188,20 @@ class _Place:
         """
         return self.part in (MissingPart.POSTER, MissingPart.SEASON_POSTER)
 
-    def reason(self, code: StepReasonCode, cause: str, error_class: str | None = None) -> StepReason:
+    def reason(self, code: StepReasonCode, cause: str | None, error_class: str | None = None) -> StepReason:
         """Say what became of it.
 
         Args:
-            code: ``SCRAPE_IMAGE_MISSING`` or ``SCRAPE_IMAGE_STAND_IN``.
-            cause: Why no real image is there.
+            code: ``SCRAPE_IMAGE_MISSING``, ``SCRAPE_IMAGE_STAND_IN`` or ``SCRAPE_IMAGE_UNREAD``.
+            cause: Why no real image is there; ``None`` for one that could not be judged.
             error_class: The class of what failed, if anything did.
 
         Returns:
             The reason, with all a later try needs.
         """
-        facts: dict[str, ReasonParam] = {"part": self.part.value, "cause": cause}
+        facts: dict[str, ReasonParam] = {"part": self.part.value}
+        if cause is not None:
+            facts["cause"] = cause
         if self.season is not None:
             facts["season"] = self.season
         if self.episode is not None:
@@ -197,6 +209,18 @@ class _Place:
         if error_class is not None:
             facts["errorClass"] = error_class
         return StepReason(code, facts)
+
+
+def _refused_by(exc: OSError) -> str:
+    """What kept an image from being written.
+
+    Args:
+        exc: What the writing raised.
+
+    Returns:
+        ``untraced`` when the destructive journal does not answer, else what the disk refused.
+    """
+    return "untraced" if isinstance(exc, JournalUnreachable) else unwritten_cause(exc)
 
 
 def _absolute(address: str) -> str:
@@ -209,6 +233,22 @@ def _absolute(address: str) -> str:
         The URL.
     """
     return address if address.startswith("http") else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{address}"
+
+
+_STANDS_IN: Final = StepReasonCode.SCRAPE_IMAGE_STAND_IN
+
+
+@dataclass(frozen=True, slots=True)
+class _Listed:
+    """What is known of an image its provider's listing of a season names.
+
+    Attributes:
+        answered: Whether the provider gave that listing.
+        unanswered: The classes of what kept it from answering.
+    """
+
+    answered: bool = True
+    unanswered: tuple[str, ...] = ()
 
 
 class ArtworkDownloader:
@@ -232,6 +272,7 @@ class ArtworkDownloader:
         db_path: Path | None = None,
         written: WrittenFiles | None = None,
         registry: ProviderRegistry | None = None,
+        journal: DestructionPort | None = None,
     ):
         """Initialize the artwork downloader.
 
@@ -244,7 +285,9 @@ class ArtworkDownloader:
             written: Remembers each image as the application's; ``None`` remembers none.
             registry: The providers asked, in the settings' order, for an image a medium's details do not carry;
                 ``None`` asks none.
+            journal: The destructive journal, which records each image written over; without one, none is.
         """
+        self._journal = journal
         self._written = written or WrittenFiles(None)
         self.dry_run = dry_run
         self._lang_priority = build_lang_priority(artwork_language)
@@ -330,10 +373,23 @@ class ArtworkDownloader:
             content: The image.
 
         Raises:
+            JournalUnreachable: An image is there, and the destructive journal does not answer: it stays.
             UndecodableImage: It is no whole image: what was there stays.
             OSError: The disk refused it: what was there stays.
         """
-        write_image(dest, content)
+        if not dest.exists():
+            write_image(dest, content)
+        elif self._journal is None:
+            raise JournalUnreachable("no destructive journal is wired: an image is not written over untraced")
+        else:
+            journaled(
+                self._journal,
+                op=OP_OVERWRITE,
+                path=dest,
+                actor="scrape",
+                detail=_OVERWRITTEN,
+                act=lambda: write_image(dest, content),
+            )
         self._written.note(dest)
 
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
@@ -361,14 +417,14 @@ class ArtworkDownloader:
                     )
 
     def _obtain(
-        self, place: _Place, addresses: Iterable[str], images: MediumImages | None
+        self, place: _Place, addresses: Iterable[str], images: MediumImages | _Listed
     ) -> tuple[bool, list[StepReason]]:
         """Put one image in place: the first address that gives a whole one, else an image of the video.
 
         Args:
             place: What, and where.
             addresses: Where it can be downloaded, the best first; read no further than needed.
-            images: What the addresses come from, which knows the providers that gave no answer.
+            images: What the addresses come from, which knows the providers that answered, and those that did not.
 
         Returns:
             Whether an image was downloaded, and why no real one is in place when none is.
@@ -378,7 +434,8 @@ class ArtworkDownloader:
             log.info("artwork_exists_skip", filename=place.dest.name)
             return False, []
         if before is ImageState.UNREAD:
-            return False, [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, "disk")]
+            return False, [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        still = _STANDS_IN if before is ImageState.STAND_IN else StepReasonCode.SCRAPE_IMAGE_MISSING
         failed: list[str] = []
         silent: set[str] = set()
         for address in addresses:
@@ -401,29 +458,33 @@ class ArtworkDownloader:
                 silent.add(host)
             except OSError as exc:
                 log.warning("artwork_not_written", filename=place.dest.name, error=str(exc))
-                return False, [
-                    place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, unwritten_cause(exc), type(exc).__name__)
-                ]
+                return False, [place.reason(still, _refused_by(exc), type(exc).__name__)]
         if self.dry_run:
             return False, []
-        failed += images.unanswered if images is not None else []
+        failed += images.unanswered
         log.warning("artwork_not_obtained", part=place.part.value, filename=place.dest.name, failed=failed)
-        return False, self._stand_in(place, before, failed)
+        return False, self._stand_in(place, before, failed, images.answered)
 
-    def _stand_in(self, place: _Place, before: ImageState, failed: list[str]) -> list[StepReason]:
+    def _stand_in(self, place: _Place, before: ImageState, failed: list[str], answered: bool) -> list[StepReason]:
         """Take the image from the video, no provider having given one, and say why no real one is there.
 
         Args:
             place: What, and where.
             before: What was there.
-            failed: The classes of what failed, none when no provider has such an image.
+            failed: The classes of what failed, if anything did.
+            answered: Whether a provider said what images it has.
 
         Returns:
             The reason; none when the folder holds a real image under another spelling.
         """
-        if self._held_otherwise(place):
+        held = self._held_otherwise(place)
+        if held is ImageState.REAL:
             return []
-        cause, error_class = ("failed", failed[0]) if failed else ("none", None)
+        if held is ImageState.UNREAD:
+            return [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        cause, error_class = ("none" if answered else "unasked"), None
+        if failed:
+            cause, error_class = ("unjudged" if failed[0] == UnjudgedImage.__name__ else "failed"), failed[0]
         missing = place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, cause, error_class)
         if before is not ImageState.STAND_IN:
             video = place.videos if place.videos.is_file() else _find_video_file(place.videos)
@@ -437,25 +498,26 @@ class ArtworkDownloader:
                 return [missing]
             except OSError as exc:
                 log.warning("artwork_not_written", filename=place.dest.name, error=str(exc))
-                return [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, unwritten_cause(exc), type(exc).__name__)]
+                return [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, _refused_by(exc), type(exc).__name__)]
             log.info("artwork_taken_from_video", filename=place.dest.name)
-        return [place.reason(StepReasonCode.SCRAPE_IMAGE_STAND_IN, cause, error_class)]
+        return [place.reason(_STANDS_IN, cause, error_class)]
 
     @staticmethod
-    def _held_otherwise(place: _Place) -> bool:
-        """Whether the folder holds a real image of that sort under another name than the application's.
+    def _held_otherwise(place: _Place) -> ImageState:
+        """Judge what the folder holds of that image under another name than the application's.
 
         Args:
             place: What, and where.
 
         Returns:
-            Whether it does, or holds one nothing here can judge (a ``folder.jpg``, a name another tool gave).
+            The state of the best one (a ``folder.jpg``, a name another tool gave); ``ABSENT`` when there is none.
         """
-        kind = _INVENTORIED.get(place.part)
-        if kind is None:
-            return False
-        name = artwork_inventory(place.dest.parent)[kind]
-        return name is not None and name != place.dest.name and not image_state(place.dest.parent / name).replaceable
+        folder = place.dest.parent.parent if place.part is MissingPart.EPISODE_IMAGE else place.dest.parent
+        try:
+            shown = images_showing(folder, place.part, place.season, place.episode) or []
+        except OSError:
+            return ImageState.UNREAD
+        return best_of([one for one in shown if one != place.dest], decode=True)[1]
 
     def _images_of(self, details: dict[str, Any], media_type: MediaType) -> MediumImages:
         """The images of a medium, its details' first, then each provider's of the settings.
@@ -477,6 +539,7 @@ class ArtworkDownloader:
             ids_of(details, media_type),
             {"poster": list(carried.get("posters") or []), "backdrop": backdrops},
             self._lang_priority,
+            answered=not details.get(UNREAD_DETAILS),
         )
 
     def _obtain_each(
@@ -582,7 +645,15 @@ class ArtworkDownloader:
         return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
 
     def download_episode_image(
-        self, address: str, dest: Path, video: Path, season: int, episode: int
+        self,
+        address: str,
+        dest: Path,
+        video: Path,
+        season: int,
+        episode: int,
+        *,
+        answered: bool = True,
+        unanswered: tuple[str, ...] = (),
     ) -> tuple[bool, list[StepReason]]:
         """Put an episode's image in place.
 
@@ -592,9 +663,11 @@ class ArtworkDownloader:
             video: The episode.
             season: Its season.
             episode: Its number, a file of several naming its first.
+            answered: Whether its provider was asked, and listed its season.
+            unanswered: The classes of what kept the provider from answering.
 
         Returns:
             Whether it was downloaded, and why it is missing, or is the video's.
         """
         place = _Place(MissingPart.EPISODE_IMAGE, dest, video, season, episode)
-        return self._obtain(place, [address] if address else [], None)
+        return self._obtain(place, [address] if address else [], _Listed(answered, unanswered))

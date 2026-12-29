@@ -30,7 +30,9 @@ _CAUSE_GROUPS = {
 }
 
 #: The codes naming one image, by its part.
-_IMAGE_CODES = frozenset({StepReasonCode.SCRAPE_IMAGE_MISSING, StepReasonCode.SCRAPE_IMAGE_STAND_IN})
+_IMAGE_CODES = frozenset(
+    {StepReasonCode.SCRAPE_IMAGE_MISSING, StepReasonCode.SCRAPE_IMAGE_STAND_IN, StepReasonCode.SCRAPE_IMAGE_UNREAD}
+)
 
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})

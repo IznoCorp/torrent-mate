@@ -26,7 +26,7 @@ from typing import Final, NamedTuple
 from personalscraper.io_utils import atomic_write_bytes
 from personalscraper.logger import get_logger
 
-__all__ = ["ImageState", "UndecodableImage", "fits", "image_state", "marked_stand_in", "write_image"]
+__all__ = ["ImageState", "UndecodableImage", "UnjudgedImage", "fits", "image_state", "marked_stand_in", "write_image"]
 
 log = get_logger("core.image_file")
 
@@ -54,6 +54,10 @@ _OTHER_STARTS: Final = (b"GIF87a", b"GIF89a", b"BM", b"II*\x00", b"MM\x00*", b"\
 
 class UndecodableImage(ValueError):
     """What was received as an image cannot be decoded whole."""
+
+
+class UnjudgedImage(UndecodableImage):
+    """What was received may be a whole image: nothing here could say so, and it was not put in another's place."""
 
 
 class ImageState(StrEnum):
@@ -308,14 +312,19 @@ def write_image(path: Path, content: bytes) -> None:
         content: The image.
 
     Raises:
-        UndecodableImage: It is no whole image, or not surely one while the place is taken: nothing was written.
+        UndecodableImage: It is no whole image, or one of a size nothing can read: nothing was written.
+        UnjudgedImage: It could not be judged, and the place is taken: nothing was written.
         OSError: The disk refused it: what was there stays.
     """
     image = _structure(content) if len(content) <= _MOST_BYTES else None
     # A format not read here is refused: the providers serve none, and nobody could say it came whole.
     if image is None or image.size is None:
         raise UndecodableImage(f"{path.name}: {len(content)} bytes that are no whole image")
+    if image.size[0] * image.size[1] > _MOST_PIXELS:
+        raise UndecodableImage(f"{path.name}: {image.size[0]} by {image.size[1]} pixels, too large to be read")
     decoded = _decoded(content, image)
-    if decoded is False or (decoded is None and path.exists()):
-        raise UndecodableImage(f"{path.name}: an image that does not decode, or could not be decoded here")
+    if decoded is False:
+        raise UndecodableImage(f"{path.name}: an image that does not decode")
+    if decoded is None and path.exists():
+        raise UnjudgedImage(f"{path.name}: an image that could not be decoded here")
     atomic_write_bytes(path, content)

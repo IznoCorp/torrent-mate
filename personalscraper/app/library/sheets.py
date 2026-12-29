@@ -50,6 +50,7 @@ from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 log = get_logger("app.library.sheets")
 
@@ -220,6 +221,26 @@ def _sheet_ids(
     return ids
 
 
+def _lacks(held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind) -> tuple[StepReason, ...]:
+    """Say what a held medium's folder lacks, or that it could not be read.
+
+    Args:
+        held: The live row holding the medium, or ``None``: nothing then lacks.
+        mounted: Its media folders on mounted disks.
+        kind: What it is.
+
+    Returns:
+        The reasons.
+    """
+    if held is None:
+        return ()
+    lacks = folder_lacks(mounted, kind)
+    if lacks is None:
+        # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
+        return (StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title}),)
+    return lacks
+
+
 def _synopsis(held: IndexItem | None, details: MediaDetails, synopses: SynopsesReader) -> str | None:
     """Choose the synopsis a sheet shows: the configured language's first.
 
@@ -382,7 +403,7 @@ class MediaSheets:
             # languages this read does not ask, so « no trailer from the provider » was
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
-            lacks=folder_lacks(mounted, answer.kind),
+            lacks=_lacks(held, mounted, answer.kind),
             held_ids=dict(held.ids) if held is not None else {},
             language_poster_url=(
                 poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None

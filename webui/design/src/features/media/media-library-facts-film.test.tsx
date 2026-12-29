@@ -105,6 +105,15 @@ describe("what a held medium's folder lacks", () => {
     expect(shown).toContain(`|${fr.screens.media.standsIn}|${fr.surfaces.card.lacks.part.poster}|`);
   });
 
+  it("says what could not be checked, and a folder that could not be read, never « nothing lacks »", () => {
+    const unread = said([{ code: "step.scrape.image_unread", params: { name: "Nosferatu", part: "poster" } }]);
+    const folder = said([{ code: "step.scrape.folder_unreadable", params: { name: "Nosferatu" } }]);
+
+    expect(unread.replace(/\|+/g, "|")).toContain(`|${fr.screens.media.unchecked}|${fr.surfaces.card.lacks.part.poster}|`);
+    expect(unread).not.toContain(fr.screens.media.lacks);
+    expect(folder.replace(/\|+/g, "|")).toContain(`|${fr.screens.media.lacks}|${fr.screens.media.unread}|`);
+  });
+
   it("is not drawn when nothing lacks", () => {
     expect(said(undefined)).not.toContain(fr.screens.media.lacks);
   });

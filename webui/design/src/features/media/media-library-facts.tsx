@@ -309,7 +309,11 @@ export function MediaLibraryFacts({
         )
       )}
       {/* WHAT THE FOLDER STILL LACKS, or holds for want of better: filed all the same, and said. */}
-      {owns ? ([["lacks", lacks.missing], ["standsIn", lacks.standIn]] as const).map(([line, said]) =>
+      {owns ? ([
+        ["lacks", lacks.folderUnread ? t("screens.media.unread") : lacks.missing],
+        ["standsIn", lacks.standIn],
+        ["unchecked", lacks.unread],
+      ] as const).map(([line, said]) =>
         said === null ? null : (
           <div key={line} className={keyValueRow()} data-part="key-value" data-line={line}>
             <span>{t(`screens.media.${line}`)}</span>

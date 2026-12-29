@@ -96,6 +96,7 @@
       "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
       "image_missing": "{{name}}: {{partSaid}} is missing. {{causeSaid}}",
       "image_stand_in": "{{name}}: an image of the video replaces {{partSaid}}. {{causeSaid}}",
+      "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
       "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
       "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
       "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
@@ -285,6 +286,9 @@
   "imageCause": {
     "none": "No provider has one.",
     "failed": "Its download failed.",
+    "unasked": "No provider could be asked: check its identity and your providers.",
+    "unjudged": "The image received could not be checked, it replaced nothing.",
+    "untraced": "The library change log does not answer: nothing was replaced.",
     "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected.",
     "full": "Its disk is full: free some space.",
     "gone": "Its folder or its file cannot be found: check that its disk is plugged in.",

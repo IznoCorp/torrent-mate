@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.dispatch import _movie, _transfer
+from personalscraper.dispatch import _movie, _transfer, _tv, real_images
 from personalscraper.dispatch.real_images import drop_needless_stand_ins
 from tests._images import jpeg, stand_in
 
@@ -102,8 +102,13 @@ def test_a_show_s_real_images_are_not_merged_over(tmp_path: Path) -> None:
 
     drop_needless_stand_ins(staged, library)
 
-    left = {str(one.relative_to(staged)) for one in staged.rglob("*.jpg")}
-    assert left == {"landscape.jpg", "season01-poster.jpg", "Saison 01/S01E02 - T-thumb.jpg"}
+    left = {str(one.relative_to(staged)): one.read_bytes() for one in staged.rglob("*.jpg")}
+    assert left == {
+        "landscape.jpg": stand_in(),
+        "season01-poster.jpg": stand_in(),
+        "Saison 01/S01E01 - T-thumb.jpg": jpeg(),
+        "Saison 01/S01E02 - T-thumb.jpg": stand_in(),
+    }
 
 
 def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
@@ -152,3 +157,89 @@ def test_a_show_s_unjudged_image_is_not_merged_over_by_the_video_s(
     drop_needless_stand_ins(staged, library)
 
     assert list(staged.iterdir()) == []
+
+
+@pytest.mark.parametrize("beside", ["poster.jpg", "folder.jpg", "cover.jpg", "Movie.PNG", "Film.jpg"])
+def test_a_person_s_poster_beside_ours_survives_the_replacement(tmp_path: Path, beside: str) -> None:
+    """Every name Plex reads for a poster counts: the real one wins, whatever stands beside it."""
+    dest = _folder(
+        tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "Film-poster.jpg": stand_in(), beside: jpeg(10)}
+    )
+    source = _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new", "Film-poster.jpg": stand_in(60)})
+
+    assert _movie.replace(source, dest)
+
+    held = {one.name: one.read_bytes() for one in dest.iterdir() if one.suffix != ".mkv"}
+    assert list(held.values()) == [jpeg(10)], "the real one alone: no image of the video beside it"
+
+
+def test_every_real_poster_of_the_replaced_film_is_kept(tmp_path: Path) -> None:
+    """A person's and a provider's: neither is lost, for want of a real one in the new copy."""
+    dest = _folder(
+        tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "Film-poster.jpg": jpeg(20), "poster.jpg": jpeg(10)}
+    )
+    source = _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new"})
+
+    assert _movie.replace(source, dest)
+
+    assert {one.read_bytes() for one in dest.glob("*.jpg")} == {jpeg(10), jpeg(20)}
+
+
+def test_a_real_poster_of_the_new_copy_is_seen_under_any_name(tmp_path: Path) -> None:
+    """The new copy holds one for real beside the video's: the replaced film's does not come over it."""
+    dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "poster.jpg": jpeg(10)})
+    new = {"Film.mkv": b"new", "Film-poster.jpg": stand_in(), "poster.jpg": jpeg(200)}
+
+    assert _movie.replace(_folder(tmp_path / "staging" / _NAME, new), dest)
+
+    assert (dest / "poster.jpg").read_bytes() == jpeg(200)
+
+
+def test_a_poster_that_cannot_be_moved_does_not_stop_the_landscape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One failed move costs one image, not the next one too."""
+    parked = _folder(tmp_path / "parked", {"poster.jpg": jpeg(10), "landscape.jpg": jpeg(10, (160, 90))})
+    dest = _folder(tmp_path / "dest", {"Film.mkv": b"new"})
+    move = real_images.os.replace
+
+    def refuse(old: Path, new: Path) -> None:
+        """Refuse the poster."""
+        if "poster" in old.name:
+            raise PermissionError("denied")
+        move(old, new)
+
+    monkeypatch.setattr(real_images.os, "replace", refuse)
+
+    real_images.carry_real_images(parked, dest)
+
+    assert (dest / "landscape.jpg").read_bytes() == jpeg(10, (160, 90))
+
+
+@pytest.mark.parametrize("staged", ["S01E01 - New.mkv", "S01E01 - Old.mp4"], ids=["another-title", "another-container"])
+def test_an_episode_keeps_its_real_image_when_its_file_changes(tmp_path: Path, staged: str) -> None:
+    """The merge moves the former episode away with its image: ours came in its place. Judged by the episode's number.
+
+    The whole merge runs: it falls when nothing protects the library's images there.
+    """
+    library = _folder(
+        tmp_path / "library",
+        {"Saison 01/S01E01 - Old.mkv": b"old", "Saison 01/S01E01 - Old-thumb.jpg": jpeg(10, (160, 90))},
+    )
+    thumb = f"Saison 01/{Path(staged).stem}-thumb.jpg"
+    source = _folder(tmp_path / "staged", {f"Saison 01/{staged}": b"new", thumb: stand_in()})
+
+    assert _tv.merge(source, library)
+
+    held = {one.name: one.read_bytes() for one in (library / "Saison 01").iterdir()}
+    assert held == {staged: b"new", Path(thumb).name: jpeg(10, (160, 90))}
+
+
+def test_a_season_s_real_poster_is_found_by_its_number(tmp_path: Path) -> None:
+    """A person named it as Plex reads it too."""
+    library = _folder(tmp_path / "library", {"Saison 01/Season01.jpg": jpeg(10)})
+    staged = _folder(tmp_path / "staged", {"season01-poster.jpg": stand_in(), "season02-poster.jpg": stand_in()})
+
+    drop_needless_stand_ins(staged, library)
+
+    assert [one.name for one in staged.iterdir()] == ["season02-poster.jpg"]

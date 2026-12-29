@@ -15,7 +15,7 @@ records; the 3-kind completeness view (:class:`ArtworkStatus` /
 :func:`artwork_status`) is what the completeness read-model reasons about.
 Both derive from the same regex table, so every consumer sees ONE reality.
 
-Import direction: stdlib only — usable from indexer/, maintenance/ and web/.
+Import direction: stdlib and ``core`` only — usable from indexer/, maintenance/ and web/.
 """
 
 from __future__ import annotations
@@ -25,15 +25,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+
 #: Item-level artwork kind → canonical filename matcher (case-insensitive,
 #: jpg/jpeg/png, bare or ``{prefix}-`` forms). ``folder.*`` counts as poster
-#: (Kodi). ``clearlogo`` also accepts MediaElch's ``{prefix}-logo`` alias and
-#: ``discart`` its ``{prefix}-disc`` alias — the short spellings MediaElch (the
-#: project's manual scraper fallback) and Plex local-art agents emit. This is
-#: the UNION previously split across the enrich-mode suffix table, the
-#: item-stage flags, the web read-model and the drift validator.
+#: (Kodi), and so do the bare names Plex reads one under (``cover``,
+#: ``default``, ``movie``, ``show``). ``clearlogo`` also accepts MediaElch's
+#: ``{prefix}-logo`` alias and ``discart`` its ``{prefix}-disc`` alias — the
+#: short spellings MediaElch (the project's manual scraper fallback) and Plex
+#: local-art agents emit. This is the UNION previously split across the
+#: enrich-mode suffix table, the item-stage flags, the web read-model and the
+#: drift validator.
 ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
-    "poster": re.compile(r"(?:^|.+-)(?:poster|folder)\.(?:jpe?g|png)$", re.IGNORECASE),
+    "poster": re.compile(
+        r"(?:(?:^|.+-)(?:poster|folder)|^(?:cover|default|movie|show))\.(?:jpe?g|png)$", re.IGNORECASE
+    ),
     "fanart": re.compile(r"(?:^|.+-)fanart\.(?:jpe?g|png)$", re.IGNORECASE),
     "landscape": re.compile(r"(?:^|.+-)landscape\.(?:jpe?g|png)$", re.IGNORECASE),
     "banner": re.compile(r"(?:^|.+-)banner\.(?:jpe?g|png)$", re.IGNORECASE),
@@ -45,6 +51,36 @@ ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
 
 #: Season-level artwork (``seasonNN-poster.jpg``) — excluded from item flags.
 SEASON_ARTWORK_RE = re.compile(r"^season\d+-", re.IGNORECASE)
+
+
+#: The images Plex and Kodi read beside a file.
+IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
+
+
+def artwork_names(names: Iterable[str], kind: str) -> list[str]:
+    """List every file of one kind, under whatever name a person, a tool or the application gave it.
+
+    Args:
+        names: The plain filenames found directly in one directory.
+        kind: A kind of :data:`ARTWORK_KIND_RES`.
+
+    Returns:
+        Those that match, in sorted order; for a poster, then the image bearing its film's own name, which Plex reads.
+    """
+    listed = sorted(names)
+    found = [name for name in listed if not SEASON_ARTWORK_RE.match(name) and ARTWORK_KIND_RES[kind].match(name)]
+    if kind == "poster":
+        videos = {
+            Path(name).stem
+            for name in listed
+            if Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_trailer_filename(name)
+        }
+        found += [
+            name
+            for name in listed
+            if name not in found and Path(name).suffix.lower() in IMAGE_SUFFIXES and Path(name).stem in videos
+        ]
+    return found
 
 
 def artwork_inventory_from_names(names: Iterable[str]) -> dict[str, str | None]:
@@ -67,12 +103,15 @@ def artwork_inventory_from_names(names: Iterable[str]) -> dict[str, str | None]:
         several spellings of the same kind coexist.
     """
     inventory: dict[str, str | None] = dict.fromkeys(ARTWORK_KIND_RES, None)
-    for name in sorted(names):
+    listed = sorted(names)
+    for name in listed:
         if SEASON_ARTWORK_RE.match(name):
             continue
         for kind, pattern in ARTWORK_KIND_RES.items():
             if inventory[kind] is None and pattern.match(name):
                 inventory[kind] = name
+    if inventory["poster"] is None:
+        inventory["poster"] = next(iter(artwork_names(listed, "poster")), None)
     return inventory
 
 
@@ -193,11 +232,13 @@ def artwork_status(directory: Path, media_type: str = "movie") -> ArtworkStatus:
 
 __all__ = [
     "ARTWORK_KIND_RES",
+    "IMAGE_SUFFIXES",
     "SEASON_ARTWORK_RE",
     "ArtworkStatus",
     "artwork_flags",
     "artwork_inventory",
     "artwork_inventory_from_names",
+    "artwork_names",
     "artwork_status",
     "has_poster",
 ]
