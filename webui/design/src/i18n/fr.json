@@ -5790,7 +5790,7 @@
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
-        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
+        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
