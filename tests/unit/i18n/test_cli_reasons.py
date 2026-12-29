@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib
 import json
 from collections.abc import Callable
+from datetime import datetime
 from io import StringIO
 from typing import Any
 from unittest.mock import patch
@@ -256,3 +257,17 @@ def test_a_question_not_written_says_the_next_run_asks_again(language: Language)
         said = reason_in_words(reason)
     assert said == i18n.t("cli_reasons.step.scrape.failedQuestionUnwritten", language=language, name="Heat")
     assert "{{" not in said and said.startswith("Heat")
+
+
+def test_a_trailer_that_did_not_come_says_why_and_when() -> None:
+    """Its cause and its next try; one asked for no more says no hour."""
+    at = 1_798_974_000
+    reason = StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Film", "cause": "refused", "at": at})
+    ended = StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Film", "cause": "none", "ended": 1})
+
+    with use_language(Language.EN):
+        assert reason_in_words(reason) == (
+            "Film: no trailer yet. YouTube is refusing this server's requests for now."
+            f" Next try {datetime.fromtimestamp(at):%d/%m %H:%M}."
+        )
+        assert reason_in_words(ended) == "Film: no trailer. None was found."

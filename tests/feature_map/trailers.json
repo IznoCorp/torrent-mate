@@ -28,6 +28,8 @@
     },
     "what-the-journey-says": {
       "tests": [
+        "tests/unit/app/history/test_passages.py::test_a_filing_without_its_trailer_says_why_and_when_it_is_asked_for_again",
+        "tests/unit/app/history/test_passages.py::test_a_retry_that_did_not_come_says_what_stopped_it",
         "tests/unit/app/tunnels/test_card_reads.py::test_a_filing_without_its_trailer_says_the_trailer_waits",
         "tests/unit/app/tunnels/test_steps.py::TestTheClimb::test_a_trailer_that_did_not_come_never_stops_the_filing"
       ]

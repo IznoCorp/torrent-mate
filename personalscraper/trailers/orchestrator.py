@@ -25,6 +25,7 @@ from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.indexer.repos import item_repo as _indexer_item_repo
 from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.trailers._run_support import (
     RunContext,
     TrailerOutcome,
@@ -102,6 +103,21 @@ class _CameMeanwhile(Exception):
     """The medium got a trailer while its own was downloaded."""
 
 
+#: The hourly retry looks for the trailer of what was filed without it.
+_RETRIED_WITHIN_S = 3600
+
+#: Why an item has no trailer, by the counter it is counted under; any other failure is a download that failed.
+_MISSING_CAUSES = {
+    "deferred": "refused",
+    "bot_detected": "refused",
+    "circuit_open": "refused",
+    "no_trailer": "none",
+    "unanswered": "unanswered",
+    "skipped_by_state": "waiting",
+    "skipped_by_filter": "disk",
+}
+
+
 class TrailersOrchestrator:
     """Full trailer acquisition pipeline: scan -> find -> download -> state.
 
@@ -157,6 +173,7 @@ class TrailersOrchestrator:
         self._registry = registry
         self._holding = holding
         self._failed_items: list[tuple[str, str, str]] = []
+        self._missing: list[StepReason] = []
         self._item_results: list[tuple[str, str, str | None]] = []
 
         min_size = int(config.trailers.filters.min_file_size_bytes)
@@ -217,6 +234,7 @@ class TrailersOrchestrator:
             unanswered, error. Only ``error`` is an item in error: every other lack is a trailer asked again by itself.
         """
         self._failed_items = []
+        self._missing = []
         self._item_results = []
 
         # Guard: if the finder could not be constructed (import failure or
@@ -893,10 +911,32 @@ class TrailersOrchestrator:
             self._item_results.append((str(item.path), status, reason))
         if outcome.failed_item is not None:
             self._failed_items.append(outcome.failed_item)
+        self._note_missing(item, outcome)
         if outcome.clear_state:
             _clear_state_for_item(self._state_store, key, item.title)
         elif outcome.state is not None:
             _set_state_for_item(self._state_store, key, outcome.state, counts, item.title)
+
+    def _note_missing(self, item: Any, outcome: TrailerOutcome) -> None:
+        """Say why an item has no trailer yet, for the screens: a step « skipped » with no reason told nobody anything.
+
+        Args:
+            item: The ScanItem.
+            outcome: What came of it; one that brought its trailer, or found it there, says nothing.
+        """
+        cause = _MISSING_CAUSES.get(outcome.counts_key)
+        if cause is None and outcome.failed_item is None:
+            return
+        until = self._pause.until() if cause == "refused" else None
+        # What is filed without its trailer is taken up by the hourly retry (app/owed).
+        at = until.timestamp() if until is not None else time.time() + _RETRIED_WITHIN_S
+        params: dict[str, ReasonParam] = {"name": item.title, "cause": cause or "failed", "at": int(at)}
+        self._missing.append(StepReason(StepReasonCode.TRAILERS_MISSING, params))
+
+    @property
+    def missing(self) -> list[StepReason]:
+        """Why each item without its trailer has none, in the order they were tried."""
+        return list(self._missing)
 
     @property
     def item_results(self) -> list[tuple[str, str, str | None]]:

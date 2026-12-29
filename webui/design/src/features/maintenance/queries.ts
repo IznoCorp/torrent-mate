@@ -41,11 +41,11 @@ export function useQuarantine() {
   return useQuery(quarantineQuery);
 }
 
-/** What the filed media still miss. */
+/** What the filed media still miss, and the deleted ones Plex still lists. */
 export function useOwedMedia() {
   return useQuery({
     queryKey: ["/api/v1/maintenance/owed"],
-    queryFn: async () => read<{ media: Schemas["OwedMedium"][] }>("/api/v1/maintenance/owed"),
+    queryFn: async () => read<{ media: Schemas["OwedMedium"][]; stillInPlex: Schemas["StillInPlex"][] }>("/api/v1/maintenance/owed"),
   });
 }
 

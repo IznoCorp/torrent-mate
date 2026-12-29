@@ -18,9 +18,14 @@ from unittest.mock import MagicMock
 import pytest
 from rich.console import Console
 
+from personalscraper.app.history.reads import RunHistory, RunOutcome
 from personalscraper.app.library.deletion import TOMBSTONE_REASON
+from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.execution import rescrape_item
+from personalscraper.app.supervisor.ids import RunUid
+from personalscraper.app.supervisor.model import RunTrigger
 from personalscraper.commands._cli_run_row import cli_run_row
+from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.i18n import t
 from personalscraper.indexer import migrations
@@ -566,3 +571,64 @@ def test_a_row_deleted_whose_id_another_medium_took_since_is_not_said_gone(
     code, outcome, _error, _steps = _rescraped(test_config, item_id)
 
     assert (code, outcome) == (1, "error")
+
+
+@pytest.mark.parametrize("asked_from", ["interface", "command line"])
+def test_a_rescrape_with_a_missing_image_is_no_success_in_the_history(
+    test_config, monkeypatch: pytest.MonkeyPatch, asked_from: str
+) -> None:
+    """The message said the failure, the history « réussi » over the same run (review of 2026-12-29).
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a rescrape that left an item in error reads as incomplete in the history, its step and its run.
+    """
+    library_db = _migrated_index(test_config)
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    result = LibraryRescrapeResult("2026", None, None, None, False, 0, 0, 1, candidate_count=1)
+    missing = StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"name": "Harbour", "part": "poster", "cause": "failed"})
+    result.items = [_action([missing])]
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", lambda *a, **kw: result)
+
+    code = rescrape_item(
+        test_config,
+        MagicMock(),
+        42,
+        console=Console(quiet=True),
+        run_row=(
+            cli_run_row
+            if asked_from == "command line"
+            else worker.request_run_row(RunUid("run-1"), trigger=RunTrigger.WEB)
+        ),
+        step_boundary=_step_boundary,
+    )
+
+    [(uid,)] = sqlite3.connect(test_config.app_db_path).execute("SELECT run_uid FROM pipeline_run").fetchall()
+    run = RunHistory(test_config.app_db_path, library_db).run(uid)
+    assert run is not None
+    [step] = run.steps
+    assert (code, run.outcome, step.status, step.error_count) == (0, RunOutcome.INCOMPLETE, "incomplete", 1)
+
+
+def test_a_rescrape_tells_plex_of_what_it_wrote(test_config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The images it put in place were never read by Plex."""
+    _migrated_index(test_config)
+    told: list[Path] = []
+    monkeypatch.setattr("personalscraper.api.plex.PlexClient.changed", lambda _self, folder: told.append(folder))
+    result = LibraryRescrapeResult("2026", None, None, None, False, 1, 0, 0, candidate_count=1)
+    result.items = [_kept_action()]
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", lambda *a, **kw: result)
+
+    @contextmanager
+    def run_row(config: object, command: str):
+        yield None
+
+    rescrape_item(
+        test_config,
+        Settings(_env_file=None, plex_url="http://plex.test", plex_token="token"),  # type: ignore[call-arg]
+        42,
+        console=Console(quiet=True),
+        run_row=run_row,
+        step_boundary=_step_boundary,
+    )
+
+    assert told == [Path("/disk/Show (2024)")]

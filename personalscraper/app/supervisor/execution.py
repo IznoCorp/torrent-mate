@@ -561,6 +561,7 @@ def rescrape_item(
         episodes_kept_lines,
         publish_rescrape_to_index,
         rescrape_library,
+        tell_plex_of_rescrape,
     )
 
     command = "library-rescrape-item"
@@ -615,6 +616,7 @@ def rescrape_item(
                 )
                 # The index shows what the rescrape wrote as soon as it ends, not at the next pipeline run.
                 publish_rescrape_to_index(conn, config, result)
+                tell_plex_of_rescrape(config, settings, result)
                 nothing = _nothing_to_rescrape(conn, item_id) if result.candidate_count == 0 else None
             except ValueError as exc:
                 # Mutual-exclusion error from _collect_rescrape_candidates

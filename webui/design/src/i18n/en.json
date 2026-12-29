@@ -1868,7 +1868,10 @@
         "found": "missing things found",
         "tried": "tries",
         "obtained": "obtained",
-        "still_owed": "still awaited"
+        "still_owed": "still awaited",
+        "plex_told_again": "told to Plex again",
+        "plex_still_lists": "still shown by Plex",
+        "plex_disks_unread": "disks still to be read again"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -1917,7 +1920,9 @@
         "log_unreadable": "The application's log could not be read.",
         "unrecorded": "This run did not record which: it predates their keeping.",
         "media_owed_one": "{{count}} missing item (trailer, titles, images) has not come for more than a day.",
-        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day."
+        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day.",
+        "plex_gone_one": "Plex has been showing {{count}} deleted medium for more than a day.",
+        "plex_gone_other": "Plex has been showing {{count}} deleted media for more than a day."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -2995,7 +3000,20 @@
         "heading_other": "{{count}} media missing something",
         "note": "What could not be fetched when they were filed is asked for again automatically, a few media an hour.",
         "errorSubject": "what the media are missing",
-        "sheet": "Open the sheet"
+        "sheet": "Open the sheet",
+        "stillInPlex": {
+          "heading_one": "{{count}} deleted medium Plex still shows",
+          "heading_other": "{{count}} deleted media Plex still shows",
+          "note": "Their files are deleted. Plex is told again automatically, until it shows them no more.",
+          "gone": "Deleted on {{date}}. {{cause}} Next try {{when}}.",
+          "cause": {
+            "location_missing": "A folder of its Plex section is missing: Plex keeps its trash.",
+            "disk_unmounted": "A disk is not mounted: Plex keeps its trash.",
+            "not_own_section": "Its Plex section serves another environment too: its trash is not emptied from here.",
+            "unanswered": "Plex did not answer.",
+            "still_listed": "Plex accepted the request and still shows it."
+          }
+        }
       }
     },
     "settings": {
@@ -5863,6 +5881,10 @@
         "media_owed": {
           "title": "Some media stay incomplete",
           "body": "A trailer, titles or images have not come for more than a day. See Maintenance."
+        },
+        "plex_gone": {
+          "title": "Plex still shows deleted media",
+          "body": "Told for more than a day, it still shows them. See Maintenance."
         }
       },
       "supervisor_down": {
@@ -5974,7 +5996,8 @@
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
-        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day."
+        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day.",
+        "plex_gone": "Deleted media still in Plex: told for more than a day, it still showed them."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
@@ -6041,6 +6064,15 @@
       "season_poster": "the poster of season {{season}}",
       "episode_image": "the image of episode {{season}}×{{episode}}",
       "episode_nfo": "the sheet of episode {{season}}×{{episode}}"
+    },
+    "trailerCause": {
+      "refused": "YouTube is refusing this server's requests for now.",
+      "none": "None was found.",
+      "unanswered": "The source did not answer.",
+      "waiting": "It was asked for a short while ago.",
+      "disk": "The disk has no room for it.",
+      "failed": "Its download failed.",
+      "unknown": "The cause was not recorded."
     },
     "imageCause": {
       "none": "No provider has one.",
@@ -6228,6 +6260,8 @@
         "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
       },
       "trailers": {
+        "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",
+        "missingEnded": "{{name}}: no trailer. {{causeSaid}}",
         "state_locked": "The trailers' state is held by another process",
         "state_write_failed": "The trailers' state could not be written ({{errorClass}})"
       },

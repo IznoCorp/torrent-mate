@@ -163,6 +163,8 @@
       "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
     },
     "trailers": {
+      "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",
+      "missingEnded": "{{name}}: no trailer. {{causeSaid}}",
       "state_locked": "The trailers' state is held by another process",
       "state_write_failed": "The trailers' state could not be written ({{errorClass}})"
     },
@@ -331,6 +333,15 @@
     "season_poster": "the poster of season {{season}}",
     "episode_image": "the image of episode {{season}}×{{episode}}",
     "episode_nfo": "the sheet of episode {{season}}×{{episode}}"
+  },
+  "trailerCause": {
+    "refused": "YouTube is refusing this server's requests for now.",
+    "none": "None was found.",
+    "unanswered": "The source did not answer.",
+    "waiting": "It was asked for a short while ago.",
+    "disk": "The disk has no room for it.",
+    "failed": "Its download failed.",
+    "unknown": "The cause was not recorded."
   },
   "imageCause": {
     "none": "No provider has one.",

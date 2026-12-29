@@ -9,7 +9,7 @@ import type { Schemas } from "./contract-schemas";
  * @param epoch The instant, epoch seconds: a try due waits for the hourly pass.
  * @returns « dans l'heure », « aujourd'hui vers 15:35 » or « le 6 janvier ».
  */
-function whenOf(epoch: number): string {
+export function whenOf(epoch: number): string {
   if (epoch * 1000 <= Date.now()) return i18next.t("owed.when.soon");
   if (isToday(epoch)) return i18next.t("owed.when.today", { time: timeOfDay(epoch) });
   return i18next.t("owed.when.day", { day: dayOf(epoch) });

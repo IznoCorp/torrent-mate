@@ -42,7 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.remarks import remarks_of
+from personalscraper.app.tunnels.remarks import remarks_of, trailer_remark_of
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
@@ -1053,6 +1053,26 @@ def test_the_trailers_outcome_reaches_the_journey(
 
     with contextlib.nullcontext() if obtained else pytest.raises(RungWithout):
         _kernels(config).trailers(_tunnel(), medium)
+
+
+def test_why_the_trailer_did_not_come_is_kept_until_the_next_look(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report was thrown away with its reasons: the run page could not say them."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    why = StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Inception", "cause": "refused"})
+    reports = [
+        StepReport(name="trailers", counts={"deferred": 1}, reasons=[why]),
+        StepReport(name="trailers", counts={"downloaded": 1}),
+    ]
+    monkeypatch.setattr("personalscraper.trailers.step.run_trailers", lambda *_args, **_kwargs: reports.pop(0))
+
+    with pytest.raises(RungWithout):
+        _kernels(config).trailers(_tunnel(), medium)
+    assert trailer_remark_of(config.paths.data_dir, _tunnel().id) == (why,)
+
+    _kernels(config).trailers(_tunnel(), medium)
+    assert trailer_remark_of(config.paths.data_dir, _tunnel().id) == ()
 
 
 # ---------------------------------------------------------------------------

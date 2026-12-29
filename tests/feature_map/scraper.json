@@ -51,12 +51,15 @@
         "tests/dispatch/test_real_images.py::test_a_person_s_posters_stay_when_an_episode_is_filed",
         "tests/dispatch/test_real_images.py::test_a_replaced_film_keeps_its_real_poster",
         "tests/scraper/test_reliable_images.py::test_a_banner_is_no_poster",
+        "tests/scraper/test_reliable_images.py::test_a_broken_season_poster_needs_a_rescrape_though_the_poster_is_there",
         "tests/scraper/test_reliable_images.py::test_a_film_nobody_has_a_poster_for_gets_one_of_its_video",
         "tests/scraper/test_reliable_images.py::test_a_film_without_a_poster_at_the_first_provider_asks_the_next",
         "tests/scraper/test_reliable_images.py::test_a_missing_poster_is_repaired",
         "tests/scraper/test_reliable_images.py::test_a_real_image_is_never_replaced",
         "tests/scraper/test_reliable_images.py::test_a_real_poster_takes_the_place_of_the_video_s",
-        "tests/scraper/test_reliable_images.py::test_a_show_whose_first_provider_has_no_poster_gets_the_other_s"
+        "tests/scraper/test_reliable_images.py::test_a_show_whose_first_provider_has_no_poster_gets_the_other_s",
+        "tests/scraper/test_reliable_images.py::test_an_image_taken_from_the_video_is_something_written",
+        "tests/unit/app/supervisor/test_execution.py::test_a_rescrape_with_a_missing_image_is_no_success_in_the_history"
       ]
     },
     "nfo-invariants": {

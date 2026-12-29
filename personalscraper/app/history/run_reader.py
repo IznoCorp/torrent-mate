@@ -38,6 +38,9 @@ __all__ = [
 
 _BUSY_TIMEOUT_MS: Final[int] = 5000
 
+#: The figure a command counts its items in error under.
+_ERRORS: Final = "errors"
+
 
 # The columns of a run as a list reads it; its error and its output are read with one run only.
 _RUN_COLUMNS: Final[str] = (
@@ -219,12 +222,15 @@ def _step_record(entry: dict[str, object], name: str) -> PipelineStepRecord:
     status = entry.get("status")
     raw_counts = entry.get("counts")
     opened = entry.get("wanted_ids")
-    errors = _count(entry.get("error_count"))
     counts = (
         {key: value for key, value in raw_counts.items() if isinstance(key, str) and _count(value) is not None}
         if isinstance(raw_counts, dict)
         else None
     )
+    # A command counts its items in error among its own figures, and has no ``error_count``.
+    errors = _count(entry.get("error_count"))
+    if errors is None and counts is not None:
+        errors = counts.get(_ERRORS)
     return PipelineStepRecord(
         name=name,
         status=ended_as(status if isinstance(status, str) else None, errors),

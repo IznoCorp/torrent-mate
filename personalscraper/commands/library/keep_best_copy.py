@@ -26,7 +26,7 @@ import typer
 from personalscraper.cli_app import app
 from personalscraper.cli_helpers import handle_cli_errors
 from personalscraper.cli_helpers.output import emit, for_interface, print_payload
-from personalscraper.commands.library._trial import echo_trial, would_delete
+from personalscraper.commands.library._trial import echo_trial
 from personalscraper.i18n import format_decimal, t, t_code
 
 if TYPE_CHECKING:
@@ -112,7 +112,6 @@ def _group_lines(group: GroupReport) -> list[str]:
         facts = ", ".join([*seen, f"{size} {t('units.gb')}"])
         label = t_code("cli_library.keep_best_copy.verdict", copy.verdict)
         lines.append(t("cli_library.keep_best_copy.copy_told", verdict=label, folder=copy.folder, facts=facts))
-    lines.extend(would_delete(parent) for parent in group.emptied)
     if group.reason is None:
         lines.append(t("cli_library.keep_best_copy.why_deleted"))
     else:
@@ -196,8 +195,6 @@ def _print(groups: Sequence[GroupReport], *, apply: bool, count: int) -> None:
             typer.echo("  " + t("cli_library.keep_best_copy.copy_line", verdict=label, folder=copy.folder, score=score))
             for one in copy.files:
                 typer.echo("      " + _file_line(one))
-        for parent in group.emptied:
-            typer.echo(would_delete(parent))
         if group.reason is None:
             typer.echo("  " + t("cli_library.keep_best_copy.why_deleted"))
         else:

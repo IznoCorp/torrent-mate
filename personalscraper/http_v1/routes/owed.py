@@ -10,7 +10,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.contract import PROBLEM_RESPONSES
 from personalscraper.http_v1.deps import actor, services
-from personalscraper.http_v1.models.owed import OwedMediaModel, OwedMediumModel
+from personalscraper.http_v1.models.owed import OwedMediaModel, OwedMediumModel, StillInPlexModel
 
 router = APIRouter()
 
@@ -28,6 +28,8 @@ def read_owed_media(
 ) -> OwedMediaModel:
     """The filed media that miss something (a trailer, their episode titles), and when each is tried again.
 
+    With them, what was deleted and Plex still lists.
+
     Args:
         signed_in: The signed-in actor.
         app_services: The application services.
@@ -38,4 +40,8 @@ def read_owed_media(
     Raises:
         AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.
     """
-    return OwedMediaModel(media=[OwedMediumModel.of(fact) for fact in app_services.owed.read(signed_in)])
+    owed = app_services.owed
+    return OwedMediaModel(
+        media=[OwedMediumModel.of(fact) for fact in owed.read(signed_in)],
+        still_in_plex=[StillInPlexModel.of(fact) for fact in owed.still_in_plex(signed_in)],
+    )

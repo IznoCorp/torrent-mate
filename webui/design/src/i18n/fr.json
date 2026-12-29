@@ -1868,7 +1868,10 @@
         "found": "manques constatés",
         "tried": "essais",
         "obtained": "obtenus",
-        "still_owed": "encore attendus"
+        "still_owed": "encore attendus",
+        "plex_told_again": "signalés de nouveau à Plex",
+        "plex_still_lists": "encore affichés par Plex",
+        "plex_disks_unread": "disques encore à relire"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -1917,7 +1920,9 @@
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
         "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
         "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images) n'arrive pas depuis plus d'un jour.",
-        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images) n'arrivent pas depuis plus d'un jour."
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images) n'arrivent pas depuis plus d'un jour.",
+        "plex_gone_one": "Plex affiche encore {{count}} média supprimé depuis plus d'un jour.",
+        "plex_gone_other": "Plex affiche encore {{count}} médias supprimés depuis plus d'un jour."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -2995,7 +3000,20 @@
         "heading_other": "{{count}} médias auxquels il manque quelque chose",
         "note": "Ce qui n'a pas pu être récupéré au rangement est redemandé automatiquement, quelques médias par heure.",
         "errorSubject": "ce qui manque aux médias",
-        "sheet": "Voir la fiche"
+        "sheet": "Voir la fiche",
+        "stillInPlex": {
+          "heading_one": "{{count}} média supprimé que Plex affiche encore",
+          "heading_other": "{{count}} médias supprimés que Plex affiche encore",
+          "note": "Leurs fichiers sont supprimés. Plex est prévenu de nouveau automatiquement, jusqu'à ce qu'il ne les affiche plus.",
+          "gone": "Supprimé le {{date}}. {{cause}} Prochain essai {{when}}.",
+          "cause": {
+            "location_missing": "Un dossier de sa section Plex est introuvable : Plex garde sa corbeille.",
+            "disk_unmounted": "Un disque n'est pas monté : Plex garde sa corbeille.",
+            "not_own_section": "Sa section Plex sert aussi à un autre environnement : sa corbeille n'est pas vidée d'ici.",
+            "unanswered": "Plex n'a pas répondu.",
+            "still_listed": "Plex a accepté la demande et l'affiche encore."
+          }
+        }
       }
     },
     "settings": {
@@ -5863,6 +5881,10 @@
         "media_owed": {
           "title": "Des médias restent incomplets",
           "body": "Une bande-annonce, des titres ou des images n'arrivent pas depuis plus d'un jour. Voir Maintenance."
+        },
+        "plex_gone": {
+          "title": "Plex affiche encore des médias supprimés",
+          "body": "Prévenu depuis plus d'un jour, il les affiche toujours. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -5974,7 +5996,8 @@
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
-        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas depuis plus d'un jour."
+        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas depuis plus d'un jour.",
+        "plex_gone": "Médias supprimés encore dans Plex : prévenu depuis plus d'un jour, il les affichait toujours."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
@@ -6041,6 +6064,15 @@
       "season_poster": "l'affiche de la saison {{season}}",
       "episode_image": "l'image de l'épisode {{season}}×{{episode}}",
       "episode_nfo": "la fiche de l'épisode {{season}}×{{episode}}"
+    },
+    "trailerCause": {
+      "refused": "YouTube refuse les demandes de ce serveur pour l'instant.",
+      "none": "Aucune n'a été trouvée.",
+      "unanswered": "La source n'a pas répondu.",
+      "waiting": "Elle a été demandée il y a peu.",
+      "disk": "Le disque n'a pas la place de la recevoir.",
+      "failed": "Son téléchargement a échoué.",
+      "unknown": "La cause n'a pas été enregistrée."
     },
     "imageCause": {
       "none": "Aucun fournisseur n'en propose.",
@@ -6228,6 +6260,8 @@
         "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
       },
       "trailers": {
+        "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",
+        "missingEnded": "{{name}} : pas de bande-annonce. {{causeSaid}}",
         "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
         "state_write_failed": "L'état des bandes-annonces n'a pas pu être écrit ({{errorClass}})"
       },

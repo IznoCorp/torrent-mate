@@ -18,6 +18,7 @@ import yt_dlp
 from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
 from personalscraper.trailers.orchestrator import TrailersOrchestrator, _LibraryEntry
 from personalscraper.trailers.scanner import ScanItem
@@ -352,6 +353,28 @@ class TestEveryAddressIsTried:
         assert (counts["deferred"], counts["bot_detected"]) == (1, 0)
         assert orchestrator.item_results == [(str(_SCAN_ITEM.path), "deferred", "youtube_paused")]
         assert self._state(orchestrator).attempts == 0
+
+    def test_each_medium_left_without_its_trailer_says_why(self, orchestrator: "TrailersOrchestrator") -> None:
+        """The run said « sautée, 1 ignoré » and no more: why it did not come, and until when YouTube refuses."""
+        self._run(orchestrator, ["a"], [_refused(DownloadStatus.HTTP_ERROR, "403")])
+        assert [one.params["cause"] for one in orchestrator.missing] == ["failed"]
+
+        orchestrator._state_store.clear(f"movie:tmdb:{_SCAN_ITEM.tmdb_id}")
+        orchestrator._pause.refused()
+        self._run(orchestrator, ["a"], [_PLACED])
+        until = orchestrator._pause.until()
+        assert until is not None
+        assert [(one.code, one.params) for one in orchestrator.missing] == [
+            (
+                StepReasonCode.TRAILERS_MISSING,
+                {"name": _SCAN_ITEM.title, "cause": "refused", "at": int(until.timestamp())},
+            )
+        ]
+
+    def test_a_trailer_that_came_says_nothing(self, orchestrator: "TrailersOrchestrator") -> None:
+        """Nothing is missing."""
+        self._run(orchestrator, ["a"], [_PLACED])
+        assert orchestrator.missing == []
 
     def test_a_medium_met_during_the_pause_is_remembered(self, orchestrator: "TrailersOrchestrator") -> None:
         """A medium never tried is written down, so that it is not lost."""

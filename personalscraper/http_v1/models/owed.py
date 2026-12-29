@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Literal
 
 from personalscraper.app.library.identity import ref_key
-from personalscraper.app.owed.reads import OwedMediumFact
+from personalscraper.app.library.plex_gone import PlexKeeps
+from personalscraper.app.owed.reads import OwedMediumFact, StillInPlex
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.library import MediaRefModel
 from personalscraper.http_v1.models.media import OwedThingModel
@@ -51,11 +52,66 @@ class OwedMediumModel(ContractModel):
         )
 
 
+class DeletedMediumModel(ContractModel):
+    """The provider identity a deleted medium is known by.
+
+    Attributes:
+        ref: It.
+        kind: A film or a show.
+    """
+
+    ref: MediaRefModel
+    kind: Literal["movie", "show"]
+
+
+class StillInPlexModel(ContractModel):
+    """A medium that left the disks and that Plex still lists.
+
+    Attributes:
+        name: The folder it was in, or its file without the extension.
+        gone_at: When it was deleted, epoch seconds.
+        cause: Why Plex keeps it.
+        next_try_at: When Plex is told again, epoch seconds.
+        medium: What it was; null when its deletion does not name it.
+    """
+
+    name: str
+    gone_at: float
+    cause: PlexKeeps
+    next_try_at: float
+    medium: DeletedMediumModel | None
+
+    @classmethod
+    def of(cls, fact: StillInPlex) -> StillInPlexModel:
+        """Map one.
+
+        Args:
+            fact: The service's.
+
+        Returns:
+            The body.
+        """
+        was = fact.medium
+        return cls(
+            name=fact.name,
+            gone_at=fact.gone_at,
+            cause=fact.cause,
+            next_try_at=fact.next_try_at,
+            medium=None
+            if was is None
+            else DeletedMediumModel(
+                ref=MediaRefModel(provider=was.provider, provider_id=was.provider_id), kind=was.kind
+            ),
+        )
+
+
 class OwedMediaModel(ContractModel):
     """``readOwedMedia``'s answer.
 
     Attributes:
         media: The media, by title.
+        still_in_plex: What was deleted and Plex still lists, the oldest deletion first.
     """
 
     media: list[OwedMediumModel]
+    still_in_plex: list[StillInPlexModel]

@@ -382,7 +382,7 @@ def test_retire_ghost_items_trial_names_the_rows_the_real_run_retires(tmp_path: 
 
 
 def test_keep_best_copy_trial_names_what_the_real_run_deletes(shelf: Shelf) -> None:  # noqa: F811
-    """The lesser copies' folders, and the category folder their removal leaves empty."""
+    """The lesser copies' folders alone: the category folder left empty stays, for it is a location of Plex."""
     for number, title in enumerate(("One (2020)", "Two (2020)"), start=1):
         release = shelf.movie(title, str(number))
         shelf.file(release, 1, f"movies/{title}", "Film.mkv")
@@ -395,10 +395,9 @@ def test_keep_best_copy_trial_names_what_the_real_run_deletes(shelf: Shelf) -> N
     _run(shelf.config, "library-keep-best-copy", dry_run=False)
 
     copies = re.findall(r"^ +delete: Disk2:(.+) \(score \d+\)$", trial, re.MULTILINE)
-    parents = _named(trial, "would_delete")
-    named = sorted([*(str(root / folder) for folder in copies), *parents])
+    named = sorted(str(root / folder) for folder in copies)
     assert named == sorted(folder for folder in folders if not Path(folder).exists())
-    assert parents == [str(root / "movies")]
+    assert (_named(trial, "would_delete"), (root / "movies").is_dir()) == ([], True)
 
 
 def test_rescrape_trial_names_what_the_real_run_deletes(

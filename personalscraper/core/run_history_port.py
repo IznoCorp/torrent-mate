@@ -53,7 +53,7 @@ class RunErrorCode(StrEnum):
     (``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for
     any other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something
     (``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,
-    ``media_owed`` it found). The
+    ``media_owed``, ``plex_gone`` it found). The
     exception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.
 
     An acquisition pass that ends its job without an exception names why (none carries a fact):
