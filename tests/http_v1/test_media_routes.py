@@ -39,8 +39,11 @@ from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import LibraryReads, SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
+from personalscraper.app.owed.model import Cause
+from personalscraper.app.owed.reads import OwedThing
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
+from personalscraper.owed import OwedKindId
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = MediaSheetFacts(
@@ -235,6 +238,17 @@ class TestReadMediaSheet:
             "metadataRefreshedAt": "2026-10-01",
         }
         assert asked == [("read_sheet", MediaRef(tmdb_id=949))]
+
+    def test_a_sheet_says_what_the_filed_medium_still_misses(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Said only when something is missing: a complete film's sheet carries no such property."""
+        missing = dataclasses.replace(_FILM, owed=(OwedThing(OwedKindId.TRAILER, Cause.FAILED, 1_798_974_000.0),))
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda *_args, **_kwargs: missing)
+
+        body = v1_client(rights=_READ).get("/media/tmdb/949").json()
+
+        assert body["owed"] == [{"kind": "trailer", "cause": "failed", "nextTryAt": 1_798_974_000.0}]
 
     def test_a_show_sheet_carries_its_episodes_and_seasons(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]

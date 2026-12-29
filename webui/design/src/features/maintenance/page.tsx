@@ -39,6 +39,7 @@ const MAINTENANCE_TOPICS = ["query", "scan", "repair", "clean", "fix", "analyze"
 import { riskLabel } from "./risks";
 import { actionLine, actionWords } from "./compose";
 import { JournalList } from "./journal-list";
+import { OwedSection } from "./owed";
 import { QuarantineSection } from "./quarantine";
 import { useRights } from "../../lib/account";
 import { mayAnswer, say as sayOffCatalogue } from "./off-catalogue-acts";
@@ -154,6 +155,7 @@ export function MaintenancePage(): ReactElement | null {
         );
       })}
 
+      <OwedSection />
       <QuarantineSection />
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.maintenance.journal")}</h2>

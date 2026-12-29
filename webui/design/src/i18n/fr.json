@@ -506,7 +506,8 @@
       "schedules.jobs.seed-sweep.cron": "Les obligations de partage atteintes sont notées.",
       "schedules.jobs.seed-purge.cron": "Les torrents de la préproduction sont retirés.",
       "schedules.jobs.library-catalogue-refresh.cron": "Les dates de parution des séries suivies sont relues.",
-      "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed."
+      "schedules.jobs.cross-seed-sweep.cron": "Des torrents déjà finis sont mis en file de recherche de cross-seed.",
+      "schedules.jobs.owed-retry.cron": "Ce qui manque aux médias rangés (bande-annonce, titres d'épisodes) est redemandé."
     },
     "invalidReasons": {
       "isolation": "Rien n'a été enregistré : une valeur désigne ce qui appartient à un autre environnement.",
@@ -1643,7 +1644,8 @@
         "seed-sweep": "Suivi des obligations de seed",
         "seed-purge": "Purge des torrents de la préproduction",
         "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-        "cross-seed-sweep": "Rattrapage du cross-seed"
+        "cross-seed-sweep": "Rattrapage du cross-seed",
+        "owed-retry": "Rattrapage de ce qui manque aux médias"
       },
       "errorsDetail_one": "{{total}} exécution sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
       "errorsDetail_other": "{{total}} exécutions sur {{over}} en 7 jours · la dernière : {{last}} — {{what}}",
@@ -1793,7 +1795,11 @@
         "errors": "erreurs",
         "rescraped": "identifiés à nouveau",
         "blocked_one": "{{count}} bloqué",
-        "blocked_other": "{{count}} bloqués"
+        "blocked_other": "{{count}} bloqués",
+        "found": "manques constatés",
+        "tried": "essais",
+        "obtained": "obtenus",
+        "still_owed": "encore attendus"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -1835,7 +1841,9 @@
         "log_errors_one": "{{count}} erreur dans le journal de l'application.",
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
-        "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation."
+        "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
+        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres) n'arrive pas depuis plus d'un jour.",
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres) n'arrivent pas depuis plus d'un jour."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -2885,6 +2893,13 @@
         "takenBy": "« {{name}} » porte déjà un de ces noms : ce fichier n'est jamais écrasé.",
         "replacesNfo": "La fiche (NFO) « {{name}} », laissée là par une correction précédente, est remplacée.",
         "stoppedNext": "Annulez-la pour tout remettre en place, puis corrigez de nouveau le fichier."
+      },
+      "owed": {
+        "heading_one": "{{count}} média auquel il manque quelque chose",
+        "heading_other": "{{count}} médias auxquels il manque quelque chose",
+        "note": "Ce qui n'a pas pu être récupéré au rangement est redemandé automatiquement, quelques médias par heure.",
+        "errorSubject": "ce qui manque aux médias",
+        "sheet": "Voir la fiche"
       }
     },
     "settings": {
@@ -5553,7 +5568,8 @@
       "seed-sweep": "Suivi des obligations de seed",
       "seed-purge": "Purge des torrents de la préproduction",
       "library-catalogue-refresh": "Rafraîchir le catalogue diffusé",
-      "cross-seed-sweep": "Rattrapage du cross-seed"
+      "cross-seed-sweep": "Rattrapage du cross-seed",
+      "owed-retry": "Rattrapage de ce qui manque aux médias"
     },
     "generic": {
       "title": "TorrentMate",
@@ -5706,6 +5722,10 @@
         "disks_unmounted": {
           "title": "Disques non montés",
           "body": "{{disk}} ne sont pas montés. Voir Système."
+        },
+        "media_owed": {
+          "title": "Des médias restent incomplets",
+          "body": "Une bande-annonce ou des titres n'arrivent pas depuis plus d'un jour. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -5816,7 +5836,8 @@
         "log_errors": "Erreurs relevées dans le journal : {{count}}.",
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
-        "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés."
+        "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
+        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
@@ -6197,5 +6218,54 @@
   "elision": {
     "whole": "de ",
     "short": "d'"
+  },
+  "owed": {
+    "when": {
+      "soon": "dans l'heure",
+      "today": "aujourd'hui vers {{time}}",
+      "day": "le {{day}}"
+    },
+    "trailer": {
+      "coming": "Bande-annonce à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune bande-annonce trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune bande-annonce trouvée.",
+      "failedEnded": "La bande-annonce n'a pas pu être récupérée."
+    },
+    "episode_titles": {
+      "coming": "Titres des épisodes dans votre langue à venir, prochain essai {{when}}.",
+      "noneFound": "Aucun titre d'épisode trouvé dans cette langue, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucun titre d'épisode trouvé dans cette langue.",
+      "failedEnded": "Les titres des épisodes n'ont pas pu être relus."
+    },
+    "poster": {
+      "coming": "Affiche à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée.",
+      "failedEnded": "L'affiche n'a pas pu être récupérée."
+    },
+    "landscape": {
+      "coming": "Image de fond à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune image de fond trouvée, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune image de fond trouvée.",
+      "failedEnded": "L'image de fond n'a pas pu être récupérée."
+    },
+    "season_poster": {
+      "coming": "Affiche de saison à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune affiche trouvée pour une saison, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune affiche trouvée pour une saison.",
+      "failedEnded": "Une affiche de saison n'a pas pu être récupérée."
+    },
+    "episode_image": {
+      "coming": "Image d'épisode à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune image trouvée pour un épisode, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune image trouvée pour un épisode.",
+      "failedEnded": "Une image d'épisode n'a pas pu être récupérée."
+    },
+    "episode_nfo": {
+      "coming": "Fiche d'épisode à venir, prochain essai {{when}}.",
+      "noneFound": "Aucune fiche trouvée pour un épisode, nouvel essai {{when}}.",
+      "noneFoundEnded": "Aucune fiche trouvée pour un épisode.",
+      "failedEnded": "Une fiche d'épisode n'a pas pu être écrite."
+    }
   }
 }

@@ -12,6 +12,7 @@ import TRAILERS from "../seeds/trailers.json" with { type: "json" };
 import { mockState } from "../state.ts";
 import { scenario } from "../scenario.ts";
 import { GET, POST, route } from "./shared.ts";
+import { owedOf } from "./owed.ts";
 import { refused, type MockRequest, type MockRoute } from "../router.ts";
 
 // The pipeline is BUSY unless it is idle, and an ask that arrives then is
@@ -268,7 +269,7 @@ function sheet(request: MockRequest): unknown {
     // A SHOW NEVER CATALOGUED HAS NO EPISODE LIST, and its seasons no date.
     ...(uncatalogued(titles) ? withoutCatalogue(found) : {}),
     year: yearOf(found.year),
-    ...(deleted ? { owned: false } : {}),
+    ...(deleted ? { owned: false } : owedOf(titles)),
     // WHEN THE METADATA WAS LAST RE-READ, or null. It is what the sheet's
     // « Métadonnées rafraîchies » row draws, and it is the state the re-scrape
     // verb MOVES (B-383): before this field the row printed a fixed date as a

@@ -1,0 +1,163 @@
+"""The words of what is owed: a medium, a kind of thing it may miss, and what one try gave."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Literal
+
+from personalscraper.owed import OwedKindId
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.conf.models.config import Config
+    from personalscraper.core.event_bus import EventBus
+    from personalscraper.core.identity import ItemId
+    from personalscraper.indexer.library_view import IndexItem
+
+__all__ = [
+    "DAY_S",
+    "HOUR_S",
+    "Attempt",
+    "Cause",
+    "Outcome",
+    "OwedContext",
+    "OwedKind",
+    "OwedKindId",
+    "OwedMedium",
+    "medium_keys",
+]
+
+HOUR_S: Final = 3600.0
+DAY_S: Final = 24 * HOUR_S
+
+#: The provider that names a medium first, by kind; the rest are its other names.
+_NAMED_BY: Final = {"show": ("tvdb", "tmdb", "imdb"), "movie": ("tmdb", "tvdb", "imdb")}
+
+
+class Cause(StrEnum):
+    """Why the last try gave nothing."""
+
+    NONE_FOUND = "none_found"
+    FAILED = "failed"
+    ASKED = "asked"
+
+
+class Outcome(StrEnum):
+    """What one try gave.
+
+    ``OBTAINED``: the medium misses it no more. ``NOTHING``: it exists nowhere today. ``FAILED``: it exists, or may,
+    and did not come. ``ASKED``: another act was asked to do it, and the next try looks whether it did. ``REFUSED``:
+    the source refuses this machine, whatever the medium: its whole lane waits and no try is spent. ``UNANSWERED``: a
+    source is down, or there is no room: this medium waits and no try is spent. ``BUSY``: the folder is in use: the
+    next pass looks again.
+    """
+
+    OBTAINED = "obtained"
+    NOTHING = "nothing"
+    FAILED = "failed"
+    ASKED = "asked"
+    REFUSED = "refused"
+    UNANSWERED = "unanswered"
+    BUSY = "busy"
+
+
+@dataclass(frozen=True, slots=True)
+class Attempt:
+    """What one try gave.
+
+    Attributes:
+        outcome: It.
+        detail: Its own words, technical.
+        until: For a refusal, when the source says it may be asked again (epoch), if it does.
+    """
+
+    outcome: Outcome
+    detail: str | None = None
+    until: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OwedMedium:
+    """A medium of the library, where it is filed.
+
+    Attributes:
+        keys: Its names, ``"<movie|tvshow>:<provider>:<id>"``, the one it is remembered under first.
+        item: Its row of the index.
+        folder: Its folder, resolved inside its disk.
+    """
+
+    keys: tuple[str, ...]
+    item: IndexItem
+    folder: Path
+
+
+@dataclass(frozen=True)
+class OwedContext:
+    """What a try may use.
+
+    Attributes:
+        config: The configuration.
+        registry: The metadata providers.
+        event_bus: Where what is written is told.
+        ask_rescrape: Asks the rescrape of one item of the library; it runs after this pass lets go of the folder.
+    """
+
+    config: Config
+    registry: ProviderRegistry
+    event_bus: EventBus
+    ask_rescrape: Callable[[ItemId], object]
+
+
+@dataclass(frozen=True)
+class OwedKind:
+    """One kind of thing a medium may miss: what the mechanism needs to know of it.
+
+    Attributes:
+        id: Its name.
+        lane: The source it comes from: refused once, every kind of this lane waits.
+        obtain: Tries to get it into the medium's folder, whose locks are held. It answers ``OBTAINED`` when it is
+            already there, and never replaces what is.
+        lacks: Whether the medium misses it, read on the disk; ``None`` when the disk does not show it: only what the
+            filing noted is then tried. It answers ``None`` when it cannot tell.
+        enabled: Whether the configuration wants it.
+        retries: The waits after each failed try, seconds; past the last, none is made.
+        none_found: The same after a try that found that nothing exists.
+        per_run: How many tries one pass makes.
+        backlog_per_run: How many of them go to media filed long ago.
+        pause_s: The wait between two tries.
+    """
+
+    id: OwedKindId
+    lane: str
+    obtain: Callable[[OwedContext, OwedMedium], Attempt]
+    lacks: Callable[[Config, OwedMedium], bool | None] | None = None
+    enabled: Callable[[Config], bool] = lambda _config: True
+    retries: Callable[[Config], tuple[float, ...]] = lambda _config: (
+        HOUR_S,
+        3 * HOUR_S,
+        12 * HOUR_S,
+        DAY_S,
+        7 * DAY_S,
+        30 * DAY_S,
+    )
+    none_found: Callable[[Config], tuple[float, ...]] = lambda _config: (8 * DAY_S, 30 * DAY_S)
+    per_run: int = 4
+    backlog_per_run: int = 2
+    pause_s: float = 30.0
+
+
+def medium_keys(kind: Literal["movie", "show"], ids: dict[str, int | str]) -> tuple[str, ...]:
+    """Every name of a medium, as its sheet names it (:func:`personalscraper.written_files.media_named_by`).
+
+    Args:
+        kind: Its kind.
+        ids: Its provider ids.
+
+    Returns:
+        Its keys, the one it is remembered under first.
+    """
+    said = "tvshow" if kind == "show" else "movie"
+    return tuple(f"{said}:{one}:{ids[one]}" for one in _NAMED_BY[kind] if one in ids)

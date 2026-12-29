@@ -290,6 +290,35 @@ of another show is not handled, and the form says so.
 - An act refused at its turn in the queue carries its reason (`correctionBlock`).
 - The corrected NFO keeps only the file's own technical facts until the show is next rescraped.
 
+## What the filed media still miss
+
+`app/owed/` (migration 045, tables `owed`, `owed_lane`, `owed_look`), run hourly by the `owed-retry` job. A medium filed
+without its trailer, or a show filed under another language's episode titles, is tried again where it is filed until it
+comes or its tries end.
+
+- **A kind** (`OwedKind`, listed in `kinds.py`) says how to obtain one thing, and how the disk shows that it is missing. What
+  the disk does not show is noted at the filing (`personalscraper/owed.py`, `note_owed`). Adding a kind is one entry: the job,
+  the sheet, the list of Maintenance (`readOwedMedia`) and the health check then have it.
+- **Found**: the whole library is looked at once a day, what was just filed at each pass. A medium filed more than two days
+  before it is found is of the backlog.
+- **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
+  folder is held as a filing holds it (tunnel lock, then library lock); nothing is tried while a writer runs or the folder is
+  in use, nor when the folder's own sheet names another medium. Nothing there is ever replaced.
+- **Kept** by the medium's provider id: a restart and a renamed folder change nothing; a medium deleted, or corrected into
+  another, is owed nothing any more. An index that lists nothing, or a disk away, drops nothing.
+- **A failure** goes along the kind's ladder; **nothing exists** has its own, longer one; **an outage** is a wait of an hour and
+  no try. **A refusal of the machine** (YouTube's bot check, TVDB down) closes the lane for every medium, 1 h then 3, 6, 12 and
+  24 h, and spends no try.
+- **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again. The health check reports what
+  has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.
+
+The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, the same days and 8 at least, the finder
+remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
+asked; it renames the episodes of a show owed its titles, which no other rescrape does.
+
+A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
+writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.
+
 ## The push of « À traiter »
 
 `app/notifications/to_handle.py` (`ToHandleWatch`, run by the supervisor) pushes `acquisition.to_handle` when an item waits for a

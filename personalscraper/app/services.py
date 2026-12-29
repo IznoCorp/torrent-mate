@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from personalscraper.app.maintenance.runs import MaintenanceRuns
     from personalscraper.app.notifications.devices import PushDevices
     from personalscraper.app.notifications.push_events import PushRelay
+    from personalscraper.app.owed.reads import OwedReads
     from personalscraper.app.system.service import SystemService
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.publication import UploadService
@@ -214,6 +215,7 @@ class AppServices:
         deletion: A medium's deletion: its folders, its index rows and its Plex entry.
         same_id: A provider id several library folders hold, settled by the operator.
         off_catalogue: The episode files the catalogue does not know, and what is said right of them.
+        owed: What the filed media still miss, and when each thing is tried again.
         corrections: The episode files renamed as the episode they are, and their undo.
         catalogue_view: The aired catalogue and the ownership checker the reads and the sheets
             share; it owns them and closes them.
@@ -248,6 +250,7 @@ class AppServices:
     deletion: LibraryDeletion
     same_id: SameIdFolders
     off_catalogue: OffCatalogue
+    owed: OwedReads
     corrections: EpisodeCorrections
     catalogue_view: CatalogueView
     app_store: AppStore

@@ -265,6 +265,25 @@ class TestTvdbLanguageUnavailableIsLogged:
     """The client's language unavailable is told once, whether it failed or answered nothing."""
 
     @pytest.mark.parametrize(
+        ("answer", "unread"),
+        [
+            pytest.param(ApiError("tvdb", 503, message="server error"), True, id="server-error"),
+            pytest.param(requests.Timeout("read timed out"), True, id="timeout"),
+            pytest.param(CircuitOpenError("tvdb", 30.0), True, id="circuit-open"),
+            pytest.param(ApiError("tvdb", 404, message="not found"), False, id="no-such-list"),
+            pytest.param(_page(), False, id="empty"),
+        ],
+    )
+    def test_a_failure_is_not_an_empty_answer(self, answer: object, unread: bool) -> None:
+        """A list that did not answer leaves its titles owed; one that has none leaves nothing to ask again."""
+        transport = MagicMock()
+        transport.get.side_effect = [answer, _page(_episode(11, 1, _ENGLISH))]
+
+        [episode] = _tvdb_client(transport).get_series_episodes(81189, 1).episodes
+
+        assert (episode.title, episode.title_fallback, episode.title_unread) == (_ENGLISH, True, unread)
+
+    @pytest.mark.parametrize(
         ("translated", "error"),
         [
             pytest.param(requests.Timeout("read timed out"), "read timed out", id="failed"),

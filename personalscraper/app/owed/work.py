@@ -1,0 +1,377 @@
+"""One pass over what the library's media miss: find it, try what is due, keep the dates.
+
+A pass never works beside a filing, a correction or a deletion of the same folder: it holds the folder's tunnel lock
+and its library lock during a try, and makes none while a writer of the library runs. A source that refuses this
+machine closes its lane for every medium and no try is spent.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import replace
+from pathlib import Path
+from typing import Final
+
+from personalscraper.app.library.listing import resolve_media_folder
+from personalscraper.app.owed.model import (
+    DAY_S,
+    HOUR_S,
+    Attempt,
+    Cause,
+    Outcome,
+    OwedContext,
+    OwedKind,
+    OwedMedium,
+    medium_keys,
+)
+from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
+from personalscraper.core.sqlite import SqliteLockError
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
+from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.logger import get_logger
+from personalscraper.written_files import media_named_by
+
+__all__ = ["OwedWork"]
+
+log = get_logger("app.owed")
+
+#: How often the whole library is looked at; what was just filed is looked at by every pass.
+_LOOK_EVERY_S: Final = DAY_S
+#: How long after its filing a medium found without something is new, and not of the backlog.
+_NEW_FOR_S: Final = 2 * DAY_S
+#: How long what a filing noted waits for its medium to be in the library.
+_FILED_WITHIN_S: Final = 7 * DAY_S
+#: The wait before the first try of what was just filed: its filing asked a moment ago.
+_FIRST_TRY_S: Final = HOUR_S
+#: How long a refused lane stays closed, by the refusals in a row.
+_LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
+#: No try starts later in a pass, so that a pass ends before the next one's time.
+_PASS_S: Final = 30 * 60.0
+
+_Media = Mapping[str, IndexItem]
+
+
+class OwedWork:
+    """The pass, over the store and the index of one environment."""
+
+    def __init__(
+        self,
+        *,
+        owed: OwedRepository,
+        index: LibraryIndex,
+        kinds: Sequence[OwedKind],
+        context: OwedContext,
+        writer_runs: Callable[[], bool],
+        told_plex: Callable[[Path], object],
+        clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """Hold what a pass uses; nothing is read yet.
+
+        Args:
+            owed: What is owed.
+            index: The library.
+            kinds: The kinds known.
+            context: What a try may use.
+            writer_runs: Whether a writer of the library runs now.
+            told_plex: Tells Plex that a folder changed.
+            clock: The epoch clock.
+            sleep: Waits between two tries.
+        """
+        config = context.config
+        self._owed = owed
+        self._index = index
+        self._kinds = tuple(kind for kind in kinds if kind.enabled(config))
+        self._context = context
+        self._config = config
+        self._data_dir = Path(config.paths.data_dir)
+        self._writer_runs = writer_runs
+        self._told_plex = told_plex
+        self._clock = clock
+        self._sleep = sleep
+
+    def run(self) -> dict[str, int]:
+        """Make one pass.
+
+        Returns:
+            How many things were found missing, tried, obtained, and are still owed.
+
+        Raises:
+            IndexUnavailable: The library's index cannot be read.
+        """
+        started = self._clock()
+        tally: Counter[str] = Counter(found=0, tried=0, obtained=0)
+        with self._index.reader() as reader:
+            media: dict[str, IndexItem] = {}
+            for item in reader.live_items():
+                for key in medium_keys(item.kind, dict(item.ids)):
+                    media.setdefault(key, item)
+            self._drop_the_gone(media)
+            for kind in self._kinds:
+                tally["found"] += self._look(kind, reader, media)
+            for kind in self._kinds:
+                self._try_due(kind, reader, media, started, tally)
+        kinds = {kind.id.value for kind in self._kinds}
+        tally["still_owed"] = sum(row.kind in kinds and row.next_try is not None for row in self._owed.rows())
+        log.info("owed.pass_done", **tally)
+        return dict(tally)
+
+    # ------------------------------------------------------------------ what is missing
+
+    def _drop_the_gone(self, media: _Media) -> None:
+        """Forget what is owed to a medium the library holds no more: deleted, or corrected into another.
+
+        An index that lists nothing proves nothing. What a filing just noted waits for its medium.
+
+        Args:
+            media: The library's media.
+        """
+        if not media:
+            return
+        filed_since = self._clock() - _FILED_WITHIN_S
+        for row in self._owed.rows():
+            if row.medium not in media and row.since < filed_since:
+                self._owed.forget(row.medium, row.kind)
+                log.info("owed.medium_gone", medium=row.medium, kind=row.kind)
+
+    def _look(self, kind: OwedKind, reader: LibraryReader, media: _Media) -> int:
+        """Find the media that miss something, and forget what is there now.
+
+        Args:
+            kind: What.
+            reader: The open index.
+            media: The library's media.
+
+        Returns:
+            How many were found.
+        """
+        if kind.lacks is None:
+            return 0
+        now = self._clock()
+        looked = self._owed.looked_at(kind.id)
+        whole = looked is None or now - looked >= _LOOK_EVERY_S
+        owed = {row.medium: row for row in self._owed.rows() if row.kind == kind.id}
+        found = 0
+        for item in {item.item_id: item for item in media.values()}.values():
+            if not whole and item.date_created < now - _LOOK_EVERY_S:
+                continue
+            medium = self._filed(reader, item)
+            if medium is None:
+                continue
+            lacks = kind.lacks(self._config, medium)
+            rows = [owed[key] for key in medium.keys if key in owed]
+            if lacks is False:
+                for row in rows:
+                    self._owed.forget(row.medium, row.kind)
+            elif lacks and not rows:
+                backlog = now - item.date_created > _NEW_FOR_S
+                self._owed.save(
+                    OwedRow(
+                        medium.keys[0], kind.id, now, backlog=backlog, next_try=now if backlog else now + _FIRST_TRY_S
+                    )
+                )
+                found += 1
+        if whole:
+            self._owed.looked(kind.id, now)
+        return found
+
+    def _filed(self, reader: LibraryReader, item: IndexItem) -> OwedMedium | None:
+        """Where a medium is filed.
+
+        Args:
+            reader: The open index.
+            item: Its row.
+
+        Returns:
+            It; ``None`` when no folder of it can be reached.
+        """
+        for mount_path, name in reader.mounted_media_folders(item.item_id):
+            if resolve_media_folder(mount_path, name) is not None:
+                # The path as the index spells it: the locks and Plex know the folder by it.
+                return OwedMedium(medium_keys(item.kind, dict(item.ids)), item, Path(mount_path) / name)
+        return None
+
+    # ------------------------------------------------------------------ the tries
+
+    def _try_due(
+        self, kind: OwedKind, reader: LibraryReader, media: _Media, started: float, tally: Counter[str]
+    ) -> None:
+        """Try what is due of one kind: a few, spaced, the media just filed first.
+
+        Args:
+            kind: What.
+            reader: The open index.
+            media: The library's media.
+            started: When the pass started.
+            tally: The pass's figures.
+        """
+        lane = self._owed.lanes().get(kind.lane)
+        if lane is not None and lane.closed_until > self._clock():
+            log.info("owed.lane_closed", lane=kind.lane, until=lane.closed_until)
+            return
+        made = of_backlog = 0
+        for row in self._in_turn(lane):
+            now = self._clock()
+            if made >= kind.per_run or now - started > _PASS_S:
+                return
+            if row.kind != kind.id or row.next_try is None or row.next_try > now:
+                continue
+            if row.backlog and of_backlog >= kind.backlog_per_run:
+                continue
+            item = media.get(row.medium)
+            medium = self._filed(reader, item) if item is not None else None
+            if medium is None:
+                continue
+            if made:
+                self._sleep(kind.pause_s)
+            attempt = self._try(kind, medium)
+            log.info("owed.tried", medium=row.medium, kind=row.kind, outcome=attempt.outcome, detail=attempt.detail)
+            if attempt.outcome is Outcome.BUSY:
+                continue
+            made += 1
+            of_backlog += row.backlog
+            tally["tried"] += 1
+            tally["obtained"] += attempt.outcome is Outcome.OBTAINED
+            self._settle(kind, row, attempt)
+            if attempt.outcome is Outcome.REFUSED:
+                return
+
+    def _in_turn(self, lane: ClosedLane | None) -> list[OwedRow]:
+        """What is owed, in the order it is tried.
+
+        Args:
+            lane: The refusal a lane just reopened from; ``None`` when its source answers.
+
+        Returns:
+            Every row, the media just filed first. After a refusal, the media that met it come last: one that its source
+            always refuses (an age limit reads as a bot check) never keeps the lane closed for the others.
+        """
+        rows = self._owed.rows()
+        if lane is not None:
+            since = lane.refused_since
+            rows.sort(key=lambda row: row.last_try if row.last_try and row.last_try >= since else 0.0)
+        return rows
+
+    def _try(self, kind: OwedKind, medium: OwedMedium) -> Attempt:
+        """Try one thing, the medium's folder held.
+
+        Args:
+            kind: What.
+            medium: The medium.
+
+        Returns:
+            What it gave; an error of the kind's own is a failed try, never the end of the pass.
+        """
+        with self._holding(medium.folder) as held:
+            if not held:
+                return Attempt(Outcome.BUSY, "the folder is in use")
+            # The folder may have been corrected since the index read it: its own sheet says whose it is.
+            named = media_named_by(medium.folder)
+            if named and named.isdisjoint(medium.keys):
+                return Attempt(Outcome.BUSY, "the folder names another medium")
+            # One medium's error must not stop the others.
+            try:
+                if kind.lacks is not None and kind.lacks(self._config, medium) is False:
+                    return Attempt(Outcome.OBTAINED)
+                attempt = kind.obtain(self._context, medium)
+            except Exception as exc:
+                log.warning("owed.try_failed", medium=medium.keys[0], kind=kind.id, exc_info=True)
+                return Attempt(Outcome.FAILED, f"{type(exc).__name__}: {exc}")
+        if attempt.outcome is Outcome.OBTAINED:
+            self._told_plex(medium.folder)
+        return attempt
+
+    @contextmanager
+    def _holding(self, folder: Path) -> Iterator[bool]:
+        """Hold a folder of the library, without waiting for it.
+
+        Args:
+            folder: It.
+
+        Yields:
+            Whether it is held; ``False`` when a filing, a correction, a deletion or a writer of the library is at work.
+        """
+        claim = acquire_tunnel_lock(folder, self._writer_runs, tunnel_locks_dir_for(self._data_dir))
+        if claim is None:
+            yield False
+            return
+        try:
+            lock = library_folder_lock(folder, self._data_dir, timeout=0)
+            try:
+                lock.__enter__()
+            except SqliteLockError:
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                lock.__exit__(None, None, None)
+        finally:
+            release_tunnel_lock(claim)
+
+    def _settle(self, kind: OwedKind, row: OwedRow, attempt: Attempt) -> None:
+        """Keep what a try gave, and the date of the next one.
+
+        Args:
+            kind: What was tried.
+            row: Its row before the try.
+            attempt: What it gave.
+        """
+        now = self._clock()
+        outcome = attempt.outcome
+        if outcome is Outcome.REFUSED:
+            self._owed.save(replace(row, last_try=now))
+            self._close(kind.lane, attempt, now)
+            return
+        if outcome is Outcome.UNANSWERED:
+            # No try is spent, but the medium waits: past a day the health check says so.
+            self._owed.save(
+                replace(
+                    row,
+                    cause=Cause.FAILED,
+                    detail=attempt.detail,
+                    last_try=now,
+                    next_try=now + HOUR_S,
+                    failing_since=row.failing_since or now,
+                )
+            )
+            return
+        self._owed.open_lane(kind.lane)
+        if outcome is Outcome.OBTAINED:
+            self._owed.forget(row.medium, row.kind)
+            return
+        nothing = outcome is Outcome.NOTHING
+        cause = {Outcome.NOTHING: Cause.NONE_FOUND, Outcome.ASKED: Cause.ASKED}.get(outcome, Cause.FAILED)
+        waits = (kind.none_found if nothing else kind.retries)(self._config)
+        # A trailer that existed nowhere and now fails, or the other way round, begins that ladder anew.
+        attempts = 1 if (row.cause == Cause.NONE_FOUND) != nothing and row.cause is not None else row.attempts + 1
+        self._owed.save(
+            replace(
+                row,
+                cause=cause,
+                detail=attempt.detail,
+                attempts=attempts,
+                last_try=now,
+                next_try=now + waits[attempts - 1] if attempts <= len(waits) else None,
+                failing_since=None if nothing else row.failing_since or now,
+            )
+        )
+
+    def _close(self, name: str, attempt: Attempt, now: float) -> None:
+        """Close a lane: longer at each refusal in a row, and at least as long as its source says.
+
+        Args:
+            name: The lane.
+            attempt: The refusal.
+            now: The time.
+        """
+        before = self._owed.lanes().get(name)
+        refusals = before.refusals + 1 if before is not None else 1
+        wait = _LANE_WAITS_S[min(refusals, len(_LANE_WAITS_S)) - 1]
+        until = max(now + wait, attempt.until or 0.0)
+        since = before.refused_since if before is not None else now
+        self._owed.close_lane(ClosedLane(name, since, refusals, until, attempt.detail))
+        log.warning("owed.lane_refused", lane=name, refusals=refusals, until=until, detail=attempt.detail)
