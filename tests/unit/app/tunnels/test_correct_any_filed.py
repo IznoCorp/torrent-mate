@@ -348,7 +348,7 @@ def test_a_person_s_own_files_never_move(filed: Callable[[str], _Unrecorded]) ->
         "Autumn Quarry.fr.srt": b"subtitle",
         "notes.nfo": b"my notes",
         "behind.jpg": b"my picture",
-        "mine-behindthescenes.mkv": b"my own cut",
+        "Extras/mine-trailer.mkv": b"my own cut",
         "Extras/Autumn Quarry-poster.jpg": b"my scan",
     }
     for name, content in mine.items():
