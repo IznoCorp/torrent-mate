@@ -52,6 +52,8 @@ A folder identified as another medium keeps nothing the application wrote for th
 (`written_file` in `app.db`, `personalscraper/written_files.py`). Once the new sheet is written, `remove_former` removes
 the files recorded for another medium only, each journaled first. A file whose content is not recorded stays: a person's,
 one a person edited, or one written before the record existed. A video or a subtitle is never a candidate.
+What a release carried beside its video is left out before the scrape: `pipeline-internals.md`, « What a release carries
+beside its video ».
 A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
 written is not recorded. The sheets an episode correction writes are recorded too.
 
