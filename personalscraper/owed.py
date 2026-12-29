@@ -18,13 +18,26 @@ from typing import Any, Final
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.logger import get_logger
 
-__all__ = ["POSTER_UNTOLD", "OwedKindId", "is_owed", "note_owed", "note_unread_titles"]
+__all__ = [
+    "EPISODE_IMAGES_GIVEN",
+    "PLEX_ITSELF",
+    "POSTER_UNTOLD",
+    "OwedKindId",
+    "is_owed",
+    "note_owed",
+    "note_unread_titles",
+]
 
 log = get_logger("owed")
 
 #: What a film is owed when its poster was written under a name Plex finds: that Plex be told. The film lacks nothing,
 #: so it is no kind of :class:`OwedKindId`, and no screen lists it.
 POSTER_UNTOLD: Final = "poster_untold"
+
+#: What the images given to the episodes in Plex are remembered under (:mod:`personalscraper.app.owed.episode_images`):
+#: one row, of Plex itself and of no medium, which no screen lists.
+EPISODE_IMAGES_GIVEN: Final = "episode_images_given"
+PLEX_ITSELF: Final = "plex"
 
 
 class OwedKindId(StrEnum):
