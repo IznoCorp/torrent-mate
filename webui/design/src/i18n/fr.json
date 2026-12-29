@@ -1089,6 +1089,11 @@
       "trailerUnread": "Bande-annonce non lue.",
       "titleUnread": "Titre non lu",
       "seasonsSubject": "les saisons de cette fiche",
+      "followsSubject": "vos suivis",
+      "requestsSubject": "vos acquisitions en cours",
+      "downloadsSubject": "vos téléchargements",
+      "seasonWaitsForRead": "Impossible de dire si cette saison est déjà en route : elle pourra être récupérée une fois cela lu.",
+      "askWaitsForRead": "Impossible de savoir si ce média est déjà demandé. Il pourra l'être une fois cela lu.",
       "yearUnread": "année non lue",
       "genresUnread": "Genres non lus",
       "castUnread": "Distribution non lue.",
@@ -1274,6 +1279,7 @@
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
       "searchSubject": "la recherche",
+      "heldSubject": "ce que vous suivez ou avez déjà demandé",
       "degraded": {
         "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
         "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
@@ -1389,6 +1395,7 @@
       "subject": "les décisions en attente",
       "correctHint": "Choisissez ce qu'est vraiment ce média.",
       "identitySubject": "ce que contient ce dossier",
+      "cardsSubject": "l'état de ce dossier",
       "former": {
         "heading_one": "{{count}} fichier sera mis de côté",
         "heading_other": "{{count}} fichiers seront mis de côté",
@@ -3444,7 +3451,8 @@
       "media": {
         "heading": "Cross-seed, tracker par tracker",
         "origin": "{{name}} — l'original, sur {{tracker}}",
-        "originAlone": "{{name}} — l'original"
+        "originAlone": "{{name}} — l'original",
+        "subject": "le cross-seed de ce média"
       },
       "issues": {
         "medium_unidentified": "Le film ou la série de ces fichiers n'a pas été reconnu.",
@@ -3653,7 +3661,9 @@
       "state": "Décision",
       "notApplied": "Ce choix n'est pas appliqué : le dossier garde l'identité qu'il avait.",
       "correct": "Corriger",
-      "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main."
+      "notYours": "Votre compte n'a pas accès aux identifications.",
+      "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main.",
+      "subject": "l'identification de ce média"
     },
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
@@ -3759,6 +3769,7 @@
       "profileOverridden": "Profil adapté"
     },
     "error": {
+      "again": "Nouvelle lecture en cours…",
       "lead": "Impossible de charger {{subject}}.",
       "body": "\n      Le serveur n'a pas répondu dans le temps imparti. Rien n'est perdu — ce qui\n      est affiché ailleurs reste valide.\n      ",
       "retry": "Réessayer"
@@ -4739,6 +4750,7 @@
         "plexEntryValue": "{{count}} · à vérifier",
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
+        "followsUnread": "Impossible de dire si ce que vous supprimez est suivi : vos suivis n'ont pas pu être lus.",
         "followedText": "Sans action de votre part, ce qui est suivi sera re-téléchargé à la prochaine recherche.",
         "followedBrought_one": "Il a été rangé depuis sa demande : une fois supprimé, il ne sera plus cherché, et son suivi prendra fin.",
         "followedBrought_other": "Ils ont été rangés depuis leur demande : une fois supprimés, ils ne seront plus cherchés, et leur suivi prendra fin.",
@@ -5322,6 +5334,7 @@
   },
   "acts": {
     "heading": "Demandes en file",
+    "subject": "les demandes en file",
     "guidance": "Une demande qui ne peut pas se faire tout de suite attend ici, puis se fait seule. Elle est vérifiée de nouveau à son tour : si quelque chose a changé, rien n'est touché.",
     "state": {
       "queued": "En file",

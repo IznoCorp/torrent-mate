@@ -6,7 +6,9 @@ import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { pageNow } from "../lib/clock";
 import { actState, isOpenAct, lineWords, useQueuedActs, type ActState, type ActVerb, type QueuedAct } from "../lib/queued-acts";
+import { unreadOf } from "../lib/unread";
 import { Chip } from "./chip";
+import { SurfaceUnread } from "./state-surfaces";
 import {
   actionButton, body, factActions, factDetail, factList, factName, factRow, factRowBody, factValue, sectionHeading, type ChipTone,
 } from "./variants";
@@ -53,16 +55,17 @@ export function showsAct(act: QueuedAct, { verbs, of, entries, ended }: Place): 
  *
  * @param props The place; `heading` and `guidance` draw the section's own title and note; `standsAlone` gives the
  *     list the page's margins, where no body holds it.
- * @returns The list.
+ * @returns The list; what says that the acts could not be read, wherever it stands: nothing drawn says that none waits.
  */
 export function QueuedActs({
   heading = false, guidance = false, standsAlone = false, ...place
 }: Place & { heading?: boolean; guidance?: boolean; standsAlone?: boolean }): ReactElement | null {
   const { t } = useTranslation();
-  const { data } = useQueuedActs();
-  const acts = (data?.acts ?? []).filter((act) => showsAct(act, place));
-  if (acts.length === 0) return null;
-  const list = (
+  const queue = useQueuedActs();
+  const unread = unreadOf(queue);
+  const acts = (queue.data?.acts ?? []).filter((act) => showsAct(act, place));
+  if (unread === null && acts.length === 0) return null;
+  const list = unread !== null ? <SurfaceUnread subject={t("acts.subject")} unread={unread} /> : (
     <ol className={factList()} data-part="queued-acts" aria-label={t("acts.heading")}>
       {acts.map((act) => {
         const state = actState(act);
@@ -93,7 +96,7 @@ export function QueuedActs({
   return (
     <>
       {heading ? <h2 className={sectionHeading()} data-part="heading">{t("acts.heading")}</h2> : null}
-      {guidance ? <div className={guidanceText()} data-part="guidance">{t("acts.guidance")}</div> : null}
+      {guidance && unread === null ? <div className={guidanceText()} data-part="guidance">{t("acts.guidance")}</div> : null}
       {standsAlone ? <div className={body()}>{list}</div> : list}
     </>
   );

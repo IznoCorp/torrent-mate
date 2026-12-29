@@ -37,6 +37,7 @@ from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
 from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
+from personalscraper.naming_patterns import CASE_RENAME_MARK
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -933,6 +934,59 @@ def test_a_choice_made_while_something_works_waits_its_turn(
         assert medium.correct() == 1
         assert medium.journey.state is TunnelState.QUEUED
         assert medium.run(writing=held == "writer") is TunnelRunOutcome.LOCKED
+        assert _content(medium.disk) == before
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+@pytest.mark.parametrize(
+    ("ended", "held"),
+    [("killed", "former"), ("killed", "new"), ("broken", "former"), ("broken", "new"), ("half-way", "former")],
+)
+def test_a_folder_takes_its_former_name_back_under_the_library_s_lock(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, ended: str, held: str
+) -> None:
+    """A deletion, or a filing, at work on the folder by either name: the folder keeps the one it has until it ends.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        ended: How the correction stopped, its folder renamed and its new sheet not written.
+        held: The name the other act holds it by.
+    """
+    medium = filed("movie")
+    renamed = medium.folder.with_name("Winter Harbour (2021)")
+    medium.correct()
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.CORRECTION_WAIT_S", 0.0)
+    data_dir = medium.config.paths.data_dir
+    given = "personalscraper.scraper._film_subtitles.NamesGiven.give_back"  # the scrape's own way back never ran
+    if ended == "broken":
+
+        def breaks(*_asked: object, **_options: object) -> None:
+            """Fail as nothing foresaw."""
+            raise RuntimeError("unforeseen")
+
+        # The correction holds the former name itself until it ends: the other act has the new one.
+        with library_folder_lock(renamed, data_dir, timeout=0), monkeypatch.context() as patched:
+            patched.setattr(given, lambda _self: None)
+            patched.setattr("personalscraper.former_files.FormerAside.carry_out", breaks)
+            assert medium.run() is TunnelRunOutcome.BLOCKED
+        assert "unforeseen" in json.dumps(medium.journey.block_details)
+    else:
+        with monkeypatch.context() as patched:
+            patched.setattr(given, lambda _self: None)
+            patched.setattr("personalscraper.former_files.FormerAside.carry_out", _dies)
+            with pytest.raises(SystemExit):
+                medium.run()
+    if ended == "half-way":
+        renamed = renamed.rename(medium.folder.with_name(f"{medium.folder.name}{CASE_RENAME_MARK}"))
+    [left] = medium.folder.parent.iterdir()
+    assert left == renamed
+    before = _content(medium.disk)
+
+    with library_folder_lock(medium.folder if held == "former" else renamed, data_dir, timeout=0):
+        assert medium.run() is TunnelRunOutcome.LOCKED
         assert _content(medium.disk) == before
 
     assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details

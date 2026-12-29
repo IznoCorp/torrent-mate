@@ -47,7 +47,9 @@ export let panel: Window["__panel"];
 /** The confirmation's verbs. */
 export let dialog: Window["__dialog"];
 /** The titles followed right now — asked by a feature that may not import acquisition. */
-export let followedTitles: (() => string[]) | undefined;
+export let followedTitles: (() => string[] | undefined) | undefined;
+/** Reads the follows where they were never read, and settles once they answered or refused. */
+export let readFollowedTitles: (() => Promise<void>) | undefined;
 /** Those of them that are films already filed since they were asked: deleted, they are not searched again. */
 export let broughtTitles: (() => string[]) | undefined;
 /**
@@ -128,10 +130,14 @@ export function fillDialogDoor(verbs: Window["__dialog"]): void {
  *
  * @param read What answers the titles followed right now.
  * @param brought What answers those of them that are films filed since they were asked.
+ * @param ask What reads the follows where they were never read; it never refuses.
  */
-export function fillFollowedTitlesDoor(read: () => string[], brought: () => string[]): void {
+export function fillFollowedTitlesDoor(
+  read: () => string[] | undefined, brought: () => string[], ask: () => Promise<void>,
+): void {
   followedTitles = read;
   broughtTitles = brought;
+  readFollowedTitles = ask;
 }
 
 /**

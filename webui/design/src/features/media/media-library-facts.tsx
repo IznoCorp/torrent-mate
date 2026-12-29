@@ -61,6 +61,22 @@ function TrackRows({ files }: { files: { isError: boolean; data: MediaFiles | un
   ));
 }
 
+/**
+ * Whether the release taken for a film was freeleech, in its row.
+ *
+ * @param props.stated What its tracker stated; « unread » when the downloads that hold it could not be read.
+ * @returns The row; nothing where nothing says.
+ */
+function FreeleechRow({ stated }: { stated: boolean | "unread" | null }): ReactNode {
+  const { t } = useTranslation();
+  return stated === null ? null : (
+    <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
+      <span>{t("screens.media.releaseFreeleech")}</span>
+      <span>{t(`screens.media.${stated === "unread" ? "unread" : stated ? "releaseFreeleechYes" : "releaseFreeleechNo"}`)}</span>
+    </div>
+  );
+}
+
 export function MediaLibraryFacts({
   sheet,
   isFilm,
@@ -69,6 +85,8 @@ export function MediaLibraryFacts({
   inFlight,
   acquiring = false,
   requestStanding = null,
+  requestUnread = false,
+  followUnread = false,
   releaseFreeleech = null,
   followed,
   followTitle,
@@ -123,11 +141,16 @@ export function MediaLibraryFacts({
   acquiring?: boolean;
   /** Where the film's request stands (`acquisitionStanding`): « en cours » is said only of one that moves. */
   requestStanding?: AcquisitionStanding | null;
+  /** Whether what is being acquired could not be read: of a film not held, the row then says so. */
+  requestUnread?: boolean;
+  /** Whether the follows could not be read — handed to the season list, with the queue's failure. */
+  followUnread?: boolean;
   /**
    * What the tracker stated of the release taken for this film, when the download client still holds it: true
-   * freeleech, false counted, null when nothing says. The torrent's card and panel say it; the sheet says it too.
+   * freeleech, false counted, null when nothing says, « unread » when the client could not be read. The torrent's card
+   * and panel say it; the sheet says it too.
    */
-  releaseFreeleech?: boolean | null;
+  releaseFreeleech?: boolean | "unread" | null;
   followed: boolean;
   /** Where the follow stands: read by « Informations », which prints « Suivi » once for the whole sheet. */
   standing: FollowStanding;
@@ -222,20 +245,16 @@ export function MediaLibraryFacts({
             </div>
             {/* « SUIVI » IS NOT PRINTED HERE: « Informations » says it, once for the sheet. What
                 this block owes is what is on its way to the library. */}
-            {acquiring || requestStanding !== null ? (
+            {acquiring || requestStanding !== null || (requestUnread && isFilm === true) ? (
               <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
                 <span>{t("screens.media.acquisition")}</span>
                 <span>
-                  <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />
+                  {requestUnread ? t("screens.media.unreadFeminine")
+                    : <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />}
                 </span>
               </div>
             ) : null}
-            {releaseFreeleech == null ? null : (
-              <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
-                <span>{t("screens.media.releaseFreeleech")}</span>
-                <span>{t(releaseFreeleech ? "screens.media.releaseFreeleechYes" : "screens.media.releaseFreeleechNo")}</span>
-              </div>
-            )}
+            <FreeleechRow stated={releaseFreeleech} />
             {known !== null ? (
               <div className={keyValueRow()} data-part="key-value" data-line="catalogue">
                 <span>{`${t("screens.media.catalogue")} ${isFilm ? "" : t("screens.media.catalogueKnown")}`}</span>
@@ -259,12 +278,7 @@ export function MediaLibraryFacts({
               </span>
             </div>
             <TrackRows files={files} />
-            {releaseFreeleech == null ? null : (
-              <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
-                <span>{t("screens.media.releaseFreeleech")}</span>
-                <span>{t(releaseFreeleech ? "screens.media.releaseFreeleechYes" : "screens.media.releaseFreeleechNo")}</span>
-              </div>
-            )}
+            <FreeleechRow stated={releaseFreeleech} />
           </>
         ) : (
           <>
@@ -368,6 +382,8 @@ export function MediaLibraryFacts({
         title={title}
         servedStates={servedStates}
         servedPending={servedPending}
+        followUnread={followUnread}
+        requestUnread={requestUnread}
         seasonsInFlight={seasonsInFlight}
       />
     </div>

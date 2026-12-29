@@ -17,6 +17,7 @@ import { store, useUiState } from "../../lib/store-access";
 import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arrival-slots";
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
+import { unreadIn } from "../../lib/unread";
 import { sentIdentity } from "./sent-identity";
 import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
@@ -413,8 +414,10 @@ export function installFollowActions(queryClient: QueryClient): void {
   const write = (follows: Follow[]) => queryClient.setQueryData(followsQuery().queryKey, follows);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: FOLLOWS_KEY });
   fillFollowedTitlesDoor(
-    () => held().map((follow) => follow.title),
+    // UNREAD IS NOT NONE: the reader of this door says which it is.
+    () => queryClient.getQueryData<Follow[]>(followsQuery().queryKey)?.map((follow) => follow.title),
     () => held().filter((follow) => follow.filedSinceAsked === true).map((follow) => follow.title),
+    () => queryClient.ensureQueryData(followsQuery()).then(() => undefined, () => undefined),
   );
   // WHETHER A SEARCH IS SCHEDULED, for the same reader: its warning promises no « prochaine recherche »
   // where the scheduler names none. Undefined while unread — nothing is asserted of an answer not held.
@@ -546,6 +549,7 @@ export function installFollowActions(queryClient: QueryClient): void {
       if (now !== undefined && !now.some((one) => isSameMedium(one, follow))) write([follow, ...now]);
     },
     all: () => held(),
+    unread: () => unreadIn(queryClient, followsQuery().queryKey),
   };
   followKeptAdds(queryClient);
 }
@@ -575,6 +579,8 @@ declare global {
       /** Puts among the follows the one the server answered an add with, once they have been read again without it. */
       adopt: (follow: Follow) => Promise<void>;
       all: () => Follow[];
+      /** Whether they could not be read: none held is then no answer. */
+      unread: () => boolean;
     };
     /** The discover deck's cards, read synchronously by the dying engine. */
     __suggestions?: () => Schemas["Suggestion"][];

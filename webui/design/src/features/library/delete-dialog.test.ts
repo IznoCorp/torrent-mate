@@ -4,7 +4,7 @@
 // (`dialog.open`) and what the toast is handed (`toast.show`) after the confirming
 // action RUNS, for the three confirmations (one title, a followed title, a
 // selection); the removal itself is the layer's, asked with each row's identity.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import { freezeClock } from "../../lib/clock";
@@ -20,6 +20,9 @@ const removedRefs: string[][] = [];
 const ROWS: Record<string, number> = { "tvdb:78804": 2, "tvdb:gone": 0 };
 const stopped: string[] = [];
 let followed: string[] = [];
+/** Whether they were read, and how many times the dialog had them read. */
+let followsRead = true;
+let asked = 0;
 // Those of them that are films filed since they were asked.
 let brought: string[] = [];
 // Whether the scheduler says a search is scheduled; undefined while its answer is unread.
@@ -69,8 +72,9 @@ vi.mock("../../lib/shell-doors", () => ({
     show: ({ message, standing }: { message: string; standing?: boolean }) => void (standing || said.push(message)),
   },
   get followedTitles() {
-    return () => followed;
+    return () => followsRead ? followed : undefined;
   },
+  readFollowedTitles: async () => { asked += 1; },
   broughtTitles: () => brought,
   stopFollow: (title: string) => stopped.push(title),
   get searchScheduled() {
@@ -106,6 +110,26 @@ function wordsOf(descriptor: DialogDescriptor): string[] {
 }
 
 const FORBIDDEN_WORDS = /simulation|0 fichier|aurait|serait/i;
+
+describe("a deletion while the follows could not be read", () => {
+  beforeEach(() => { followsRead = false; asked = 0; opened.length = 0; });
+  afterEach(() => { followsRead = true; });
+
+  // THE CONFIRMATION SAID NOTHING OF THEM: a followed show went, then came back at the next search.
+  it("says that nobody knows whether the show is followed, once they were asked for", async () => {
+    await openDeleteDialog(rows("Silo"));
+    expect(asked).toBe(1);
+    const words = wordsOf(opened[0]);
+    expect(words).toContain(i18next.t("verbs.library.delete.followsUnread"));
+    expect(words).toContain(i18next.t("verbs.library.delete.followedText"));
+  });
+
+  it("says nothing of it once they are read and hold no such show", async () => {
+    followsRead = true;
+    await openDeleteDialog(rows("Silo"));
+    expect(wordsOf(opened[0])).not.toContain(i18next.t("verbs.library.delete.followsUnread"));
+  });
+});
 
 describe("the library's delete flow", () => {
   beforeEach(() => {

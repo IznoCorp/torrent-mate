@@ -82,7 +82,8 @@ export function NowTab(): ReactElement {
   // « Abandonner la demande » on a one-off its asker may still drop, nothing grabbed (row 1016).
   const cardOf = (card: QueueCard, reason?: string) => {
     const feet = [
-      followOffered(card, follows ?? [])
+      // IT SAYS THAT NOBODY FOLLOWS THE SHOW: never before the follows are read.
+      follows !== undefined && followOffered(card, follows)
         ? {
             label: t("screens.acquisition.followFoot"),
             attributes: {

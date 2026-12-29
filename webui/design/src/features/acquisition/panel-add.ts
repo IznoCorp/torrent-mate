@@ -19,10 +19,10 @@ import { registerProducer, type PanelCache, type PanelDescriptor } from "../../u
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { resultAt } from "./result-at";
 import { addVerb, followedWords, resultLine } from "./add-label";
-import { followedAlready } from "./followed-already";
+import { isFollowed } from "./result-card";
 import { followActions } from "./queries";
 import { replacesHeld } from "./add-held";
-import { requestedAlready } from "./requested-already";
+import { requestedAlready, requestUnread } from "./requested-already";
 import { requestWords } from "../../lib/film-request";
 import { heldRights } from "../../lib/account";
 import { profileDoor } from "./act-rights";
@@ -46,11 +46,15 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
   const identifyingFolder = identifying();
   // SPENT FROM THE TAP: an ask still out is no more offered again than one the server took.
   const done = isAdded(result) || isAsking(result);
-  const followed = !identifyingFolder && !done && followedAlready(followActions?.all() ?? [], result) !== undefined;
+  const followed = !identifyingFolder && !done && isFollowed(result,
+    // UNREAD, the search's own answer says it.
+    followActions?.unread() ? undefined : followActions?.all() ?? []);
   const held = !identifyingFolder && replacesHeld(result);
   const replacing = held && replacementAsked(result);
   // A FILM ASKED FOR WHOSE FOLLOW IS GONE is said where its request stands, in its sheet's words.
   const request = identifyingFolder || done || held ? null : requestedAlready(result);
+  // NOBODY READ WHETHER IT IS ASKED FOR ALREADY: said, and it is not offered as if it were not.
+  const unread = !identifyingFolder && !done && !held && !followed && requestUnread(result);
   const journey = request === null ? null : ladderIdOf(request);
   const sheet = identityTarget(result.ids, result.kind);
   return {
@@ -65,6 +69,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
       // A SERIES THE LIBRARY HOLDS IS SAID HELD TOO, and followed all the same: its follow brings what is missing.
       !identifyingFolder && result.owned && result.kind !== "movie"
         ? { type: "note", text: translate(followed || isAdded(result) ? "panels.add.ownedShowFollowed" : "panels.add.ownedShow") } : null,
+      unread ? { type: "note", text: translate("screens.media.askWaitsForRead") } : null,
       request === null ? null
         : { type: "note", text: translate("panels.add.requested", { standing: requestWords(request) }) },
       {
@@ -78,7 +83,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             desactive: replacing,
             target: { replace: position },
           }] : []),
-          ...(held ? [] : [{
+          ...(held || unread ? [] : [{
             // ONE DERIVATION: the add SCREEN draws the same word on its own
             // rows, so `addVerb` answers both (§13).
             text: followed ? followedWords(result)
@@ -93,7 +98,7 @@ function addPanel(position: string, cache: PanelCache): PanelDescriptor | null {
             target: { add: position },
           }]),
           // ITS QUALITY PROFILE, CHOSEN BEFORE IT IS ADDED, while it still may be.
-          identifyingFolder || held || done || followed || request !== null ? null : profileDoor(result, heldRights()),
+          identifyingFolder || held || unread || done || followed || request !== null ? null : profileDoor(result, heldRights()),
           // WHERE ITS REQUEST STANDS is one tap away, on the journey its card opens.
           journey === null ? null : { text: translate("panels.follow.seeJourney"), icone: icons.list, target: { journey } },
           // THE SHEET IS THE RESULT'S OWN, by its identifier: a title opened whatever medium of that name the cache
