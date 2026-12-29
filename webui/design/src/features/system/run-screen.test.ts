@@ -40,7 +40,7 @@ describe("a step's blocked media", () => {
 describe("a command's items in error", () => {
   it("are said once, whichever of its two counts holds them", () => {
     const row = drawn({ status: "incomplete", successCount: 0, errorCount: 1, counts: { fixed: 0, errors: 1 } });
-    expect(row).not.toContain("erreurs :"); // french-ok: the figure's own word
+    expect(row).not.toContain("erreurs"); // french-ok: the figure's own word
     expect(row).toContain("run/step-counts");
   });
 });
