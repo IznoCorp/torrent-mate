@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 log = get_logger("app.schedulers.scheduler")
 
-#: The ``schedules`` files are looked at again at most this often.
+#: The bytes of the ``schedules`` files are read again at least this often, and at once when a file was written.
 OVERLAY_CHECK_S: Final = 60.0
 
 #: A boundary this recent is on time, not missed: the supervisor's loop may be held up by a long tick.
@@ -79,20 +79,27 @@ class LiveSchedules:
         self._clock = clock
         self._checked_at: float | None = None
         self._digest: str | None = None
+        self._written: tuple[tuple[str, int, int], ...] = ()
         # The web's threadpool reads it from several threads.
         self._lock = threading.Lock()
 
     def read(self) -> SchedulesConfig:
-        """Answer the configuration, reading the files again when they changed, once a minute at most.
+        """Answer the configuration, reading the files again when they changed.
+
+        A cadence just saved is answered at once: looked at once a minute only, Système went on drawing the former
+        one for up to a minute after it was saved. The bytes are read again each minute all the same, for a write
+        that left the file its date and its size.
 
         Returns:
             The files' ``schedules``; the last one read when they cannot be read or are refused.
         """
         with self._lock:
             now = self._clock()
-            if self._checked_at is not None and 0 <= now - self._checked_at < OVERLAY_CHECK_S:
+            written = self._writes()
+            recent = self._checked_at is not None and 0 <= now - self._checked_at < OVERLAY_CHECK_S
+            if recent and written == self._written:
                 return self._current
-            self._checked_at = now
+            self._checked_at, self._written = now, written
             try:
                 digest = self._digest_of()
                 if digest != self._digest:
@@ -102,6 +109,18 @@ class LiveSchedules:
             except Exception as exc:  # noqa: BLE001 — whatever is wrong with a file, the last cadences stand
                 log.warning("scheduler.schedules_unreadable", error=str(exc) or type(exc).__name__)
             return self._current
+
+    def _writes(self) -> tuple[tuple[str, int, int], ...]:
+        """When each configuration file was last written, and its size then.
+
+        Returns:
+            Them, by name; none when they cannot be looked at, which reading them says.
+        """
+        try:
+            looked = [(path.name, path.stat()) for path in sorted(self._config_dir.glob("*.json5"))]
+        except OSError:
+            return ()
+        return tuple((name, stat.st_mtime_ns, stat.st_size) for name, stat in looked)
 
     def _digest_of(self) -> str:
         """Digest every configuration file: reading their bytes is cheap, parsing them is not.

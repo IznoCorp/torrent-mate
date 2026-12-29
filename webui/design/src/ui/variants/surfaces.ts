@@ -177,10 +177,15 @@ export const awaitedRoom = cva("grid");
  * 14): a gradient four boxes wide, walked across the box. The SHAPE is the box
  * — a list card, a gallery cell, a row of a list, or the line `skeletonLine`
  * sizes — and each shape keeps the name the grids read.
+ *
+ * STILL, IT IS A FILL OF ITS OWN: the gradient stopped at its start showed the
+ * card's colour alone, the ground it stands on, and with reduced motion a
+ * placeholder could hardly be seen (dev, 2026-12-29).
  */
 export const skeleton = cva(
   "sk [background-image:linear-gradient(90deg,var(--color-card)_25%,var(--color-muted)_50%,var(--color-card)_75%)] " +
-    "[background-size:400%_100%] motion-safe:animate-shimmer",
+    "[background-size:400%_100%] motion-safe:animate-shimmer " +
+    "motion-reduce:[background-image:none] motion-reduce:bg-border",
   {
     variants: {
       shape: {

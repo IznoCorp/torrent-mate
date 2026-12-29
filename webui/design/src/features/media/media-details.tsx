@@ -35,6 +35,7 @@ export function MediaDetails({
   pauses = [],
   prov,
   inFlight,
+  settling = false,
   identified,
   metadataRefreshedAt,
   acquiring = false,
@@ -54,6 +55,8 @@ export function MediaDetails({
   prov: Record<string, string | number>;
   /** Whether the sheet's read is still out — identifiers not yet known are a skeleton row, never an absence. */
   inFlight: boolean;
+  /** Whether a block above the actions is still being read: they are drawn once they stand where they will stay. */
+  settling?: boolean;
   /** Whether a medium was identified at all. With none, ownership is unknown, not false. */
   identified: boolean;
   /**
@@ -174,7 +177,7 @@ export function MediaDetails({
       </div>
 
       <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
-        {!identified ? (
+        {settling ? <SkeletonLine width="half" /> : !identified ? (
           // NOTHING IS OFFERED FOR A MEDIUM NOBODY HAS IDENTIFIED. Not the
           // destructive pair, which would act on an ownership nobody knows, and
           // not the follow, which would ask the machine to watch a title no
@@ -297,7 +300,7 @@ export function MediaDetails({
           </button>{" "}
           {profileDoor}
         </>)}
-        {identified && !owns ? pauseButtons : null}
+        {identified && !owns && !settling ? pauseButtons : null}
       </div>
     </>
   );

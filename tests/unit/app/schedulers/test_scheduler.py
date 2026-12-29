@@ -506,6 +506,15 @@ def test_a_saved_cadence_is_followed_within_a_minute(world: _World) -> None:
     assert world.jobs(_at(2026, 11, 27, 10, 5)) == [JobId.INDEX_FULL]
 
 
+def test_a_saved_cadence_is_answered_at_once(world: _World) -> None:
+    """Système drew the former cadence for up to a minute after the setting was saved."""
+    schedules = LiveSchedules(world.config_dir, SchedulesConfig(), clock=lambda: world.now)
+    schedules.read()
+    world.write({"enabled": True, "jobs": {"index-full": {"cron": "5 10 * * *"}}})
+
+    assert schedules.read().jobs[JobId.INDEX_FULL].cron == "5 10 * * *"
+
+
 def test_a_cadence_saved_over_a_time_already_gone_fires_nothing(world: _World) -> None:
     """Moving a job to an earlier hour of the day does not run it at once: nothing was missed."""
     world.tick(_at(2026, 11, 27, 10, 0))
