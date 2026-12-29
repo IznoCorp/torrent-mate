@@ -284,6 +284,9 @@ def staging_relative(path: Path, staging_dir: Path) -> str:
     return str(path)
 
 
+#: The ``cause`` of a ``SCRAPE_FAILED`` whose question for a person could not be recorded: the next run asks it again.
+QUESTION_UNWRITTEN = "question_unwritten"
+
 #: A parameter: a string, a number or a list of names.
 ReasonParam = str | int | float | list[str]
 

@@ -31,6 +31,10 @@ const DETAILS_FAILED = "step.scrape.details_failed";
 /** The codes of a medium's files that could not be written, or removed, whose `cause` words what to do. */
 const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.former_left"];
 
+/** The code of a failed identification, and its `cause` when the question for a person could not be recorded. */
+const IDENTIFICATION_FAILED = "step.scrape.failed";
+const QUESTION_UNWRITTEN = "question_unwritten";
+
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
 
@@ -83,6 +87,10 @@ function found(params: StepReason["params"]): string {
  * @returns The sentence; the code itself for one the interface has no word for.
  */
 export function reasonInWords(reason: StepReason): string {
+  // NOBODY WAS ASKED: the sentence says so, and that the next run asks again.
+  if (reason.code === IDENTIFICATION_FAILED && reason.params.cause === QUESTION_UNWRITTEN) {
+    return i18next.t(`reasons.${IDENTIFICATION_FAILED}QuestionUnwritten`, reason.params);
+  }
   const values: Record<string, unknown> = { ...reason.params };
   for (const [name, value] of Object.entries(reason.params)) {
     const said = worded(name, value);

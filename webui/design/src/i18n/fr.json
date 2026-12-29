@@ -5941,6 +5941,7 @@
         "nfo_failed": "{{name}} : la fiche n'a pas pu être écrite dans son dossier. {{causeSaid}}",
         "former_left": "{{name}} : les fichiers de l'ancien titre n'ont pas pu être retirés de son dossier. {{causeSaid}}",
         "failed": "{{name}} : identification échouée ({{errorClass}})",
+        "failedQuestionUnwritten": "{{name}} : identification à trancher, mais la question n'a pas pu être enregistrée. Elle sera posée à nouveau au prochain passage.",
         "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
         "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
         "video_rename_failed": "{{name}} : {{file}} non renommé ({{errorClass}})",

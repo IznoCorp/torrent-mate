@@ -27,7 +27,7 @@ from personalscraper.models import StepReport
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, series_title
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
-from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+from personalscraper.reports.reasons import QUESTION_UNWRITTEN, ReasonParam, StepReason, StepReasonCode
 from personalscraper.reports.scrape import ScrapeDetails
 from personalscraper.scraper.scraper import Scraper, ScrapeResult, verify_tvshow_scrape_drift
 
@@ -496,11 +496,12 @@ def run_scrape(
         if prov_store is not None:
             prov_store.close()
 
+    # Written before anything is said of them: an event « queued for decision » tells a screen to read the question.
+    _write_decisions(all_results, config, dry_run, decisions)
+
     # Emit per-folder progress events
     for r in all_results:
         _emit_scrape_events(r, event_bus)
-
-    _write_decisions(all_results, config, dry_run, decisions)
 
     # Convert to StepReport
     return _build_scrape_report(all_results)
@@ -509,13 +510,19 @@ def run_scrape(
 def _emit_scrape_events(r: ScrapeResult, event_bus: EventBus) -> None:
     """Emit one scraped folder's ``ItemProgressed`` events: ``started``, then its outcome.
 
+    After :func:`_write_decisions`: a folder whose question could not be written is said failed, never queued.
+
     Args:
         r: The folder's scrape result.
         event_bus: The bus the events go to.
     """
     item_name = r.media_path.name
     event_bus.emit(ItemProgressed(step="scrape", item=item_name, status="started"))
-    if is_enqueued(r):
+    if r.question_unwritten:
+        event_bus.emit(
+            ItemProgressed(step="scrape", item=item_name, status="failed", details={"error": QUESTION_UNWRITTEN})
+        )
+    elif is_enqueued(r):
         # Every item that lands in the scrape-arbiter decision queue emits
         # a single ``queued_for_decision`` event, whatever its action
         # (``queued_for_decision`` for mid_band/ambiguous, or the additive
@@ -787,8 +794,8 @@ def scrape_item(path: Path, ctx: ScrapeContext) -> ScrapeResult:
         result = ctx.scraper.scrape_tvshow_folder(path)
     else:
         raise ValueError(f"not a staged movie or TV medium: {path}")
-    _emit_scrape_events(result, ctx.event_bus)
     _write_decisions([result], ctx.config, ctx.dry_run, ctx.decisions, reopen=ctx.reopens)
+    _emit_scrape_events(result, ctx.event_bus)
     return result
 
 
@@ -922,7 +929,11 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
 
     for r in results:
         name = r.media_path.name
-        if r.action == "scraped":
+        if r.question_unwritten:
+            errors += 1
+            payload.failed.append((name, QUESTION_UNWRITTEN))
+            reasons.append(StepReason(StepReasonCode.SCRAPE_FAILED, {"name": name, "cause": QUESTION_UNWRITTEN}))
+        elif r.action == "scraped":
             success += 1
             payload.scraped.append(name)
             reasons.append(
@@ -988,8 +999,9 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
         counts["unmatched"] = unmatched
     # Count all items enqueued for operator decision — the same predicate the
     # enqueue loop uses (``is_enqueued``): mid_band/ambiguous items plus the
-    # additive below_threshold tier, excluding restored-from-DB items.
-    queued = sum(1 for r in results if is_enqueued(r))
+    # additive below_threshold tier, excluding restored-from-DB items. One
+    # whose question could not be written waits for nobody: it is an error.
+    queued = sum(1 for r in results if is_enqueued(r) and not r.question_unwritten)
     if queued:
         counts["queued_for_decision"] = queued
 

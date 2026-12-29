@@ -209,6 +209,8 @@ On the next run a resolved folder holds a valid NFO and reads `skipped_already_d
 Each enqueued item emits `ItemProgressed(step="scrape", status="queued_for_decision", details={trigger, confidence,
 candidates_count})` on the bus. The `StepReport` counts `queued_for_decision` apart and lists the enqueued paths with the
 unmatched ones.
+An item whose question could not be written waits for nobody: its event is `failed`, and the report counts it as an error,
+with the reason `step.scrape.failed` whose `cause` is `question_unwritten`. The next run asks it again.
 
 ## Three semantics (Provider Registry)
 

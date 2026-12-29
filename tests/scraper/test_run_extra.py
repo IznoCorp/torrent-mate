@@ -1221,3 +1221,39 @@ def test_the_engine_match_kept_for_a_series_carries_its_title_not_the_episode() 
     )
 
     assert decisions.record_engine_match.call_args.args[:3] == (folder, "tvshow", "Maid")
+
+
+@pytest.mark.parametrize("action", ["queued_for_decision", "skipped_low_confidence"])
+def test_a_batch_says_a_question_that_could_not_be_written_and_never_that_it_waits(tmp_path: Path, action: str) -> None:
+    """Nobody is asked: the folder counts as an error, and neither the report nor an event says it is queued."""
+    staging = tmp_path / "staging"
+    (staging / "001-MOVIES" / "Heat").mkdir(parents=True)
+    config = _make_config(tmp_path)
+    config.paths.staging_dir = staging
+    asked = ScrapeResult(
+        media_path=staging / "001-MOVIES" / "Heat", media_type="movie", action=action, decision_trigger="mid_band"
+    )
+    decisions = MagicMock()
+    decisions.upsert.return_value = None
+    bus = EventBus()
+    events: list[ItemProgressed] = []
+    bus.subscribe(ItemProgressed, events.append)
+
+    with (
+        patch("personalscraper.scraper.run._has_unscraped_items", return_value=True),
+        patch("personalscraper.scraper.run.Scraper") as scraper,
+    ):
+        scraper.return_value.process_movies.return_value = [asked]
+        report = run_scrape(
+            _make_settings(),
+            config,
+            movies_only=True,
+            event_bus=bus,
+            registry=MagicMock(),
+            journal=RecordingJournal(),
+            decisions=decisions,
+        )
+
+    assert report.reasons == [StepReason(StepReasonCode.SCRAPE_FAILED, {"name": "Heat", "cause": "question_unwritten"})]
+    assert (report.error_count, report.skip_count, report.counts) == (1, 0, {})
+    assert [event.status for event in events] == ["started", "failed"]
