@@ -20,6 +20,7 @@ import { refusalWords } from "../../lib/refusal";
 import type { DialogBlock } from "../../ui/dialog/contract";
 import type { Schemas } from "../../lib/contract-schemas";
 import { CATALOGUE_KEY, gesture, originOf, refresh, say } from "./cross-seed-gesture";
+import { watchCrossSeed } from "./cross-seed-end";
 import { isPublished } from "./publication-verbs";
 import { standsOpen, stateOf } from "./obligation-state";
 import { downloadsKey, obligationsKey, trackersKey } from "./queries";
@@ -401,7 +402,10 @@ function search(infoHash: string, tracker: string | null): void {
   asking.add(subject);
   void gesture<{ queued: boolean; trackers: string[]; startsAt: number | null }>(
     "POST", `/api/v1/torrents/${encodeURIComponent(infoHash)}/cross-seed/search`, { tracker },
-    (answer) => say(answer !== undefined && answer.startsAt !== null ? "searchWaiting" : "searchQueued"),
+    (answer) => {
+      if (answer !== undefined) watchCrossSeed(infoHash, answer.trackers);
+      return say(answer !== undefined && answer.startsAt !== null ? "searchWaiting" : "searchQueued");
+    },
   ).finally(() => asking.delete(subject));
 }
 

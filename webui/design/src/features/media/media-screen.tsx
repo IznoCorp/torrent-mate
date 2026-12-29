@@ -40,6 +40,7 @@ import { bridge } from "../../lib/shell-doors";
 import { catalogueSeasons } from "../../lib/media-sheet";
 import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
+import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
 import { useLiveCard } from "./film-acquisition";
 import { acquisitionStanding } from "../../lib/film-request";
@@ -88,6 +89,9 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
   const reference = useEngineDrawing();
   const { t } = useTranslation();
   const { icons } = reference;
+  // THE ACTIONS WAIT FOR « IDENTIFICATION », which stands above them: it moved them down as they were tapped, or up
+  // where the medium has none.
+  const settling = useDecisionsAwaited();
 
   // FROM THE CACHE, BY ADDRESS (invariant 4, DOIT-11). The engine looked its
   // sheet up by TITLE out of a fixture keyed by title; the address is the
@@ -372,7 +376,7 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

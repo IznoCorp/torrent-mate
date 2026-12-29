@@ -28,6 +28,18 @@ export function useDecisions() {
   return useQuery(DECISIONS_QUERY);
 }
 
+/**
+ * Whether the decisions are still to come: their first read is out and has not failed once.
+ *
+ * NOT ONCE IT HAS FAILED: what waits for them would wait for as long as nothing answers.
+ *
+ * @returns True until they are read, or their read fails.
+ */
+export function useDecisionsAwaited(): boolean {
+  const { isPending, failureCount } = useDecisions();
+  return isPending && failureCount === 0;
+}
+
 /** The decisions read as a query definition, for a panel that needs it before it draws. */
 export const DECISIONS_QUERY = {
   queryKey: ["/api/v1/decisions/"],

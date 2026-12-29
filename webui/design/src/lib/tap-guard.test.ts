@@ -152,13 +152,73 @@ describe("a tap somewhere else", () => {
     expect(taps.landed({ x: 60, y: 120 })).toBe(true);
   });
 
-  it("waits for the layer that is moving, whatever it lands on", () => {
+  it("waits for the layer that arrives, whatever it lands on", () => {
     const taps = guard();
-    taps.layerMoves(300, false);
+    taps.layerMoves(300, true);
     page.now += 299;
     expect(taps.landed(AT)).toBe(false);
     page.now += 1;
     expect(taps.landed({ x: 60, y: 120 })).toBe(true);
+  });
+});
+
+// Every tap was refused for the whole slide of a closing panel, without a word (dev, 2026-12-29).
+describe("a tap while a layer leaves", () => {
+  const ELSEWHERE = { x: 60, y: 120 };
+
+  it.each([20, 150, 300, 440])("is taken on the page, %i ms after a panel's act closed it", (gap) => {
+    const taps = guard();
+    page.control = { ...FIRST, layer: "panelOpen" };
+    taps.landed(AT);
+    taps.layerMoves(450, false, "panelOpen");
+    page.control = SECOND;
+    page.now += gap;
+    expect(taps.landed(ELSEWHERE)).toBe(true);
+  });
+
+  it("is refused on the layer itself, still on its way out", () => {
+    const taps = guard();
+    page.control = { ...SECOND, layer: "panelOpen" };
+    taps.layerMoves(450, false, "panelOpen");
+    page.now += 200;
+    expect(taps.landed(ELSEWHERE)).toBe(false);
+  });
+
+  it("is refused where the last one landed, whatever it uncovered", () => {
+    const taps = guard();
+    page.control = { ...FIRST, layer: "panelOpen" };
+    taps.landed(AT);
+    taps.layerMoves(450, false, "panelOpen");
+    page.control = null;
+    page.now += 200;
+    expect(taps.landed(AT)).toBe(false);
+  });
+});
+
+// « Retirer le suivi » tapped again 800 ms later opened the Médiathèque, whose tab was under the panel (2026-12-29).
+describe("a tap where an act has closed its layer", () => {
+  const tab: Control = { element: "tab", subject: "to=/media", owner: "", acts: false };
+
+  it.each([500, 800, 990])("never opens what the layer covered, %i ms later", (gap) => {
+    const taps = guard();
+    taps.landed(AT);
+    taps.layerMoves(450, false);
+    page.control = tab;
+    page.now += 50;
+    taps.look();
+    page.now += gap - 50;
+    expect(taps.landed(AT)).toBe(false);
+  });
+
+  it("is heard again a second after the closing, though a tap was refused meanwhile", () => {
+    const taps = guard();
+    taps.landed(AT);
+    taps.layerMoves(450, false);
+    page.control = tab;
+    page.now += 800;
+    expect(taps.landed(AT)).toBe(false);
+    page.now += 500;
+    expect(taps.landed(AT)).toBe(true);
   });
 });
 
@@ -183,7 +243,7 @@ describe("a tap where a layer has just brought a control", () => {
 
   it("is refused on what a dialog uncovered, though the dialog's shorter slide is over", () => {
     // « Couper l'accès » tapped twice opened the role's panel behind the closing confirmation (dev, 2026-12-26).
-    for (const [gap, taken] of [[150, false], [350, false], [400, false], [460, true]] as const) {
+    for (const [gap, taken] of [[150, false], [350, false], [400, false], [990, false], [1_010, true]] as const) {
       page.control = FIRST;
       const taps = guard();
       taps.landed(AT);
@@ -269,12 +329,13 @@ describe("taps that keep coming at one place, slower than a slide", () => {
     const taps = guard();
     page.control = card("A");
     const taken = [taps.landed(AT)];
-    for (const [control, opens] of [[act("A"), true], [card("B"), false]] as const) {
+    // THE NEXT CARD LIES UNDER THE ACT'S OWN PLACE: it is opened once what the panel uncovered may have been seen.
+    for (const [control, opens, wait] of [[act("A"), true, 550], [card("B"), false, 1_000]] as const) {
       taps.layerMoves(450, opens);
       page.control = control;
       page.now += 50;
       taps.look();
-      page.now += 550;
+      page.now += wait;
       taken.push(taps.landed(AT));
     }
     expect(taken).toEqual([true, true, true]);

@@ -83,6 +83,9 @@ import {
 import { installFeatureVerbs } from "./feature-verbs";
 import { resumeAskedOutcomes } from "../features/acquisition/plex-check-watch";
 import { resumeAskedRescrapes } from "../features/media/rescrape-outcome";
+import { resumeAskedCommands } from "../features/maintenance/command-end";
+import { resumeAskedRestart } from "../features/settings/restart";
+import { resumeAskedCrossSeeds } from "../features/trackers/cross-seed-end";
 import { installVerbs } from "../lib/verbs";
 import { installSwipeArbitration } from "../lib/swipe-arbitration";
 import { installPullIndicator } from "./pull-indicator";
@@ -292,10 +295,13 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
-// WHAT WAS ASKED FOR BEFORE THIS PAGE LOADED is watched again (a Plex check, a relaunch, a search, a rescrape): once the
-// events it ends by are heard.
+// WHAT WAS ASKED FOR BEFORE THIS PAGE LOADED is watched again (a Plex check, a relaunch, a search, a rescrape, a
+// command, a cross-seed, the service's restart): once the events it ends by are heard.
 resumeAskedOutcomes(queryClient);
 resumeAskedRescrapes();
+resumeAskedCommands();
+resumeAskedCrossSeeds();
+void resumeAskedRestart();
 installRelay();
 // AFTER the relay, because it reconnects one — and it subscribes to the same
 // history instance the scroll restoration does, so it inherits that step's own

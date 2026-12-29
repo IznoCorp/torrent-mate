@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import i18next from "i18next";
 import { useTranslation } from "react-i18next";
 
+import { sayInTurn } from "../lib/asked-outcomes";
 import { leaveEndedSession } from "../lib/query-client";
 import {
   readCondition,
@@ -161,7 +162,7 @@ let failedTry: { message: string } | null = null;
  * 2026-12-26: seven seconds with the link, the notice and the page all unchanged).
  */
 export async function sendNow(): Promise<void> {
-  await departAll();
+  await departAll(true);
   if (outboxDepth() > 0) {
     const said = failureWords(departureStoppedBy());
     failedTry = {
@@ -178,6 +179,15 @@ export async function sendNow(): Promise<void> {
   if (up?.shown === true && !ownFailure) return;
   if (refusedDepartures().length === 0) toast?.show({ message: i18next.t("connection.sentNow") });
   else if (ownFailure) toast?.hide();
+}
+
+/**
+ * Says that what waited has left by itself, where nobody said what it came to.
+ *
+ * THE NOTICE THAT SAID IT WAITED LEAVES WITH IT, and an act that had been said kept was then never said gone.
+ */
+export function sayLeftByItself(): void {
+  sayInTurn(() => i18next.t("connection.sentNow"));
 }
 
 /**

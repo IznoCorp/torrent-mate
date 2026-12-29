@@ -1,10 +1,10 @@
 // What a settled search is said to have done, read from the run it recorded.
 import i18next from "i18next";
-import type { components } from "../../contract/types";
-import { neverRead, sayAsked, takeAsked } from "../../lib/asked-outcomes";
-import { read, sharedQueryClient } from "../../lib/query-client";
-import { panel } from "../../lib/shell-doors";
-import { baseTitle } from "../../lib/titles";
+import type { components } from "../contract/types";
+import { neverRead, sayAsked, takeAsked } from "./asked-outcomes";
+import { read, sharedQueryClient } from "./query-client";
+import { panel } from "./shell-doors";
+import { baseTitle } from "./titles";
 import { runSettled } from "./run-settled";
 
 /** What a search leaves behind, read afterwards: the follow's card and the release picker. */

@@ -132,15 +132,16 @@ export function sayResolved(
 // once it has left, or the card came back with its question and nothing told why.
 onReplayed(({ path, body, answer }) => {
   const { outcome, choice } = (body ?? {}) as { outcome?: string; choice?: string };
-  if (answer === undefined || outcome !== "resolved" || choice === undefined || !/\/staging\/media\/[^/]+\/continue$/.test(path)) return;
+  if (answer === undefined || outcome !== "resolved" || choice === undefined || !/\/staging\/media\/[^/]+\/continue$/.test(path)) return false;
   toast?.show({ message: i18next.t("verbs.acquisition.keptNotIdentified", { title: choice }) });
+  return true;
 });
 
 // A CHOICE SENT WITHOUT ITS PAGE — left within its undo's seconds, or made offline — says what it came to.
 onReplayed(({ path, body, answer }) => {
   const { title, provider, providerId } = (body ?? {}) as { title?: string; provider?: string; providerId?: number };
   const decisionId = /\/decisions\/([^/]+)\/resolve$/.exec(path)?.[1];
-  if (answer === undefined || title === undefined || decisionId === undefined) return;
+  if (answer === undefined || title === undefined || decisionId === undefined) return false;
   // THE WRITE CARRIES NO YEAR: the decision it answered says it, read if this page has not yet. Not waited for here,
   // the outbox's next write is.
   const read = sharedQueryClient?.ensureQueryData(DECISIONS_QUERY).catch(() => undefined);
@@ -149,6 +150,7 @@ onReplayed(({ path, body, answer }) => {
     const medium = chosenNamed({ title, provider, providerId }, decision);
     whenSeen(() => toast?.show({ message: i18next.t("verbs.acquisition.keptIdentified", { medium }) }));
   });
+  return true;
 });
 
 /**

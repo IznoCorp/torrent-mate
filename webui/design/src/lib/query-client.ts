@@ -52,7 +52,7 @@ export function quietWhenCancelled(failure: unknown): void {
  * @returns A client nothing else configures.
  */
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         // INVALIDATED BY MUTATION, NEVER BY A CLOCK. The live relay (L10) is
@@ -77,6 +77,31 @@ export function createQueryClient(): QueryClient {
         retry: false,
       },
     },
+  });
+  readAgainWhatMovedMeanwhile(client);
+  return client;
+}
+
+/**
+ * Reads again, once it lands, a first read that something invalidated on its way.
+ *
+ * THE CACHE JOINS AN INVALIDATION TO A FIRST READ ALREADY OUT, and then holds what the server answered BEFORE the
+ * change as though it were after it: a show followed as the page loaded stayed « not followed » on its sheet until
+ * the page was loaded again (dev, 2026-12-29). A read that already holds data is started again by the cache itself.
+ *
+ * @param client The client.
+ */
+function readAgainWhatMovedMeanwhile(client: QueryClient): void {
+  const outdated = new Set<string>();
+  client.getQueryCache().subscribe((event) => {
+    const { query } = event;
+    if (event.type === "removed") return void outdated.delete(query.queryHash);
+    if (event.type !== "updated") return;
+    if (event.action.type === "invalidate" && query.state.fetchStatus !== "idle" && query.state.data === undefined) {
+      outdated.add(query.queryHash);
+    } else if (event.action.type === "success" && !event.action.manual && outdated.delete(query.queryHash)) {
+      void client.invalidateQueries({ queryKey: query.queryKey, exact: true });
+    } else if (event.action.type === "error") outdated.delete(query.queryHash);
   });
 }
 
@@ -310,16 +335,20 @@ export async function askWhoIsSignedIn(): Promise<string> {
 /** What a held write's departure came back with: its answer, or the refusal that is final. */
 export type Replayed = { key: string; path: string; body: unknown; answer?: unknown; failure?: RequestFailure };
 
-const replayHeard: ((replayed: Replayed) => void | Promise<void>)[] = [];
+/** What hears a held write decided: it answers true when it has told the reader what the write came to. */
+type ReplayListener = (replayed: Replayed) => void | boolean | Promise<void | boolean>;
+
+const replayHeard: ReplayListener[] = [];
 
 /**
  * Asks to hear every held write once it has departed and been decided: what was
  * held was said to nobody, and whoever made it still waits for the answer.
  *
  * @param listener Called with the write and what it came back with. The next write
- *     departs once it is done; one that throws leaves its write in the queue.
+ *     departs once it is done; one that throws leaves its write in the queue, and one that has said the end
+ *     answers true: an end nobody said is said in general words.
  */
-export function onReplayed(listener: (replayed: Replayed) => void | Promise<void>): void {
+export function onReplayed(listener: ReplayListener): void {
   replayHeard.push(listener);
 }
 
@@ -351,7 +380,7 @@ export function onceHeldSent(listener: () => void): void {
  * @returns When they have been answered, or the server did not take them.
  */
 export function sendHeld(): Promise<void> {
-  return departAll();
+  return departAll(true);
 }
 
 /**
@@ -483,6 +512,30 @@ export async function heldBody<Body>(method: string, path: string): Promise<Body
   return mine.at(-1)?.body as Body | undefined;
 }
 
+/** A write kept on this device: what it is sent under, and what it carries. */
+export type KeptBody<Body> = { key: string; body: Body };
+
+/**
+ * The writes of one address the device keeps for whoever is signed in.
+ *
+ * @param method The method.
+ * @param path The address.
+ * @returns Them, in the order they depart.
+ */
+export async function keptWrites<Body>(method: Method, path: string): Promise<KeptBody<Body>[]> {
+  const mine = await matching((envelope) => ours(envelope) && envelope.method === method && envelope.path === path);
+  return mine.map(({ key, body }) => ({ key, body: body as Body }));
+}
+
+/**
+ * Follows what the outbox keeps, from outside a component.
+ *
+ * @param listener Called each time a write is kept, sent or given up.
+ */
+export function onKeptChange(listener: () => void): void {
+  subscribeToOutbox(listener);
+}
+
 /** A write of a configuration file that waits on this device. */
 export type HeldFileWrite = {
   /** The file, without its extension. */
@@ -559,8 +612,9 @@ setDeparture(
       }
       throw failure;
     }
+    let said = false;
     try {
-      for (const listener of replayHeard) await listener({ key, path, body, answer });
+      for (const listener of replayHeard) said = await listener({ key, path, body, answer }) === true || said;
     } catch (cause) {
       // What follows the write could not be done. That is not the write's refusal, whatever
       // status it carries: the envelope stays, and its next departure settles it.
@@ -572,6 +626,7 @@ setDeparture(
       const unwritten: RequestFailure = { status: 409, title: "conflict", detail: `${method} ${path} wrote nothing` };
       throw unwritten;
     }
+    return said;
   },
   // WHETHER THE ANSWER IS FINAL — the only thing the queue needs to know, and
   // the only thing it may know.

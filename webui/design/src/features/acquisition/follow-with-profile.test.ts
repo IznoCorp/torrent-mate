@@ -105,7 +105,7 @@ describe("what was ticked before the add", () => {
   const PAGE = "/quality/tmdb:438631";
   const NOTHING = {};
   /** What a page at the title's address finds ticked. */
-  const ticked = () => renderToStaticMarkup(createElement(() => createElement("i", null, JSON.stringify(useScreenDraft(PAGE, NOTHING)[0]))));
+  const ticked = (page = PAGE) => renderToStaticMarkup(createElement(() => createElement("i", null, JSON.stringify(useScreenDraft(page, NOTHING)[0]))));
 
   // LEFT THERE, the page of the title now followed offered them as changes to save on a profile others share.
   it.each(["added", "held"])("is dropped once the add is %s", async (came) => {
@@ -117,10 +117,12 @@ describe("what was ticked before the add", () => {
   });
 
   it("stays ticked when the add is refused, for the next try", async () => {
+    // ANOTHER TITLE than the one the device keeps an add of: that one is not sent a second time.
     served = { came: "refused", follow: {} };
-    keepDraft(PAGE, { floor: 720 });
-    await verbs.get("follow")!("Dune", act({ fkind: "movie", followIds: '{"tmdb":"438631"}', followProfile: '{"floor":"720p"}' }));
-    expect(ticked()).toContain("720");
+    keepDraft("/quality/tmdb:329865", { floor: 720 });
+    await verbs.get("follow")!("Arrival", act({ fkind: "movie", followIds: '{"tmdb":"329865"}', followProfile: '{"floor":"720p"}' }));
+    expect(created).toHaveLength(1);
+    expect(ticked("/quality/tmdb:329865")).toContain("720");
   });
 });
 

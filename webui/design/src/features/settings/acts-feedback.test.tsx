@@ -14,6 +14,7 @@ import i18next from "../../i18n";
 import { producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
 import { secretsQuery } from "./queries";
 import { SETTINGS_STATE } from "./state";
+import { askedOutcomes, forgetAskedOutcomes, keepAsked } from "../../lib/asked-outcomes";
 
 /** A write held open: what the test answers it with, later. */
 type Open = { resolve: (answer: unknown) => void; reject: (failure: unknown) => void };
@@ -110,6 +111,7 @@ beforeEach(async () => {
   net.status.length = 0;
   net.asked = 0;
   net.toasts.length = 0;
+  forgetAskedOutcomes();
   net.closed = 0;
   SETTINGS_STATE.modifs.clear();
   SETTINGS_STATE.refused.clear();
@@ -189,6 +191,35 @@ describe("« Redémarrer maintenant », once confirmed", () => {
     expect(net.toasts[0]).not.toBe(i18next.t("screens.settings.restartDone"));
     expect(SETTINGS_STATE.restarting).toBe(false);
   });
+
+  // The page loaded again while the service was down: nothing told its reader that it was back (dev, 2026-12-29).
+  it("is said done on the page loaded after it, once, and drawn under way until then", async () => {
+    vi.useFakeTimers();
+    const { resumeAskedRestart, RESTART_ASK_EVERY } = await import("./restart");
+    keepAsked("service-restart", { kind: "restart", title: "", at: Date.now() - 5_000 });
+    net.status.push(() => { throw new TypeError("Failed to fetch"); }, () => ({ restartRequired: false }));
+
+    const resumed = resumeAskedRestart();
+    expect(SETTINGS_STATE.restarting).toBe(true);
+    await vi.advanceTimersByTimeAsync(2 * RESTART_ASK_EVERY);
+    await resumed;
+    await resumeAskedRestart();
+
+    expect(net.toasts).toEqual([i18next.t("screens.settings.restartDone")]);
+    expect(SETTINGS_STATE.restarting).toBe(false);
+  });
+
+  it.each([[false, ["screens.settings.restartDone"]], [true, []]])(
+    "is not under way hours later, the service owing one or not (%s)", async (owed, said) => {
+      const { resumeAskedRestart } = await import("./restart");
+      keepAsked("service-restart", { kind: "restart", title: "", at: Date.now() - 3_600_000 });
+      net.status.push(() => ({ restartRequired: owed }));
+      const resumed = resumeAskedRestart();
+      expect(SETTINGS_STATE.restarting).toBe(false);
+      await resumed;
+      expect(net.toasts).toEqual(said.map((key) => i18next.t(key)));
+      expect(askedOutcomes()).toEqual({});
+    });
 
   it("gives the button back when the service refuses, and says why", async () => {
     const { settingsVerbs } = await import("./panel-setting");
