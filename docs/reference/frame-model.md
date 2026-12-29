@@ -311,11 +311,14 @@ when a worker begins INSTALLING and reading `waiting` straight after it swaps no
 exactly-once departure.
 *What waits in the queue* (`app/outbox.ts`, IndexedDB). A mutation the network did not take, and a choice still
 offering « Annuler », kept from its tap (`keepWrite`, `lib/query-client.ts`): sent when the offer ends, at once when the
-page is hidden or left, or by the next start, always under one `Idempotency-Key`, which the server applies once. An
+page is hidden or left, or by the next start, always under one `Idempotency-Key`, which the server applies once. What the
+network did not take is tried again by itself, after 2 s then less and less often up to each minute, whatever the browser
+says of the network; one tab sends at a time (a Web Lock), and what each act came to is said by its feature or the notice. An
 « Annuler » is marked in `localStorage`, the only store a page being left has time to write (`app/kept-marks.ts`). A
 mutation that destroys never waits (`lib/write-holding.ts`), and one leaves under its owner's session or not at all.
 *What the device remembers beside it.* The outcomes a person asked for and was not told yet (`lib/asked-outcomes.ts`,
-`localStorage`): a Plex check, a relaunch, a follow's search, a medium's rescrape, an act that waits its turn. Said once,
+`localStorage`): a Plex check, a relaunch, a follow's or a season's search, a medium's rescrape, an act that waits its turn,
+a maintenance command, a cross-seed, the service's restart. Said once,
 by one tab however many are open, forgotten at sign-out or after a day. Each feature takes up its own; it is not the queue's.
 *What it never knows.* What a mutation IS. The queue holds opaque envelopes (a key, a request, its owner, the instant
 before which it stays) and replay calls the same mutation function. **L11 kept the intent and moved the writer**: `send()` is
