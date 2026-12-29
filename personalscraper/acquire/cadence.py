@@ -29,6 +29,15 @@ OUTAGE_OUTCOMES: frozenset[str] = frozenset(
 #: passing one: the row falls back to its own tier until a search every tracker answered (which ends the streak).
 MAX_OUTAGE_RETRIES = 3
 
+#: How long before its interval has passed a row is due: an hour. A search is stamped a few seconds after its pass
+#: began, so a day or a week later to the minute the row was those seconds short, and waited for the pass after: a
+#: daily tier searched every 36 hours, a weekly one every seven days and a half.
+_EARLY_S = 3600
+
+#: The shortest interval given that lead, the gap between two scheduled passes. A shorter one (the hot tier, an
+#: outage's retry) is met by the next pass whatever its seconds.
+_EARLY_FROM_S = 43_200
+
 
 @dataclass(frozen=True)
 class CadenceTier:
@@ -138,6 +147,9 @@ def is_due_by_cadence(
     :data:`MAX_OUTAGE_RETRIES` times in a row at most: the trackers are not
     hammered, and an outage that lasts sends the item back to its own tier.
 
+    An interval of half a day or more is met an hour before its end (:data:`_EARLY_S`), so the pass that
+    runs at the same minute a day or a week later takes the row.
+
     Args:
         cadence: The effective cadence policy for this item.
         now: Current unix epoch seconds (injected — no hidden clock).
@@ -182,7 +194,8 @@ def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_st
     """Return the gap to keep after the last search of an item a tier governs.
 
     The tier's own interval, or the hot tier's when the last search met an outage,
-    that is shorter and the outage retries in a row are not spent.
+    that is shorter and the outage retries in a row are not spent; less the lead a
+    pass is given (:data:`_EARLY_S`).
 
     Args:
         cadence: The effective cadence policy.
@@ -197,8 +210,8 @@ def _interval_s(cadence: Cadence, tier: int, last_outcome: str | None, outage_st
     # The streak counts searches: the first outage is streak 1 and earns retry 1, so the retries are
     # spent once the streak passes the bound. A row written before the column reads 0 and is retried.
     if last_outcome in OUTAGE_OUTCOMES and outage_streak <= MAX_OUTAGE_RETRIES:
-        return min(interval, cadence.tiers[0].interval_s)
-    return interval
+        interval = min(interval, cadence.tiers[0].interval_s)
+    return interval - _EARLY_S if interval >= _EARLY_FROM_S else interval
 
 
 def next_search_at(
@@ -213,7 +226,7 @@ def next_search_at(
     """Return the first unix epoch, from ``now`` on, at which :func:`is_due_by_cadence` says yes.
 
     A never-searched item is due immediately (``now``). Otherwise it is due
-    ``last_search_at + interval`` (which may already be in the past, meaning
+    ``last_search_at + interval``, less the pass's lead (which may already be in the past, meaning
     "due now"), the interval being that of the tier the item will be in THEN:
     an item that leaves its tier before that tier's gap has passed waits the
     next tier's gap.

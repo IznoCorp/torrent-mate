@@ -233,9 +233,9 @@ class TestNextSearch:
         ("created", "searched", "promised"),
         [
             # Leaves the 72 h tier at 19:00, before the night's pass: a day after its last search, not two hours.
-            (datetime(2026, 12, 23, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 28, 3, 10)),
+            (datetime(2026, 12, 23, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 27, 15, 10)),
             # Leaves the 14-day tier at 20:00, before the night's pass: a week after its last search, not a day.
-            (datetime(2026, 12, 12, 20, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2027, 1, 3, 3, 10)),
+            (datetime(2026, 12, 12, 20, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2027, 1, 2, 15, 10)),
             # Leaves no tier before the night's pass, which takes it.
             (datetime(2026, 12, 25, 19, 0), datetime(2026, 12, 26, 15, 10, 20), datetime(2026, 12, 27, 3, 10)),
             # Searched in the seconds a pass takes to start: the same pass takes it the next day.

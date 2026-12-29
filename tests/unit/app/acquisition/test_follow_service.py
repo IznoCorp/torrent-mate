@@ -77,6 +77,8 @@ from tests.unit.app.acquisition.follow_world import (
 
 SHOW = AcquisitionKey.parse("tvdb:81189")
 FILM = AcquisitionKey.parse("tmdb:603")
+#: How long before a day's or a week's gap has passed a row is due (``acquire.cadence``).
+EARLY = 3_600
 
 
 @pytest.fixture
@@ -504,13 +506,13 @@ class TestNextSearch:
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
-        assert view.next_search_at == NOW - 7_200 + 86_400
+        assert view.next_search_at == NOW - 7_200 + 86_400 - EARLY
 
     def test_the_date_said_is_the_pass_that_finds_it_due(self, world: FollowWorld) -> None:
         """The due time is handed to the schedule: the follow says the pass, as the queue's card does."""
         row = _create(world, ALICE)
         world.searched_row(row, 1, last_search_at=NOW - 7_200)
-        due = NOW - 7_200 + 86_400
+        due = NOW - 7_200 + 86_400 - EARLY
         world.search_fire = lambda asked: int(asked) + 500
 
         (view,) = world.follows.read_follows(actor(ALICE))
@@ -538,7 +540,7 @@ class TestNextSearch:
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
-        assert view.next_search_at == NOW - 3_600 + 7 * 86_400
+        assert view.next_search_at == NOW - 3_600 + 7 * 86_400 - EARLY
 
     def test_a_row_an_outage_left_unsearched_is_named_one_hot_interval_later(self, world: FollowWorld) -> None:
         """The served hour says the truth: an outage is retried an hour later here, not a day."""
@@ -556,7 +558,7 @@ class TestNextSearch:
 
         (view,) = world.follows.read_follows(actor(ALICE))
 
-        assert view.next_search_at == NOW - 600 + 86_400
+        assert view.next_search_at == NOW - 600 + 86_400 - EARLY
 
     def test_a_row_the_pass_never_took_is_due_at_the_next_pass(self, world: FollowWorld) -> None:
         """Nothing is later than the next pass for a row never searched: no date is named."""
