@@ -1023,6 +1023,8 @@
       "add": "Add",
       "followVerb": "Follow",
       "sheetSubject": "this sheet",
+      "providerSubject": "this medium's provider information",
+      "providerUnknown": "The metadata provider no longer knows this medium: the sheet shows what the library knows of it.",
       "synopsisUnread": "Synopsis not read.",
       "trailerUnread": "Trailer not read.",
       "titleUnread": "Title not read",

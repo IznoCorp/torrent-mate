@@ -12,7 +12,7 @@ from dataclasses import replace
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
+from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause, RosterChanged
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.model import Account, Grantor, RemovedAccount, Role, is_email
 from personalscraper.app.accounts.passwords import hash_password, policy_refusal
@@ -232,6 +232,8 @@ class RosterService:
             log.info("account_access_given_back", account_id=account.id, by=actor.account_id)
         elif moved:
             log.info("account_access_cut", account_id=account.id, sessions_revoked=revoked, by=actor.account_id)
+        if moved:
+            self._bus.emit(RosterChanged())
         return summary
 
     @requires("deleteAccount")
@@ -271,6 +273,7 @@ class RosterService:
             store.sessions.record_account_deleted(account.id, now=now)
             store.accounts.delete_account(RemovedAccount.of(account, role), now=now)
         log.info("account_deleted", account_id=account.id, role_id=role.id, by=actor.account_id)
+        self._bus.emit(RosterChanged())
 
     @staticmethod
     def _summary(account: Account, role: Role) -> AccountSummaryView:
@@ -328,7 +331,7 @@ class RosterService:
         Order of the refusals (the maquette's): the name and e-mail; the role; the
         escalation; the Admin role given by anyone but the server's owner; the e-mail
         taken; the password. Linking an e-mail the managed Plex
-        server knows is the Plex sign-in's: every account created here is local. Nothing
+        server knows is the Plex sign-in's: every account created here is local. No E8
         is published: no existing account's rights move.
 
         Args:
@@ -386,6 +389,7 @@ class RosterService:
             store.accounts.insert_account(account)
             summary = self._summary(account, role)
         log.info("account_created", account_id=account_id, role_id=role.id, by=actor.account_id)
+        self._bus.emit(RosterChanged())
         return summary
 
     @requires("updateAccount")
@@ -444,4 +448,6 @@ class RosterService:
         if moved:
             log.info("account_role_assigned", account_id=account.id, role_id=target.id, by=actor.account_id)
             self._bus.emit(AccountRightsChanged(account_ids=(account.id,), cause=RightsChangeCause.ROLE_ASSIGNED))
+        if moved or account.demoted_from is not None:
+            self._bus.emit(RosterChanged())
         return summary

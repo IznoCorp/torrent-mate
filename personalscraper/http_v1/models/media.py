@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.errors import RefusalCode
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -218,6 +219,8 @@ class MediaSheet(ContractModel):
         metadata_refreshed_at: The date the library last read the provider data, or ``None``.
         trailer_filed: Whether the library folder holds a trailer while no provider trailer
             is served; unassigned when it holds none.
+        provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned
+            when it answered.
     """
 
     title: str
@@ -244,6 +247,7 @@ class MediaSheet(ContractModel):
     hero: str | None = None
     metadata_refreshed_at: date | None = None
     trailer_filed: bool = False
+    provider_refusal: RefusalCode | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
@@ -280,6 +284,8 @@ class MediaSheet(ContractModel):
         # whose folder holds no trailer says nothing of one.
         if facts.trailer_filed:
             show_block["trailer_filed"] = True
+        if facts.provider_refusal is not None:
+            show_block["provider_refusal"] = facts.provider_refusal
         return cls(
             title=facts.title,
             kind=facts.kind,

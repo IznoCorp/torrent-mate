@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import { accountQuery, accountsQuery } from "../../lib/account";
-import { producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
+import { followsEvents, producerFor, type Action, type PanelDescriptor } from "../../ui/panel/contract";
 
 vi.mock("../../lib/shell-doors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/shell-doors")>()),
@@ -107,5 +107,13 @@ describe("what a role's panel says of its rights", () => {
       .filter((block) => block?.type === "note").map((block) => block!.text);
 
     expect(notes).toContain(i18next.t("screens.accounts.roleHoldsNothing"));
+  });
+});
+
+// THE HOST DRAWS THEM AGAIN when an event moves the roster (`app/panel-stale-read.test.ts` plays it): opened in a second
+// tab, they kept the role before a change until the page was reloaded.
+describe("an account's or a role's panel left open", () => {
+  it.each(["roster", "role"])("follows the server's events (%s)", (kind) => {
+    expect(followsEvents(kind)).toBe(true);
   });
 });

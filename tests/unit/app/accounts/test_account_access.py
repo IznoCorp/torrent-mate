@@ -20,6 +20,7 @@ from personalscraper.app.accounts import credentials as credentials_module
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService
+from personalscraper.app.accounts.events import RosterChanged
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import Account, PlexLink, Role
 from personalscraper.app.accounts.passwords import hash_password, verify_password
@@ -363,10 +364,10 @@ class TestSetAccountAccess:
         assert _row(store, "local").sign_in_allowed is True
         assert sessions.resolve(running) is not None
 
-    def test_publishes_nothing_and_logs_who_acted(
+    def test_says_the_roster_moved_and_logs_who_acted(
         self, accounts: RosterService, sessions: SessionService, bus: EventBus, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """No event; one log line per change, naming the Admin; none for a no-op."""
+        """No E8: only that the roster moved, once per change; one log line each, naming the Admin."""
         seen: list[object] = []
         bus.subscribe(Event, seen.append)
         admin, _ = _signed_in(sessions, "admin")
@@ -375,7 +376,7 @@ class TestSetAccountAccess:
         accounts.set_account_access(admin, "local", allowed=False)
         accounts.set_account_access(admin, "local", allowed=False)
         accounts.set_account_access(admin, "local", allowed=True)
-        assert seen == []
+        assert [type(event) for event in seen] == [RosterChanged, RosterChanged]
         changes = [line for line in _service_events(caplog) if line["event"].startswith("account_access_")]
         assert [(line["event"], line["account_id"], line["by"]) for line in changes] == [
             ("account_access_cut", "local", "admin"),

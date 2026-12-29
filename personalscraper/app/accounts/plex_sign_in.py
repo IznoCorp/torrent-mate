@@ -55,7 +55,12 @@ from personalscraper.api.plex_account import (
 from personalscraper.app.accounts.actor import SYSTEM_ROLE_ID
 from personalscraper.app.accounts.credentials import CredentialService, SignInResult
 from personalscraper.app.accounts.device import device_label
-from personalscraper.app.accounts.events import AccountRightsChanged, PlexSessionOpened, RightsChangeCause
+from personalscraper.app.accounts.events import (
+    AccountRightsChanged,
+    PlexSessionOpened,
+    RightsChangeCause,
+    RosterChanged,
+)
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.accounts.model import Account, PlexLink, Role, StartKind
 from personalscraper.app.accounts.pin_repository import PlexPinRow
@@ -393,13 +398,15 @@ class PlexSignInService:
             log.info("plex_sign_in.refused", reason="no_access", plex_id=plex.plex_id)
             raise AppUnauthenticated("The sign-in was refused.", code=RefusalCode.AUTH_REFUSED)
         try:
-            account_id, moved = self._admit(store, pin_id, plex, access, token)
+            account_id, moved, joined = self._admit(store, pin_id, plex, access, token)
         except (AppUnauthenticated, AppForbidden):
             # _admit's transaction rolled back; the PIN is used outside it.
             store.pins.consume_pin(pin_id, now=now)
             raise
         if moved:
             self._bus.emit(AccountRightsChanged(account_ids=(account_id,), cause=RightsChangeCause.PLEX_LINKED))
+        if joined:
+            self._bus.emit(RosterChanged())
         signed_in = self._credentials.open_proven_session(account_id, user_agent=user_agent)
         # A PIN confirmed by the wrong person signs THEM in: the holder hears of every new session.
         self._bus.emit(PlexSessionOpened(account_id=account_id, device=device_label(user_agent)))
@@ -468,7 +475,7 @@ class PlexSignInService:
 
     def _admit(
         self, store: AppStore, pin_id: int, plex: PlexAccount, access: PlexServerAccess, token: str
-    ) -> tuple[AccountId, bool]:
+    ) -> tuple[AccountId, bool, bool]:
         """Find, link or create the identity's account, use the PIN and keep the token — one transaction.
 
         Args:
@@ -479,7 +486,8 @@ class PlexSignInService:
             token: Its token, sealed under the account when a vault is set.
 
         Returns:
-            The account's key, and whether a link moved its role (E8 to publish).
+            The account's key, whether a link moved its role (E8 to publish), and whether the identity
+            was met for the first time: its account was created or linked, and the roster moved.
 
         Raises:
             AppUnauthenticated: ``auth.refused`` — the e-mail's account is another identity's,
@@ -542,7 +550,7 @@ class PlexSignInService:
             # Logged here, past the COMMIT: a rollback above must not leave a revocation on record.
             log.info("plex_sign_in.password_dropped", account_id=account.id, sessions_revoked=revoked)
         log.info("plex_sign_in.admitted", account_id=account.id, access=access.value, linked=link is None)
-        return account.id, moved
+        return account.id, moved, link is None
 
     @staticmethod
     def _create(store: AppStore, plex: PlexAccount, role: Role, now: float) -> Account:

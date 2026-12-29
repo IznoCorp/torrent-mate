@@ -30,6 +30,7 @@ import { carriedSheet, completenessHeld, apartOf, offCatalogueBySeason, seasonTa
 import { backAction, body as bodyClass, screen, screenBar, scrollport, sectionHeading, screenBarNote } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
+import { ProviderSilent } from "./provider-silent";
 import { MediaCast } from "./media-cast";
 import { MediaHero } from "./media-hero";
 import { MediaDetails } from "./media-details";
@@ -109,6 +110,9 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
   const sheet = (sheetRead.data
     ?? (failed ? (carriedSheet(provider, id) ?? null) : null)) as
     (MediaSheet & MediaSheetFields) | null;
+  // THE LIBRARY'S FACTS ARE HERE AND ITS PROVIDER'S ARE NOT: what the provider alone says is unread, not unknown.
+  const refusal = sheet?.providerRefusal;
+  const unread = failed || refusal !== undefined;
   // THE SHEET'S TITLE, or what the tap knew of it. An address typed with no tap
   // behind it has neither while the read is out, and the hero draws a skeleton.
   const title = String(sheet?.title ?? "").normalize("NFC");
@@ -309,8 +313,11 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
               onRetry={() => void sheetRead.refetch()}
             />
           ) : null}
+          {!failed && refusal !== undefined ? (
+            <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
+          ) : null}
           <QueuedActs of={{ [provider]: id, ...prov }} />
-          <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={failed} />
+          <MediaHero title={title} sheet={sheet} isFilm={isFilm} backdrop={backdrop} poster={poster} trailer={trailer} inFlight={inFlight} failed={unread} />
 
           <div>
             <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
@@ -323,11 +330,11 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
                   ? <SkeletonLine width="full" />
                   : // « LE PROVIDER N'EN FOURNIT PAS » IS AN ANSWER, and a read
                     // that failed did not get one. Same rule as the trailer's.
-                    t(failed ? "screens.media.synopsisUnread" : "screens.media.synopsisUnknown")}
+                    t(unread ? "screens.media.synopsisUnread" : "screens.media.synopsisUnknown")}
             </p>
           </div>
 
-          <MediaCast sheet={sheet} isFilm={isFilm} inFlight={inFlight} failed={failed} />
+          <MediaCast sheet={sheet} isFilm={isFilm} inFlight={inFlight} failed={unread} />
 
           {/* A FILM HAS NO SEASONS, so a failed seasons read is nothing to tell
               its reader about — and the read is no longer issued for one: it waits for the

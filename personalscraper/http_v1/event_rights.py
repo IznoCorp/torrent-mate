@@ -42,6 +42,8 @@ type EventRequirement = Requirement | Addressed
 #: ``tests/http_v1/test_event_rights.py`` holds the two equal.
 EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
     {
+        # The accounts, to whoever reads them; E8 below reaches the accounts it concerns.
+        "RosterChanged": ("readAccounts",),
         # The pipeline.
         "PipelineStarted": ("readPipeline", "readSchedulers", "readPipelineHistory", "readLocks"),
         "PipelineEnded": (

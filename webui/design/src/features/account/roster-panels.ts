@@ -320,8 +320,13 @@ function heldIn(list: "accounts" | "roles"): (id: string, cache: PanelCache) => 
   return (id, cache) => (cache.held<Roster>(accountsQuery.queryKey)?.[list] ?? []).some((one) => one.id === id);
 }
 
-registerProducer("roster", { produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts") });
-registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles") });
+// THEY FOLLOW THE EVENTS (`RosterChanged`): what is typed in them stays, the same subject drawn again keeps its fields.
+registerProducer("roster", {
+  produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts"), followsEvents: true,
+});
+registerProducer("role", {
+  produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles"), followsEvents: true,
+});
 
 /**
  * Asks for one change, then reads the roster and the signed-in account again.
