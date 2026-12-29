@@ -84,7 +84,7 @@ _FINALIZE_CODED_SQL = (
 )
 
 
-def _capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
+def capped_reason_codes(reasons: list[StepReason]) -> list[dict[str, object]]:
     """Shape the reason codes of a step for ``steps_json``, saying what the cap cut.
 
     Args:
@@ -400,7 +400,7 @@ class PipelineRunWriter:
         if reason_codes:
             # Capped so a pathological run (thousands of per-item reasons) cannot bloat
             # steps_json; the raw log tail keeps the full detail.
-            entry["reason_codes"] = _capped_reason_codes(reason_codes)
+            entry["reason_codes"] = capped_reason_codes(reason_codes)
         try:
             conn = self._connect()
             row = conn.execute(

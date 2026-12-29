@@ -353,7 +353,7 @@ class TvServiceMixin:
                             patterns=self.patterns,
                         )
                 # Repair pass: remove residual NFOs, root MKV duplicates, etc.
-                repaired = self._repair_tvshow_dir(show_dir, result.reasons)
+                repaired = self._repair_tvshow_dir(show_dir, result)
                 if repaired and result.action != "artwork_recovered":
                     result.action = "repaired"
                 elif result.action != "artwork_recovered":

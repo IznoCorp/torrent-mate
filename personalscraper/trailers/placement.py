@@ -247,3 +247,41 @@ def write_trailer_url_to_nfo(nfo_path: Path, youtube_url: str) -> bool:
             exc_info=True,
         )
         return False
+
+
+def trailer_already_on_disk(
+    media_dir: Path,
+    expected_path: Path,
+    *,
+    media_type: str,
+    season_number: int | None,
+    min_size_bytes: int,
+) -> bool:
+    """Report whether this item already has its trailer, in any layout.
+
+    The canonical placement answers first. When it does not, a show-level TV
+    item asks again through :func:`find_show_trailer`, which reads the trailer
+    folder rather than one exact file name — a show whose trailer was placed
+    by an earlier release keeps it under a lowercase ``trailers/`` that the
+    canonical path never names, and calling such a show trailer-less
+    re-downloads a trailer it already owns, beside the one it has.
+
+    Movies keep the exact check: their placement is flat, has never changed,
+    and there is no folder to read. Season items keep it too — their layout is
+    opt-in and was never written any other way.
+
+    Args:
+        media_dir: The media directory on disk (the show root for TV items).
+        expected_path: The canonical placement path for this item.
+        media_type: ``"movie"`` or ``"tvshow"``.
+        season_number: Season for a per-season item, ``None`` at show level.
+        min_size_bytes: Minimum size for a file to count as a trailer.
+
+    Returns:
+        True when a trailer is already on disk for this item.
+    """
+    if trailer_exists(expected_path, min_size_bytes):
+        return True
+    if media_type == "tvshow" and season_number is None:
+        return find_show_trailer(media_dir, min_size_bytes) is not None
+    return False

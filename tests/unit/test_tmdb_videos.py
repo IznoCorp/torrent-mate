@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
 
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import Video
@@ -72,13 +73,13 @@ class TestFetchMovieVideos:
             result = client.get_videos("99999", "movie", language="en-US")
         assert result == []
 
-    def test_returns_empty_on_unexpected_exception(self, client):
-        """get_videos returns [] and logs warning on transport errors."""
-        import requests
-
-        with patch.object(client._transport, "get", side_effect=requests.ConnectionError("timeout")):
-            result = client.get_videos("550", "movie", language="en-US")
-        assert result == []
+    @pytest.mark.parametrize(
+        "outage", [requests.ConnectionError("timeout"), ApiError(provider="tmdb", http_status=503, message="upstream")]
+    )
+    def test_an_outage_is_not_no_video(self, client, outage):
+        """get_videos raises on an outage: answered [], it was kept a week as « no video »."""
+        with patch.object(client._transport, "get", side_effect=outage), pytest.raises(type(outage)):
+            client.get_videos("550", "movie", language="en-US")
 
     def test_empty_results_returns_empty_list(self, client):
         """get_videos returns [] when TMDB results list is empty."""
@@ -219,41 +220,3 @@ class TestFetchVideosStrictNonDict:
 
 
 # ── _fetch_videos fail-soft logging ──────────────────────────────────────────
-
-
-class TestFetchVideosFailSoftLogging:
-    """Tests for TMDBClient._fetch_videos fail-soft warning emission."""
-
-    def test_fetch_videos_logs_warning_on_apierror(
-        self,
-        client: TMDBClient,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """_fetch_videos returns [] AND logs `tmdb_fetch_videos_failed` on ApiError."""
-        with patch.object(
-            client,
-            "_fetch_videos_strict",
-            side_effect=ApiError(provider="tmdb", http_status=503, message="upstream"),
-        ):
-            with caplog.at_level("WARNING", logger="api.tmdb"):
-                result = client._fetch_videos("/movie/550/videos", "en-US")
-
-        assert result == []
-        assert any("tmdb_fetch_videos_failed" in rec.message for rec in caplog.records)
-
-    def test_fetch_videos_logs_warning_on_unexpected_exception(
-        self,
-        client: TMDBClient,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """_fetch_videos returns [] AND logs warning on any unexpected exception."""
-        with patch.object(
-            client,
-            "_fetch_videos_strict",
-            side_effect=RuntimeError("boom"),
-        ):
-            with caplog.at_level("WARNING", logger="api.tmdb"):
-                result = client._fetch_videos("/movie/550/videos", "en-US")
-
-        assert result == []
-        assert any("tmdb_fetch_videos_failed" in rec.message for rec in caplog.records)

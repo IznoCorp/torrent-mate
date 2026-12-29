@@ -35,7 +35,10 @@ dependencies = [
     "structlog>=25.0.0",
     "json5>=0.9.14",
     "xmltodict>=0.13.0",
-    "yt-dlp>=2026.1.1,<2027",
+    # yt-dlp and the scripts that solve YouTube's challenges, at the version it names. Not « [default] »:
+    # that extra also brings mutagen (GPL), which only writes cover art into audio files.
+    "yt-dlp>=2026.12.12",
+    "yt-dlp-ejs>=0.9.0",
     "pymediainfo>=6.1.0",
     "enzyme>=0.5.2",
     "xxhash>=3.4.0",

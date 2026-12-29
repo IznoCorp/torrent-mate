@@ -67,6 +67,7 @@ from personalscraper.app.tunnels.blocks import (
     RungOwned,
     RungRefused,
     RungVanished,
+    RungWithout,
     step_reason_json,
 )
 from personalscraper.app.tunnels.events import (
@@ -1063,6 +1064,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             ahead = list(_FROM_SCRAPE)
             continue
         _enter(tunnel, rung, ctx)
+        moved: Path | None = None
+        without = False
         try:
             with (
                 listening_for_complete_filing(partial(_keep_filed_folder, tunnel, ctx)),
@@ -1071,6 +1074,8 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
                 moved = _run_followed(
                     tunnel, rung, partial(_run_kernel, kernel, tunnel, medium, destination), medium, ctx
                 )
+        except RungWithout:
+            without = True
         except Exception as exc:  # noqa: BLE001 — a step's failure blocks its tunnel, never the worker
             if isinstance(exc, FilingStopped) and not ctx.killed() and correction.taken():
                 tunnel.leave_unfinished(ctx.now())
@@ -1083,7 +1088,10 @@ def _climb(tunnel: Tunnel, start: Rung, ctx: TunnelRunContext, held: dict[Path, 
             medium = moved
             tunnel.staging_path = str(moved)
         _settle_mark(tunnel)
-        tunnel.pass_rung(ctx.now())
+        if without:
+            tunnel.leave_unfinished(ctx.now())
+        else:
+            tunnel.pass_rung(ctx.now())
         ctx.tunnels.save(tunnel)
         _end_left_beside(tunnel, rung, ctx)
         ctx.filing_settled()

@@ -8,6 +8,7 @@ ran and did not pass raises :class:`RungRefused`, which the rung runner blocks `
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -21,6 +22,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.blocks import RungWithout
 from personalscraper.app.tunnels.kernels import (
     EngineKernels,
     RungBlocked,
@@ -40,6 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
+from personalscraper.app.tunnels.remarks import take_remarks
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
@@ -836,6 +839,23 @@ def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: py
         _kernels(config).scrape(_tunnel(), medium)
 
 
+def test_a_scrape_that_passed_keeps_what_it_left_for_a_person(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subtitle it could not place waits for the journey's line; the next scrape's remarks replace it."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    left = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": ["Subs/eng.srt"]})
+    done = StepReason(StepReasonCode.SCRAPE_REPAIRED, {})
+    tunnel = _tunnel()
+    said = []
+    for reasons in ([left, done], []):
+        _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=reasons))
+        _kernels(config).scrape(tunnel, medium)
+        said.append(take_remarks(config.paths.data_dir, tunnel.id))
+        _kernels(config).scrape(tunnel, medium)
+    params = {"name": "Inception (2010)", "files": ["Subs/eng.srt"]}
+    assert said == [[{"code": "step.scrape.subtitle_left", "params": params}], []]
+    assert take_remarks(config.paths.data_dir, tunnel.id) == []
+
+
 @pytest.mark.parametrize(
     ("category", "media_type", "nfo_name", "ids", "expected"),
     [
@@ -967,6 +987,29 @@ def test_the_trailers_step_is_restricted_to_the_medium(config: Config, monkeypat
 
     assert _kernels(config).trailers(_tunnel(), medium) is None
     assert [(item.path, item.status) for item in handed[0]] == [(medium, "success")]
+
+
+@pytest.mark.parametrize(
+    ("report", "obtained"),
+    [
+        (StepReport(name="trailers", counts={"downloaded": 1}), True),
+        (StepReport(name="trailers", counts={"already_present": 1}), True),
+        (StepReport(name="trailers", counts={"downloaded": 0}), True),  # nothing owed: it has its trailer
+        (StepReport(name="trailers", status="skipped"), True),
+        (StepReport(name="trailers", counts={"downloaded": 0, "no_trailer": 1}), False),
+        (StepReport(name="trailers", counts={"deferred": 1}, status="partial"), False),
+        (StepReport(name="trailers", status="error"), False),
+    ],
+)
+def test_the_trailers_outcome_reaches_the_journey(
+    config: Config, monkeypatch: pytest.MonkeyPatch, report: StepReport, obtained: bool
+) -> None:
+    """The report was thrown away, and the rung always said the trailer fetched."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    monkeypatch.setattr("personalscraper.trailers.step.run_trailers", lambda *_args, **_kwargs: report)
+
+    with contextlib.nullcontext() if obtained else pytest.raises(RungWithout):
+        _kernels(config).trailers(_tunnel(), medium)
 
 
 # ---------------------------------------------------------------------------

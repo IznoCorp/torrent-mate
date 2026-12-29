@@ -13,7 +13,7 @@ from typing import Any, Literal
 from personalscraper.indexer import query as indexer_query
 from personalscraper.indexer.repos import item_repo
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_ids, parse_title_year
+from personalscraper.nfo_utils import extract_nfo_metadata, parse_title_year
 from personalscraper.trailers.placement import (
     trailer_exists,
     trailer_path_for,
@@ -49,6 +49,7 @@ class ScanItem:
         year: Release year, or None when absent from the directory name.
         tmdb_id: TMDB numeric ID as a string, or None if unavailable.
         imdb_id: IMDB tt-prefixed ID, or None if unavailable.
+        tvdb_id: TVDB numeric ID as a string, or None if unavailable.
         nfo_path: Path to the NFO file, or None.
         season_number: None for movies/show-level items. Positive integer
             (1-indexed, TMDB convention; 0 = "specials") for season-level
@@ -61,6 +62,7 @@ class ScanItem:
     year: int | None
     tmdb_id: str | None
     imdb_id: str | None = None
+    tvdb_id: str | None = None
     nfo_path: Path | None = None
     season_number: int | None = None
 
@@ -300,6 +302,7 @@ class Scanner:
                 external_ids = {}
             tmdb_id_str = external_ids.get("tmdb", {}).get("series_id")
             imdb_id_str = external_ids.get("imdb", {}).get("series_id")
+            tvdb_id_str = external_ids.get("tvdb", {}).get("series_id")
 
             scan_item = ScanItem(
                 path=media_dir,
@@ -308,6 +311,7 @@ class Scanner:
                 year=db_item.year,
                 tmdb_id=tmdb_id_str,
                 imdb_id=imdb_id_str,
+                tvdb_id=str(tvdb_id_str) if tvdb_id_str else None,
                 nfo_path=nfo_path,
                 season_number=None,
             )
@@ -340,8 +344,10 @@ class Scanner:
         nfo_path = self._nfo_path_for(media_dir, title, media_type)
         tmdb_id: str | None = None
         imdb_id: str | None = None
+        tvdb_id: str | None = None
         if nfo_path is not None and nfo_path.is_file():
-            tmdb_id, imdb_id = extract_nfo_ids(nfo_path)
+            ids = extract_nfo_metadata(nfo_path)
+            tmdb_id, imdb_id, tvdb_id = ids["tmdb_id"], ids["imdb_id"], ids["tvdb_id"]
         show_item = ScanItem(
             path=media_dir,
             media_type=media_type,
@@ -349,6 +355,7 @@ class Scanner:
             year=year,
             tmdb_id=tmdb_id,
             imdb_id=imdb_id,
+            tvdb_id=tvdb_id,
             nfo_path=nfo_path,
             season_number=None,
         )
@@ -405,6 +412,7 @@ class Scanner:
                     year=show_item.year,
                     tmdb_id=show_item.tmdb_id,
                     imdb_id=show_item.imdb_id,
+                    tvdb_id=show_item.tvdb_id,
                     nfo_path=show_item.nfo_path,
                     season_number=season_number,
                 )

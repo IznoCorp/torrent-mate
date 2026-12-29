@@ -2551,6 +2551,11 @@ class CardReads:
                 _laid(LadderRung.TRAILER, tunnel, _TRAILER),
             ),
         )
+        if tunnel.without_trailer and tunnel.rung is not Rung.TRAILERS:
+            # THE TRAILER DID NOT COME, and the filing goes on without it: « en attente » on its own line, the rungs
+            # above it standing where the filing stands.
+            passed = _carrying(LadderRung.ENRICHED, enriched.steps[:-1])
+            enriched = replace(passed, steps=(*passed.steps, Stage(LadderRung.TRAILER, StageState.WAITING)))
         steps = (
             _laid(LadderRung.SORTED, tunnel, _SORTED),
             enriched,

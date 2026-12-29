@@ -82,7 +82,7 @@ def test_trailers_emit_trailer_downloaded_on_success(tmp_path: Path) -> None:
 
     with (
         patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-        patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+        patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
         patch.object(
             orchestrator._downloader,
             "download",
@@ -117,7 +117,7 @@ def test_trailers_do_not_emit_on_failure(tmp_path: Path, failure_status: str) ->
 
     with (
         patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-        patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+        patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
         patch.object(
             orchestrator._downloader,
             "download",
@@ -169,7 +169,7 @@ def test_trailers_emit_works_from_pipeline_step_path(tmp_path: Path) -> None:
     try:
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -210,7 +210,7 @@ def test_trailers_emit_works_from_standalone_command_path(tmp_path: Path) -> Non
     try:
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=Z"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=Z"]),
             patch.object(
                 orchestrator._downloader,
                 "download",

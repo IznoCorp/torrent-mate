@@ -4,7 +4,7 @@
   trailers: {
     enabled: false,
 
-    // Ordered language codes for TMDB video lookups. First match wins.
+    // Language codes of the TMDB videos, in the order they are tried.
     languages: ["fr-FR", "en-US"],
 
     // YouTube search query template when TMDB yields nothing.

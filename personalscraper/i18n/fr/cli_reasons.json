@@ -94,6 +94,8 @@
       "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
       "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
       "video_rename_failed": "{{name}} : {{file}} non renommé ({{errorClass}})",
+      "subtitle_left": "{{name}} : sous-titre(s) gardé(s) à leur place, Plex ne les proposera pas — on ne sait pas à quelle vidéo ils vont : {{filesSaid}}",
+      "subtitle_language_unknown": "{{name}} : sous-titre(s) joint(s) à la vidéo sans langue, elle n'a pas pu être lue : {{filesSaid}}",
       "orphan_video_kept": "{{name}} : {{file}} gardé tel quel ({{errorClass}})",
       "root_videos_kept_one": "{{name}} : {{count}} vidéo à la racine, aucune retirée sans fusion prouvée",
       "root_videos_kept_other": "{{name}} : {{count}} vidéos à la racine, aucune retirée sans fusion prouvée",

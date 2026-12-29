@@ -8,10 +8,39 @@
         "tests/unit/app/owed/test_work.py::test_a_film_filed_without_its_trailer_has_it_an_hour_later"
       ]
     },
+    "keeping-yt-dlp-current": {
+      "tests": [
+        "tests/trailers/test_download_tally.py::test_most_refused_is_told_once_a_day",
+        "tests/trailers/test_ytdlp_downloader.py::TestSolver::test_the_scripts_are_installed"
+      ]
+    },
     "pipeline-step": {
       "tests": [
         "tests/integration/test_design_trailers.py::TestTrailerPlacementContract::test_movie_trailer_is_flat_next_to_media",
         "tests/integration/test_design_trailers.py::TestTrailerPlacementContract::test_tvshow_trailer_lands_in_trailers_subfolder"
+      ]
+    },
+    "refusals": {
+      "tests": [
+        "tests/trailers/test_youtube_pause.py::test_each_refusal_in_a_row_lasts_longer",
+        "tests/trailers/test_ytdlp_downloader.py::TestSecondTry::test_a_403_is_tried_again_and_comes"
+      ]
+    },
+    "what-the-journey-says": {
+      "tests": [
+        "tests/unit/app/tunnels/test_card_reads.py::test_a_filing_without_its_trailer_says_the_trailer_waits",
+        "tests/unit/app/tunnels/test_steps.py::TestTheClimb::test_a_trailer_that_did_not_come_never_stops_the_filing"
+      ]
+    },
+    "where-yt-dlp-works": {
+      "tests": [
+        "tests/trailers/test_download_work_folder.py::test_a_failed_download_leaves_no_second_video_and_keeps_the_trailer_already_there"
+      ]
+    },
+    "which-addresses-are-tried": {
+      "tests": [
+        "tests/trailers/test_orchestrator.py::TestEveryAddressIsTried::test_a_refused_address_goes_to_the_next",
+        "tests/trailers/test_upload_judge.py::test_another_upload_is_refused"
       ]
     }
   },

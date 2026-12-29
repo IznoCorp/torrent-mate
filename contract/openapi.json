@@ -19862,6 +19862,8 @@
           "step.scrape.failed",
           "step.scrape.merge_incomplete",
           "step.scrape.video_rename_failed",
+          "step.scrape.subtitle_left",
+          "step.scrape.subtitle_language_unknown",
           "step.scrape.orphan_video_kept",
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",

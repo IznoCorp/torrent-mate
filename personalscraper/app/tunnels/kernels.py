@@ -44,6 +44,7 @@ from personalscraper.app.tunnels.blocks import (
     RungOwned,
     RungRefused,
     RungVanished,
+    RungWithout,
     deferral_block,
     volume_of,
 )
@@ -65,6 +66,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
+from personalscraper.app.tunnels.remarks import keep_remarks
 from personalscraper.app.tunnels.renames import (
     Following,
     JourneysOnFolder,
@@ -844,6 +846,7 @@ class EngineKernels:
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
+        keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
         return result.media_path
 
     def _refused(
@@ -1309,22 +1312,30 @@ class EngineKernels:
     def trailers(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Fetch the medium's trailer, the trailers step restricted to it; never blocks.
 
+        An existing trailer is one obtained; a step the settings turn off fetches nothing and misses nothing.
+
         Args:
             tunnel: The tunnel.
             medium: Where the medium is.
 
         Returns:
             ``None``: the folder stays where it is.
+
+        Raises:
+            RungWithout: No trailer came: the tunnel climbs on, and its journey says so.
         """
         from personalscraper.trailers.step import run_trailers  # noqa: PLC0415
 
-        run_trailers(
+        report = run_trailers(
             self.config,
             self.config.paths.staging_dir,
             [_TrailerCandidate(self._staged(tunnel, medium))],
             event_bus=self.event_bus,
             registry=self.registry,
         )
+        obtained = sum(report.counts.get(name, 0) for name in ("downloaded", "already_present"))
+        if report.status == "error" or (any(report.counts.values()) and not obtained):
+            raise RungWithout("no trailer came")
         return None
 
     def dispatch(self, tunnel: Tunnel, medium: Path | None) -> Path | None:

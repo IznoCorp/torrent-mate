@@ -4,28 +4,28 @@ Uses ``JsonTTLCache`` for storage. TMDB video lists are cached for 7 days
 (trailers don't change often). YouTube search results are cached for 7 days.
 
 Key scheme:
-    TMDB videos:    ``tmdb_videos:{media_type}:{tmdb_id}:{language}``
-    YouTube search: ``yt_search:{title_hash}:{year}``
+    TMDB videos:    ``tmdb_videos_v2:{media_type}:{tmdb_id}:{language}`` (the first scheme's lists named a
+                    featurette « trailer »: they are not read again)
+    TMDB original:  ``tmdb_original:{media_type}:{tmdb_id}``, its original language and title
+    YouTube search: ``yt_uploads:{title_hash}:{year}``, every upload answered
 """
 
 from __future__ import annotations
 
 import hashlib
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from personalscraper.api.metadata._base import Video
 from personalscraper.core.json_ttl_cache import JsonTTLCache
 from personalscraper.logger import get_logger
+from personalscraper.trailers.discovery.upload_judge import Upload
 
 logger = get_logger(__name__)
 
 _TMDB_TTL_SECONDS = 7 * 24 * 3600  # 7 days
 _YOUTUBE_TTL_SECONDS = 7 * 24 * 3600  # 7 days
-
-# Sentinel stored when a YouTube search returned no results, to distinguish
-# a "searched and found nothing" hit from a cache miss.
-_NO_RESULT_SENTINEL: dict[str, bool] = {"__no_result__": True}
 
 
 def _tmdb_key(tmdb_id: int, media_type: str, language: str) -> str:
@@ -39,7 +39,7 @@ def _tmdb_key(tmdb_id: int, media_type: str, language: str) -> str:
     Returns:
         Cache key string.
     """
-    return f"tmdb_videos:{media_type}:{tmdb_id}:{language}"
+    return f"tmdb_videos_v2:{media_type}:{tmdb_id}:{language}"
 
 
 def _yt_key(title: str, year: int | None) -> str:
@@ -56,7 +56,7 @@ def _yt_key(title: str, year: int | None) -> str:
         Cache key string.
     """
     digest = hashlib.sha1(title.encode(), usedforsecurity=False).hexdigest()[:12]
-    return f"yt_search:{digest}:{year or 0}"
+    return f"yt_uploads:{digest}:{year or 0}"
 
 
 class TrailersCache:
@@ -126,58 +126,63 @@ class TrailersCache:
         self._cache.set(key, serialized, ttl_seconds=_TMDB_TTL_SECONDS)
 
     # ------------------------------------------------------------------
+    # The original language and title
+    # ------------------------------------------------------------------
+
+    def get_original(self, tmdb_id: int, media_type: str) -> tuple[str | None, str | None] | None:
+        """Return a medium's original language and title, or ``None`` when not kept.
+
+        Args:
+            tmdb_id: TMDB numeric ID.
+            media_type: "movie" or "tv".
+
+        Returns:
+            Both as TMDB named them (each ``None`` when it named none), or ``None`` on a miss.
+        """
+        raw = self._cache.get(f"tmdb_original:{media_type}:{tmdb_id}")
+        return (raw[0], raw[1]) if isinstance(raw, list) and len(raw) == 2 else None
+
+    def set_original(self, tmdb_id: int, media_type: str, language: str | None, title: str | None) -> None:
+        """Keep a medium's original language and title for 7 days.
+
+        Args:
+            tmdb_id: TMDB numeric ID.
+            media_type: "movie" or "tv".
+            language: The language, or ``None``.
+            title: The title, or ``None``.
+        """
+        self._cache.set(f"tmdb_original:{media_type}:{tmdb_id}", [language, title], ttl_seconds=_TMDB_TTL_SECONDS)
+
+    # ------------------------------------------------------------------
     # YouTube search results
     # ------------------------------------------------------------------
 
-    def get_youtube_search(self, title: str, year: int | None) -> str | None:
-        """Return cached YouTube URL, or None on cache miss.
-
-        Note: a stored ``None`` (no result found) is returned as the sentinel
-        string ``"__no_result__"`` — callers should treat any non-None return
-        as a cache hit and check whether the value equals ``"__no_result__"``
-        to distinguish a stored-nothing hit from a real URL.
+    def get_search(self, title: str, year: int | None) -> list[Upload] | None:
+        """Return the uploads a search answered, or ``None`` when it is to be asked.
 
         Args:
-            title: Media title.
+            title: The title searched.
             year: Release year, or None.
 
         Returns:
-            YouTube URL string, ``"__no_result__"`` sentinel, or None on miss.
+            Them, possibly none at all; ``None`` on a miss, an expiry or an unreadable entry.
         """
         key = _yt_key(title, year)
         raw = self._cache.get(key)
         if raw is None:
             return None
-        if isinstance(raw, dict) and raw.get("__no_result__"):
-            return "__no_result__"
-        return str(raw)
+        try:
+            return [Upload(**entry) for entry in raw]
+        except TypeError as exc:
+            logger.warning("trailers_cache_deserialize_failed", key=key, error=str(exc))
+            return None
 
-    def set_youtube_search(self, title: str, year: int | None, url: str | None) -> None:
-        """Cache a YouTube search result (URL or no-result) for 7 days.
-
-        Args:
-            title: Media title.
-            year: Release year, or None.
-            url: YouTube URL string, or None if no trailer was found.
-        """
-        key = _yt_key(title, year)
-        value: Any = url if url is not None else _NO_RESULT_SENTINEL
-        self._cache.set(key, value, ttl_seconds=_YOUTUBE_TTL_SECONDS)
-
-    def contains_search(self, title: str, year: int | None) -> bool:
-        """Return True if a fresh (non-expired) YouTube search result is cached.
-
-        Uses ``JsonTTLCache.get`` which honours the per-entry TTL, so an entry
-        that has passed its expiry is treated as a miss and returns False.
-        This is the correct check to use in ``TrailerFinder.find()`` before
-        calling the YouTube API.
+    def set_search(self, title: str, year: int | None, uploads: list[Upload]) -> None:
+        """Keep what a search answered for 7 days.
 
         Args:
-            title: Media title.
+            title: The title searched.
             year: Release year, or None.
-
-        Returns:
-            True when the key is present and the entry has not yet expired.
+            uploads: The uploads, possibly none.
         """
-        key = _yt_key(title, year)
-        return self._cache.get(key) is not None
+        self._cache.set(_yt_key(title, year), [asdict(upload) for upload in uploads], ttl_seconds=_YOUTUBE_TTL_SECONDS)

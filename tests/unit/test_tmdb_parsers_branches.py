@@ -90,17 +90,16 @@ class TestParseMediaDetailsBranches:
 
 
 class TestParseVideoFallbacks:
-    """parse_video unknown-site / unknown-type fallbacks."""
+    """A video TMDB names otherwise is never given as a YouTube trailer."""
 
-    def test_unknown_site_falls_back_to_youtube(self) -> None:
-        """An unrecognised site is normalised to ``youtube``."""
-        v = parse_video({"id": "1", "site": "Dailymotion", "key": "abc", "type": "trailer"})
-        assert v.site == "youtube"
+    def test_an_unknown_site_is_left_out(self) -> None:
+        """Its key makes no address: taken for YouTube's, it named another video or none."""
+        assert parse_video({"id": "1", "site": "Dailymotion", "key": "abc", "type": "trailer"}) is None
 
-    def test_unknown_type_falls_back_to_trailer(self) -> None:
-        """An unrecognised video ``type`` becomes ``trailer``."""
-        v = parse_video({"id": "1", "site": "YouTube", "key": "abc", "type": "Behind The Scenes"})
-        assert v.type == "trailer"
+    def test_an_unknown_type_is_not_a_trailer(self) -> None:
+        """A « Behind the Scenes » is not the trailer."""
+        video = parse_video({"id": "1", "site": "YouTube", "key": "abc", "type": "Behind the Scenes"})
+        assert video is not None and video.type == "other"
 
 
 class TestParseArtworkSeasonPosterBranch:
