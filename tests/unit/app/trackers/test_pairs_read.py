@@ -5,11 +5,13 @@ from __future__ import annotations
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from personalscraper.acquire.cross_seed import _FAILURES
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
 from personalscraper.app.trackers.pairs import (
     CROSS_SEED_FAILURES,
     CrossSeedPairView,
@@ -18,6 +20,7 @@ from personalscraper.app.trackers.pairs import (
     TorrentCrossSeed,
     draft_pages,
 )
+from personalscraper.app.tunnels.model import LibraryCorrection
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerProviderConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.watch_seed import CrossSeedConfig
@@ -359,6 +362,36 @@ def test_only_a_draft_whose_id_is_recorded_is_offered_for_deletion(
 
     publication = _by_tracker(pairs[HASH_A])["v3x"].publication
     assert publication is not None and publication.discardable is discardable
+
+
+@pytest.mark.parametrize(
+    ("state", "opened_at", "since"),
+    [
+        ("draft", NOW - 50, True),
+        ("draft_missing", NOW - 50, True),
+        ("draft", NOW - 200, False),
+        ("sent", NOW - 50, False),
+    ],
+    ids=["draft", "missing draft", "drafted after it", "published"],
+)
+def test_a_draft_written_before_a_correction_is_said(
+    test_config: Config, stores: Stores, state: str, opened_at: float, since: bool
+) -> None:
+    """It describes the former film, and is published on the tracker's own site, where nothing stops it."""
+    stores.seeding.cross_seed_pairs.write_outcome(HASH_A, "v3x", state="noMatch", at=NOW)
+    stores.publication(state)  # type: ignore[arg-type]
+    stores.obligation(HASH_A, dispatched_path="/films/Heat (1995)")
+    corrected = SimpleNamespace(
+        library_corrections=lambda: [
+            LibraryCorrection("/films/Heat (1995)", "tmdb:2", False, int(opened_at), None, None)
+        ]
+    )
+    read = PairsRead(NoTunnels(), lambda: (), corrected=CorrectedMediaRead(corrected, lambda _folder, key: key))
+
+    pairs = read.read(_config(test_config), stores.seeding, [_origin()])  # type: ignore[list-item]
+
+    publication = _by_tracker(pairs[HASH_A])["v3x"].publication
+    assert publication is not None and publication.corrected_since is since
 
 
 def test_a_publication_outlives_a_cut_and_a_later_search(test_config: Config, stores: Stores) -> None:

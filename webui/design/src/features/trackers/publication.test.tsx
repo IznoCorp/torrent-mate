@@ -119,6 +119,7 @@ function publicationOf(
   return {
     status, sentAt: status === "draft" ? null : SENT_AT,
     draftAt: drafted ? SENT_AT : null, draftUrl: drafted ? DRAFT_URL : null, discardable: status === "draft",
+    correctedSince: false,
   };
 }
 
@@ -617,6 +618,19 @@ describe("what a row says of a draft (K7-G15)", () => {
     expect(html).toContain('data-part="torrents/cross-seed-draft-published"');
     expect(html).not.toContain('data-part="torrents/cross-seed-draft-discard"');
   });
+
+  it.each(["draft", "draft_missing"] as const)(
+    "says a %s written before a correction is not to be published", (status) => {
+      const stale = { ...drafted(status), publication: { ...publicationOf(status), correctedSince: true } };
+
+      const html = read(block(origin([stale])));
+
+      expect(html).toContain(panel.draftCorrected);
+      // « VOUS POUVEZ LE PUBLIER DEPUIS LE SITE » would send the former film's presentation.
+      expect(html).not.toContain(panel.draftDetail);
+      expect(html.includes(panel.draftQuestion)).toBe(status === "draft_missing");
+      expect(read(block(origin([drafted(status)])))).not.toContain(panel.draftCorrected);
+    });
 
   it("asks what became of a draft no longer found, with both answers", () => {
     const html = read(block(origin([drafted("draft_missing")])));

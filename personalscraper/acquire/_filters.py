@@ -1101,6 +1101,36 @@ def other_film_named(release_name: str, titles: tuple[str | None, ...], year: in
     return said if all(_contradicts_the_film(release_name, one, known_titles, year) for one in names) else None
 
 
+def former_title_named(
+    release_name: str, former: Sequence[str | None], titles: Sequence[str | None], year: int | None
+) -> bool:
+    """Tell whether a release bears the title a corrected medium had, and none of the medium held since.
+
+    ``Casino.1995`` in a folder corrected into « Heat » (1995) is not told apart by a year or a number, so
+    :func:`other_film_named` sees nothing in it. A short name the held title only extends (``Dune.2021`` for
+    « Dune : Première partie », corrected from the « Dune » of 1984) is the held one when it states its year.
+
+    Args:
+        release_name: The release's whole name.
+        former: The titles the medium had before its correction.
+        titles: Every known title of the medium held.
+        year: The held medium's year, or ``None``.
+
+    Returns:
+        ``True`` when the name says the former medium.
+    """
+    held = [title for title in titles if title]
+    if any(_opens_with(release_name, title) for title in held):
+        return False
+    dated = year is not None and str(year) in _stated_years(release_name)
+    for title in filter(None, former):
+        words = _title_words(title)
+        extended = any(_title_words(one)[: len(words)] == words for one in held)
+        if _opens_with(release_name, title) and not (dated and extended):
+            return True
+    return False
+
+
 def _is_an_unnumbered_part(release_name: str, known_titles: Sequence[str]) -> bool:
     """Tell whether a dated release bears the film's title without the number it ends with.
 
@@ -2020,6 +2050,7 @@ __all__ = [
     "filter_to_episode",
     "filter_to_movie",
     "filter_to_season",
+    "former_title_named",
     "other_film_named",
     "refusal_of",
     "screen",

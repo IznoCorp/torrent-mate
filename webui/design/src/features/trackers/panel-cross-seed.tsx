@@ -245,6 +245,8 @@ function PairDraft({ pair, origin }: PairContext): ReactElement | null {
   const publish = useRights().holds("trackers.upload");
   if (!isDraft(pair)) return null;
   const missing = pair.publication?.status === "draft_missing";
+  // WRITTEN BEFORE « CORRIGER », it may describe the former film, and only the person can keep it off the site.
+  const corrected = pair.publication?.correctedSince === true;
   const url = pair.publication?.draftUrl ?? null;
   // A DRAFT THE LIST FOUND BY ITS TITLE ALONE HAS NO RECORDED ID: the service refuses to delete it
   // (`cross_seed.no_draft`), for it may be the person's own. Only the site deletes it.
@@ -252,9 +254,14 @@ function PairDraft({ pair, origin }: PairContext): ReactElement | null {
   const plain = actionButton({ kind: "panelAction", tone: "plain" });
   return (
     <>
-      <span className={factDetail()} data-part="torrents/cross-seed-draft-detail">
-        {say(missing ? "draftQuestion" : "draftDetail")}
-      </span>
+      {corrected && !missing ? null : (
+        <span className={factDetail()} data-part="torrents/cross-seed-draft-detail">
+          {say(missing ? "draftQuestion" : "draftDetail")}
+        </span>
+      )}
+      {corrected ? (
+        <span className={factDetail()} data-part="torrents/cross-seed-draft-corrected">{say("draftCorrected")}</span>
+      ) : null}
       {publish ? (
         <span className={factDetail()}><span className={factActions()}>
           {missing || url === null ? null : (

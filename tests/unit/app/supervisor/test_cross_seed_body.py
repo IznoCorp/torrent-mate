@@ -33,13 +33,16 @@ from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, RunTrigger
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.worker import FAILED_EXIT, HELD_EXIT, Bodies, run_request
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
 from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.plex import held_key
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from tests.acquire.test_publication import Publisher, Streams, World
+from tests.fixtures.acquire_rows import file_journey
 from tests.integration.acquire.test_cross_seed_service import (
     _SOURCE_HASH,
     _TRACKER_C411,
@@ -274,8 +277,8 @@ class TestTheEngineOfTheWorker:
     def test_it_reads_the_title_s_ids_off_the_tunnels(self, world: _World, monkeypatch: pytest.MonkeyPatch) -> None:
         """A title excluded by an id only the tunnel knows is not searched."""
         self._boundary(monkeypatch, SimpleNamespace(store=world.acquire, cross_seed=world.engine), MagicMock())
-        tunnel = SimpleNamespace(kind=TunnelKind.MOVIE, media_key="tmdb:603")
-        app = SimpleNamespace(tunnels=SimpleNamespace(by_hash=lambda info_hash: tunnel))
+        tunnel = SimpleNamespace(info_hash=_SOURCE_HASH, chosen_at=None, kind=TunnelKind.MOVIE, media_key="tmdb:603")
+        app = SimpleNamespace(tunnels=SimpleNamespace(by_hash=lambda info_hash: tunnel, library_corrections=list))
         world.acquire.cross_seed_pairs.exclude_title(title_keys("e" * 40, "movie", MediaRef(tmdb_id=603)))
 
         streamed: list[Any] = []
@@ -471,9 +474,40 @@ class _Worker:
 
         monkeypatch.setattr("personalscraper.cli_helpers.per_step_boundary", boundary)
 
+    def correct(self, folder: Path, *, finished: bool, title: str = "Other", held: str = "tmdb:2") -> None:
+        """Correct the film's library folder into another one, as « Corriger » leaves the stores.
+
+        Args:
+            folder: The library folder.
+            finished: Its scrape passed; else it waits for the person's choice.
+            title: The film chosen's title, listed by the library once finished.
+            held: Its key.
+        """
+        if finished:
+            self.library.item(title, year=2024, tmdb=held.removeprefix("tmdb:"))
+        self.app.tunnels.save(
+            Tunnel(
+                id=TunnelId("correction"),
+                media_key=held if finished else "tmdb:1",
+                kind=TunnelKind.MOVIE,
+                staging_path=str(folder),
+                filed_path=str(folder),
+                rung=Rung.PLEX if finished else Rung.SCRAPE,
+                created_at=2,
+                updated_at=2,
+            )
+        )
+        self.world.store.provenance.upsert_grab(
+            self.world.origin.hash, followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1
+        )
+        file_journey(self.world.store, self.world.origin.hash, dispatch_path=str(folder), dispatched_at=1)
+
     def digest(self) -> str:
         """Return the digest of the sheet the person read, drawn through the same reader."""
-        medium = LibrarySheetMedium(self.world.store, self.app.tunnels, LibraryIndex(self.library.path))
+        corrected = CorrectedMediaRead(self.app.tunnels, held_key)
+        medium = LibrarySheetMedium(
+            self.world.store, self.app.tunnels, LibraryIndex(self.library.path), corrected=corrected
+        )
         files = self.world.client.list_files(self.world.origin.hash)
         return build_sheet(self.world.origin, medium, files, Streams(), self.world.publisher).digest
 
@@ -555,6 +589,78 @@ class TestTheWorkersPublication:
         pairs = worker.world.store.cross_seed_pairs
         worker.world.client.on_announce = lambda: pairs.exclude_title(
             title_keys("e" * 40, "movie", MediaRef(tmdb_id=1))
+        )
+
+        assert worker.run(digest) == 0
+
+        assert worker.world.client.announces
+        assert worker.world.publisher.sent == []
+
+    @pytest.mark.parametrize(
+        ("finished", "issue"), [(True, "sheet_changed"), (False, "correction_unfinished")], ids=["done", "under way"]
+    )
+    def test_a_sheet_read_before_a_correction_is_not_sent(
+        self, worker: _Worker, tmp_path: Path, finished: bool, issue: str
+    ) -> None:
+        """What was read describes the former film: nothing leaves, and the pair says why."""
+        digest = worker.digest()
+        worker.correct(tmp_path / "Movie (2024)", finished=finished)
+
+        assert worker.run(digest) == 0
+
+        assert worker.world.publisher.sent == []
+        assert worker.world.pair().upload_issue == issue
+
+    def test_a_correction_made_while_the_files_are_announced_sends_nothing(
+        self, worker: _Worker, tmp_path: Path
+    ) -> None:
+        """The medium is read again just before the sending, as the gates are."""
+        digest = worker.digest()
+        worker.world.client.on_announce = lambda: worker.correct(tmp_path / "Movie (2024)", finished=False)
+
+        assert worker.run(digest) == 0
+
+        assert worker.world.client.announces
+        assert worker.world.publisher.sent == []
+        assert worker.world.pair().upload_issue == "sheet_changed"
+
+    def test_a_corrected_film_is_sent_as_the_library_holds_it(self, worker: _Worker, tmp_path: Path) -> None:
+        """The ids and the presentation are the new film's, whose title the release's name bears too."""
+        worker.library.conn.execute("DELETE FROM media_item")
+        worker.library.conn.commit()
+        worker.correct(tmp_path / "Movie (2024)", finished=True, title="Movie")
+
+        assert worker.run(worker.digest()) == 0
+
+        [sent] = worker.world.publisher.sent
+        assert sent.tmdb_id == 2
+
+    @pytest.mark.parametrize("read_before", [True, False], ids=["read before it", "read after it"])
+    def test_a_corrected_film_the_release_does_not_name_is_not_sent(
+        self, worker: _Worker, tmp_path: Path, read_before: bool
+    ) -> None:
+        """What the person has to settle is said, rather than the change it made to the sheet."""
+        before = worker.digest()
+        tunnel = worker.app.tunnels.by_hash(worker.world.origin.hash)
+        assert tunnel is not None
+        tunnel.staging_path = "/staging/Movie (2024)"
+        worker.app.tunnels.save(tunnel)
+        worker.correct(tmp_path / "Movie (2024)", finished=True)
+
+        assert worker.run(before if read_before else worker.digest()) == 0
+
+        assert worker.world.publisher.sent == []
+        assert worker.world.pair().upload_issue == "other_medium_named"
+
+    def test_a_title_excluded_as_the_medium_held_is_not_published(self, worker: _Worker, tmp_path: Path) -> None:
+        """The exclusion of the film the folder was corrected into; the former one's stops nothing any more."""
+        worker.library.conn.execute("DELETE FROM media_item")
+        worker.library.conn.commit()
+        worker.correct(tmp_path / "Movie (2024)", finished=True, title="Movie")
+        digest = worker.digest()
+        pairs = worker.world.store.cross_seed_pairs
+        worker.world.client.on_announce = lambda: pairs.exclude_title(
+            title_keys("e" * 40, "movie", MediaRef(tmdb_id=2))
         )
 
         assert worker.run(digest) == 0

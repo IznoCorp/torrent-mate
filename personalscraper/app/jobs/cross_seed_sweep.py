@@ -23,7 +23,9 @@ from personalscraper.acquire.store import build_acquire_store
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.app.jobs.base import JobBoundary, JobResult, job_boundary
 from personalscraper.app.supervisor.model import CrossSeedAct, CrossSeedJob, Lane, RunTrigger
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
+from personalscraper.app.tunnels.plex import held_key
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -231,7 +233,9 @@ def _sweep(
             log.info("cross_seed_sweep_skipped", reason="quota_share_used")
             return _asked(row, followed)
         engine = acquire.cross_seed
-        engine.use_title_ids(TunnelTitleIds(AcquireTitleIds(acquire.store), services.app_store.tunnels))
+        tunnels = services.app_store.tunnels
+        corrected = CorrectedMediaRead(tunnels, held_key).read(acquire.store)  # one read for the whole backlog
+        engine.use_title_ids(TunnelTitleIds(AcquireTitleIds(acquire.store), tunnels, lambda _info_hash: corrected))
         chosen = engine.backlog(limit, asked=open_hashes)
 
     actor = services.credentials.system_actor()

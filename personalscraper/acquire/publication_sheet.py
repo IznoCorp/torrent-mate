@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.core.identity import MediaRef
 
 __all__ = [
+    "IDENTITY_ISSUES",
     "UPLOAD_ISSUES",
     "FileStreams",
     "PublicationSheet",
@@ -65,6 +66,10 @@ _VIDEO_EXTENSIONS: Final = frozenset(
 _FILLED_ON_THE_SITE: Final[frozenset[CrossSeedUploadIssue]] = frozenset(
     {"category_unknown", "language_unknown", "quality_unknown", "audio_codec_unknown"}
 )
+#: What no person can settle on the sheet they read: the medium itself is in doubt.
+IDENTITY_ISSUES: Final[frozenset[CrossSeedUploadIssue]] = frozenset({"correction_unfinished", "other_medium_named"})
+#: An episode's number, which no film's release bears.
+_EPISODE: Final = re.compile(r"(?<![0-9A-Za-z])S\d{1,2}E\d{1,3}(?!\d)", re.IGNORECASE)
 _SUBTITLE_EXTENSIONS: Final = frozenset({".srt", ".ass", ".ssa", ".sub", ".vtt"})
 _ARCHIVE: Final = re.compile(r"\.(?:rar|r\d{2,3}|zip|z\d{2}|7z|tar|tgz|gz|bz2|xz)$|\.(?:7z|zip)\.\d{3}$", re.IGNORECASE)
 #: Name tokens of a camera, telesync, telecine or screener copy.
@@ -195,6 +200,11 @@ class SheetMedium:
         year: Its year.
         synopsis: Its synopsis.
         poster_url: The poster URL the library's NFO names, whatever its host.
+        film: Whether it is a film.
+        other_titles: Its other known titles, which a release may be named by.
+        former_titles: Those its folder had before it was corrected; empty when it never was.
+        correcting: Its folder is being corrected, so which medium it holds is not settled.
+        other_taken: The release taken names another film than the one it was asked for.
     """
 
     media_ref: MediaRef
@@ -203,6 +213,11 @@ class SheetMedium:
     year: int | None = None
     synopsis: str | None = None
     poster_url: str | None = None
+    film: bool = False
+    other_titles: tuple[str | None, ...] = ()
+    former_titles: tuple[str, ...] = ()
+    correcting: bool = False
+    other_taken: bool = False
 
 
 class SheetMediumReader(Protocol):
@@ -624,7 +639,7 @@ def _description(
     """
     template = resources.files("personalscraper.acquire") / "templates" / f"description.{language}.bbcode"
     heading = publication_title
-    if medium is not None:
+    if medium is not None and medium.title:
         heading = medium.title if medium.year is None else f"{medium.title} ({medium.year})"
     video = next((track for track in tracks if track.kind == "video"), None)
     resolution = _UNSAID
@@ -647,6 +662,27 @@ def _description(
         subtitles=", ".join(subtitles) or _UNSAID,
         size=f"{total_size / 1024**3:.2f}",
     )
+
+
+def _names_another(release_name: str, medium: SheetMedium) -> bool:
+    """Tell whether a release's own name says another medium than the one held (never a mere doubt).
+
+    Args:
+        release_name: The release's name, as its files bear it.
+        medium: The medium held.
+
+    Returns:
+        ``True`` when sending the two together would lie to the tracker.
+    """
+    from personalscraper.acquire._filters import (  # noqa: PLC0415 — the matcher loads when a sheet is built
+        former_title_named,
+        other_film_named,
+    )
+
+    titles = (medium.title, *medium.other_titles)
+    if medium.film and (_EPISODE.search(release_name) or other_film_named(release_name, titles, medium.year)):
+        return True
+    return medium.other_taken or former_title_named(release_name, medium.former_titles, titles, medium.year)
 
 
 def build_sheet(
@@ -680,6 +716,10 @@ def build_sheet(
 
     if found is None:
         issues.add("medium_unidentified")
+    elif found.correcting:
+        issues.add("correction_unfinished")
+    elif _names_another(title, found):
+        issues.add("other_medium_named")
     if category is None:
         issues.add("category_unknown")
     archived = any(_ARCHIVE.search(name) for name, _size in files)

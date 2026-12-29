@@ -32,7 +32,13 @@ from personalscraper.acquire._cross_seed_support import _media_type_for
 from personalscraper.acquire._piece_hash import hash_pieces
 from personalscraper.acquire.entry_tracker import EntryTracker
 from personalscraper.acquire.events import CrossSeedDraftChanged, CrossSeedInjected, CrossSeedRejected
-from personalscraper.acquire.publication_sheet import as_draft, build_sheet, draft_issues, release_layout
+from personalscraper.acquire.publication_sheet import (
+    IDENTITY_ISSUES,
+    as_draft,
+    build_sheet,
+    draft_issues,
+    release_layout,
+)
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import (
@@ -63,7 +69,7 @@ if TYPE_CHECKING:
         CrossSeedStopCause,
         CrossSeedUploadIssue,
     )
-    from personalscraper.acquire.publication_sheet import FileStreams, PublicationSheet, SheetMediumReader
+    from personalscraper.acquire.publication_sheet import FileStreams, PublicationSheet, SheetMedium, SheetMediumReader
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.acquire.title_ids import TitleIds
     from personalscraper.api.torrent._base import TorrentItem
@@ -610,6 +616,7 @@ class PublicationService:
             # The gates hold that a draft is asked of a keeper only.
             keeper = publisher if act == "draft" and isinstance(publisher, DraftKeeper) else None
             files = self._client.list_files(source)
+            medium = self._medium_held(source)
             sheet = self._sheet(item, files, publisher, sheet_digest, act)
             content = sheet.publication
             if keeper is not None:
@@ -621,6 +628,8 @@ class PublicationService:
             if keeper is not None or publisher.rules.seeds_first:
                 self._seed_first(info_hash)
             self._gates(injection, source, tracker, act, entry=info_hash)
+            if self._medium_held(source) != medium:
+                raise _Stop(issue="sheet_changed")  # corrected while its files were hashed and announced
             if keeper is not None:
                 self._room_for(keeper, tracker, content.title)
         except _Stop as stop:
@@ -636,6 +645,18 @@ class PublicationService:
         if keeper is not None:
             return self._saving(keeper, content, source, tracker)
         return self._sending(injection, publisher, content, source, tracker)
+
+    def _medium_held(self, source: str) -> SheetMedium | None:
+        """Read which medium an origin is now; its poster aside, which a TMDB call may give or not.
+
+        Args:
+            source: The origin's info-hash.
+
+        Returns:
+            The medium, ``None`` when nothing identifies it.
+        """
+        medium = self._medium.medium_of(source)
+        return None if medium is None else replace(medium, poster_url=None)
 
     def _title_of(self, source: str) -> str | None:
         """Return the release name of an origin, ``None`` when the client cannot list it."""
@@ -750,10 +771,15 @@ class PublicationService:
     ) -> PublicationSheet:
         """Build the sheet again and refuse anything but the one the person read (step 4).
 
+        A medium in doubt is said before the change it made to the sheet: it is what the person has to settle.
+
         Raises:
             _Stop: The sheet changed, or has an issue.
         """
         sheet = build_sheet(item, self._medium, files, self._streams, publisher)
+        doubt = next((issue for issue in sheet.issues if issue in IDENTITY_ISSUES), None)
+        if doubt is not None:
+            raise _Stop(issue=doubt)
         if sheet.digest != digest:
             raise _Stop(issue="sheet_changed")
         issues = draft_issues(sheet.issues) if act == "draft" else sheet.issues

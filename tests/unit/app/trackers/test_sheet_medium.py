@@ -9,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -19,8 +20,10 @@ from personalscraper.acquire.publication_sheet import SheetMedium
 from personalscraper.api.metadata._base import ArtworkItem, MediaDetails
 from personalscraper.app.composition import _build_tracker_services
 from personalscraper.app.supervisor.cross_seed_execution import publications_of
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
 from personalscraper.app.trackers.sheet_medium import LibrarySheetMedium, TmdbPosters, library_medium_factory
-from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.plex import held_key
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import ensure_app_schema
@@ -30,6 +33,8 @@ from personalscraper.indexer.library_view import IndexUnavailable, LibraryIndex
 from tests.unit.app.library.world import FixtureIndex
 from tests.unit.app.trackers.read_fixtures import HASH_A, NOW, Stores
 
+#: The library folder the first hash's film was filed in.
+_FOLDER = "/films/Heat (1995)"
 _MIGRATIONS = Path(app_store_package.__file__).parent / "migrations"
 
 
@@ -97,7 +102,19 @@ def reader(stores: Stores, tunnels: TunnelRepository, library: FixtureIndex) -> 
     Returns:
         The reader.
     """
-    return LibrarySheetMedium(stores.seeding, tunnels, LibraryIndex(library.path))
+    return LibrarySheetMedium(stores.seeding, tunnels, LibraryIndex(library.path), corrected=_corrected(tunnels))
+
+
+def _corrected(tunnels: TunnelRepository) -> CorrectedMediaRead:
+    """What the application reads the corrected folders with.
+
+    Args:
+        tunnels: The tunnels.
+
+    Returns:
+        The read.
+    """
+    return CorrectedMediaRead(tunnels, held_key)
 
 
 def _tunnel(
@@ -128,6 +145,94 @@ def _tunnel(
     )
 
 
+def _correct(stores: Stores, tunnels: TunnelRepository, *, finished: bool) -> None:
+    """Correct the folder the first hash's film was filed in, from ``tmdb:603`` into ``tmdb:949``.
+
+    Args:
+        stores: The acquisition stores, which record the folder.
+        tunnels: The tunnels.
+        finished: Whether its scrape passed.
+    """
+    stores.obligation(HASH_A, dispatched_path=_FOLDER)
+    tunnels.save(
+        Tunnel(
+            id=TunnelId("correction"),
+            media_key="tmdb:949" if finished else "tmdb:603",
+            kind=TunnelKind.MOVIE,
+            staging_path=_FOLDER,
+            filed_path=_FOLDER,
+            rung=Rung.PLEX if finished else Rung.SCRAPE,
+            created_at=NOW + 1,
+            updated_at=NOW + 1,
+        )
+    )
+
+
+@pytest.mark.parametrize("acquired", [False, True], ids=["added by hand", "grabbed for the former film"])
+def test_a_corrected_film_is_the_one_the_library_holds(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium, acquired: bool
+) -> None:
+    """Every fact of the sheet described the former film, which the library no longer has."""
+    if acquired:
+        former = stores.follow("Former Film", ref=MediaRef(tmdb_id=603), kind="movie")
+        stores.grabbed(HASH_A, former, kind="movie", season=None, episode=None, ref=MediaRef(tmdb_id=603))
+    _tunnel(tunnels)
+    library.item(
+        "Heat",
+        year=1995,
+        category="movies_documentary",
+        tmdb="949",
+        imdb="tt0113277",
+        overview="A heist.",
+        poster_url="https://image.tmdb.org/t/p/w500/heat.jpg",
+    )
+    _correct(stores, tunnels, finished=True)
+
+    assert reader.medium_of(HASH_A) == SheetMedium(
+        media_ref=MediaRef(tmdb_id=949, imdb_id="tt0113277"),
+        title="Heat",
+        category="movies_documentary",
+        year=1995,
+        synopsis="A heist.",
+        poster_url="https://image.tmdb.org/t/p/w500/heat.jpg",
+        film=True,
+        other_titles=(None, "Heat"),
+        former_titles=("Former Film",) if acquired else (),
+    )
+
+
+@pytest.mark.parametrize("listed", [True, False], ids=["still listed", "listed nowhere"])
+def test_a_film_whose_correction_is_not_finished_is_said_to_be_corrected(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium, listed: bool
+) -> None:
+    """Its folder may hold either film: the sheet refuses it whatever the library lists."""
+    _tunnel(tunnels)
+    if listed:
+        library.item("Former Film", tmdb="603")
+    _correct(stores, tunnels, finished=False)
+
+    medium = reader.medium_of(HASH_A)
+
+    assert medium is not None and medium.correcting
+
+
+def test_the_former_titles_are_the_follow_s_and_the_staged_folder_s(
+    stores: Stores, tunnels: TunnelRepository, library: FixtureIndex, reader: LibrarySheetMedium
+) -> None:
+    """What a release is compared with, to tell that it names the former film."""
+    _tunnel(tunnels, followed_id=stores.follow("Film suivi", ref=MediaRef(tmdb_id=603), kind="movie"))
+    filing = tunnels.by_hash(HASH_A)
+    assert filing is not None
+    filing.staging_path = "/staging/001-MOVIES/Former Film (1999)"
+    tunnels.save(filing)
+    library.item("Heat", tmdb="949")
+    _correct(stores, tunnels, finished=True)
+
+    medium = reader.medium_of(HASH_A)
+
+    assert medium is not None and medium.former_titles == ("Film suivi", "Former Film")
+
+
 def test_an_acquisition_s_medium_is_the_library_s(
     stores: Stores, library: FixtureIndex, reader: LibrarySheetMedium
 ) -> None:
@@ -144,6 +249,7 @@ def test_an_acquisition_s_medium_is_the_library_s(
         category="tv_shows_animation",
         year=2008,
         synopsis="A synopsis.",
+        other_titles=(None, "Library Show"),
     )
 
 
@@ -169,7 +275,13 @@ def test_a_torrent_only_its_tunnel_identified_is_named(
     library.item("The Film", year=1999, tmdb="603")
 
     assert reader.medium_of(HASH_A) == SheetMedium(
-        media_ref=MediaRef(tmdb_id=603), title="The Film", category="movies", year=1999, synopsis=None
+        media_ref=MediaRef(tmdb_id=603),
+        title="The Film",
+        category="movies",
+        year=1999,
+        synopsis=None,
+        film=True,
+        other_titles=(None, "The Film"),
     )
 
 
@@ -486,7 +598,9 @@ def test_two_sheet_builds_through_the_factory_ask_tmdb_once(
     _tunnel(tunnels, media_key="tmdb:1396", kind=TunnelKind.SEASON)
     library.item("Library Show", kind="show", tmdb="1396", poster_url=_TVDB_POSTER)
     tmdb = FakeTmdb()
-    medium_for = library_medium_factory(tunnels, lambda: LibraryIndex(library.path), TmdbPosters(FakeProviders(tmdb)))
+    medium_for = library_medium_factory(
+        tunnels, lambda: LibraryIndex(library.path), TmdbPosters(FakeProviders(tmdb)), _corrected(tunnels)
+    )
 
     first = medium_for(stores.seeding).medium_of(HASH_A)
     second = medium_for(stores.seeding).medium_of(HASH_A)
@@ -554,6 +668,29 @@ def test_the_web_composition_shares_one_poster_reader_across_its_sheet_builds(
     medium_for = _UploadServiceSpy.wired["medium"]
     _renders_through(medium_for, stores)  # type: ignore[arg-type]
     assert tmdb.asked == [("tv", 1396)]
+
+
+def test_the_web_composition_reads_the_corrected_folders(
+    stores: Stores,
+    tunnels: TunnelRepository,
+    library: FixtureIndex,
+    test_config: Config,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sheet and the exclusions of the gestures name the film held, as the worker's do."""
+    _tunnel(tunnels)
+    library.item("Heat", tmdb="949")
+    _correct(stores, tunnels, finished=True)
+    monkeypatch.setattr("personalscraper.app.trackers.publication.UploadService", _UploadServiceSpy)
+    monkeypatch.setattr("personalscraper.app.composition._AppTunnels", lambda _store: tunnels)
+    test_config.indexer.db_path = library.path
+    ensure_app_schema(test_config.app_db_path)
+
+    _build_tracker_services(test_config, MagicMock(), MagicMock(), MagicMock(), FakeProviders(FakeTmdb()))
+
+    wired: dict[str, Any] = _UploadServiceSpy.wired
+    assert wired["medium"](stores.seeding).medium_of(HASH_A).title == "Heat"
+    assert wired["title_ids"](stores.seeding).keys_of(HASH_A) == (f"hash:{HASH_A}", "movie:tmdb:949")
 
 
 class _EngineSpy:

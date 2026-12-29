@@ -110,7 +110,7 @@ describe("what the contract says of a publication (K7-G2 to G6, G11, G12)", () =
 
   it("gives every upload issue a sentence in both languages", () => {
     const issues = SCHEMAS.UploadIssue.enum as string[];
-    expect(issues).toHaveLength(20);
+    expect(issues).toHaveLength(22);
     for (const words of [fr.screens.crossSeed, en.screens.crossSeed] as unknown as { issues: Record<string, string> }[]) {
       expect(Object.keys(words.issues).sort()).toEqual([...issues].sort());
     }
@@ -340,7 +340,7 @@ describe("what the contract says of a draft (K7-G13 to G18)", () => {
   it("describes a draft on the pair and on its entry", () => {
     const publication = SCHEMAS.CrossSeedPublication;
     expect(publication.properties.status.enum).toEqual(["pending", "listed", "unanswered", "draft", "draft_missing"]);
-    expect(publication.required).toEqual(["status", "sentAt", "draftAt", "draftUrl", "discardable"]);
+    expect(publication.required).toEqual(["status", "sentAt", "draftAt", "draftUrl", "discardable", "correctedSince"]);
     expect(publication.properties.sentAt.type).toContain("null");
     expect(SCHEMAS.Download.properties.provenance.enum).toContain("draft");
     expect(SCHEMAS.UploadIssue.enum).toEqual(expect.arrayContaining(["drafts_full", "draft_there"]));

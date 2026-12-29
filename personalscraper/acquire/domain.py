@@ -104,6 +104,8 @@ CrossSeedPublicationAct = Literal["publication", "draft"]
 #: Why TorrentMate itself sent nothing to a tracker: the closed list of the upload's issues.
 CrossSeedUploadIssue = Literal[
     "medium_unidentified",
+    "correction_unfinished",
+    "other_medium_named",
     "kind_unsupported",
     "category_unknown",
     "language_unknown",
