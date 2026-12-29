@@ -1,20 +1,33 @@
-"""Which medium the library holds of a torrent whose filed folder was corrected since (« Corriger »).
+"""Which medium a torrent holds, when it is not the one its request names: corrected since, or identified otherwise.
 
 A correction is a journey of its own on the library folder: the torrent's keeps the key it was filed under. What
-joins them is the folder, which a correction's rename moves in ``acquire.db`` with the seeding obligations.
+joins them is the folder, which a correction's rename moves in ``acquire.db`` with the seeding obligations. Before
+any correction, the torrent's own journey says what it was identified as, as En cours reads it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.app.trackers.media import (
+    HeldMedium,
+    follow_title,
+    held_instead,
+    ids_of,
+    ids_of_keys,
+    library_title,
+    wanted_by_hash,
+)
 from personalscraper.core.path_forms import path_key
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
+    from personalscraper.acquire.domain import WantedItem
     from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
+    from personalscraper.app.tunnels.read_model import SheetMedium
+    from personalscraper.core.identity import MediaRef
 
 __all__ = ["CorrectedMedia", "CorrectedMediaRead"]
 
@@ -109,13 +122,21 @@ class CorrectedMedia:
 class CorrectedMediaRead:
     """Reads them for a whole list at once: a few hundred torrents cost what one does."""
 
-    def __init__(self, tunnels: _Corrections, held_key: Callable[[Path, str | None], str | None]) -> None:
+    def __init__(
+        self,
+        tunnels: _Corrections,
+        held_key: Callable[[Path, str | None], str | None],
+        identified: Callable[[Tunnel, Sequence[MediaRef]], SheetMedium | None] | None = None,
+    ) -> None:
         """Wire the read.
 
         Args:
             tunnels: The journeys, whose corrections are read in one query.
             held_key: Reads the key a library folder's own sheet names, given the one its correction carries.
+            identified: Reads the medium a journey was identified as when it is none of those asked for
+                (``app.tunnels.plex.identification_under``); ``None`` for a reader that only asks what was corrected.
         """
+        self._identified = identified
         self._tunnels = tunnels
         self._held_key = held_key
 
@@ -160,3 +181,59 @@ class CorrectedMediaRead:
             return {}
         found = {one: corrected.key_of(one, self._tunnels.by_hash(one)) for one in listed}
         return {info_hash: key for info_hash, key in found.items() if key is not None}
+
+    def identified(self, store: AcquireStore, wanted: WantedItem | None, tunnel: Tunnel | None) -> SheetMedium | None:
+        """Read the medium a torrent's journey was identified as, when it is another than the one it was grabbed for.
+
+        Args:
+            store: The open acquire store.
+            wanted: The acquisition that grabbed it, if any.
+            tunnel: Its journey, if any.
+
+        Returns:
+            It; ``None`` when it is the one asked for, or when nothing tells them apart.
+        """
+        if self._identified is None or wanted is None or tunnel is None:
+            return None
+        follow = store.follow.get(wanted.followed_id)
+        return self._identified(tunnel, [wanted.media_ref, *([] if follow is None else [follow.media_ref])])
+
+    def identified_title(self, store: AcquireStore, info_hash: str) -> str | None:
+        """Name the medium one torrent was identified as, for a notification.
+
+        Args:
+            store: The open acquire store.
+            info_hash: The torrent, lower case.
+
+        Returns:
+            Its title; ``None`` when the request names it rightly.
+        """
+        wanted = wanted_by_hash(store, [info_hash]).get(info_hash)
+        medium = self.identified(store, wanted, self._tunnels.by_hash(info_hash))
+        return None if medium is None else medium.title
+
+    def held(self, store: AcquireStore, wanted: Mapping[str, WantedItem]) -> dict[str, HeldMedium]:
+        """Read the medium each torrent of a list holds, where its request does not say it.
+
+        A correction has the last word; before any, what its journey was identified as.
+
+        Args:
+            store: The open acquire store.
+            wanted: The acquisitions, by the lower-case hash each grabbed.
+
+        Returns:
+            Lower-case hash → the medium; a torrent its request names rightly is absent.
+        """
+        since = self.keys(store, wanted)
+        found: dict[str, HeldMedium] = {}
+        for info_hash, item in wanted.items():
+            if (key := since.get(info_hash)) is not None:
+                other = held_instead(store, item, key)
+                found[info_hash] = (
+                    HeldMedium(follow_title(store, item.followed_id), item.media_ref)
+                    if other is None
+                    else HeldMedium(library_title(other, "movie" if item.kind == "movie" else "show"), ids_of(other))
+                )
+            elif (medium := self.identified(store, item, self._tunnels.by_hash(info_hash))) is not None:
+                found[info_hash] = HeldMedium(medium.title, ids_of_keys(medium.keys))
+        return found

@@ -26,6 +26,7 @@
 
 import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
+import { holdGesture, takeGesture, TURNS } from "./one-gesture";
 import { panel, toast } from "./shell-doors";
 
 /** What answers a tap on one verb. */
@@ -56,18 +57,52 @@ function leavesWithTap(element: HTMLElement): () => boolean {
  * @param act The verb's act.
  * @param value The value its attribute carries.
  * @param element The control tapped.
+ * @returns The act while it is out, or nothing for one that answered at once or was not run.
  */
-export function runVerb(act: VerbAction, value: string, element: HTMLElement): void {
-  if (element.getAttribute(BUSY) === "true") return;
+export function runVerb(act: VerbAction, value: string, element: HTMLElement): Promise<unknown> | undefined {
+  if (element.getAttribute(BUSY) === "true") return undefined;
   const before = toast?.read?.();
   const outcome = sayUnderWay(element.textContent ?? "", () => act(value, element), leavesWithTap(element));
-  if (!(outcome instanceof Promise)) return;
+  if (!(outcome instanceof Promise)) return undefined;
   dropOutdated(before);
   const release = holdControl(element);
   void outcome.then(release, release);
+  return outcome;
 }
 
-const actions = new Map<string, VerbAction>();
+/**
+ * What a verb turns, read off the control that carries it: the same whichever way the verb goes, and shared by the
+ * verbs that take each other's place on the screen (`lib/one-gesture.ts`). None when the control does not say.
+ */
+type Turns = (value: string, element: HTMLElement) => string | null;
+
+const actions = new Map<string, { act: VerbAction; turns?: Turns }>();
+
+/**
+ * Runs the verb tapped, unless the tap belongs to the gesture that has just turned the same thing.
+ *
+ * @param verb The verb, as it was registered.
+ * @param value The value its attribute carries.
+ * @param element The control tapped.
+ */
+function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, element: HTMLElement): void {
+  const subject = verb.turns?.(value, element) ?? null;
+  if (subject !== null && !takeGesture(subject)) return;
+  const out = runVerb(verb.act, value, element);
+  if (subject !== null && out !== undefined) holdGesture(subject, out);
+}
+
+/**
+ * Whether a tap lands on a control that has just turned and names what it turns itself: whatever answers it, a verb or
+ * the control's own handler, the tap goes no further.
+ *
+ * @param target What was tapped.
+ * @returns True when the tap does nothing.
+ */
+function turnedAlready(target: HTMLElement | null): boolean {
+  const subject = target?.closest?.(`[${TURNS}]`)?.getAttribute(TURNS);
+  return subject != null && !takeGesture(subject);
+}
 
 // The `dataset` key for an attribute name, which is what a DOM element is read
 // through: `data-journey-requeue` arrives as `journeyRequeue`. Computed rather
@@ -88,9 +123,10 @@ function keyForAttribute(name: string): string {
  *     name: The attribute, without its `data-` prefix and in its markup
  *         spelling — `journey-requeue`, not `journeyRequeue`.
  *     act: What to do, given the attribute's value and the element carrying it.
+ *     turns: For a verb whose control changes meaning where it stands, what it turns: one gesture is one act.
  */
-export function registerVerb(name: string, act: VerbAction): void {
-  actions.set(keyForAttribute(name), act);
+export function registerVerb(name: string, act: VerbAction, turns?: Turns): void {
+  actions.set(keyForAttribute(name), { act, turns });
 }
 
 /**
@@ -123,10 +159,15 @@ export function registeredVerbNames(): string[] {
 export function installVerbs(): void {
   document.addEventListener("click", (event) => {
     let node = event.target as HTMLElement | null;
+    if (turnedAlready(node)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     while (node !== null && node !== document.body) {
       for (const key of Object.keys(node.dataset)) {
-        const act = actions.get(key);
-        if (act === undefined) continue;
+        const verb = actions.get(key);
+        if (verb === undefined) continue;
         // PROPAGATION STOPS HERE, so no other delegation walks this element
         // looking for a branch of its own. A verb answered twice acts twice,
         // and an undo that ran twice would put back something nobody removed.
@@ -141,7 +182,7 @@ export function installVerbs(): void {
         // « page=acq drawer=False »). A `<button>` keeps its default, so focus
         // and the browser's own affordances are untouched.
         if (node.tagName === "A") event.preventDefault();
-        runVerb(act, node.dataset[key] ?? "", node);
+        answerTap(verb, node.dataset[key] ?? "", node);
         return;
       }
       node = node.parentElement;

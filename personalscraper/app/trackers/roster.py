@@ -68,7 +68,7 @@ class TrackerRoster:
             session: Borrows the download client for one listing.
             pairs: Reads the origins' cross-seed.
             switches: The configuration with its cross-seed and upload switches as they are now.
-            corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
+            corrected: Reads the medium a torrent holds when its request does not say it; ``None`` knows of none.
         """
         self._corrected = corrected
         self._config = config
@@ -336,7 +336,7 @@ def _broken_obligations(
     Args:
         store: The open store.
         records: The tracker's broken rows.
-        corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
+        corrected: Reads the medium a torrent holds when its request does not say it; ``None`` knows of none.
 
     Returns:
         The broken obligations, in the rows' order.
@@ -345,14 +345,14 @@ def _broken_obligations(
     for record in records:
         by_hash.setdefault(record.obligation.info_hash.lower(), []).append(record)
     wanted = wanted_by_hash(store, by_hash)
-    since = {} if corrected is None else corrected.keys(store, wanted)
+    held = {} if corrected is None else corrected.held(store, wanted)
     result = []
     for info_hash, rows in by_hash.items():
         path = next((row.obligation.dispatched_path for row in rows if row.obligation.dispatched_path), None)
         result.append(
             BrokenObligation(
                 info_hash=info_hash,
-                title=composed_title(store, wanted.get(info_hash), path, since.get(info_hash)) or info_hash,
+                title=composed_title(store, wanted.get(info_hash), path, held.get(info_hash)) or info_hash,
                 broken_at=max(row.obligation.breached_at or 0 for row in rows),
                 seen=all(row.breach_seen_at is not None for row in rows),
             )

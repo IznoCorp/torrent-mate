@@ -68,7 +68,9 @@ operations and the server serves the 155. This is what a person can do on `devel
 - Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
 - Correct a film or a show wherever it stands, staged, under way or filed. Only the choice changes anything;
   a refused or failed correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
-  index and Plex then name one medium, and a file a person put there stays.
+  index, Plex, its torrent and what is published of it then name one medium, and a file a person put there stays.
+- Read a download by what it holds when it is not what was asked for, the request said beside it.
+- Pause or resume a show's follow from its sheet.
 - Read the quality of a medium as soon as it is filed, so that « Remplacer… » compares with it.
 - Settle the ids several folders hold.
 - In Maintenance, answer « Épisodes hors catalogue »: say a file is right, or rename it as another episode

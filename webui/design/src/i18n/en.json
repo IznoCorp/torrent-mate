@@ -4785,6 +4785,7 @@
       "already": "“{{title}}” is already in your follows: nothing was added.",
       "underWay": "“{{title}}”: the request has already left, its answer is on its way.",
       "restored": "“{{title}}” is back in your follows.",
+      "gone": "“{{title}}” is no longer followed: nothing was changed.",
       "undoRefused": "“{{title}}”: the undo did not go through, nothing was undone.",
       "profileKept": "“{{title}}” was already requested: its profile in place applies ({{changes}}), your choices do not replace it.",
       "profileKeptPlain": "“{{title}}” was already requested: its profile in place, the default one, applies, your choices do not replace it."
