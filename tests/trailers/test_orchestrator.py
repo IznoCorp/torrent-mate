@@ -364,7 +364,7 @@ class TestEveryAddressIsTried:
         """The search is refused like a download: the medium is deferred, not « without a trailer »."""
 
         def addresses() -> Any:
-            raise OSError("ERROR: Sign in to confirm you're not a bot")
+            raise yt_dlp.utils.DownloadError("ERROR: Sign in to confirm you're not a bot")
             yield
 
         counts, _download = self._run(orchestrator, addresses(), [])
