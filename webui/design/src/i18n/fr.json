@@ -3720,6 +3720,7 @@
     "inactive": "inactif",
     "disabled": "désactivé",
     "paused": "en pause",
+    "waiting": "en attente",
     "reachable": "joignable",
     "on_time": "à l'heure",
     "room": "de la place",

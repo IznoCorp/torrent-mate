@@ -3720,6 +3720,7 @@
     "inactive": "inactive",
     "disabled": "disabled",
     "paused": "paused",
+    "waiting": "waiting",
     "reachable": "reachable",
     "on_time": "on time",
     "room": "room left",

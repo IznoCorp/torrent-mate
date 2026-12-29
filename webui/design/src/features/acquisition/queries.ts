@@ -18,6 +18,7 @@ import { drawnFor, lostSeedCards, outageCards, todoCards } from "../../lib/arriv
 import { fillFollowedTitlesDoor, fillSearchScheduledDoor, fillStopFollowDoor } from "../../lib/shell-doors";
 import { scheduleInWords } from "../../lib/setting-words";
 import { sentIdentity } from "./sent-identity";
+import { followKeptAdds } from "./kept-adds";
 import { followReserve } from "./reserve-positions";
 import { recommendationSourcesQuery } from "../../lib/recommendation-sources";
 import { PIPELINE_STATUS_KEY, triggerHolds, triggerOff, type PipelineStatus, type TriggerOff } from "./trigger-wait";
@@ -537,8 +538,16 @@ export function installFollowActions(queryClient: QueryClient): void {
               // re-synced against the server that refused it.
               () => { write(before); refresh(); return { came: "refused" as const }; });
     },
+    // AN ADD KEPT BY THE DEVICE AND SENT SINCE: the follows are read again, and the follow answered stands among them
+    // until a read carries it (one that was already out when the add left does not).
+    adopt: async (follow) => {
+      await queryClient.invalidateQueries({ queryKey: FOLLOWS_KEY });
+      const now = queryClient.getQueryData<Follow[]>(followsQuery().queryKey);
+      if (now !== undefined && !now.some((one) => isSameMedium(one, follow))) write([follow, ...now]);
+    },
     all: () => held(),
   };
+  followKeptAdds(queryClient);
 }
 
 declare global {
@@ -563,6 +572,8 @@ declare global {
         => Promise<AddOutcome>;
       /** Puts a removed follow back as it was — never a create (B-353). */
       restore: (follow: Follow) => Promise<ActOutcome>;
+      /** Puts among the follows the one the server answered an add with, once they have been read again without it. */
+      adopt: (follow: Follow) => Promise<void>;
       all: () => Follow[];
     };
     /** The discover deck's cards, read synchronously by the dying engine. */

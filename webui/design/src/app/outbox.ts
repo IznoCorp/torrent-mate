@@ -29,8 +29,11 @@ import {
 } from "./outbox-store";
 import { keptMarks, markKept } from "./kept-marks";
 
-/** What re-issues an envelope. Set once, by the boot, to `send()`'s own core. */
-type Departure = (envelope: Envelope) => Promise<void>;
+/**
+ * What re-issues an envelope. Set once, by the boot, to `send()`'s own core. It answers true when whoever made the
+ * write has said what it came to: the queue then leaves that end to it.
+ */
+type Departure = (envelope: Envelope) => Promise<boolean | void>;
 
 /**
  * What refreshes the reads an envelope's ADDRESS belongs to, after it departs.
@@ -86,6 +89,17 @@ type IsRunning = (failure: unknown) => boolean;
 /** How long a write still running on the server is given before it is asked again. */
 const RUNNING_RETRY_MS = 1_500;
 
+/**
+ * How long what waits is left before it is tried again by itself, in milliseconds, longer at each try that fails.
+ *
+ * NO EVENT SAYS THAT REQUESTS PASS AGAIN. A cut that touches the requests alone fires neither `online` nor the live
+ * connection's return: a kept act stayed on the device until the page was loaded again (dev, 2026-12-29).
+ */
+const RETRY_MS: readonly number[] = [2_000, 4_000, 8_000, 15_000, 30_000, 60_000];
+
+/** The lock one tab holds while it sends: the acts kept are the device's, and every tab tries them. */
+const SENDING_LOCK = "tm-outbox-sending";
+
 let depart: Departure | null = null;
 let isFinal: IsFinal = () => false;
 let isUnsent: Unsent = () => null;
@@ -107,6 +121,10 @@ let wakesAt = Infinity;
 // WHY THE LAST RUN STOPPED, while something still waits: a server that answered an error is not a network that is
 // gone, and whoever says that a write waits has to say which of the two it is.
 let stoppedBy: unknown;
+// HOW MANY TRIES IN A ROW took nothing: the next one waits longer.
+let failedTries = 0;
+// WHAT IS TOLD WHEN ACTS LEFT BY THEMSELVES and nobody has said what they came to.
+let sayLeft: () => void = () => undefined;
 const listeners = new Set<() => void>();
 
 // THE ENVELOPE BEING SENT: what it carries has left, so nothing may be changed in it any more.
@@ -224,6 +242,7 @@ export async function holdBack(envelope: Envelope): Promise<boolean> {
   if (kept) {
     pendingCount += 1;
     announce();
+    tryLater();
   }
   return kept;
 }
@@ -381,6 +400,11 @@ function wakeIn(milliseconds: number): void {
   }, milliseconds);
 }
 
+/** Asks for the next try of what waits, each one longer after the last. */
+function tryLater(): void {
+  wakeIn(RETRY_MS[Math.min(failedTries, RETRY_MS.length - 1)]);
+}
+
 /** Asks for the run that sends what a page now gone kept from a tap, once its time has passed; forgets what it undid. */
 async function wakeForKept(): Promise<void> {
   const kept = await waiting();
@@ -403,6 +427,16 @@ async function wakeForKept(): Promise<void> {
  */
 export function setRefresh(refresh: Refresh): void {
   refreshFor = refresh;
+}
+
+/**
+ * Sets what is told once acts that waited have left by themselves, none waits any more, and what they came to was
+ * said by nobody. Called once, by the boot. A run asked with « Envoyer maintenant » is said where it was asked.
+ *
+ * @param say What says it.
+ */
+export function setSayLeft(say: () => void): void {
+  sayLeft = say;
 }
 
 /**
@@ -494,10 +528,14 @@ export function unsentDepartures(): readonly UnsentDeparture[] {
  * absorb, but a queue that relies on the deduplicator for ordinary operation is
  * a queue with no ordering at all.
  *
+ * ONE TAB AT A TIME TOO: the acts kept are the device's, and each of its tabs tries them. Two of them sent one act at
+ * once, and both said its end.
+ *
+ * @param byHand Whether the reader asked for it, and is told there what came of it.
  * @returns When the run is over — the one under way, for a caller that asks during it: « Envoyer maintenant » is
  *     busy until then, whichever of the two sends its write.
  */
-export function departAll(): Promise<void> {
+export function departAll(byHand = false): Promise<void> {
   if (!depart) return Promise.resolve();
   if (running !== null) {
     // Remembered, not dropped: whatever asked for this run has a reason the
@@ -505,7 +543,11 @@ export function departAll(): Promise<void> {
     departureWanted = true;
     return running;
   }
-  running = sendWaiting(depart).finally(() => {
+  const send = depart;
+  const locks = (globalThis.navigator as Navigator | undefined)?.locks as LockManager | undefined;
+  const run = () => sendWaiting(send, byHand);
+  // NOTHING WAITS, NOTHING IS LOCKED: a run is asked at each return of the connection.
+  running = (locks === undefined || pendingCount === 0 ? run() : locks.request(SENDING_LOCK, run)).finally(() => {
     running = null;
     leaving = null;
     announce();
@@ -536,25 +578,33 @@ export function departureStoppedBy(): unknown {
  * One run: sends everything that waits, oldest first, and again while a run was asked for meanwhile.
  *
  * @param send What re-issues an envelope.
+ * @param byHand Whether the reader asked for it.
  */
-async function sendWaiting(send: Departure): Promise<void> {
+async function sendWaiting(send: Departure, byHand: boolean): Promise<void> {
   stoppedBy = undefined;
+  let unsaid = 0;
   do {
     departureWanted = false;
     try {
       await forgetOthersWrites();
     } catch (failure) {
       stoppedBy = failure;
+      failedTries += 1;
+      tryLater();
       return;
     }
-    for (const { key } of await due()) {
+    for (const { key, path } of await due()) {
       // READ AGAIN: a departure before this one may have amended what it carries.
       const envelope = await inTurn(async () => {
         const found = (await due()).find((one) => one.key === key);
         leaving = found?.key ?? null;
         return found;
       });
-      if (envelope === undefined) continue;
+      if (envelope === undefined) {
+        // ANOTHER TAB SENT IT, or its reader took it back: what it changed is read again here too.
+        refreshFor(path);
+        continue;
+      }
       // A DESTROYING WRITE LEAVES NOW OR NOT AT ALL, and this one did not: it is dropped, never
       // sent, and REMEMBERED, because a delete that silently vanished is the same defect, seen
       // from the other side, as one that silently ran days later.
@@ -569,7 +619,8 @@ async function sendWaiting(send: Departure): Promise<void> {
         continue;
       }
       try {
-        await send(envelope);
+        if (!await send(envelope)) unsaid += 1;
+        failedTries = 0;
       } catch (failure) {
         if (!isFinal(failure)) {
           // UNREACHABLE, OR AN ANSWER THAT WILL CHANGE — a 503 from a
@@ -581,6 +632,10 @@ async function sendWaiting(send: Departure): Promise<void> {
           stoppedBy = failure;
           // THE NETWORK IS THERE and the answer is on its way: no reconnection will ask for it.
           if (isRunning(failure)) wakeIn(RUNNING_RETRY_MS);
+          else {
+            failedTries += 1;
+            tryLater();
+          }
           return;
         }
         // FINAL — a 409, a 404, a 422. Sending it again produces the same
@@ -600,16 +655,19 @@ async function sendWaiting(send: Departure): Promise<void> {
     }
     // Anything held DURING the run above is not in the snapshot it read.
   } while (departureWanted);
+  // THE STORE IS WHAT KNOWS what still waits: another tab sends from it too.
+  pendingCount = (await due()).length;
+  if (unsaid > 0 && pendingCount === 0 && refusedOnReplay.length === 0 && !byHand) sayLeft();
 }
 
 /**
  * Installs the outbox: counts what survived the last run, and sends it.
  *
- * ON `online` AND ON THE RELAY'S RETURN, not on a timer. The browser's `online`
+ * ON `online` AND ON THE RELAY'S RETURN, and by itself (`RETRY_MS`). The browser's `online`
  * event is what the platform offers and it is the cheap signal; it is also
  * famously optimistic — it fires for a network interface coming up, not for a
- * server becoming reachable — so a departure that fails simply leaves the queue
- * where it was and the next signal tries again.
+ * server becoming reachable — so a departure that fails leaves the queue
+ * where it was, and is tried again a little later whatever is signalled.
  */
 export function installOutbox(): void {
   void wakeForKept();
@@ -672,6 +730,9 @@ export async function forgetOutbox(): Promise<void> {
   // operator, it would otherwise depart under the next one's session.
   await forgetEverything();
   pendingCount = 0;
+  failedTries = 0;
+  clearTimeout(waking);
+  wakesAt = Infinity;
   refusedOnReplay.length = 0;
   unsentOnReplay.length = 0;
   announce();

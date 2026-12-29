@@ -98,9 +98,17 @@ export function MediaDetails({
   );
   const medium = { title, kind: isFilm === null ? null : isFilm ? "movie" : "show", ids: prov };
   const addOut = isAddOut(medium);
+  // ASKED, NOT ANSWERED: the follows held list the add from the tap, and « ✓ » is the server's word. ONE THE DEVICE
+  // KEEPS waits too, whether this page made it or the one before it: « Follow » is not offered a second time.
+  const kept = isAddKept(medium);
+  const asked = addOut || kept ? (
+    <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
+      {t(`screens.add.verb.${addOut ? (isFilm ? "adding" : "following") : isFilm ? "addKept" : "followKept"}`)}
+    </button>
+  ) : null;
   // THE PAUSE OF ITS FOLLOW, Suivis's own act: a followed show's sheet offered the deletion of its files and no way to
   // set the follow aside. Not over a follow the server has not answered yet, which holds nothing to pause.
-  const pauseButtons = isFilm !== false || addOut || isAddKept(medium) ? [] : pauses.map((act) => (
+  const pauseButtons = isFilm !== false || asked !== null ? [] : pauses.map((act) => (
     // KEYED BY ITS VERB, never by its words: they change at the tap, and the button drawn anew was no longer held.
     <button key={Object.keys(act.target ?? {})[0]} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
       <Icon paths={act.icone ?? icons.pause} />
@@ -123,7 +131,9 @@ export function MediaDetails({
                 header and « inactif » here. The APP'S ONE ON/OFF PAIR, « actif /
                 inactif », in its chip — and « en pause » for a paused follow (D12). */}
             <span>
-              <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />
+              {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
+              {kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
+                : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
             </span>
           </div>
           {inFlight && Object.keys(prov).length === 0 ? (
@@ -173,9 +183,10 @@ export function MediaDetails({
         ) : owns ? (
           <>
             {pauseButtons}
+            {asked}
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
-            {isFilm === false && !followed && request && Object.keys(prov).length > 0 ? (
+            {isFilm === false && !followed && asked === null && request && Object.keys(prov).length > 0 ? (
             <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
               <Icon paths={icons.plus} />
@@ -255,12 +266,7 @@ export function MediaDetails({
               {t(acquisitionLeft ? "screens.media.seeAcquisitionNotFiled" : acquisitionMoves ? "screens.media.seeAcquisition" : "screens.media.seeRequest")}
             </button>
           ) : null
-        ) : followed && (addOut || isAddKept(medium)) ? (
-          // ASKED, NOT ANSWERED: the follows held list the add from the tap, and « ✓ » is the server's word.
-          <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
-            {t(`screens.add.verb.${addOut ? (isFilm ? "adding" : "following") : isFilm ? "addKept" : "followKept"}`)}
-          </button>
-        ) : followed ? (
+        ) : asked !== null ? asked : followed ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}
