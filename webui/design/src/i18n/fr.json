@@ -5761,10 +5761,6 @@
         "job": {
           "title": "Tâche planifiée en échec",
           "body": "La tâche « {{job}} » a échoué. Voir Système."
-        },
-        "with_errors": {
-          "title": "Pipeline terminé avec des erreurs",
-          "body": "Terminé, {{count}} en erreur. Voir Système."
         }
       },
       "disk_full": {
@@ -5870,7 +5866,7 @@
       "system": {
         "run_failed": {
           "label": "Pipeline ou tâche en échec",
-          "description": "Une étape du pipeline ou une tâche planifiée échoue, ou un passage se termine avec des éléments en erreur."
+          "description": "Une étape du pipeline ou une tâche planifiée échoue."
         },
         "disk_full": {
           "label": "Disque presque plein",

@@ -5761,10 +5761,6 @@
         "job": {
           "title": "Scheduled job failed",
           "body": "The job “{{job}}” failed. See System."
-        },
-        "with_errors": {
-          "title": "Pipeline finished with errors",
-          "body": "Finished, {{count}} in error. See System."
         }
       },
       "disk_full": {
@@ -5870,7 +5866,7 @@
       "system": {
         "run_failed": {
           "label": "Pipeline or job failed",
-          "description": "A pipeline step or a scheduled job fails, or a run finishes with items in error."
+          "description": "A pipeline step or a scheduled job fails."
         },
         "disk_full": {
           "label": "Disk almost full",
