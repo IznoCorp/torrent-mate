@@ -524,6 +524,31 @@ describe("the correction of a filed medium, which no staged medium names", () =>
     expect(said).toEqual([sentence]);
   });
 
+  // The replay of 2026-12-29: « le scrape reprend » was said of a correction a run at work held back.
+  it.each([
+    ["a filed medium", { corrected: 1, folders: 1, queued: true }, arrangeFiled, LIBRARY_FOLDER],
+    ["a staged one", { state: "resolved", queued: true }, () => arrange("cached"), FOLDER],
+  ] as const)("says that the choice waits its turn, never that it resumes: %s", async (_what, body, opened, target) => {
+    opened();
+    state.current = { resolveTarget: target, resolveMedium: target === FOLDER ? MEDIUM : undefined, page: "add" };
+    answer.body = body;
+
+    verbs.get("add")?.("0");
+    await settled();
+
+    expect(said).toEqual(["acts.taken"]);
+  });
+
+  it("says that a choice kept by the outbox waits its turn", async () => {
+    const left = {
+      path: "/api/v1/library/identity", answer: { corrected: 1, folders: 1, queued: true },
+      body: { provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl", seen: "state-shown" },
+    };
+    outbox.heard.forEach((hear) => hear(left));
+    await settled();
+    expect(said).toEqual(["verbs.acquisition.keptWaits"]);
+  });
+
   it("puts the card back when the server refuses", async () => {
     const client = arrangeFiled();
     state.current = { resolveTarget: LIBRARY_FOLDER, resolveMedium: undefined, page: "add" };

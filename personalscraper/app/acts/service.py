@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
+from personalscraper.app.acts.corrections import CorrectionView, corrections_on_their_way
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.deleting import ConfirmedDeletion
 from personalscraper.app.library.deletion import KeptReason, MediaDeletion, PlexOutcome
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
     from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, StagedMedia
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import MediaRef
+    from personalscraper.indexer.library_view import LibraryIndex
 
 log = get_logger("app.acts")
 
@@ -182,6 +184,7 @@ class HandActs:
         staged: StagedMedia,
         quarantine: Quarantine,
         sessions: SessionService,
+        index: LibraryIndex,
         data_dir: Path,
         bus: EventBus,
         clock: Callable[[], float] = time.time,
@@ -198,6 +201,7 @@ class HandActs:
             staged: The staged media's verbs.
             quarantine: The staging's quarantine.
             sessions: Reads who asked an act, as the account stands at its turn.
+            index: ``library.db``, read-only: what a folder being corrected is held as.
             data_dir: The pipeline data directory, where a tunnel's stop is marked.
             bus: The process's bus, where an act taken back is published.
             clock: The epoch clock.
@@ -211,6 +215,7 @@ class HandActs:
         self._staged = staged
         self._quarantine = quarantine
         self._sessions = sessions
+        self._index = index
         self._data_dir = data_dir
         self._bus = bus
         self._clock = clock
@@ -658,9 +663,31 @@ class HandActs:
         still = [one for one in requests if not _is_over(one)]
         ended = [one for one in requests if _is_over(one)]
         ended.sort(key=lambda one: one.settled_at or _said_at(one), reverse=True)
-        lease = self._store.lease.read()
-        supervised = lease is not None and lease.supervised(self._clock())
+        supervised = self._supervised()
         return tuple(self._view(actor, one, supervised=supervised) for one in (*still, *ended)[:MAX_LISTED])
+
+    def _supervised(self) -> bool:
+        """Whether a supervisor is there to start what waits."""
+        lease = self._store.lease.read()
+        return lease is not None and lease.supervised(self._clock())
+
+    @requires("readQueuedActs")
+    def corrections(self, actor: Actor) -> tuple[CorrectionView, ...]:
+        """The corrections of filed media that wait or run: the reader's own, or every one with ``system.view``.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            Them, the oldest ask first.
+        """
+        return corrections_on_their_way(
+            self._store,
+            self._index,
+            reader=actor.account_id,
+            sees_all=actor.holds(Right.SYSTEM_VIEW),
+            supervised=self._supervised(),
+        )
 
     @requires("cancelQueuedAct")
     def cancel(self, actor: Actor, uid: str) -> None:

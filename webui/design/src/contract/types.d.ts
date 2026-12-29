@@ -2856,13 +2856,17 @@ export interface components {
              */
             kind: "movie" | "show";
         };
-        /** @description a library folder the index holds with no provider id: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is */
+        /** @description a library folder no provider id names, whether the index holds a row for it or a scan saw it and could not index it: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is */
         UnidentifiedFolder: {
             title: string;
             /** @enum {string} */
             kind: "movie" | "show";
             /** @description its media folder as the index holds it, or null when none is recorded */
             path: string | null;
+            /** @description the disk it is on, as the settings name it, or null when none is recorded */
+            disk: string | null;
+            /** @description whether that disk is not there: the folder is said as the last scan that read it saw it, and nothing is asked of it until the disk is back */
+            diskAway: boolean;
         };
         /** @description what is shown before a filed medium's correction */
         FolderIdentity: {
@@ -3306,6 +3310,11 @@ export interface components {
             unconfirmed?: boolean;
             /** @description the name a `move` gave; null for another operation, or when the row does not say */
             renamedTo?: string | null;
+            /**
+             * @description what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of
+             * @enum {string|null}
+             */
+            kept?: "kept-apart" | "put-back" | "given-back" | "exchanged" | "discarded" | null;
         };
         DeletionJournal: {
             total: number;
@@ -5087,10 +5096,10 @@ export interface components {
             /** @description what names it */
             uid: string;
             /**
-             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`
+             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended
              * @enum {string}
              */
-            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined" | "return_quarantined";
+            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined" | "return_quarantined" | "correct_identity";
             /** @description the medium */
             title: string;
             /**
@@ -5126,6 +5135,10 @@ export interface components {
             plexFollows: boolean;
             /** @description the library medium it acts on; null for any other act */
             ref: components["schemas"]["MediaRef"] | null;
+            /** @description the library folder a `correct_identity` writes in; null for any other act */
+            folder: string | null;
+            /** @description the entry of the quarantine the act deletes or gives back; null for any other act */
+            entry: string | null;
             /** @description the staged medium it acts on, as it was when asked; null for any other act */
             mediaId: string | null;
             /** @description the journey it ends, or the one that carried its staged medium; null when none does */
@@ -8492,6 +8505,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         state: components["schemas"]["DecisionState"];
+                        /** @description whether something keeps the scrape the choice asks from starting now: it runs in its turn */
+                        queued: boolean;
                     };
                 };
             };
@@ -11224,6 +11239,8 @@ export interface operations {
                         corrected: number;
                         /** @description of how many shown: fewer, and something began to work on one meanwhile, which is as it was */
                         folders: number;
+                        /** @description whether something keeps one of them from being written in now: it is in its turn, and `readQueuedActs` lists it meanwhile */
+                        queued: boolean;
                     };
                 };
             };

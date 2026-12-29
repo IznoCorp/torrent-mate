@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.conf.ids import TV_CATEGORY_IDS
-from personalscraper.core.sqlite import refuse_newer_schema
+from personalscraper.core.sqlite import apply_migrations, refuse_newer_schema
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.backfill_ids import merge_ids_without_overwrite
 from personalscraper.indexer.db import _apply_pragmas
@@ -26,6 +26,7 @@ from personalscraper.indexer.scanner._modes._item_stage import (
     _category_dirs_on_disk,
     _nfo_metadata_for_dir,
     idless_reason,
+    media_dirs_in,
     scan_and_stage_dir,
 )
 from personalscraper.indexer.scanner._modes.backfill_ids_canonical import _parse_canonical_from_nfo, _resolve_nfo_path
@@ -149,15 +150,15 @@ def skipped_folders(conn: sqlite3.Connection, config: Config) -> tuple[list[tupl
     try:
         conn.backup(preview)
         refuse_newer_schema(preview, LIBRARY_MIGRATIONS_DIR)
+        # The copy only: a dry run opens a store no process of this release migrated yet, and writes nothing in it.
+        apply_migrations(preview, LIBRARY_MIGRATIONS_DIR)
         for disk_cfg in config.disks:
             if not is_mounted(disk_cfg.path):
                 unmounted.append(disk_cfg.id)
                 continue
             for category_id, category_dir in _category_dirs_on_disk(config, disk_cfg):
                 kind: MediaItemKind = "show" if category_id in TV_CATEGORY_IDS else "movie"
-                for media_dir in sorted(category_dir.iterdir()):
-                    if not media_dir.is_dir() or media_dir.name.startswith("."):
-                        continue
+                for media_dir in media_dirs_in(category_dir):
                     if item_repo.find_id_by_dispatch_path(preview, str(media_dir)) is not None:
                         continue
                     try:

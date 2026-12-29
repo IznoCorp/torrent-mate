@@ -17,6 +17,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -34,12 +35,13 @@ MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "inde
 FIXTURES_DIR = Path(__file__).parent / "migration_fixtures"
 
 # The version the baseline stands at.
-_BASELINE_VERSION = 19
+_HEAD_VERSION = 20
 
 # Expected tables of the baseline: the index alone.
 _EXPECTED_TABLES = {
     "disk",
     "path",
+    "unidentified_folder",
     "media_item",
     "item_attribute",
     "season",
@@ -113,17 +115,20 @@ def _user_version(conn: sqlite3.Connection) -> int:
 
 
 class TestBaseline:
-    """A fresh ``library.db`` takes the baseline script and nothing else."""
+    """A fresh ``library.db`` takes the baseline script, then the migrations after it."""
 
-    def test_user_version_is_the_baseline(self, tmp_path: Path) -> None:
-        """After applying the directory, PRAGMA user_version is 19."""
+    def test_user_version_is_the_last_script_s(self, tmp_path: Path) -> None:
+        """After applying the directory, PRAGMA user_version is the highest script's number."""
         conn = open_db(tmp_path / "lib.db", event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
-        assert _user_version(conn) == _BASELINE_VERSION
+        assert _user_version(conn) == _HEAD_VERSION
 
-    def test_the_directory_holds_the_baseline_alone(self) -> None:
-        """P17a replaces the chain: one script, ``019_baseline.sql``."""
-        assert sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql")) == ["019_baseline.sql"]
+    def test_the_directory_holds_the_baseline_and_what_came_after(self) -> None:
+        """P17a replaces the chain: ``019_baseline.sql``, then one script a change."""
+        assert sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql")) == [
+            "019_baseline.sql",
+            "020_unidentified_folder.sql",
+        ]
 
     def test_all_tables_present(self, tmp_path: Path) -> None:
         """The index's tables exist, and none of the three that moved."""
@@ -132,11 +137,11 @@ class TestBaseline:
         assert _table_names(conn) == _EXPECTED_TABLES
 
     def test_schema_version_row_exists(self, tmp_path: Path) -> None:
-        """The ``schema_version`` audit table holds one row per number up to the baseline's, as the chain left it."""
+        """The ``schema_version`` audit table holds one row per number up to the last script's."""
         conn = open_db(tmp_path / "lib.db", event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
         rows = conn.execute("SELECT version FROM schema_version ORDER BY version").fetchall()
-        assert rows == [(number,) for number in range(1, _BASELINE_VERSION + 1)]
+        assert rows == [(number,) for number in range(1, _HEAD_VERSION + 1)]
 
     def test_no_build_leaves_a_snapshot_behind(self, tmp_path: Path) -> None:
         """A new store has nothing to protect: no ``.bak`` is written."""
@@ -145,11 +150,11 @@ class TestBaseline:
         assert list(tmp_path.glob("*.bak")) == []
 
     def test_second_call_does_not_change_version(self, tmp_path: Path) -> None:
-        """user_version remains 19 after a second apply_migrations call."""
+        """user_version stays the last script's after a second apply_migrations call."""
         conn = open_db(tmp_path / "lib.db", event_bus=EventBus())
         apply_migrations(conn, MIGRATIONS_DIR)
         apply_migrations(conn, MIGRATIONS_DIR)
-        assert _user_version(conn) == _BASELINE_VERSION
+        assert _user_version(conn) == _HEAD_VERSION
 
     def test_second_call_does_not_change_table_set(self, tmp_path: Path) -> None:
         """Table set is identical after the second apply_migrations call."""
@@ -186,9 +191,12 @@ class TestSchemaIdentity:
         The fixture is ``sqlite_master`` of a store the chain made at 18, less the three tables, their
         indexes, ``_migration_007_changes`` and ``idx_item_title_kind_year``.
         """
+        baseline = tmp_path / "baseline"
+        baseline.mkdir()
+        shutil.copy(MIGRATIONS_DIR / "019_baseline.sql", baseline)
         expected = json.loads((FIXTURES_DIR / "index_schema_at_18.json").read_text(encoding="utf-8"))
         conn = open_db(tmp_path / "lib.db", event_bus=EventBus())
-        apply_migrations(conn, MIGRATIONS_DIR)
+        apply_migrations(conn, baseline)
         rows = conn.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
         ).fetchall()
@@ -229,16 +237,16 @@ class TestApplyMigrationsFailureRollback:
     """A failing migration script triggers IndexerMigrationError and restores DB state.
 
     Test setup:
-    - Apply the real baseline first (via MIGRATIONS_DIR) to reach version 19.
-    - Build a ``mig_dir`` with two scripts: ``020_noop.sql`` (valid) and ``999_bad.sql``
+    - Apply the real scripts first (via MIGRATIONS_DIR) to reach version 20.
+    - Build a ``mig_dir`` with two scripts: ``021_noop.sql`` (valid) and ``999_bad.sql``
       (malformed). Both are processed in a single ``apply_migrations(conn, mig_dir)``
-      call: ``020`` succeeds (version -> 20, ``noop`` table created), then the snapshot
+      call: ``021`` succeeds (version -> 21, ``noop`` table created), then the snapshot
       is taken just before ``999``, ``999`` fails, the DB is restored from that snapshot
       (preserving ``noop``), and ``IndexerMigrationError(999)`` is raised.
     """
 
     def _setup_db_and_mig_dir(self, tmp_path: Path) -> tuple[Path, sqlite3.Connection, Path]:
-        """Create a seeded DB at the baseline and a mig_dir with 020_noop + 999_bad.
+        """Create a seeded DB at the head and a mig_dir with 021_noop + 999_bad.
 
         Args:
             tmp_path: Pytest-provided temporary directory.
@@ -248,8 +256,8 @@ class TestApplyMigrationsFailureRollback:
         """
         mig_dir = tmp_path / "migrations"
         mig_dir.mkdir()
-        (mig_dir / "020_noop.sql").write_text(
-            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 20;\n",
+        (mig_dir / "021_noop.sql").write_text(
+            "CREATE TABLE noop (id INTEGER PRIMARY KEY);\nPRAGMA user_version = 21;\n",
             encoding="utf-8",
         )
         (mig_dir / "999_bad.sql").write_text("CREATE TABLE foo (BAD SQL;", encoding="utf-8")
@@ -280,7 +288,7 @@ class TestApplyMigrationsFailureRollback:
     def test_db_restored_no_foo_table_after_rollback(self, tmp_path: Path) -> None:
         """After rollback, the ``foo`` table from the malformed migration does not exist.
 
-        The snapshot for version 999 is taken after 020 has been applied (``noop`` exists).
+        The snapshot for version 999 is taken after 021 has been applied (``noop`` exists).
         """
         db_path, conn, mig_dir = self._setup_db_and_mig_dir(tmp_path)
 
@@ -290,7 +298,7 @@ class TestApplyMigrationsFailureRollback:
         conn2 = open_db(db_path, event_bus=EventBus())
         tables = _table_names(conn2)
         assert "foo" not in tables, "foo table should not exist after rollback"
-        assert "noop" in tables, "noop table from migration 020 should be preserved in snapshot"
+        assert "noop" in tables, "noop table from migration 021 should be preserved in snapshot"
 
 
 # ---------------------------------------------------------------------------

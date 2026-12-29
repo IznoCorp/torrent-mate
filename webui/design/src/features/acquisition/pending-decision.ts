@@ -100,6 +100,19 @@ export function correctedOf(folder: string, correction: unknown): IdentityTarget
 }
 
 /**
+ * The library folder a screen opened by its address alone names: a reload, or a link sent to somebody.
+ *
+ * NOTHING BUT THE ADDRESS SAYS IT IS BEING CORRECTED, what the act kept being gone with its page. A path is a folder on
+ * a disk; whether it is one of the library is the server's to say.
+ *
+ * @param folder The folder the screen is opened on.
+ * @returns What is corrected, or null where the address names no path.
+ */
+export function addressedFolder(folder: string): { folder: string } | null {
+  return folder.startsWith("/") ? { folder } : null;
+}
+
+/**
  * The decision of a folder left as it is (« Laisser tel quel »), which a choice answers still.
  *
  * @param settled The settled decisions.

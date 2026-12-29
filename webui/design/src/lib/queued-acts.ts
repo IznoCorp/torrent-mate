@@ -75,6 +75,19 @@ export function sayQueued(verb: ActVerb, title: string, act: string | null): voi
 }
 
 /**
+ * Says that a correction waits its turn, and reads the queue that shows it.
+ *
+ * ITS END IS ITS JOURNEY'S TO SAY: nothing is kept as owed, or the watch would wait for an act that never ends there.
+ *
+ * @param verb What was asked.
+ * @param title The medium.
+ */
+export function sayWaiting(verb: ActVerb, title: string): void {
+  void sharedQueryClient?.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
+  toast?.show({ message: say("taken", { what: say(`what.${verb}`), title }) });
+}
+
+/**
  * Says that several deletions wait their turn.
  *
  * @param acts The acts the layer queued.

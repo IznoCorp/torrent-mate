@@ -456,7 +456,7 @@ export function decisionRoutes(): MockRoute[] {
         if (offered === undefined) forgetLadder(medium);
         continueMedia(medium, offered?.title ?? "");
       }
-      return settled;
+      return { ...(settled as object), queued: false };
     }),
     route("dismissDecision", POST, "/decisions/{decisionId}/dismiss", (request) => {
       const found = pendingOf(request.parameters.decisionId);

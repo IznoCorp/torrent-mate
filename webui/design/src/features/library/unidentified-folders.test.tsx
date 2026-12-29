@@ -8,7 +8,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 
-const may = vi.hoisted(() => ({ decide: true }));
+const may = vi.hoisted(() => ({ decide: true, acts: [] as unknown[] }));
+vi.mock("../../lib/queued-acts", async (original) => ({
+  ...(await original<object>()), useQueuedActs: () => ({ data: { acts: may.acts } }),
+}));
 vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => may.decide }) }));
 
 const { UnidentifiedFolders } = await import("./unidentified-folders");
@@ -19,13 +22,13 @@ function section(folders: Parameters<typeof UnidentifiedFolders>[0]["folders"]):
   return renderToStaticMarkup(createElement(UnidentifiedFolders, { folders }));
 }
 
-beforeEach(() => void (may.decide = true));
+beforeEach(() => void Object.assign(may, { decide: true, acts: [] }));
 
 describe("the library's folders with no identity", () => {
   it("lists each with its path", () => {
     const html = section([
-      { title: "Home Video", kind: "movie", path: "/disk1/films/Home Video" },
-      { title: "Nameless Show", kind: "show", path: null },
+      { title: "Home Video", kind: "movie", path: "/disk1/films/Home Video", disk: "disk1", diskAway: false },
+      { title: "Nameless Show", kind: "show", path: null, disk: "disk1", diskAway: false },
     ]);
     expect(html).toContain("Home Video");
     expect(html).toContain("/disk1/films/Home Video");
@@ -35,8 +38,8 @@ describe("the library's folders with no identity", () => {
 
   it("offers « Identifier » on a folder whose place is known, named by that place, and nothing else", () => {
     const html = section([
-      { title: "Home Video", kind: "movie", path: "/disk1/films/Home Video" },
-      { title: "Nameless Show", kind: "show", path: null },
+      { title: "Home Video", kind: "movie", path: "/disk1/films/Home Video", disk: "disk1", diskAway: false },
+      { title: "Nameless Show", kind: "show", path: null, disk: "disk1", diskAway: false },
     ]);
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain('data-library-identify="/disk1/films/Home Video"');
@@ -46,7 +49,23 @@ describe("the library's folders with no identity", () => {
 
   it("offers it to an account that decides for the pipeline alone", () => {
     may.decide = false;
-    expect(section([{ title: "Home Video", kind: "movie", path: "/disk1/films/Home Video" }])).not.toContain("<button");
+    expect(section([{ title: "Home Video", kind: "movie", path: "/disk1/films/Home Video", disk: "disk1", diskAway: false }])).not.toContain("<button");
+  });
+
+  it("says that a folder's disk is away, and offers nothing that would fail there", () => {
+    const html = section([{ title: "Home Video", kind: "movie", path: "/disk1/films/Home Video", disk: "disk1", diskAway: true }]);
+    expect(html).toContain(i18next.t("screens.library.unidentifiedAway", { disk: "disk1" }).replace(/'/g, "&#x27;"));
+    expect(html).not.toContain("<button");
+  });
+
+  it("says an identification asked already in place of its act, and offers it again once it is over", () => {
+    const folder = { title: "Home Video", kind: "movie" as const, path: "/disk1/films/Home Video", disk: "disk1", diskAway: false };
+    const act = { uid: "tunnel-1", verb: "correct_identity", folder: folder.path, state: "queued", waitReason: "behind_run", outcome: null };
+    may.acts = [act];
+    expect(section([folder])).not.toContain("<button");
+    expect(section([folder])).toContain("attend la fin de l&#x27;exécution"); // french-ok: the words of the catalogue
+    may.acts = [{ ...act, folder: "/disk1/films/Another" }];
+    expect(section([folder])).toContain("<button");
   });
 
   it("draws nothing when every folder is identified", () => {
