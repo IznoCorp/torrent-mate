@@ -50,14 +50,16 @@ class TestTypedBranch:
             provider="tvdb",
             provider_id="1",
             seasons=[
-                SeasonInfo(season_number=0, poster_url="http://x/specials.jpg"),  # specials skipped
+                SeasonInfo(season_number=0, poster_url="http://x/specials.jpg"),
                 SeasonInfo(season_number=1, poster_url="http://x/s1.jpg"),
                 SeasonInfo(season_number=2, poster_url=""),
             ],
         )
         out = _tvdb_series_to_show_data(md, tvdb_id=1)
-        # Specials (season 0) are skipped; positive seasons survive.
-        assert {s["season_number"] for s in out["seasons"]} == {1, 2}
+        # The specials keep their poster, and are no season of the show's count.
+        assert {s["season_number"]: s["poster_path"] for s in out["seasons"]}[0] == "http://x/specials.jpg"
+        assert {s["season_number"] for s in out["seasons"]} == {0, 1, 2}
+        assert out["number_of_seasons"] == 2
         # Poster URL preserved (empty string for missing posters).
         s1 = next(s for s in out["seasons"] if s["season_number"] == 1)
         assert s1["poster_path"] == "http://x/s1.jpg"

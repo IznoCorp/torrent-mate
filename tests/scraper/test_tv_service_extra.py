@@ -166,19 +166,20 @@ class TestTvdbSeriesToShowDataLegacyDict:
         results = out["content_ratings"]["results"]
         assert results == [{"rating": "TV-14", "iso_3166_1": "USA"}]
 
-    def test_seasons_skip_zero_and_negative(self) -> None:
-        """Season 0 (specials) is dropped; positive numbers survive."""
+    def test_seasons_keep_the_specials_and_skip_a_negative_number(self) -> None:
+        """Season 0 (specials) is a season; a negative number is none."""
         raw = {
             "name": "X",
             "seasons": [
-                {"number": 0},  # specials dropped
+                {"number": -1},
+                {"number": 0},
                 {"number": 1},
                 {"number": 2},
             ],
         }
         out = _tvdb_series_to_show_data(raw, tvdb_id=1)
         nums = {s["season_number"] for s in out["seasons"]}
-        assert nums == {1, 2}
+        assert nums == {0, 1, 2}
 
     def test_year_string_to_first_air_date(self) -> None:
         """Numeric string year coerces into ``YYYY-01-01``."""

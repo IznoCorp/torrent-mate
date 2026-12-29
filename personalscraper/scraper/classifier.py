@@ -293,22 +293,24 @@ class ClassifierMixin:
 
         Args:
             asked: The provider that matched it, ``"tvdb"`` or ``"tmdb"``.
-            data: The show's data, whose ``external_ids`` name it elsewhere.
+            data: The show's data; a TVDB show's ``external_ids`` name it at TMDB.
             tmdb_id: Its TMDB id, when known.
 
         Returns:
             What the other provider says; ``None`` when it holds no such series, or does not answer.
         """
-        external = data.get("external_ids") or {}
         try:
             if asked == "tmdb":
-                tvdb_id = int(external.get("tvdb_id") or 0)
+                if not tmdb_id:
+                    return None
+                # Asked of TMDB by itself: its details drop the TVDB id, which it serves as a number.
+                tvdb_id = int(cast("TMDBClient", self._registry.get("tmdb")).get_external_ids(tmdb_id).get("tvdb", 0))
                 if not tvdb_id:
                     return None
                 details: object = cast("TVDBClient", self._registry.get("tvdb")).get_series(tvdb_id)
             else:
                 tmdb = cast("TMDBClient", self._registry.get("tmdb"))
-                imdb_id = str(external.get("imdb_id") or "")
+                imdb_id = str((data.get("external_ids") or {}).get("imdb_id") or "")
                 if not tmdb_id and imdb_id:
                     tmdb_id = tmdb.find_ids_by_imdb(imdb_id).get("tv")
                 if not tmdb_id:

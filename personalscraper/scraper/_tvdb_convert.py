@@ -179,7 +179,7 @@ def _tvdb_series_to_show_data(
         seasons = []
         for s in tvdb_data.get("seasons", []) or []:
             s_num = s.get("number", s.get("season_number", 0))
-            if isinstance(s_num, int):
+            if isinstance(s_num, int) and s_num >= 0:
                 seasons.append({"season_number": s_num, "poster_path": ""})
 
         # Genres in legacy dict shape (already TVDB-style)

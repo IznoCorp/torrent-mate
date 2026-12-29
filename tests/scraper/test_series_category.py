@@ -24,6 +24,7 @@ from personalscraper.conf.loader import load_config_dir
 from personalscraper.conf.models.categories import GenreMapping
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.orchestrator import Scraper
@@ -103,12 +104,11 @@ def scraper(installed: Config, mock_registry: MagicMock) -> Scraper:
         registry=mock_registry,
         config=installed,
         journal=RecordingJournal(),
+        filings=NoFiledRecords(),
     )
-    for name in ("tvdb", "tmdb"):
-        client = mock_registry.get(name)
+    for name, method in (("tvdb", "get_series_episodes"), ("tmdb", "get_tv_season")):
         season = SeasonDetails(name, "1", 1, [EpisodeInfo(1, "One", season_number=1)])
-        client.get_series_episodes.return_value = season
-        client.get_tv_season.return_value = season
+        getattr(mock_registry.get(name), method).return_value = season
     return made
 
 
@@ -159,7 +159,9 @@ def _scrape(scraper: Scraper, folder: Path, provider: str, provider_id: int, *, 
         if by_hand:
             result = scraper.scrape_tvshow_forced(folder, provider, provider_id)
         else:
-            match = MatchResult(folder.name, None, provider_id, 1.0, provider)
+            match = MatchResult(
+                api_id=provider_id, api_title=folder.name, api_year=None, confidence=1.0, source=provider
+            )
             with patch(
                 "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])
             ):
@@ -262,6 +264,9 @@ def test_missing_genres_are_asked_of_the_other_provider(scraper: Scraper, tmp_pa
     """A documentary its own provider gives no genre for is filed by what the other one says."""
     row = _BY_TITLE["Planet Earth II"]
     tvdb, tmdb = _tvdb(row), _tmdb(row)
+    scraper._registry.get("tmdb").get_external_ids.return_value = _tmdb_parsers.parse_external_ids(
+        row["tmdb"]["external_ids"]
+    )
     _answers(scraper, _untold(tvdb) if asked == "tvdb" else tvdb, _untold(tmdb) if asked == "tmdb" else tmdb)
 
     result = _scrape(scraper, _staged(tmp_path, "Planet Earth II"), asked, row[asked]["id"], by_hand=False)

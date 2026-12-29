@@ -7,9 +7,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonDetails, SeasonInfo
+from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo, MediaDetails, SeasonDetails, SeasonInfo
+from personalscraper.api.metadata._contracts import EpisodeFetcher
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper._match_tv import _candidate_has_any_season
 from personalscraper.scraper.confidence import MatchResult
@@ -40,7 +42,6 @@ def _show(specials_poster: str = "https://images.example/s0.jpg") -> MediaDetail
         genre_ids=[1, 12],
         external_ids={"imdb": "tt1475582"},
         origin_countries=["GB"],
-        primary_poster_url="https://images.example/show.jpg",
         seasons=[
             SeasonInfo(season_number=0, poster_url=specials_poster),
             SeasonInfo(season_number=1, poster_url="https://images.example/s1.jpg"),
@@ -61,6 +62,10 @@ def scraper(test_config: Config, mock_registry: MagicMock) -> Scraper:
     """
     tvdb = mock_registry.get("tvdb")
     tvdb.get_series.return_value = _show()
+    tvdb.get_artwork_urls.return_value = [
+        ArtworkItem("poster", "https://images.example/show.jpg"),
+        ArtworkItem("backdrop", "https://images.example/wide.jpg"),
+    ]
     tvdb.get_series_episodes.side_effect = lambda series, season, *_, **__: SeasonDetails(
         "tvdb",
         str(series),
@@ -70,6 +75,8 @@ def scraper(test_config: Config, mock_registry: MagicMock) -> Scraper:
             for number, title in _TITLES.get(season, {}).items()
         ],
     )
+    named = mock_registry.chain.side_effect
+    mock_registry.chain.side_effect = lambda wanted: [tvdb] if wanted is EpisodeFetcher else named(wanted)
     return Scraper(
         MagicMock(),
         NamingPatterns(),
@@ -77,6 +84,7 @@ def scraper(test_config: Config, mock_registry: MagicMock) -> Scraper:
         registry=mock_registry,
         config=test_config,
         journal=RecordingJournal(),
+        filings=NoFiledRecords(),
     )
 
 
@@ -107,7 +115,7 @@ def _scrape(scraper: Scraper, folder: Path, *, by_hand: bool) -> tuple[ScrapeRes
         dest.write_bytes(b"\xff\xd8")
         return True
 
-    match = MatchResult("Sherlock", 2010, 176941, 1.0, "tvdb")
+    match = MatchResult(api_id=176941, api_title="Sherlock", api_year=2010, confidence=1.0, source="tvdb")
     with (
         patch.object(scraper._artwork, "download_image", side_effect=download),
         patch("personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])),
@@ -237,7 +245,7 @@ def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
     result, images = _scrape(scraper, folder, by_hand=True)
 
     assert "season00-poster.jpg" not in images
-    assert scraper._check_missing_tvshow_artwork(result.media_path) == [NamingPatterns().tvshow_landscape]
+    assert scraper._check_missing_tvshow_artwork(result.media_path) == []
 
 
 def test_a_specials_folder_stops_no_check(scraper: Scraper, test_config: Config, tmp_path: Path) -> None:
