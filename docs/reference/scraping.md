@@ -62,6 +62,22 @@ Kurdish's code; its server finds `sdh` between any two dots. A name given once i
 and a subtitle of another cut, year, title or video keeps its name. In the library, the subtitles follow the video only
 when a correction renames it.
 
+**The subtitles a release puts elsewhere** are brought beside their video while it is staged
+(`scraper/_loose_subtitles.py`), a film's and an episode's alike: `Subs/2_English.srt`,
+`Subs/<episode's release>/3_French.srt`, `<episode's release>/Subs/eng.srt`, `French/<release>.srt`. Whose one is, its
+own name says, else the nearest folder that names an episode, else the only episode there is. Its language and its marks
+come from its name wherever they stand, then from its folders, then from the file (`scraper/_subtitle_text.py`): an index
+writes it down, a text is told by its small words or its script. The emptied folder goes, and it alone. Two of one
+language are numbered. Two outcomes are said, as reasons of the scrape:
+
+- `step.scrape.subtitle_left`: whose it is cannot be told, or it is another cut's or another year's. It stays where it is.
+- `step.scrape.subtitle_language_unknown`: beside its video, without a language (images, or too short a text).
+
+A featurette's and a sample's are not the medium's, and one that came with a video the scrape did not place waits with it.
+Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
+A journey keeps these reasons, with every other problem a scrape that passed said, for its line in Système's history
+(`app/tunnels/remarks.py`).
+
 **A filed film's correction that fails** gives the folder, the video and the subtitles their former names back until the
 new sheet is written, the seeding records with the folder. The library lists a film by the sheet bearing its folder's
 name: under its former name it stays listed as the film its sheet names, and « Relancer » or « Corriger » starts from a
