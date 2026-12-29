@@ -1,7 +1,7 @@
 """The corrections of filed media on their way, as the acts asked by hand are read: a correction waits as they do.
 
 « Corriger » and « Identifier » are answered at once, and the folder is written in by its journey, which takes its turn
-behind a run (DOIT-4). Nothing said so where a person looks for what waits: the medium's page, the library, the system page.
+behind a run (DOIT-4). Nothing said so where a person looks for what waits: the medium, the library, the system page.
 """
 
 from __future__ import annotations
