@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -259,12 +260,15 @@ def test_a_season_s_real_poster_is_found_by_its_number(tmp_path: Path) -> None:
 
 
 def _close(image: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have a file refuse to be read, the way a failing disk does.
+    """Have a file of long ago refuse to be read, the way a failing disk does.
+
+    Its date is another than the staged one's: rsync takes two files of one size and date for the same.
 
     Args:
         image: The file.
         monkeypatch: Pytest's patcher.
     """
+    os.utime(image, (1_700_000_000, 1_700_000_000))
     opened = Path.open
 
     def refuse(self: Path, *how: object, **also: object) -> object:
