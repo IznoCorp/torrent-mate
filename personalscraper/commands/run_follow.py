@@ -48,10 +48,12 @@ from personalscraper.app.supervisor.sweeps import read_sweep
 from personalscraper.app.tunnels.model import TunnelId
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.run_history_port import RunHistoryUnavailable, ended_as
 from personalscraper.core.sqlite._pragmas import apply_pragmas
 from personalscraper.core.sqlite._read_only import connect_read_only
 from personalscraper.i18n import t, t_code
 from personalscraper.logger import get_logger
+from personalscraper.pipeline_history import PipelineRunWriter
 
 if TYPE_CHECKING:
     from personalscraper.app.services import AppServices
@@ -396,10 +398,7 @@ def _follow(services: AppServices, config: Config, console: Console, uid: RunUid
         request = services.runs.request(uid)
         steps = _closed_steps(config.app_db_path, uid)
         for step in steps[printed:]:
-            console.print(
-                t("cli_core.run.step_done", step=str(step.get("name", "?")), status=str(step.get("status", "?"))),
-                highlight=False,
-            )
+            console.print(_step_line(step), highlight=False)
         printed = len(steps)
         if request is None:
             log.warning("run_follow.request_vanished", uid=uid)
@@ -491,11 +490,67 @@ def _finish(
     code = _EXIT_CODES[settlement]
     if settlement is Settlement.ERROR and options is not None and _trailers_aborted(steps, options, config):
         code = TRAILER_ABORT_CODE
+    if settlement is Settlement.ERROR and (errors := _items_alone_in_error(config, request.uid, steps)):
+        # The exit code stays the error's: a script reads it. The line says what the interface says.
+        line = t("cli_core.run.finished_with_errors", uid=request.uid, number=errors)
+        console.print(line, style="yellow", highlight=False)
+        return code
     style = "green" if code == 0 else "red"
     console.print(
         t("cli_core.run.finished", settlement=settlement.value, uid=request.uid), style=style, highlight=False
     )
     return code
+
+
+def _errors_of(step: Mapping[str, object]) -> int:
+    """How many items a step that went to its end counted in error.
+
+    Args:
+        step: The step, as its row closed it.
+
+    Returns:
+        The count; ``0`` for a step that failed itself, whose status says so.
+    """
+    recorded, count = step.get("status"), step.get("error_count")
+    errors = count if isinstance(count, int) else 0
+    return errors if isinstance(recorded, str) and ended_as(recorded, errors) != recorded else 0
+
+
+def _step_line(step: Mapping[str, object]) -> str:
+    """The line of a step that closed.
+
+    Args:
+        step: The step, as its row closed it.
+
+    Returns:
+        Its name and how it ended, with how many items were in error when it did not fail itself.
+    """
+    name = str(step.get("name", "?"))
+    if errors := _errors_of(step):
+        return t("cli_core.run.step_with_errors", step=name, number=errors)
+    return t("cli_core.run.step_done", step=name, status=str(step.get("status", "?")))
+
+
+def _items_alone_in_error(config: Config, uid: RunUid, steps: Sequence[Mapping[str, object]]) -> int:
+    """How many items were in error in a run that went to its end.
+
+    Args:
+        config: The loaded configuration (the run's row lives in ``app_db_path``).
+        uid: The run's uid.
+        steps: The steps its row closed.
+
+    Returns:
+        The count; ``0`` when the run itself failed, or its row cannot be read.
+    """
+    errors = sum(_errors_of(step) for step in steps)
+    if errors == 0 or config.app_db_path is None:
+        return 0
+    try:
+        outcome = PipelineRunWriter(config.app_db_path).outcome(uid)
+    except RunHistoryUnavailable:
+        log.warning("run_follow.outcome_unreadable", uid=uid, exc_info=True)
+        return 0
+    return errors if ended_as(outcome, errors) != outcome else 0
 
 
 def _trailers_aborted(steps: list[dict[str, object]], options: RunOptions, config: Config) -> bool:

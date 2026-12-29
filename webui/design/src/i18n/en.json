@@ -1747,6 +1747,8 @@
         "incomplete": "incomplete",
         "warned": "with warnings",
         "blocked": "blocked",
+        "withErrors_one": "finished, {{count}} in error",
+        "withErrors_other": "finished, {{count}} in error",
         "lateFailure": "succeeded, then {{step}} failed",
         "lateFailureAt": "succeeded, then {{step}} failed, {{time}}",
         "lateBlocked": "succeeded, then {{step}} got blocked",
@@ -1778,6 +1780,8 @@
         "running": "Step in progress",
         "unknown": "—",
         "blocked": "blocked",
+        "withErrors_one": "finished, {{count}} in error",
+        "withErrors_other": "finished, {{count}} in error",
         "unfinished": "not finished",
         "incomplete": "incomplete",
         "warned": "with warnings"

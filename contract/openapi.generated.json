@@ -11534,7 +11534,7 @@
         "type": "string"
       },
       "RunOutcome": {
-        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, or\ncould not read a disk. ``warned`` is a check that ran to its end and found something to look at.",
+        "description": "How a run ended, or that it has not (the contract's ``RunOutcome``).\n\n``incomplete`` is a run that did not fail and did not do all it was asked: it deferred items, could not\nread a disk, or is a batch whose steps counted items in error. ``warned`` is a check that ran to its end\nand found something to look at.",
         "enum": [
           "success",
           "error",
