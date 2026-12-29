@@ -65,13 +65,14 @@ async function asked(address: string, body?: unknown): Promise<void> {
   }
 }
 
+// ONE TAKES THE OTHER'S PLACE once the server has answered: a tap still on its way would undo the one before.
 registerVerb("pipeline-pause", () => {
-  void ask("pause", "/api/v1/pipeline/pause");
-});
+  return ask("pause", "/api/v1/pipeline/pause");
+}, () => LEVER);
 
 registerVerb("pipeline-resume", () => {
-  void ask("resume", "/api/v1/pipeline/resume");
-});
+  return ask("resume", "/api/v1/pipeline/resume");
+}, () => LEVER);
 
 // THE VALUE SAYS WHICH WAY, and the control carries it: a verb that read the
 // current state and flipped it would be deciding from a copy of the truth it is

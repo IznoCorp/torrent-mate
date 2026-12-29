@@ -507,6 +507,24 @@ def _no_plex_server(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PLEX_URL", Settings.model_fields["plex_url"].default)
 
 
+@pytest.fixture(autouse=True)
+def _no_torrent_client(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave every test without the credentials of a torrent client: none is ever contacted.
+
+    The ``.env`` read at the import holds the real ones, and a worktree finds the main checkout's. A test that
+    reached the real loader with ``config.example``, whose client is enabled, then opened a session on the
+    operator's qBittorrent. Emptied, the factory refuses before any connection; a test of a client gives its own.
+
+    Args:
+        request: The test: the manual end-to-end ones need the real client and keep it.
+        monkeypatch: pytest's monkeypatch.
+    """
+    if "e2e" in request.path.relative_to(Path(__file__).parent).parts[:1]:
+        return
+    for name in ("QBIT_USERNAME", "QBIT_PASSWORD", "TRANSMISSION_USERNAME", "TRANSMISSION_PASSWORD"):
+        monkeypatch.setenv(name, "")
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _hermetic_config_dir(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Point config resolution at a throwaway COPY of config.example (config-home #326).
@@ -806,6 +824,20 @@ def mock_settings(tmp_path, monkeypatch):
         A Settings instance with neutral test values.
     """
     return Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Collect the paths given in the order of the tree, each folder in one go.
+
+    pytest 9.1 matches a ``conftest.py``'s fixtures by the folder's own node, and a file given directly makes its
+    folder collected again, every folder beneath with a NEW node. ``tests/commands/a.py tests/b.py
+    tests/commands/c.py`` therefore ran ``c.py`` without the fixtures of ``tests/commands/conftest.py``: its commands
+    read ``config.example`` and connected to its torrent client. A folder never left is never collected again.
+
+    Args:
+        config: The run's configuration, whose ``args`` are the paths to collect.
+    """
+    config.args.sort(key=lambda given: Path(given.partition("::")[0]).parts)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
