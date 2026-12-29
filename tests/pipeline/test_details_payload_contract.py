@@ -24,6 +24,7 @@ from personalscraper.reports.ingest import IngestDetails
 from personalscraper.reports.scrape import ScrapeDetails
 from personalscraper.reports.sort import SortDetails
 from personalscraper.reports.verify import VerifyDetails
+from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.run import _build_scrape_report
 from personalscraper.sorter.run import _build_sort_details
 from personalscraper.trailers.step import _build_trailers_details
@@ -156,22 +157,9 @@ class TestVerifyDetailsProducer:
 class TestScrapeDetailsProducer:
     """``_build_scrape_report`` populates a typed ``ScrapeDetails`` payload."""
 
-    def _result(self, name: str, action: str, **kw: object) -> SimpleNamespace:
-        """Build a minimal ScrapeResult-like fake for the given name/action."""
-        base = dict(
-            media_path=Path(f"/staging/{name}"),
-            action=action,
-            error=None,
-            nfo_written=False,
-            artwork_downloaded=[],
-            episodes_renamed=0,
-            decision_trigger=None,
-            decision_candidates=None,
-            media_type="movie",
-            match=None,
-        )
-        base.update(kw)
-        return SimpleNamespace(**base)
+    def _result(self, name: str, action: str, error: str | None = None) -> ScrapeResult:
+        """Build the scrape result of one staged film."""
+        return ScrapeResult(media_path=Path(f"/staging/{name}"), media_type="movie", action=action, error=error)
 
     def test_populates_scraped_skipped_failed_existing(self) -> None:
         """scraped/existing/low-confidence/error map to the matching ScrapeDetails fields."""
@@ -181,7 +169,7 @@ class TestScrapeDetailsProducer:
             self._result("Low", "skipped_low_confidence"),
             self._result("Boom", "error", error="tmdb down"),
         ]
-        report = _build_scrape_report(results)  # type: ignore[arg-type]
+        report = _build_scrape_report(results)
         payload = report.details_payload
         assert isinstance(payload, dict)  # flattened by StepReport.__post_init__
         assert payload["scraped"] == ["Ok"]
