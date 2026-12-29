@@ -652,7 +652,7 @@ def test_a_freeze_of_an_older_scan_does_not_freeze_the_last_one(config: Config, 
 def test_the_last_scan_is_the_one_that_walked_the_library_not_the_drain_after_it(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """A full scan applies the waiting writes at its end, under a ``repair`` run of its own: nobody launched that one."""
+    """A full scan applies the waiting writes at its end, under a ``repair`` run nobody launched."""
     at = int(clock.now) - 60
     for mode in ("full", "repair"):
         _sql(config, "INSERT INTO scan_run (mode, status, started_at, generation) VALUES (?, 'ok', ?, 1)", mode, at)
