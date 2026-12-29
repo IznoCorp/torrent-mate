@@ -24,11 +24,9 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- The « Plex ne répond pas » card of a film deleted since stays for as long as Plex is down: a
-  deletion closes the cards that wait for a person, and this one waits for Plex (`held_folder`, `app/tunnels/closures.py`).
-- A filed film corrected to a namesake of the same title and year waits the whole 15 minutes for its Plex check: its
-  folder keeps its name, so Plex has nothing new to read and never dates its item later (`app/tunnels/plex.py`,
-  `_read_again`).
+- The preprod's two Plex sections cover « films » and « series » alone, and dev's leave out the animated and documentary
+  shows, the programmes, the stand-up and the theatre: a medium filed in another folder never shows in Plex. Système
+  now names those folders; they are added in Plex, by hand. Production covers every film and show. Read 2026-12-29.
 - A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
   asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
   display fix.
@@ -55,7 +53,8 @@ What is done, read or attached less than the person was given to expect, however
   without its cause: only a deletion made by the application leaves the trace that tells it (`_nothing_to_rescrape`,
   `app/supervisor/execution.py`).
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
-  the application gives is right; why is not proved.
+  the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
+  decomposed whatever form is written, so a video and its subtitle never differ there.
 - With reduced motion, the placeholder of a block still being read is almost invisible: its gradient stands still on the
   colour of a card, which is nearly the page's (`skeleton`, `ui/variants/surfaces.ts`).
 

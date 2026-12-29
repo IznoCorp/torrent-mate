@@ -39,6 +39,8 @@ machine that has such a disk, and for a filesystem it does not recognise.
   for the same title already exists on a disk, **replace it** with the staged version.
 - **TV shows** (`tv_shows`, `tv_shows_animation`, `tv_shows_documentary`, `anime`, `tv_programs`): when a folder
   already exists, **merge** the new episode files into it, replacing the episodes that exist.
+- **The last arrival is the one kept**, for both, even when its quality is lower or it has fewer tracks: wanted by the
+  operator, not a defect ([ruling of 2026-12-29](rulings/last-arrival-kept-2026-12-29.md)).
 - **New media** (no folder on any disk): move to the eligible disk with the **most free space**.
 
 **Matching an existing folder.** « Already exists » is resolved against the index (`library.db`) in three passes:

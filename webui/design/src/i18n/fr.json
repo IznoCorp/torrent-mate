@@ -1504,6 +1504,11 @@
       "unknownNever": "jamais vérifié",
       "indexEveryCategory": "{{parts}} · toutes catégories",
       "signInOnly": "connexion uniquement",
+      "noSection": "Sans section dans Plex",
+      "noSectionCount_one": "{{count}} dossier",
+      "noSectionCount_other": "{{count}} dossiers",
+      "noSectionLine_one": "{{folders}}. Un média rangé là ne s'affiche pas dans Plex : ajoutez ce dossier à une section de Plex.",
+      "noSectionLine_other": "{{folders}}. Un média rangé là ne s'affiche pas dans Plex : ajoutez ces dossiers à une section de Plex.",
       "disabled": "désactivé",
       "disk": {
         "staging": "Zone de tri",

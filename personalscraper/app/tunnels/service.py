@@ -1287,11 +1287,12 @@ class TunnelService:
         return not any(one.id != tunnel.id and one.created_at >= tunnel.created_at for one in on_it)
 
     def library_folder_deleted(self, folder: str) -> int:
-        """Close the tunnels that wait for a person's word on a library folder that was deleted.
+        """Close the tunnels blocked on a library folder that was deleted.
 
-        Whoever opened them: a correction asked by hand, a filing whose Plex check asks which medium it is. The lift
-        watch reads the same on its next cycle (``VanishedTunnels.folder_gone``);
-        a deletion says it at once, so its author finds no question about what he deleted.
+        Whoever opened them: a correction asked by hand, a filing whose Plex check asks which medium it is or waits
+        for a Plex that does not answer. The lift watch reads the same on its next cycle
+        (``VanishedTunnels.folder_gone``); a deletion says it at once, so its author finds no
+        question about what he deleted.
 
         Args:
             folder: The folder, as the index spells it.

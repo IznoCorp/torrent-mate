@@ -308,7 +308,9 @@ class EngineKernels:
             from personalscraper.api.plex import PlexClient  # noqa: PLC0415
             from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
 
-            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(plex.plex_url, plex.plex_token))
+            kernels[Rung.PLEX] = PlexMatchRung(
+                PlexClient(plex.plex_url, plex.plex_token), filed_into=getattr(self.filings, "filed_into", None)
+            )
         return kernels
 
     def _staged(self, tunnel: Tunnel, medium: Path | None) -> Path:

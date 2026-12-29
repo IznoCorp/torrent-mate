@@ -6,8 +6,16 @@ the disks send Plex no event — then compares Plex's match by the coherence gua
 (:func:`~personalscraper.maintenance.plex_guard.check_folder`):
 
 - the same guid, under the held title: the rung passes, the tunnel is done, no one asked;
-- another guid, or a title Plex displays that is neither the held one nor the original one:
-  ``plex_match``, which waits for the operator (``TunnelService.resolve_plex``);
+- another guid, or none: Plex matches by title and year, and its film agent reads neither the NFO nor the
+  ``.plexmatch``. The rung gives the item the one candidate Plex resolves the held id to
+  (:meth:`PlexMatchRung._put_right`) and waits as below for it to show, sent again at each look: a scan still
+  matching may undo it. No single candidate, or the bound past: ``plex_match``, which waits for the operator
+  (``TunnelService.resolve_plex``);
+- A PERSON'S CHOICE WINS: a match confirmed on the card (« Confirmer ») for the same medium passes at every later
+  filing (:func:`_confirmed`), and no match is sent over one that may be a person's, made in Plex: an item that was in
+  the library before this filing, or one checked again by hand (:func:`_may_put_right`). That one is asked about;
+- a title Plex displays that is neither the held one nor the original one, under the same guid: ``plex_match`` at
+  once, there is no better match to give;
 - an item Plex lists with no provider guid waits as below, its match not shown yet; then it is ``plex_match``:
   ``unrecognised`` when its own guid is absent or ``local://`` (there is no match to confirm, only the held one to
   give it), else a match to a medium of Plex's own (``plex://…``), confirmed or corrected as any other;
@@ -31,8 +39,8 @@ blocked on, which Plex is not changing, it is read once more and blocks again
 (:data:`~personalscraper.app.tunnels.plex_wait.RECHECK_WAIT_S`).
 
 A medium corrected in its library folder was in Plex under its former identity, and the check runs as soon as the
-scan is asked: a disagreement waits the same bound too, until the item shows Plex has read the folder again
-(:func:`_read_again`).
+scan is asked: a disagreement waits the same bound too, until Plex has read the folder again, or has nothing in it
+to read (:meth:`PlexMatchRung._read_again`).
 
 A ``plex_match`` block names what Plex matched (``match_title``, ``match_key``, ``rating_key``,
 read by the card and the correction), what is held (``held_title``, ``held_key``) and its ``cause``.
@@ -43,6 +51,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -50,10 +59,19 @@ from personalscraper.app.library.facts import https_url
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
 from personalscraper.app.tunnels.facts import keys_of
-from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
+from personalscraper.app.tunnels.model import (
+    BlockDetails,
+    BlockReason,
+    ClosureReason,
+    Rung,
+    RungState,
+    Tunnel,
+    TunnelState,
+)
 from personalscraper.app.tunnels.plex_wait import (
     CAUSE_NOT_FOUND,
     DETAIL_CAUSE,
+    DETAIL_MATCH_SENT,
     DETAIL_RATING_KEY,
     PLEX_WAIT_S,
     RECHECK_WAIT_S,
@@ -61,6 +79,7 @@ from personalscraper.app.tunnels.plex_wait import (
 )
 from personalscraper.app.tunnels.read_model import SheetMedium, identified_otherwise
 from personalscraper.app.tunnels.steps import RungWaiting
+from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
@@ -118,6 +137,17 @@ _LOCAL_GUID: Final = "local://"
 
 _GUID_MISMATCH: Final = "guid_mismatch"
 _TITLE_SUSPECT: Final = "title_suspect"
+
+
+class _Right(Enum):
+    """What giving Plex's item the identity held came to."""
+
+    #: Plex holds the item under the medium it resolves the held id to: nothing to give.
+    HELD = auto()
+    #: The match was sent, or could not be this time: the next look says.
+    LATER = auto()
+    #: Plex resolves the held id to no single medium, or the item is not this environment's: a person is asked.
+    ASK = auto()
 
 
 @dataclass(frozen=True)
@@ -357,6 +387,56 @@ def _require_episodes(tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, h
     raise RungBlocked(BlockReason.PLEX_MATCH, details, f"plex_match: {CAUSE_NOT_FOUND}")
 
 
+def _confirmed(earlier: Tunnel, finding: PlexGuardFinding) -> bool:
+    """Whether a person confirmed, on an earlier journey, the match Plex still shows for the medium held.
+
+    Args:
+        earlier: A journey that filed into the folder.
+        finding: The comparison of now.
+
+    Returns:
+        Whether it was: its check passed at the very instant its block was lifted, which only the confirmation
+        does (a check run again comes after a worker started), for the same held id and the same match.
+    """
+    lifted, stay = earlier.lifted_match, earlier.rungs[-1] if earlier.rungs else None
+    if earlier.state is not TunnelState.DONE or lifted is None or lifted.details.get(DETAIL_MATCH_SENT) or stay is None:
+        return False
+    if (stay.rung, stay.state, stay.entered_at) != (Rung.PLEX, RungState.DONE, lifted.resumed_at):
+        return False
+    if stay.left_at != stay.entered_at:
+        return False
+    said, key = lifted.details, _match_key(finding)
+    held = f"{finding.canonical_provider}:{finding.canonical_id}"
+    same = said.get("match_key") == key and (key is not None or said.get("match_title") == finding.plex_title)
+    return said.get(DETAIL_HELD_KEY) == held and same
+
+
+def _may_put_right(tunnel: Tunnel, finding: PlexGuardFinding, cause: str) -> bool:
+    """Whether the match Plex shows can be no person's choice, so that another may be sent over it.
+
+    Args:
+        tunnel: The tunnel, on the rung.
+        finding: The comparison, of an item Plex lists.
+        cause: How it is not the medium held.
+
+    Returns:
+        ``True`` for an item matched to nothing, a medium corrected here (the later choice), and an item this filing
+        brought; ``False`` for one checked again by hand, and for one that was in the library before.
+    """
+    if cause == CAUSE_UNRECOGNISED:
+        return True
+    if asked_again_only(tunnel):
+        return False
+    if tunnel.corrected_in_place or finding.plex_added_at is None:
+        return True
+    filing = next((stay.entered_at for stay in tunnel.rungs if stay.rung is Rung.DISPATCH), tunnel.created_at)
+    if finding.plex_added_at >= filing:
+        return True
+    # A NEW FILM MAY TAKE ITS FILE'S DATE for its own: a film kept from before keeps the date of the file replaced.
+    files = [Path(name) for name in finding.plex_files]
+    return len(files) == 1 and files[0].exists() and int(files[0].stat().st_mtime) == finding.plex_added_at
+
+
 class PlexMatchRung:
     """The kernel of the Plex rung: the filed folder scanned, then Plex's match compared."""
 
@@ -366,6 +446,7 @@ class PlexMatchRung:
         *,
         clock: Callable[[], float] = time.time,
         mounted: Callable[[str], bool] = is_mounted,
+        filed_into: Callable[[str], list[Tunnel]] | None = None,
     ) -> None:
         """Hold the Plex client, the clock the wait is read on and the volumes' mount check.
 
@@ -373,7 +454,9 @@ class PlexMatchRung:
             client: The Plex client; a fresh one, whose section listing is not stale.
             clock: The epoch clock, the rung runner's.
             mounted: Whether a volume is mounted: a folder missing from one that is not is waited for.
+            filed_into: The journeys that filed into a folder, whose confirmed match stands; ``None`` knows none.
         """
+        self._filed_into = filed_into
         self._client = client
         self._clock = clock
         self._mounted = mounted
@@ -389,8 +472,8 @@ class PlexMatchRung:
             ``None`` once Plex agrees.
 
         Raises:
-            RungWaiting: Plex does not know the folder yet (or not its match, or its corrected one, or has not
-                read a corrected folder again), within the bound.
+            RungWaiting: Plex does not know the folder yet (or not its match, or does not show the one sent, or has
+                not read a corrected folder again), within the bound.
             RungBlocked: ``plex_match`` — a disagreement, or the folder unknown past the bound —
                 or ``plex_unreachable``.
             RungBlocked: ``content_missing`` when the filed folder's volume is not mounted.
@@ -422,20 +505,89 @@ class PlexMatchRung:
             raise RungBlocked(BlockReason.PLEX_UNREACHABLE, {}, "Plex does not answer")
         waited = int(self._clock()) - tunnel.rungs[-1].entered_at
         within = waited < PLEX_WAIT_S
-        if finding.state == STATE_ALIGNED and not finding.title_suspect:
-            _require_episodes(tunnel, folder, finding, held, within=within)
-            log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
-            return
         if finding.state == STATE_NOT_FOUND:
-            cause = self._absent(folder, within=within)
+            cause: str | None = self._absent(folder, within=within)
+        elif finding.state == STATE_ALIGNED and not finding.title_suspect:
+            cause = None
         else:
-            cause = _disagreement(finding)
-            if self._answered_already(tunnel, finding):
-                within = waited < RECHECK_WAIT_S
-            unread = tunnel.corrected_in_place and not self._read_again(tunnel, finding)
-            if within and (not _provider_guids(finding) or tunnel.lifted_match is not None or unread):
-                raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
-        raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
+            cause = self._disagreeing(tunnel, folder, finding, waited)
+        if cause is not None:
+            raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
+        _require_episodes(tunnel, folder, finding, held, within=within)
+        log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
+
+    def _disagreeing(self, tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, waited: int) -> str | None:
+        """Put right an item Plex does not show as the medium held, and say what is left to ask of a person.
+
+        Args:
+            tunnel: The tunnel, on the rung.
+            folder: The filed folder.
+            finding: The comparison, of an item Plex lists.
+            waited: Since how long the check runs, in seconds.
+
+        Returns:
+            Why the item is not the medium held; ``None`` when Plex names it as its own of the held id, or a
+            person confirmed it before.
+
+        Raises:
+            RungWaiting: Plex does not show its match yet, or the one sent, or has not read a corrected folder
+                again, within the bound.
+        """
+        cause = _disagreement(finding)
+        # THE LAST WORD GIVEN on this folder: the newest journey whose match a person was asked about.
+        earlier = self._filed_into(str(folder)) if self._filed_into is not None else []
+        answered = next((one for one in earlier if one.id != tunnel.id and one.lifted_match is not None), None)
+        if answered is not None and _confirmed(answered, finding):
+            log.info("tunnel.plex_match_confirmed_before", tunnel_id=tunnel.id, rating_key=finding.rating_key)
+            return None
+        if waited >= (RECHECK_WAIT_S if self._answered_already(tunnel, finding) else PLEX_WAIT_S):
+            return cause
+        right = (
+            _Right.ASK
+            if cause == _TITLE_SUSPECT
+            else self._put_right(folder, finding, send=_may_put_right(tunnel, finding, cause))
+        )
+        if right is _Right.HELD:
+            return None
+        unread = tunnel.corrected_in_place and not self._read_again(tunnel, finding)
+        if right is _Right.LATER or not _provider_guids(finding) or tunnel.lifted_match is not None or unread:
+            raise RungWaiting("Plex has not shown its match, or the corrected one, yet")
+        return cause
+
+    def _put_right(self, folder: Path, finding: PlexGuardFinding, *, send: bool) -> _Right:
+        """Give the item Plex matched to another medium, or to none, the match of the identity held.
+
+        The id is exact where a title is not: two films of one title are told apart by it alone. Only the one
+        candidate Plex resolves it to is ever applied.
+
+        Args:
+            folder: The filed folder.
+            finding: The comparison, of an item Plex lists and does not show under the held id.
+            send: Whether a match may be sent over the one it shows (:func:`_may_put_right`).
+
+        Returns:
+            What it came to.
+        """
+        key = finding.rating_key
+        # A sandbox shares production's Plex server: it re-matches nothing outside its own roots.
+        if key is None or not under_own_root(folder):
+            return _Right.ASK
+        hint = f"{finding.canonical_provider}-{finding.canonical_id}"
+        answered, candidates = self._client.matches(key, hint)
+        if not answered:
+            return _Right.LATER
+        if len(candidates) != 1:
+            log.warning("tunnel.plex_match_unresolved", rating_key=key, hint=hint, candidates=len(candidates))
+            return _Right.ASK
+        if candidates[0].guid == finding.plex_own_guid:
+            # ITS PROVIDER IDS READ BACK AFTER ITS OWN GUID, and some media of Plex's have none: only an id of the
+            # provider compared can still say another medium, for as long as it stands there.
+            return _Right.LATER if _match_key(finding) else _Right.HELD
+        if not send:
+            return _Right.ASK
+        if self._client.match(key, candidates[0]):
+            log.info("tunnel.plex_match_sent", rating_key=key, hint=hint, instead_of=finding.plex_title)
+        return _Right.LATER
 
     def _answered_already(self, tunnel: Tunnel, finding: PlexGuardFinding) -> bool:
         """Say whether a check asked again meets the item it was blocked on, which Plex is not changing.
@@ -462,13 +614,14 @@ class PlexMatchRung:
             finding: The comparison, of an item Plex lists.
 
         Returns:
-            Whether Plex changed the item since the check began and has left it alone since, every file it lists
-            being there: a correction renames them.
+            Whether every file the item lists is there (a correction renames them), Plex has left it alone for a
+            while, and it changed since the check began or had time to: a correction to a namesake of the same
+            year renames nothing, and Plex has nothing new to read.
         """
-        changed = finding.plex_updated_at
-        if changed is None or changed <= tunnel.rungs[-1].entered_at or self._clock() - changed < _SETTLED_S:
+        changed, entered, now = finding.plex_updated_at, tunnel.rungs[-1].entered_at, self._clock()
+        if changed is None or now - changed < _SETTLED_S or not all(Path(name).exists() for name in finding.plex_files):
             return False
-        return all(Path(name).exists() for name in finding.plex_files)
+        return changed > entered or now - entered >= RECHECK_WAIT_S
 
     def _absent(self, folder: Path, *, within: bool) -> str:
         """Say why Plex, which answered, shows no item for a filed folder.

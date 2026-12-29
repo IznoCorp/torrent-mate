@@ -57,8 +57,9 @@ __all__ = ["TunnelsByHash", "VanishedTunnels", "carries_its_medium", "held_folde
 
 log = get_logger("app.tunnels.closures")
 
-#: The blocks at the Plex rung that wait on a person: the filed folder they judge may be deleted meanwhile.
-_PLEX_JUDGEMENTS = frozenset({BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR})
+#: The blocks at the Plex rung about the filed folder, which may be deleted meanwhile: a person's to answer, or
+#: Plex's, which may stay down long after the medium is gone.
+_PLEX_CHECKS = frozenset({BlockReason.PLEX_MATCH, BlockReason.PLEX_UNREACHABLE, BlockReason.STEP_ERROR})
 
 
 class TunnelsByHash(TunnelStore, Protocol):
@@ -100,23 +101,24 @@ def carries_its_medium(tunnel: Tunnel) -> bool:
 
 
 def held_folder(tunnel: Tunnel) -> str | None:
-    """The folder a tunnel blocked by hand waits on a person to judge, when its block is about one.
+    """The folder a blocked tunnel's block is about: gone, there is nothing left to answer or to wait for.
 
     A tunnel waiting on a decision (``identity_pending``) holds the folder it scrapes: its filed one once
-    filed, else its staged one. One blocked at its Plex check holds the folder it filed, and so does a correction
-    that failed: what stopped it (« this name is taken ») is nothing to answer once the medium is deleted.
+    filed, else its staged one. One blocked at its Plex check holds the folder it filed, Plex answering or not, and
+    so does a correction that failed: what stopped it (« this name is taken ») is nothing to answer once the medium
+    is deleted.
 
     Args:
         tunnel: A tunnel.
 
     Returns:
-        The folder; ``None`` for a tunnel not blocked, or blocked on a judgement not about a folder.
+        The folder; ``None`` for a tunnel not blocked, or blocked on a cause not about a folder.
     """
     if tunnel.state is not TunnelState.BLOCKED:
         return None
     if tunnel.block_reason is BlockReason.IDENTITY_PENDING:
         return tunnel.filed_path if tunnel.filed else tunnel.staging_path
-    if tunnel.rung is Rung.PLEX and tunnel.block_reason in _PLEX_JUDGEMENTS:
+    if tunnel.rung is Rung.PLEX and tunnel.block_reason in _PLEX_CHECKS:
         return tunnel.filed_path
     if tunnel.corrects_filed and tunnel.block_reason is BlockReason.STEP_ERROR:
         return tunnel.filed_path
@@ -269,7 +271,7 @@ class VanishedTunnels:
             release_tunnel_lock(lock)
 
     def folder_gone(self, tunnel: Tunnel) -> bool:
-        """Close a tunnel blocked by hand on a folder that left a volume still mounted (``files_absent``).
+        """Close a tunnel blocked on a folder that left a volume still mounted (``files_absent``).
 
         Nothing is left to judge: a decision superseded with its staged folder has nothing to answer, a
         Plex check of a medium deleted from the library has nothing to verify. A tunnel whose execution
