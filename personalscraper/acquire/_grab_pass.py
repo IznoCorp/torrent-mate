@@ -18,7 +18,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
-from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
+from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.domain import (
     CHOSEN_RELEASE_FAILED,
     CHOSEN_RELEASE_GONE,
@@ -481,7 +481,11 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             log.warning("acquire.service.success_without_hash", wanted_id=item.id)
         # Persist FIRST — if this raises (lock), the emit below is skipped and the
         # re-grab on the next run emits exactly once.
-        self._store.wanted.record_search_outcome(item.id, "grabbed", outcome.found)
+        # With what the grab's own search left aside: it is the one that chose, so a tracker that did not answer it
+        # is said beside the release taken.
+        self._store.wanted.record_search_outcome(
+            item.id, "grabbed", outcome.found, refusals=set_aside_of(outcome.searched)
+        )
         confirmed = self._store.wanted.mark_grabbed(item.id, info_hash)
         if info_hash:
             confirm(self._store, info_hash)

@@ -243,6 +243,21 @@ def _is_only_extras(name: str) -> bool:
     return "MULTI" not in language_marks(name)
 
 
+def _held_instead_of_the_medium(name: str) -> RefusalCause | None:
+    """Say what a release holds in place of a video file of the medium.
+
+    Args:
+        name: The release's whole name.
+
+    Returns:
+        :attr:`RefusalCause.EXTRAS`, a disc of extras included, or :attr:`RefusalCause.DISC`; ``None`` for a
+        release that holds the medium.
+    """
+    if _is_only_extras(name):
+        return RefusalCause.EXTRAS
+    return RefusalCause.DISC if _is_a_disc(name) else None
+
+
 def _passes_not_adult(result: TrackerResult) -> bool:
     """Return True unless *result* is adult content.
 
@@ -552,9 +567,10 @@ def _screen_one(
     if not _passes_video_category(r):
         log.debug("acquire.filter.non_video_category_dropped", title=r.title, category=r.category, provider=r.provider)
         return False, RefusalCause.NOT_VIDEO
-    if _is_a_disc(r.title) or _is_only_extras(r.title):
-        log.info("acquire.filter.no_medium_dropped", title=r.title, provider=r.provider)
-        return False, RefusalCause.NOT_VIDEO
+    held_instead = _held_instead_of_the_medium(r.title)
+    if held_instead is not None:
+        log.info("acquire.filter.no_medium_dropped", title=r.title, provider=r.provider, cause=held_instead.value)
+        return False, held_instead
     if not _passes_not_adult(r):
         # info, not debug: the operator must be able to see that an adult
         # release was offered for one of their wanted items.

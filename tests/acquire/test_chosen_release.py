@@ -1502,3 +1502,27 @@ def test_a_pick_no_better_than_the_copy_in_place_keeps_its_own_reason(store: Con
     _grab(store, _Client(), [picked], release=_BEST, wanted_id=wanted_id, release_id=_handle_of(wanted_id, picked))
 
     assert _last_grab(store, wanted_id)[0] == "chosen_release_not_better"
+
+
+def test_a_grab_made_without_every_tracker_takes_the_release_and_names_the_silent_one(
+    store: ConcreteAcquireStore,
+) -> None:
+    """The release is taken at once, and the row names the tracker the grab's own search had no answer from."""
+    wanted_id = _available(store, 5)
+    client = _Client()
+    offered = SearchOutcome(
+        results=[_result(_BEST, seeders=9)],
+        trackers_queried=2,
+        trackers_errored=1,
+        errored_names=["v3x"],
+        queried_names=[_PROVIDER, "v3x"],
+    )
+
+    _grab(store, client, offered)
+
+    row = store.wanted.get(wanted_id)
+    assert row is not None
+    assert client.added == ["hash-aaa"]
+    assert (row.status, row.last_search_outcome) == ("grabbed", "grabbed")
+    assert row.last_search_refusals is not None
+    assert row.last_search_refusals.unanswered_trackers == ("v3x",)

@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from personalscraper.acquire.domain import WantedCandidate, aired_of_season
 from personalscraper.acquire.numbering import ReleaseNumbering
-from personalscraper.acquire.refusals import SearchRefusals
+from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -138,7 +139,26 @@ def refusals_of(verdict: SearchVerdict) -> SearchRefusals | None:
         accepted_audio=tuple(sorted(verdict.accepted_audio)),
         max_release_size_gb=verdict.max_release_size_gb,
         freeleech_only_trackers=verdict.not_freeleech_on,
+        unanswered_trackers=verdict.unanswered_on,
     )
 
 
-__all__ = ["MAX_CANDIDATES", "SearchRecordMixin", "refusals_of"]
+def set_aside_of(verdict: SearchVerdict | None) -> SearchRefusals | None:
+    """What the search that kept a release left beside it: the releases a filter refused, the trackers unread.
+
+    Args:
+        verdict: The verdict of the search that kept a release; ``None`` when it stated none.
+
+    Returns:
+        It, without the doubt on the year (:attr:`RefusalCause.YEAR`), which asks for a pick no longer owed;
+        ``None`` when nothing was left aside.
+    """
+    if verdict is None or not (verdict.refusals or verdict.unanswered_on):
+        return None
+    aside = refusals_of(verdict)
+    if aside is None:
+        return None
+    return replace(aside, causes={cause: n for cause, n in aside.causes.items() if cause is not RefusalCause.YEAR})
+
+
+__all__ = ["MAX_CANDIDATES", "SearchRecordMixin", "refusals_of", "set_aside_of"]
