@@ -135,15 +135,19 @@ def test_a_second_tap_on_validate_opens_nothing_under_the_panel(
 
     page.mouse.click(*at)
     page.wait_for_timeout(gap)
+    # SOMETHING STANDS THERE TO BE OPENED: the topics' list is back under the finger.
+    topics = page.locator("button[data-topic]")
+    under = page.evaluate(
+        "([x, y]) => document.elementFromPoint(x, y).closest('button[data-topic]') !== null", list(at)
+    )
+    assert under
+    listed = topics.count()
     page.mouse.click(*at)
     page.wait_for_timeout(1_000)
 
     page.locator("[data-save]").wait_for()
     assert page.url == f"{app_server.origin}/settings"
-    # SOMETHING STOOD THERE TO BE OPENED: the same place, tapped on purpose a moment later, takes the reader somewhere.
-    page.mouse.click(*at)
-    page.wait_for_timeout(500)
-    assert page.url != f"{app_server.origin}/settings"
+    assert topics.count() == listed
 
 
 @pytest.mark.usefixtures("config_files")
@@ -219,3 +223,21 @@ def test_two_rescrapes_tapped_a_moment_apart_are_one_run(app_server: AppServer, 
 
     assert len(runs) >= 1
     assert len(set(runs)) == 1
+
+
+def test_a_sign_out_not_confirmed_is_asked_again_from_the_sign_in_page(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """The sign-in page said the session was perhaps still open, it was, and nothing there could close it."""
+    page = signed_in_page
+    page.route("**/api/v1/auth/logout", lambda route: route.fulfill(status=502, body=""), times=1)
+    page.goto(app_server.origin + "/account")
+    page.locator("[data-signout]").click()
+    page.locator('[data-part="login/reason"]', has_text="Sign-out not confirmed").wait_for()
+    assert page.request.get(app_server.origin + "/api/v1/auth/me").status == 200
+
+    page.locator('[data-part="login/signout-retry"]').click()
+
+    page.locator('[data-part="login/reason"]', has_text="your session is closed").wait_for()
+    assert page.locator('[data-part="login/signout-retry"]').is_hidden()
+    assert page.request.get(app_server.origin + "/api/v1/auth/me").status == 401
