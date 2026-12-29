@@ -174,6 +174,7 @@ class PlexGuardFinding:
             carries the right guid. The operator decides.
         plex_files: The media files Plex lists for the item, a show's being its episodes': what tells
             an episode Plex shows from one it has not scanned.
+        plex_updated_at: When Plex last changed the item, epoch seconds; ``None`` when it was not read or gives none.
     """
 
     item_id: int
@@ -188,6 +189,7 @@ class PlexGuardFinding:
     dispatch_path: str | None = None
     title_suspect: bool = False
     plex_files: tuple[str, ...] = field(default=(), repr=False)
+    plex_updated_at: int | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -580,6 +582,7 @@ def _check_target(
     base.plex_guids = full_item.guids
     base.plex_own_guid = full_item.own_guid
     base.plex_title = full_item.title or None
+    base.plex_updated_at = full_item.updated_at
 
     expected_guid = f"{provider}://{canonical_id}"
     guid_aligned = any(guid == expected_guid for guid in full_item.guids)

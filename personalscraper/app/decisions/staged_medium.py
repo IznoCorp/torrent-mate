@@ -169,7 +169,7 @@ def _unapplied(tunnel: Tunnel) -> bool:
     Returns:
         Whether it does: refused, given up, or not run yet.
     """
-    if not tunnel.filed or tunnel.filed_path != tunnel.staging_path:
+    if not tunnel.corrected_in_place:
         return False
     scrapes = [stay for stay in tunnel.rungs if stay.rung is Rung.SCRAPE]
     return bool(scrapes) and scrapes[-1].state is not RungState.DONE
