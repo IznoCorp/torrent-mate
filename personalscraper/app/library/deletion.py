@@ -5,8 +5,9 @@ validates every reference, then deletes each medium's folders through the one fo
 primitive (``indexer/deletion.py``). This module holds what follows a folder's deletion, each
 step reported, none rolled back:
 
-- the parent folders the deletion left empty are removed, up to and never including the
-  library root (the disk's mount point the index names);
+- the category folder the deletion left empty stays: it is a location of a Plex section, and a
+  missing location keeps the trash of the whole section
+  (:mod:`~personalscraper.app.library.category_folders` makes again one that lacks);
 - the medium's index rows are removed, each with its ``deleted_item`` tombstone and its
   ``destructive_op`` journal row;
 - Plex is told once every deletion of the request is done, per section touched (the
@@ -16,7 +17,8 @@ step reported, none rolled back:
   bundle clean for the whole request. The trash is kept, for a named reason, while a
   location of the section is missing or a disk is unmounted: emptying it then would purge
   the items Plex holds as unavailable. A Plex failure is reported, never undone: the files
-  are gone, and Plex catches up on its next scan.
+  are gone, and Plex is told again until it lists the medium no more
+  (:mod:`~personalscraper.app.library.plex_gone`).
 
 Every artwork of a medium (poster, fanart, season posters…) lives in its media folder, so
 the folder's deletion takes them all.
@@ -24,10 +26,9 @@ the folder's deletion takes them all.
 
 from __future__ import annotations
 
-import os
 import threading
 import time
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -57,7 +58,6 @@ __all__ = [
     "PreviewVerdict",
     "TrashKept",
     "follow_up_plex",
-    "remove_empty_parents",
 ]
 
 #: ``deleted_item.reason`` of a row removed with its medium.
@@ -169,8 +169,7 @@ class TrashKept(StrEnum):
     """
 
     LOCATION_MISSING = "location_missing"
-    """A location of the section is not an existing directory (and no deletion of the
-    request removed it)."""
+    """A location of the section is not an existing directory."""
     DISK_UNMOUNTED = "disk_unmounted"
     """A disk the index knows is not mounted."""
     NOT_OWN_SECTION = "not_own_section"
@@ -228,7 +227,6 @@ class MediaDeletion:
             listing it as absent), or whose disk
             root is on no mounted volume though the index says it is mounted.
         folders_unreachable: Its media folders on a disk the index says is not mounted.
-        parents_removed: The parent folders its deletion left empty, removed.
         rows_removed: Its index rows removed (none unless every folder was deleted or already gone); for a
             deletion of lesser copies, the files of the deleted folders tombstoned.
         plex: How Plex was told.
@@ -256,7 +254,6 @@ class MediaDeletion:
     folders_vetoed: int
     folders_failed: int
     folders_unreachable: int
-    parents_removed: int
     rows_removed: int
     plex: PlexOutcome
     plex_steps: PlexSteps | None = None
@@ -358,41 +355,6 @@ class DeletionReport:
     media: tuple[MediaDeletion, ...]
 
 
-def remove_empty_parents(folder: Path, root: Path, *, gone: set[Path] | None = None) -> tuple[Path, ...]:
-    """Remove the parents of a deleted folder that it left empty, up to *root*, never *root*.
-
-    Only an empty directory is removed (``rmdir`` refuses any other), from the nearest
-    parent up; the walk stops at the first one that is not empty or cannot be removed,
-    and never climbs outside *root*.
-
-    Args:
-        folder: The folder just deleted.
-        root: The library root holding it (the disk's mount point).
-        gone: When given, a preview: nothing is removed, the folders it holds count as already
-            deleted, and each parent that would go is added to it.
-
-    Returns:
-        The parents removed (that would be, in a preview), nearest first.
-    """
-    removed: list[Path] = []
-    parent = folder.parent
-    while parent != root and parent.is_relative_to(root):
-        try:
-            if gone is None:
-                os.rmdir(parent)
-            elif any(child not in gone for child in parent.iterdir()):
-                break
-        except OSError:
-            break
-        if gone is None:
-            log.info("app.library.delete_parent_removed", path=str(parent))
-        else:
-            gone.add(parent)
-        removed.append(parent)
-        parent = parent.parent
-    return tuple(removed)
-
-
 def _wait_for_scan(
     plex: PlexClient,
     section: str,
@@ -461,12 +423,11 @@ def _refresh_path(folder: Path, location: Path) -> Path:
     return location
 
 
-def _trash_kept(section: PlexSection, removed: Collection[Path], disk_unmounted: bool) -> TrashKept | None:
+def _trash_kept(section: PlexSection, disk_unmounted: bool) -> TrashKept | None:
     """Why a section's trash must not be emptied now, if it must not.
 
     Args:
         section: The section.
-        removed: The parent folders the request's deletions removed.
         disk_unmounted: Whether a disk the index knows is not mounted.
 
     Returns:
@@ -476,7 +437,7 @@ def _trash_kept(section: PlexSection, removed: Collection[Path], disk_unmounted:
         return TrashKept.DISK_UNMOUNTED
     for location in section.locations:
         path = Path(location.rstrip("/") or "/")
-        if not path.is_dir() and path not in removed:
+        if not path.is_dir():
             return TrashKept.LOCATION_MISSING
     return None
 
@@ -485,7 +446,7 @@ def follow_up_plex(
     plex: PlexClient,
     deleted: Sequence[Path],
     *,
-    removed: Collection[Path] = (),
+    restore: Callable[[PlexSection], object] | None = None,
     disk_unmounted: bool = False,
     clean_bundles: bool = True,
     own_sections_only: bool = False,
@@ -497,13 +458,13 @@ def follow_up_plex(
     Called once every deletion of the request is done: each folder's section is the one
     indexing the deleted folder itself, and its refresh path the nearest ancestor still
     standing inside that section's location (else the location). A section's trash is
-    kept (:class:`TrashKept`) while one of its locations is missing, unless this request's
-    own deletions removed it as an emptied parent, or while *disk_unmounted*.
+    kept (:class:`TrashKept`) while one of its locations is missing, or while *disk_unmounted*.
 
     Args:
         plex: The Plex client.
         deleted: The folders the request deleted.
-        removed: The parent folders the request's deletions removed (emptied by them).
+        restore: Makes again, before the section is scanned, those of its locations that lack and may be made
+            (:func:`~personalscraper.app.library.category_folders.restore_category_folders`).
         disk_unmounted: Whether a disk the index knows is not mounted.
         clean_bundles: Whether to clean the server's bundles; a sandbox does not, as the clean
             purges the whole server, prod's sections included.
@@ -531,10 +492,12 @@ def follow_up_plex(
             log.warning("app.library.delete_plex_no_section", paths=[str(p) for p in folders])
             done[None] = (False, False, False, None)
             continue
+        if restore is not None:
+            restore(section)
         paths = dict.fromkeys(_refresh_path(folder, _location_of(section, folder)) for folder in folders)
         refreshed = all([plex.refresh(path) for path in paths])
         scan_ended = _wait_for_scan(plex, section_key, sleep=sleep, clock=clock)
-        kept = _trash_kept(section, removed, disk_unmounted)
+        kept = _trash_kept(section, disk_unmounted)
         if own_sections_only and not all(under_own_root(Path(location)) for location in section.locations):
             kept = TrashKept.NOT_OWN_SECTION
         if kept is not None:

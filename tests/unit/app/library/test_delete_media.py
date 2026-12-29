@@ -211,7 +211,7 @@ def test_one_movie_goes_from_the_disk_the_index_and_plex(shelf: Shelf) -> None:
     ]
     assert report.deleted == 1
     [one] = report.media
-    assert (one.folders_deleted, one.folders_vetoed, one.parents_removed, one.rows_removed) == (1, 0, 0, 1)
+    assert (one.folders_deleted, one.folders_vetoed, one.rows_removed) == (1, 0, 1)
     assert one.plex is PlexOutcome.REFRESHED
     assert one.plex_steps is not None and one.plex_steps.section == "1"
     assert shelf.permit.asked == [folder]
@@ -273,16 +273,15 @@ def test_the_folders_that_went_are_told_and_a_kept_one_is_not(shelf: Shelf) -> N
     assert told == [(str(folder), "plex calls: 0")]
 
 
-def test_the_emptied_parent_goes_and_the_library_root_stays(shelf: Shelf) -> None:
-    """The last medium of a category: its category folder goes, the disk's root never; Plex rescans the root."""
+def test_the_last_medium_of_a_category_leaves_its_folder(shelf: Shelf) -> None:
+    """The category folder is a location of a Plex section: emptied, it stays, and Plex rescans it."""
     _, folder = shelf.movie("Movie (2020)", "11")
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
 
-    assert not folder.parent.exists()
-    assert shelf.root.is_dir()
-    assert report.media[0].parents_removed == 1
-    assert shelf.plex.calls[0] == ("refresh", str(shelf.root))
+    assert report.deleted == 1
+    assert list(folder.parent.iterdir()) == []
+    assert shelf.plex.calls[0] == ("refresh", str(folder.parent))
 
 
 def test_a_show_folder_goes_whole(shelf: Shelf) -> None:
@@ -999,8 +998,7 @@ def test_an_index_write_failure_says_gone_and_the_identical_call_retires_the_row
 ) -> None:
     """The folder went but its rows did not: told deleted; the same call again finds it gone and removes them.
 
-    The last medium of its category takes the emptied category with it: the second call reads the category's
-    absence from the disk's root.
+    A category folder gone too (deletions removed the ones they emptied) is read as absent from the disk's root.
     """
     from personalscraper.app.library import deleting as service_module
 
@@ -1020,7 +1018,8 @@ def test_an_index_write_failure_says_gone_and_the_identical_call_retires_the_row
     first = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
 
     assert not folder.exists() and shelf.rows() == [item, *others]
-    assert (shelf.root / "films").exists() is not last_of_its_category
+    if last_of_its_category:
+        (shelf.root / "films").rmdir()
     [one] = first.media
     assert (first.deleted, one.folders_deleted, one.rows_removed, one.folders_failed) == (1, 1, 0, 0)
 
@@ -1046,7 +1045,7 @@ def _sandboxed(shelf: Shelf, monkeypatch: pytest.MonkeyPatch, environment: str) 
     monkeypatch.setattr(sandbox_guard, "is_mounted", lambda path: True)
     (shelf.root / sandbox_guard.root_marker(Environment(environment))).write_bytes(b"")
     shelf.deletion._config = SimpleNamespace(  # type: ignore[assignment]
-        disks=[SimpleNamespace(path=shelf.root)],
+        disks=[SimpleNamespace(id="d1", path=shelf.root, categories=[])],
         paths=SimpleNamespace(staging_dir=shelf.root),
         torrent=SimpleNamespace(clients={}),
     )
@@ -1141,13 +1140,13 @@ def _category_sections(shelf: Shelf) -> FakePlex:
 
 
 def test_the_last_medium_of_a_category_section_tells_plex_its_location(shelf: Shelf) -> None:
-    """The section indexes the category the deletion emptied and removed: its location rescanned, trash, bundles."""
+    """The section indexes the category the deletion emptied: its location rescanned, trash, bundles."""
     plex = _category_sections(shelf)
     _, folder = shelf.movie("Movie (2020)", "11")
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
 
-    assert not folder.parent.exists()
+    assert folder.parent.is_dir()
     assert plex.calls == [
         ("refresh", str(shelf.root / "films")),
         ("scan_state", "1"),
@@ -1155,19 +1154,17 @@ def test_the_last_medium_of_a_category_section_tells_plex_its_location(shelf: Sh
         ("clean_bundles", ""),
     ]
     [one] = report.media
-    assert one.parents_removed == 1
     assert one.plex is PlexOutcome.REFRESHED
 
 
-def test_a_parent_a_later_deletion_removes_is_never_rescanned(shelf: Shelf) -> None:
-    """A then B empty one category: the refresh is computed once both are gone, never on the removed category."""
+def test_two_deletions_that_empty_a_category_rescan_it_once(shelf: Shelf) -> None:
+    """A then B empty one category: it is rescanned once, when both are gone."""
     shelf.movie("A (2020)", "11")
     shelf.movie("B (2021)", "12")
 
     report = shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11), MediaRef(tmdb_id=12)])
 
-    assert not (shelf.root / "films").exists()
-    assert [call for call in shelf.plex.calls if call[0] == "refresh"] == [("refresh", str(shelf.root))]
+    assert [call for call in shelf.plex.calls if call[0] == "refresh"] == [("refresh", str(shelf.root / "films"))]
     assert [one.plex for one in report.media] == [PlexOutcome.REFRESHED, PlexOutcome.REFRESHED]
 
 
@@ -1223,7 +1220,7 @@ def test_one_folder_deleted_and_one_failed_keeps_the_rows_and_tells_plex_of_the_
     assert not gone.exists()
     assert (kept / "movie.mkv").is_file()
     assert shelf.rows() == [item]
-    assert [call for call in shelf.plex.calls if call[0] == "refresh"] == [("refresh", str(shelf.root.resolve()))]
+    assert [call for call in shelf.plex.calls if call[0] == "refresh"] == [("refresh", str(gone.parent.resolve()))]
     [one] = report.media
     assert (one.folders_deleted, one.folders_failed, one.rows_removed, one.deleted) == (1, 1, 0, False)
     assert one.plex is PlexOutcome.REFRESHED
@@ -1501,7 +1498,6 @@ def test_a_refused_folder_keeps_the_medium_and_a_failed_one_outranks_it(failed: 
         folders_vetoed=0,
         folders_failed=failed,
         folders_unreachable=0,
-        parents_removed=0,
         rows_removed=1,
         plex=PlexOutcome.REFRESHED,
         folders_refused=1,
@@ -1538,7 +1534,6 @@ def test_a_seeding_state_recorded_nowhere_names_the_medium_only_when_no_debt_is_
         folders_vetoed=1,
         folders_failed=0,
         folders_unreachable=0,
-        parents_removed=0,
         rows_removed=0,
         plex=PlexOutcome.REFRESHED,
         rules_unwritten_tracker=tracker,

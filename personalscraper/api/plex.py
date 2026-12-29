@@ -657,6 +657,83 @@ class PlexClient:
             return None
         return self.item(shows.pop())
 
+    def _held_under(self, folder: Path) -> list[PlexItem] | None:
+        """List what Plex holds under one folder: the episodes of a show, the films, those in the trash included.
+
+        Args:
+            folder: The folder, or one file.
+
+        Returns:
+            The items, as the listing gives them; ``None`` when Plex did not answer, or answered something unparseable.
+        """
+        if not self.sections():
+            return None
+        section = self.section_for(folder)
+        if section is None:
+            return []
+        folded = unicodedata.normalize("NFC", str(folder)).rstrip("/")
+        wanted = folded.casefold()
+        held: list[PlexItem] = []
+        for kind in ("1", "4"):
+            try:
+                response = self._get(
+                    f"/library/sections/{section.key}/all", {"type": kind, "file": folded}, timeout=_GUARD_TIMEOUT
+                )
+                if response.status_code != 200:
+                    log.warning("plex.held_under_http_error", section=section.key, status=response.status_code)
+                    return None
+                found = _parse_items(response.json())
+            except Exception as exc:  # noqa: BLE001 — fail-soft, and no token-bearing frame escapes
+                log.warning("plex.held_under_unread", section=section.key, error=type(exc).__name__)
+                return None
+            # The filter is a prefix: a neighbour whose name begins alike is not under the folder.
+            held.extend(
+                item
+                for item in found
+                if any(
+                    path == wanted or path.startswith(f"{wanted}/")
+                    for path in (unicodedata.normalize("NFC", one).casefold() for one in item.files)
+                )
+            )
+        return held
+
+    def lists_under(self, folder: Path) -> bool | None:
+        """Say whether Plex still lists something under a folder, told apart from a Plex that does not answer.
+
+        Args:
+            folder: The folder, or one file.
+
+        Returns:
+            ``None`` when Plex did not answer.
+        """
+        held = self._held_under(folder)
+        return None if held is None else bool(held)
+
+    def read_again(self, folder: Path) -> bool:
+        """Ask Plex to read again the media it holds under a folder: its images and its sheets, not its files alone.
+
+        A scan (:meth:`refresh`) looks for videos: an item Plex knows keeps the poster it had read, whatever became of
+        the folder's. Only a refresh of the item itself reads the images beside its videos again.
+
+        Args:
+            folder: The medium's folder.
+
+        Returns:
+            Whether something was asked and Plex accepted it all; ``False`` for a folder it holds nothing under.
+        """
+        held = self._held_under(folder)
+        keys = dict.fromkeys(item.grandparent_key or item.rating_key for item in held or ())
+        return bool(keys) and all(
+            [
+                self._put_action(
+                    f"/library/metadata/{key}/refresh",
+                    ("plex.item_refresh_unreachable", "plex.item_refresh_http_error", "plex.item_refresh_requested"),
+                    rating_key=key,
+                )
+                for key in keys
+            ]
+        )
+
     def item(self, rating_key: str) -> PlexItem | None:
         """Read one item's metadata, provider guids included.
 

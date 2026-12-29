@@ -1,4 +1,4 @@
-"""The steps after a medium's folder goes: empty parents, index rows, Plex (K2-10)."""
+"""The steps after a medium's folder goes: index rows, Plex (K2-10)."""
 
 from __future__ import annotations
 
@@ -12,55 +12,11 @@ from personalscraper.app.library.deletion import (
     PlexOutcome,
     TrashKept,
     follow_up_plex,
-    remove_empty_parents,
 )
 from personalscraper.indexer.deletion import remove_items
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from tests.unit.app.library.plex_fakes import FakePlex, FakeTime
 from tests.unit.app.library.world import FixtureIndex
-
-
-class TestRemoveEmptyParents:
-    """Parents left empty go, up to the library root, never the root itself."""
-
-    def test_an_emptied_parent_is_removed_and_the_root_kept(self, tmp_path: Path) -> None:
-        """The category folder the deletion emptied goes; the root stays, even empty."""
-        root = tmp_path / "disk"
-        folder = root / "films" / "Movie (2020)"
-        folder.mkdir(parents=True)
-        folder.rmdir()
-
-        assert remove_empty_parents(folder, root) == (root / "films",)
-        assert not (root / "films").exists()
-        assert root.is_dir()
-
-    def test_a_parent_holding_something_else_stays(self, tmp_path: Path) -> None:
-        """A parent still holding another medium stays, untouched."""
-        root = tmp_path / "disk"
-        (root / "films" / "Other (2019)").mkdir(parents=True)
-        folder = root / "films" / "Movie (2020)"
-
-        assert remove_empty_parents(folder, root) == ()
-        assert (root / "films" / "Other (2019)").is_dir()
-
-    def test_every_emptied_level_goes_up_to_the_root(self, tmp_path: Path) -> None:
-        """Nested empty parents go, from the nearest up, and the walk stops at the root."""
-        root = tmp_path / "disk"
-        folder = root / "a" / "b" / "Movie"
-        (root / "a" / "b").mkdir(parents=True)
-
-        assert remove_empty_parents(folder, root) == (root / "a" / "b", root / "a")
-        assert root.is_dir()
-        assert list(root.iterdir()) == []
-
-    def test_never_climbs_outside_the_root(self, tmp_path: Path) -> None:
-        """A folder outside the root removes nothing, whatever is empty around it."""
-        root = tmp_path / "disk"
-        root.mkdir()
-        (tmp_path / "elsewhere").mkdir()
-
-        assert remove_empty_parents(tmp_path / "elsewhere" / "Movie", root) == ()
-        assert (tmp_path / "elsewhere").is_dir()
 
 
 class TestRemoveItemRows:
@@ -227,19 +183,6 @@ class TestFollowUpPlex:
         assert plex.calls == []
         assert step.section is None
         assert step.outcome is PlexOutcome.FAILED
-
-    def test_a_location_the_request_removed_is_rescanned_and_its_trash_emptied(self, tmp_path: Path) -> None:
-        """The deletion emptied and removed the section's location: the location rescanned, the trash emptied."""
-        films, _, _ = self._disk(tmp_path)
-        (films / "Kept").rmdir()
-        films.rmdir()
-        plex = FakePlex({str(films): "1"})
-        t = FakeTime()
-
-        step = follow_up_plex(plex, [films / "A"], removed={films}, sleep=t.sleep, clock=t.clock)[films / "A"]  # type: ignore[arg-type]
-
-        assert plex.calls == [("refresh", str(films)), ("scan_state", "1"), ("empty_trash", "1"), ("clean_bundles", "")]
-        assert (step.trash_kept, step.outcome) == (None, PlexOutcome.REFRESHED)
 
 
 class TestTrashKept:

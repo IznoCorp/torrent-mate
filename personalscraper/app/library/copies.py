@@ -180,7 +180,6 @@ class GroupReport:
         detail: What the reason is about (a file, a folder, a language), or ``None``.
         copies: Its copies.
         plex: How Plex was told, ``None`` when nothing was deleted.
-        emptied: In a dry run, the parent folders the deletion would leave empty and remove.
     """
 
     provider: str
@@ -191,7 +190,6 @@ class GroupReport:
     detail: str | None
     copies: tuple[CopyReport, ...]
     plex: PlexOutcome | None = None
-    emptied: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

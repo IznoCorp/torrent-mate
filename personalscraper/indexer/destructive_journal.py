@@ -439,6 +439,36 @@ def lines_beginning(db_path: Path, *, op: str, actor: str, prefix: str) -> list[
     return [(float(ts), str(path), str(detail)) for ts, path, detail in rows]
 
 
+def folders_deleted_since(db_path: Path, since: float) -> dict[Path, float]:
+    """The folders and files a person's or a command's deletion took since a moment, each with the last time it did.
+
+    Args:
+        db_path: Path of ``app.db``.
+        since: The moment, epoch seconds.
+
+    Returns:
+        ``{path: when}``; an index row's own removal is no path. Empty on any error or missing store.
+    """
+    try:
+        if not db_path.exists():
+            return {}  # no store holds no line; a read never creates the file
+        conn = connect_read_only(db_path, isolation_level=None)
+        try:
+            return {
+                Path(path): float(ts)
+                for path, ts in conn.execute(
+                    "SELECT path, MAX(ts) FROM destructive_op WHERE op = 'delete' AND substr(path, 1, 1) = '/'"
+                    " AND ts >= ? GROUP BY path",
+                    (since,),
+                )
+            }
+        finally:
+            conn.close()
+    except Exception:
+        log.warning("destructive_journal.deleted_unread", exc_info=True)
+        return {}
+
+
 @dataclass(frozen=True)
 class JournalEntry:
     """One ``destructive_op`` row, without its stored sentence.

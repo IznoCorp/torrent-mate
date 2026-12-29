@@ -1,5 +1,7 @@
 """The ``owed-retry`` job: what the library's filed media still miss, tried again, a few at a time, hourly.
 
+It also tells Plex again what left the disks and it still lists (:mod:`~personalscraper.app.library.plex_gone`).
+
 The pass is :class:`~personalscraper.app.owed.work.OwedWork`'s. What failed, or exists nowhere, never fails the job:
 the sheet, the maintenance list and the health check say it.
 """
@@ -49,6 +51,7 @@ def run(
     """
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when the job runs
     from personalscraper.app.composition import build_app_services, build_engine_ports  # noqa: PLC0415 — idem
+    from personalscraper.app.library.plex_gone import PlexGone  # noqa: PLC0415 — idem
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — idem
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
     from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
@@ -69,10 +72,11 @@ def run(
             step_boundary, config, settings, event_bus=event_bus, build_torrent_client=False
         ) as app_context:
             writer = hold.reader(services.app_store)
+            index = LibraryIndex(index_db)
             started = clock()
             counts = OwedWork(
                 owed=services.app_store.owed,
-                index=LibraryIndex(index_db),
+                index=index,
                 kinds=KINDS,
                 context=OwedContext(
                     config=config,
@@ -91,6 +95,9 @@ def run(
             looked = services.app_store.owed.looked_at(OwedKindId.TRAILER)
             if counts["obtained"] or (looked is not None and looked >= started):
                 say_trailers_came(services.app_store.tunnels)
+            # A filing under way may hold a folder aside: what it moves is not judged gone.
+            if plex is not None and not hold.excludes(writer()):
+                counts |= PlexGone(plex, index, store=services.app_store, config=config, sleep=sleep, clock=clock).run()
     finally:
         services.close()
     if row is not None:
