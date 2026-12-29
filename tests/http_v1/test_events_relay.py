@@ -721,6 +721,30 @@ def test_a_true_failure_still_leaves_the_route(
         _serve_a_gone_browser(relay, token, gone_at="nothing")
 
 
+def test_a_socket_the_server_closed_during_the_replay_ends_quietly(
+    relay: _Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sign-out during the replay closes the socket: the hello that follows it is no failure."""
+    _, token = relay.sign_in()
+    opened: list[Any] = []
+    add = AddressedRegistry.add
+
+    def keep(registry: AddressedRegistry, socket: Any, *, sink: Any, session_id: SessionId) -> None:
+        """Register the socket, and keep it."""
+        opened.append(socket)
+        add(registry, socket, sink=sink, session_id=session_id)
+
+    async def closing(*_args: object, **_kwargs: object) -> list[dict[str, Any]]:
+        """Close the socket as the registry does, and replay nothing."""
+        await opened[0].close(code=_REFUSED)
+        return []
+
+    monkeypatch.setattr(AddressedRegistry, "add", keep)
+    monkeypatch.setattr(events_route, "replay_events", closing)
+
+    assert _serve_a_gone_browser(relay, token, gone_at="nothing") == ["websocket.accept", "websocket.close"]
+
+
 def test_an_event_for_a_browser_already_gone_warns_of_nothing(caplog: pytest.LogCaptureFixture) -> None:
     """A delivery that finds the page closed forgets the socket; one that fails otherwise still warns."""
     actor = Actor(
