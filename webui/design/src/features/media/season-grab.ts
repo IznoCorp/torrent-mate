@@ -22,7 +22,7 @@ import { HELD, isRequestFailure, send } from "../../lib/query-client";
 import { followedTitles, panel, toast } from "../../lib/shell-doors";
 import { followSegment } from "../../lib/follow-key";
 import { keepAsked } from "../../lib/asked-outcomes";
-import { followSearch } from "../acquisition/search-outcome";
+import { followSearch } from "../../lib/search-outcome";
 import { seasonAskKey } from "./season-ask-key";
 
 /** What the operation answers, as the contract declares it. */

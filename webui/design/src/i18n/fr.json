@@ -4801,11 +4801,11 @@
       "watchLaunchedDetects": "Vérification lancée — elle est en cours, son résultat s'affichera ici et dans Système."
     },
     "maintenance": {
-      "ended": "« {{title}} » : terminé.",
-      "endedDry": "« {{title}} » : essai à blanc terminé, rien n'a été modifié.",
-      "stopped": "« {{title}} » a été arrêté avant la fin.",
-      "failed": "« {{title}} » a échoué. Son passage est dans l'historique de Système.",
-      "failedFor": "« {{title}} » a échoué. {{reason}}",
+      "ended": "« {{title}} » : terminé.",
+      "endedDry": "« {{title}} » : essai à blanc terminé, rien n'a été modifié.",
+      "stopped": "« {{title}} » a été arrêté avant la fin.",
+      "failed": "« {{title}} » a échoué. Son passage est dans l'historique de Système.",
+      "failedFor": "« {{title}} » a échoué. {{reason}}",
       "queued": "Commande en file — suivez-la dans « Système ».",
       "dryQueued": "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».",
       "dryHeld": "Essai à blanc demandé — en attente du réseau.",
@@ -4854,7 +4854,7 @@
       "refused": "Ce réglage a été refusé."
     },
     "crossSeed": {
-      "end": "Cross-seed de « {{title}} » : {{pairs}}",
+      "end": "Cross-seed de « {{title}} » : {{pairs}}",
       "endPair": "{{tracker}}, {{state}}.",
       "endDraft": "{{tracker}}, brouillon gardé.",
       "endFailed": "{{tracker}}, échec. {{reason}}",
