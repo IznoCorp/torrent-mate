@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from personalscraper.app.owed.model import Attempt, Outcome
+from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.store import AppStore
+from personalscraper.core.identity import ItemId
+from personalscraper.indexer.deletion import remove_items
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId, note_owed
 
@@ -82,7 +86,7 @@ def test_a_refusal_closes_the_lane_for_all_and_spends_no_try(library: Library) -
         library.work().run()
         library.now += 1
 
-    assert waits == [HOUR, 3 * HOUR, 6 * HOUR]
+    assert waits == [HOUR / 2, 2.5 * HOUR, 5.5 * HOUR]  # each a half hour before the pass meant for it
     assert len(library.asked) == 3
     assert {row.attempts for row in library.store.owed.rows()} == {0}
 
@@ -116,7 +120,10 @@ def test_a_refusal_waits_as_long_as_its_source_says(library: Library) -> None:
 
     library.work().run()
 
-    assert library.store.owed.lanes()["youtube"].closed_until == library.now + 5 * HOUR
+    until = library.store.owed.lanes()["youtube"].closed_until
+    assert until == library.now + 5 * HOUR
+    library.now = until - 1
+    assert library.work().run()["tried"] == 0
 
 
 def test_an_outage_is_a_wait_and_not_a_try(library: Library) -> None:
@@ -308,3 +315,97 @@ def test_a_kind_the_configuration_does_not_want_does_nothing(library: Library) -
 
     assert library.asked == []
     assert library.store.owed.rows() == []
+
+
+def test_what_a_deleted_medium_was_owed_goes_with_it(library: Library) -> None:
+    """Seven rows outlived the media deleted that evening (2026-12-29): the wait is for a medium not filed yet.
+
+    One a filing notes anew after the deletion waits for its medium as before.
+    """
+    library.now = time.time()
+    gone, _folder = library.movie("Gone", "1")
+    library.movie("Kept", "2")
+    for medium, since in (("movie:tmdb:1", -5.0), ("movie:tmdb:2", -5.0), ("movie:tmdb:3", -5.0)):
+        library.store.owed.save(OwedRow(medium, "trailer", library.now + since, next_try=library.now + DAY))
+    remove_items(library.index.path, [ItemId(gone)], journal=None, actor="web:owner", reason="media_deleted")
+
+    library.work().run()
+    assert {row.medium for row in library.store.owed.rows()} == {"movie:tmdb:2", "movie:tmdb:3"}
+
+    library.store.owed.save(OwedRow("movie:tmdb:1", "trailer", library.now + 60, next_try=library.now + DAY))
+    library.work().run()
+    assert library.row("movie:tmdb:1") is not None
+
+
+def test_what_a_new_filing_notes_outlives_the_deletion_before_it(library: Library) -> None:
+    """A show owed its titles is deleted, then scraped again: the pass before its indexing dropped what was just noted.
+
+    The filing writes on the row of the former one, whose date was before the deletion.
+    """
+    app_db, key = library.config.app_db_path, "movie:tmdb:1"
+    gone, _folder = library.movie("Gone", "1")
+    library.movie("Kept", "2")
+    library.store.owed.lanes()  # opens and migrates the store
+    note_owed(app_db, key, OwedKindId.EPISODE_TITLES, "unread")
+    [row] = library.store.owed.rows()
+    library.store.owed.save(replace(row, since=row.since - DAY))
+    remove_items(library.index.path, [ItemId(gone)], journal=None, actor="web:owner", reason="media_deleted")
+
+    note_owed(app_db, key, OwedKindId.EPISODE_TITLES, "unread again")
+    library.now = time.time()
+    library.work(library.kind(id=OwedKindId.EPISODE_TITLES, lacks=None)).run()
+
+    assert library.row(key) is not None
+
+
+def test_what_falls_due_just_after_a_pass_is_taken_by_it(library: Library) -> None:
+    """Due at 22:56, the pass of 22:55 left it for the next one, an hour later (2026-12-29)."""
+    library.movie("Film", "1", age=30 * DAY)
+    for early in (31 * 60, 30 * 60):
+        library.store.owed.save(OwedRow("movie:tmdb:1", "trailer", 1.0, cause="failed", next_try=library.now + early))
+        assert library.work().run()["tried"] == (early == 30 * 60)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.FAILED, Outcome.BLOCKED])
+def test_a_wait_counts_from_the_start_of_the_pass(library: Library, outcome: Outcome) -> None:
+    """Counted from the end of a long try, it drifted past the minute of the pass meant for it."""
+    began = library.now
+    library.movie("Film", "1", age=30 * DAY)
+    library.answers["Film"] = Attempt(outcome)
+
+    library.work(_slow(library, 20 * 60)).run()
+
+    row = library.row("movie:tmdb:1")
+    assert row is not None and row.next_try == began + (3 if outcome is Outcome.FAILED else 1) * HOUR
+
+
+@pytest.mark.parametrize("early", [0, 2])
+def test_a_lane_is_open_to_the_pass_an_hour_later(library: Library, early: int) -> None:
+    """A pass starts three to six seconds after its minute: begun two seconds sooner, it found the lane closed."""
+    began = library.now
+    library.movie("Film", "1", age=30 * DAY)
+    library.answers["Film"] = Attempt(Outcome.REFUSED)
+    library.work(_slow(library, 20 * 60)).run()
+
+    library.now = began + HOUR - early
+    assert library.work().run()["tried"] == 1
+
+
+def _slow(library: Library, seconds: float) -> OwedKind:
+    """The fake trailer, each try of which takes a while.
+
+    Args:
+        library: The library.
+        seconds: How long.
+
+    Returns:
+        The kind.
+    """
+    kind = library.kind()
+
+    def obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
+        """Let the time go by, then answer."""
+        library.now += seconds
+        return kind.obtain(context, medium)
+
+    return replace(kind, obtain=obtain)

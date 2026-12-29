@@ -556,7 +556,7 @@ class FollowService:
                 ``None`` resolves none.
             cadence: The global cadence policy the search pass gates rows by; without it no follow says when
                 its next search is due.
-            search_fire: The first search pass at or after a row's due time (``SearchFires.first_from``),
+            search_fire: The first search pass at or after a row's due time (``ScheduledPasses.first_from``),
                 ``None`` where none is scheduled; without it a follow says its row's own due time.
             held_films: What the library holds of a film, which a replacement replaces; without it
                 ``askReplacement`` answers ``library.unavailable``.

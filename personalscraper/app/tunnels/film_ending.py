@@ -31,8 +31,10 @@ from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
 from personalscraper.acquire.events import FilmAcquired
 from personalscraper.app.tunnels.events import TunnelDone
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind, TunnelState
+from personalscraper.app.tunnels.remarks import keep_follow_remark
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -176,6 +178,7 @@ class FollowEnding:
         open_store: Callable[[], AcquireStore],
         on_their_way: Callable[[FollowedSeries], bool],
         ended_shows: EndedShows,
+        data_dir: Path,
     ) -> None:
         """Hold where the journey and the follow are read.
 
@@ -185,7 +188,9 @@ class FollowEnding:
             on_their_way: Whether an open journey still carries a film (:meth:`FilmJourneys.on_their_way`): its
                 follow then ends with that one.
             ended_shows: Ends the follow of a show that is over.
+            data_dir: Where the journey keeps that it ended a follow, for its line in the history.
         """
+        self._data_dir = data_dir
         self._ended_shows = ended_shows
         self._on_their_way = on_their_way
         self._tunnels = tunnels
@@ -214,8 +219,10 @@ class FollowEnding:
                 return
             with closing(self._open_store()) as store:
                 show = _show_of(store, tunnel)
-                if show is not None:
-                    self._ended_shows.end(store, show, bus, today=date.today(), now=int(time.time()))
+                if show is not None and self._ended_shows.end(
+                    store, show, bus, today=date.today(), now=int(time.time())
+                ):
+                    self._say(tunnel, StepReasonCode.FOLLOW_SHOW_ENDED, show)
                 film = _film_of(store, tunnel)
                 if film is None or film.id is None:
                     return
@@ -227,8 +234,19 @@ class FollowEnding:
         except Exception:
             log.warning("tunnel.film_follow_not_ended", tunnel_id=event.tunnel_id, exc_info=True)
             return
+        self._say(tunnel, StepReasonCode.FOLLOW_FILM_ENDED, film)
         log.info("tunnel.film_follow_ended", tunnel_id=event.tunnel_id, followed_id=film.id)
         bus.emit(FilmAcquired(media_ref=film.media_ref, title=film.title, followed_id=film.id))
+
+    def _say(self, tunnel: Tunnel, code: StepReasonCode, followed: FollowedSeries) -> None:
+        """Keep, for the journey's line in the history, that it ended a follow.
+
+        Args:
+            tunnel: The journey.
+            code: Whether a film's or a show's.
+            followed: The follow that ended.
+        """
+        keep_follow_remark(self._data_dir, tunnel.id, StepReason(code, {"name": followed.title}))
 
 
 def _film_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:

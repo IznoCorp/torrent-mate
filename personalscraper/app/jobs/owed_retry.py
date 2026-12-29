@@ -97,7 +97,8 @@ def run(
                 say_trailers_came(services.app_store.tunnels)
             # A filing under way may hold a folder aside: what it moves is not judged gone.
             if plex is not None and not hold.excludes(writer()):
-                counts |= PlexGone(plex, index, store=services.app_store, config=config, sleep=sleep, clock=clock).run()
+                gone = PlexGone(plex, index, store=services.app_store, config=config, sleep=sleep, clock=clock)
+                counts |= gone.run(started)
     finally:
         services.close()
     if row is not None:

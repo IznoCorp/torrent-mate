@@ -55,12 +55,13 @@ def scheduled_cron(job: JobId, environment: Environment, schedules: SchedulesCon
     return asked.cron if schedules.enabled and asked.enabled else None
 
 
-class SearchFires:
-    """The search passes to come, as the scheduler of this environment fires them."""
+class ScheduledPasses:
+    """The passes of a job to come, as the scheduler of this environment fires them."""
 
     def __init__(
         self,
         schedules: Callable[[], SchedulesConfig],
+        job: JobId = JobId.SEARCH,
         *,
         environment: Callable[[], Environment] = current_environment,
         clock: Callable[[], float] = time.time,
@@ -69,10 +70,12 @@ class SearchFires:
 
         Args:
             schedules: Reads the ``schedules`` configuration in force now.
+            job: The job.
             environment: The environment whose schedule is read.
             clock: The epoch clock.
         """
         self._schedules = schedules
+        self._job = job
         self._environment = environment
         self._clock = clock
 
@@ -86,9 +89,9 @@ class SearchFires:
             due: When the row's own cadence makes it due, epoch seconds.
 
         Returns:
-            The pass's minute, epoch seconds; ``None`` where no search is scheduled.
+            The pass's minute, epoch seconds; ``None`` where the job is not scheduled.
         """
-        _, cron = search_crons(self._environment(), self._schedules())
+        cron = scheduled_cron(self._job, self._environment(), self._schedules())
         if cron is None:
             return None
         # ``next_fire`` is strict and drops the seconds: a second earlier, a boundary at that very second counts.
@@ -112,11 +115,11 @@ def next_search(
         rows: The rows waiting on a search, each already searched once; at least one.
         cadence: The cadence that governs them.
         now: The instant the date is asked at, epoch seconds.
-        search_fire: The first pass at or after a due time (:meth:`SearchFires.first_from`); ``None`` to answer
+        search_fire: The first pass at or after a due time (:meth:`ScheduledPasses.first_from`); ``None`` to answer
             the due time itself, read without a schedule.
 
     Returns:
-        The instant, epoch seconds; ``None`` where no search is scheduled.
+        The instant, epoch seconds; ``None`` where the job is not scheduled.
     """
     at = now
     # A pass that takes none of them met a row that had just left its tier, which a row does once per tier.

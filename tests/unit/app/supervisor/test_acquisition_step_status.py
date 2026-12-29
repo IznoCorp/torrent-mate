@@ -63,7 +63,14 @@ def _steps(searched: _Searched) -> tuple[int, list[tuple[str, str]]]:
     """
     recorded: list[tuple[str, str]] = []
 
-    def record(command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: object = ()) -> None:
+    def record(
+        command: str,
+        counts: dict[str, int],
+        status: str = "success",
+        *,
+        wanted_ids: object = (),
+        reasons: object = (),
+    ) -> None:
         """Keep the step.
 
         Args:
@@ -71,6 +78,7 @@ def _steps(searched: _Searched) -> tuple[int, list[tuple[str, str]]]:
             counts: Its numbers.
             status: Its outcome.
             wanted_ids: The rows a detection opened.
+            reasons: What the pass has to say.
         """
         recorded.append((command, status))
 

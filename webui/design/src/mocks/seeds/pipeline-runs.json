@@ -1481,7 +1481,11 @@
           "skipped_dup": 12,
           "resurrected": 0,
           "closed_owned": 3
-        }
+        },
+        "reasons": [
+          { "code": "step.follow.film_ended", "params": { "name": "Ferrari" } },
+          { "code": "step.follow.show_ended", "params": { "name": "Dark" } }
+        ]
       }
     ],
     "error": null,

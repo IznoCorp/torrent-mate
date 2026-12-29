@@ -20,7 +20,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.acquire._ports import AcquireStore
-from personalscraper.acquire.detect import DetectResult, DetectService, DetectStatus, DetectSummary
+from personalscraper.acquire.detect import (
+    DetectAction,
+    DetectOutcome,
+    DetectResult,
+    DetectService,
+    DetectStatus,
+    DetectSummary,
+)
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.reconcile import ReconcileSummary
 from personalscraper.acquire.service import RunSummary
@@ -296,6 +303,25 @@ class TestTheRow:
         (detect,) = (step["counts"] for step in _row(test_config, request.uid)["steps"])
         assert detect["ownership_unknown"] == 1
         assert detect["enqueued"] == 0
+
+    def test_a_detect_names_the_follows_it_ended(self, store: AppStore, test_config: Config) -> None:
+        """Counted among the owned, or said by the log alone: the run's page names the film and the show that left."""
+        fake = _Fake([])
+        actions = [
+            DetectAction("movie", "Ferrari", None, None, None, None, DetectOutcome.FILM_ACQUIRED),
+            DetectAction("movie", "Kept", None, None, None, None, DetectOutcome.SKIPPED_OWNED),
+            DetectAction("show", "Nebula", None, None, None, None, DetectOutcome.SHOW_ENDED),
+        ]
+        fake.detected = DetectResult(DetectStatus.OK, actions, DetectSummary(skipped_owned=2))
+        request = _running(store, AcquisitionJob(JobKind.DETECT))
+
+        _run_worker(store, test_config, request.uid, _hooked([], fake))
+
+        (step,) = _row(test_config, request.uid)["steps"]
+        assert [(one["code"], one["params"]) for one in step["reason_codes"]] == [
+            ("step.follow.film_ended", {"name": "Ferrari"}),
+            ("step.follow.show_ended", {"name": "Nebula"}),
+        ]
 
     def test_a_detect_that_polled_nothing_records_no_counts(self, store: AppStore, test_config: Config) -> None:
         """``no_active`` / ``no_match`` is a success row with no numbers, as the command's was."""

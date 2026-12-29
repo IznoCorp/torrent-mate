@@ -20,6 +20,7 @@ from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
     NEW_FOR_S,
+    TAKEN_EARLY_S,
     Attempt,
     Cause,
     Outcome,
@@ -121,6 +122,7 @@ class OwedWork:
         self._told_plex = told_plex
         self._clock = clock
         self._sleep = sleep
+        self._started = 0.0
 
     def run(self) -> dict[str, int]:
         """Make one pass.
@@ -131,14 +133,14 @@ class OwedWork:
         Raises:
             IndexUnavailable: The library's index cannot be read.
         """
-        started = self._clock()
+        started = self._started = self._clock()
         tally: Counter[str] = Counter(found=0, tried=0, obtained=0)
         with self._index.reader() as reader:
             media: dict[str, IndexItem] = {}
             for item in reader.live_items():
                 for key in medium_keys(item.kind, dict(item.ids)):
                     media.setdefault(key, item)
-            self._drop_the_gone(media)
+            self._drop_the_gone(media, reader)
             for kind in self._kinds:
                 tally["found"] += self._look(kind, reader, media)
             for kind in self._kinds:
@@ -150,19 +152,28 @@ class OwedWork:
 
     # ------------------------------------------------------------------ what is missing
 
-    def _drop_the_gone(self, media: _Media) -> None:
+    def _drop_the_gone(self, media: _Media, reader: LibraryReader) -> None:
         """Forget what is owed to a medium the library holds no more: deleted, or corrected into another.
 
-        An index that lists nothing proves nothing. What a filing just noted waits for its medium.
+        An index that lists nothing proves nothing. What a filing just noted waits for its medium, unless the medium
+        left the index since: what it was owed goes with it.
 
         Args:
             media: The library's media.
+            reader: The open index.
         """
         if not media:
             return
+        gone = [row for row in self._owed.rows() if row.medium not in media]
+        if not gone:
+            return
         filed_since = self._clock() - _FILED_WITHIN_S
-        for row in self._owed.rows():
-            if row.medium not in media and row.since < filed_since:
+        left: dict[str, float] = {}
+        for kind, ids, at in reader.items_removed():
+            for key in medium_keys("show" if kind == "show" else "movie", dict(ids)):
+                left[key] = max(at, left.get(key, 0.0))
+        for row in gone:
+            if row.since < filed_since or left.get(row.medium, -1.0) >= row.since:
                 self._owed.forget(row.medium, row.kind)
                 log.info("owed.medium_gone", medium=row.medium, kind=row.kind)
 
@@ -280,7 +291,7 @@ class OwedWork:
             It, going on where its last try stopped; ``None`` when it is of another kind, not due, on a full disk, or
             its folder cannot be reached.
         """
-        if row.kind != kind.id or row.next_try is None or row.next_try > self._clock():
+        if row.kind != kind.id or row.next_try is None or row.next_try - TAKEN_EARLY_S > self._clock():
             return None
         item = media.get(row.medium)
         medium = self._filed(reader, item) if item is not None else None
@@ -395,7 +406,9 @@ class OwedWork:
             release_tunnel_lock(claim)
 
     def _settle(self, kind: OwedKind, row: OwedRow, attempt: Attempt) -> None:
-        """Keep what a try gave, and the date of the next one.
+        """Keep what a try gave, and the date of the next one, counted from the start of the pass.
+
+        Counted from the end of the try, each wait would drift past the minute of the pass meant for it.
 
         Args:
             kind: What was tried.
@@ -406,7 +419,7 @@ class OwedWork:
         outcome = attempt.outcome
         if outcome is Outcome.REFUSED:
             self._owed.save(replace(row, last_try=now))
-            self._close(kind.lane, attempt, now)
+            self._close(kind.lane, attempt)
             return
         if outcome is Outcome.MORE:
             self._owed.open_lane(kind.lane)
@@ -420,7 +433,7 @@ class OwedWork:
                     cause=Cause.UNANSWERED if outcome is Outcome.UNANSWERED else Cause.BLOCKED,
                     detail=attempt.detail,
                     last_try=now,
-                    next_try=now + HOUR_S,
+                    next_try=self._started + HOUR_S,
                     failing_since=row.failing_since or now,
                     progress=attempt.progress,
                 )
@@ -442,24 +455,26 @@ class OwedWork:
                 detail=attempt.detail,
                 attempts=attempts,
                 last_try=now,
-                next_try=now + waits[attempts - 1] if attempts <= len(waits) else None,
+                next_try=self._started + waits[attempts - 1] if attempts <= len(waits) else None,
                 failing_since=None if nothing else row.failing_since or now,
                 progress=None,
             )
         )
 
-    def _close(self, name: str, attempt: Attempt, now: float) -> None:
+    def _close(self, name: str, attempt: Attempt) -> None:
         """Close a lane: longer at each refusal in a row, and at least as long as its source says.
+
+        Its own wait ends early enough for the pass it is meant for, which starts a few seconds sooner or later than
+        this one; what the source says is kept to the second.
 
         Args:
             name: The lane.
             attempt: The refusal.
-            now: The time.
         """
         before = self._owed.lanes().get(name)
         refusals = before.refusals + 1 if before is not None else 1
         wait = _LANE_WAITS_S[min(refusals, len(_LANE_WAITS_S)) - 1]
-        until = max(now + wait, attempt.until or 0.0)
-        since = before.refused_since if before is not None else now
+        until = max(self._started + wait - TAKEN_EARLY_S, attempt.until or 0.0)
+        since = before.refused_since if before is not None else self._started
         self._owed.close_lane(ClosedLane(name, since, refusals, until, attempt.detail))
         log.warning("owed.lane_refused", lane=name, refusals=refusals, until=until, detail=attempt.detail)

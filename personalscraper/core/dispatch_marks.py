@@ -4,7 +4,8 @@ One home, below every layer: the dispatch writes these folders and files and swe
 (:mod:`personalscraper.dispatch.crash_recovery`, :mod:`personalscraper.dispatch.copy_hold`), the indexer
 walks past them. A name added here is skipped by every walk of the indexer. The place where a disk keeps what a
 correction moved out of a folder (:mod:`personalscraper.former_files`) is one of them: indexed, its files stood in
-System among those no medium owns.
+System among those no medium owns. So is the empty file an emptied category folder holds while Plex scans it
+(:mod:`personalscraper.app.library.category_folders`).
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ REPLACE_OLD_PREFIX: Final = ".tmp_replace_old_"
 COPY_RECORD_PREFIX: Final = ".tmp_copy_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
 MERGE_BACKUP_NAME: Final = ".merge_backup"
+#: Name of the empty file put in an emptied category folder for the time of a Plex scan.
+PLEX_SCAN_MARK: Final = ".tmp_plex_scan"
 
 #: Where a disk keeps what a correction moved out of its folders: hidden at its root, and no category's name.
 KEPT_DIR: Final = ".torrentmate-kept"
@@ -43,6 +46,7 @@ DISPATCH_PREFIXES: Final = (
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
     COPY_RECORD_PREFIX,
+    PLEX_SCAN_MARK,
 )
 
 
@@ -77,6 +81,7 @@ __all__ = [
     "KEPT_DIR",
     "LEGACY_DISPATCH_TMP_PREFIX",
     "MERGE_BACKUP_NAME",
+    "PLEX_SCAN_MARK",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",
     "inside_dispatch_mark",

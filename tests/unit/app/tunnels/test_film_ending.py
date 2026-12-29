@@ -28,12 +28,14 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.events import TunnelDone, identity_of
 from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
+from personalscraper.app.tunnels.remarks import follow_remark_of
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.events import LibraryScanCompleted
+from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
 
 _HASH = "c" * 40
@@ -151,6 +153,7 @@ def _ending(app: AppStore, tmp_path: Path) -> FollowEnding:
         lambda: build_acquire_store(config),
         FilmJourneys(tmp_path / "app.db").on_their_way,
         EndedShows(app_db=tmp_path / "app.db", index_db=tmp_path / "library.db", plex=lambda: None),
+        tmp_path,
     )
 
 
@@ -197,6 +200,8 @@ def test_a_filed_film_keeps_its_follow_until_plex_agrees(
     ended = acquire.follow.get(followed)
     assert ended is not None and ended.removed_at is not None
     assert [event.followed_id for event in said] == [followed]
+    [kept] = follow_remark_of(tmp_path, tunnel.id)
+    assert kept.code is StepReasonCode.FOLLOW_FILM_ENDED
 
 
 def _detection(acquire: ConcreteAcquireStore, ownership: _OwnsAll, tmp_path: Path) -> DetectService:

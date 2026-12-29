@@ -167,8 +167,9 @@ def test_a_pass_tells_plex_again_what_left_the_disks(
     _with_plex(library, monkeypatch)
     passes: list[tuple[object, object]] = []
 
-    def run(self: PlexGone) -> dict[str, int]:
-        """Note the pass."""
+    def run(self: PlexGone, started: float) -> dict[str, int]:
+        """Note the pass, and when it began."""
+        assert started == library.now
         passes.append((self.store is not None, self.config))
         return {"plex_told_again": 1, "plex_still_lists": 2}
 
@@ -187,7 +188,7 @@ def test_a_pass_has_plex_read_what_it_put_in_place(
     """A trailer or a poster obtained by the retry shows in Plex: it scans no image of an item it knows."""
     monkeypatch.setattr(kinds, "KINDS", (library.kind(),))
     _with_plex(library, monkeypatch)
-    monkeypatch.setattr(PlexGone, "run", lambda _self: {})
+    monkeypatch.setattr(PlexGone, "run", lambda _self, _started: {})
     told: list[Path] = []
     monkeypatch.setattr("personalscraper.api.plex.PlexClient.changed", lambda _self, folder: told.append(folder))
     _item, folder = library.movie("Solaris", "593", age=30 * DAY)
