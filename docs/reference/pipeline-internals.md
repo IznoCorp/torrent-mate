@@ -213,15 +213,25 @@ lower than the one the name announces is said too, and never stops anything (a c
 frame both).
 
 `answerJourneyAudio` answers the question. « Keep » files the medium as it is. « Replace » puts the request back to
-pending with the release among its tried ones, then moves the files into the staging's `_quarantine` (journaled); it starts
-no search, and leaves the torrent and its seeding obligation alone. Of a season held in one release, only the episodes
-named are set aside, and each is asked again by itself (`fallback_episodes`); the season waits whole for the answer.
-Where several releases share a show's folder, the filing of one first moves a wrong one apart, into
-`<show>/<release name>/`, and its own answer moves it back.
+pending with the release among its tried ones, in one transaction, then moves the files into the staging's `_quarantine`,
+a journal line before and after each move; it starts no search, and leaves the torrent and its seeding obligation alone.
+Cut short, it is done again: a release grabbed since is left as it is. Of a season held in one release, only the episodes
+named are set aside, and each is asked again by itself, the season's request closing as `fallback_episodes`; the season
+waits whole for the answer. The question says why no other release can be looked for, and offers « keep » alone, when the
+request is closed, when one of the wrong episodes is no longer awaited, or when a wrong file's name says no episode.
+
+Whose file a video is, is read in one place (`app/tunnels/video_owners.py`), for this check and for what the filing
+records: the identity of the file on the disk (inode, size, date), kept on the journey as it is sorted, then the
+release's name, then the episodes covered, a copy of its own still unplaced ruling a journey out. A video several
+journeys may have brought is neither moved nor filed: the question says so. Where several releases share a show's
+folder, the filing of one first moves a wrong one apart, into `<show>/<release name>/`, and its own answer moves it back.
+Two films in one folder are told apart the same way.
 
 The languages are read as the container writes them: Matroska's default (« no language element means English ») is not
 applied, since most files without one are no such thing. Maintenance counts the library's files that hold no French
-track, from the index (`without_french` of the index's health), and apart those that name no language.
+track, from the index (`without_french` of the index's health), and apart those that name no language, among them a
+Matroska track read as `en`: MediaInfo gives it to one that names none, the container's own reader writing `eng`. Trailers,
+samples and extras are not counted.
 
 ## Event Bus
 

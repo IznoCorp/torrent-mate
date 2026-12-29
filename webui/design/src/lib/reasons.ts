@@ -121,7 +121,7 @@ export function reasonInWords(reason: StepReason): string {
   }
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
-    : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${mayLookAgain(reason) ? "" : "Closed"}`
+    : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
   return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
 }
@@ -160,6 +160,9 @@ export function asksYear(reason: StepReason | null | undefined): boolean {
 /** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
 const AUDIO_MISSING = "step.verify.audio_missing";
 
+/** Why no other release can be looked for, by what the server says of it: the ending of the sentence that says so. */
+const NO_OTHER: Record<string, string> = { closed: "Closed", shared: "Shared", given_up: "GivenUp", unnumbered: "Unnumbered" };
+
 /**
  * Whether a journey waits on a choice about its audio: kept as it is, or set aside for another release.
  *
@@ -171,13 +174,13 @@ export function asksAudio(reason: StepReason | null | undefined): boolean {
 }
 
 /**
- * Whether another release can be looked for: not once the request is closed, nothing being left to search for.
+ * Whether another release can be looked for: not where the question says why none can (`NO_OTHER`).
  *
  * @param reason The reason of a journey that waits on that choice.
  * @returns True where it can.
  */
 export function mayLookAgain(reason: StepReason | null | undefined): boolean {
-  return asksAudio(reason) && reason?.params.request !== "closed";
+  return asksAudio(reason) && reason?.params.request === undefined;
 }
 
 /** A parameter that is a list, as one: empty for any other. */

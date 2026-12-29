@@ -135,6 +135,17 @@ describe("the question", () => {
     expect(verbsOver()).not.toContain("journey-requeue");
   });
 
+  it.each([
+    ["shared", ["S01E02"]], ["shared", []], ["given_up", ["S01E02"]], ["unnumbered", ["Bonus.mkv"]],
+  ])("offers no other release where none can be looked for, and says why: %s %j", (request, episodes) => {
+    const stopped = { failedReason: asked({ request, episodes }) };
+    expect(verbsOver(stopped)).toContain("audio-keep");
+    expect(verbsOver(stopped)).not.toContain("audio-replace");
+    const said = reasonInWords(asked({ request, episodes }));
+    expect(said).not.toContain("step.verify");
+    expect(said).not.toBe(reasonInWords(asked({ episodes })));
+  });
+
   it("offers no other release once the request is closed, and says so", () => {
     const closed = { failedReason: asked({ request: "closed" }) };
     expect(verbsOver(closed)).toContain("audio-keep");
