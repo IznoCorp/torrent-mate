@@ -379,7 +379,9 @@ def test_a_movie_nfo_that_fails_names_the_class(
         result = scraper.scrape_movie(movie_dir)
 
     assert _reasons(result) == [
-        StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError"})
+        StepReason(
+            StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError", "cause": "content"}
+        )
     ]
 
 

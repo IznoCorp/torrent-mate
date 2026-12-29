@@ -50,7 +50,7 @@ function signedIn(): QueryClient {
 function render(client: QueryClient, device: PosedDevice = { environment: ASKABLE, answer: "granted" }): string {
   void i18next.changeLanguage("fr");
   poseDevice(device);
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NotificationsSection)));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NotificationsSection, { onDeviceKnown: () => undefined })));
 }
 
 /**

@@ -15,13 +15,16 @@ import { useAccount, useRights } from "./queries";
 import { roleLabel } from "../../lib/account";
 import { PasswordSection } from "./password-section";
 import { RIGHTS, bypassesRights } from "../../lib/rights";
-import type { ReactElement } from "react";
+import { useCallback, useState, type ReactElement } from "react";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { actionButton, factList, guidance, sectionHeading } from "../../ui/variants";
 import { NotificationsSection } from "./notifications-section";
 import { InstallSection } from "./install-section";
 import { LanguageSection } from "./language-section";
-import { SessionsSection } from "./sessions-section";
+import { SessionsSection, useSessionsRead } from "./sessions-section";
+import { useDrawnUnder } from "./late-blocks";
+import { usePreferences } from "./push-queries";
+import { AwaitedRoom } from "../../ui/state-surfaces";
 import { useFlights } from "../../lib/acts-in-flight";
 import { SIGN_OUT } from "../../lib/sign-out-act";
 
@@ -32,6 +35,15 @@ export function AccountPage(): ReactElement | null {
   // FROM THE CACHE (invariant 4).
   const { data: ACCOUNT } = useAccount();
   const rights = useRights();
+  // THE BUTTONS UNDER LATE BLOCKS WAIT FOR THEM (`late-blocks.ts`): « Mettre fin » for the notifications, « Tout marquer
+  // comme lu » and « Se déconnecter » for the sessions and the notices too. An account offered no type has no device line.
+  const preferences = usePreferences();
+  const [deviceKnown, setDeviceKnown] = useState(false);
+  const onDeviceKnown = useCallback(() => setDeviceKnown(true), []);
+  const notified = !preferences.isPending && (deviceKnown || !preferences.data?.preferences.length);
+  const read = useSessionsRead();
+  const underNotifications = useDrawnUnder(notified);
+  const underAll = useDrawnUnder(notified && read);
   if (!ACCOUNT) return null;
   // WHAT THIS ACCOUNT CAN DO, from the model (R-L18-z): the rights held, then,
   // for each one lacking, the reason and who holds it by default — the same
@@ -102,11 +114,11 @@ export function AccountPage(): ReactElement | null {
 
       <LanguageSection />
 
-      <NotificationsSection />
+      <NotificationsSection onDeviceKnown={onDeviceKnown} />
 
       <InstallSection />
 
-      <SessionsSection />
+      <SessionsSection still={underNotifications} landed={underAll} />
 
       <h2 className={sectionHeading()} data-part="heading">{t("screens.accountPage.session")}</h2>
       {facts([
@@ -128,10 +140,14 @@ export function AccountPage(): ReactElement | null {
           secondaryLine: t("screens.accountPage.whereSub"),
         },
       ])}
-      <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1"
-        disabled={leaving} aria-busy={leaving || undefined}>
-        {t(leaving ? "screens.accountPage.signingOut" : "screens.accountPage.signOut")}
-      </button>
+      {underAll ? (
+        <button className={actionButton({ kind: "cardFoot" })} data-part="card/foot" data-signout="1"
+          disabled={leaving} aria-busy={leaving || undefined}>
+          {t(leaving ? "screens.accountPage.signingOut" : "screens.accountPage.signOut")}
+        </button>
+      ) : (
+        <AwaitedRoom><div className={actionButton({ kind: "cardFoot" })}>{t("screens.accountPage.signOut")}</div></AwaitedRoom>
+      )}
 
     </>
   );

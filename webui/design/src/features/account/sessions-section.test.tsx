@@ -31,7 +31,7 @@ function rows(): string[] {
     { id: 1, current: true, device: "Tablet One", lastSeenAt: 1_800_000_000 },
     { id: 2, current: false, device: "Reader One", lastSeenAt: 1_800_000_000 },
   ] });
-  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection)));
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection, { still: true, landed: true })));
   return html.split('data-part="profile/session"').slice(1).map((row) => row.replace(/<[^>]+>/g, " "));
 }
 
@@ -57,7 +57,7 @@ describe("an account signed in on many devices", () => {
       ...Array.from({ length: others }, (_, at) => ({ id: at + 2, current: false, device: `Reader ${at + 1}`, lastSeenAt: 1_800_000_000 + at })),
       { id: 1, current: true, device: "Tablet One", lastSeenAt: 1_800_000_000 },
     ] });
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection)));
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection, { still: true, landed: true })));
   }
 
   it("shows the device in hand and the three last used, and folds the rest, each still ended from there", () => {
@@ -85,7 +85,7 @@ describe("a notice of a state that ended since", () => {
     client.setQueryData(["/api/v1/auth/me"], { id: "one", role: { id: "one", ...role }, forbiddenWrites: [] });
     client.setQueryData(["/api/v1/notices"], { notices: [{ id: 1, code: "system.supervisor.boot_refused", params: {}, createdAt: 1_700_000_000 }] });
     client.setQueryData(["/api/v1/system/services"], [{ id: "supervisor", state: "reachable", since: null, checkedAt: 1_700_000_060 }]);
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NoticesList)));
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(NoticesList, { landed: true })));
   }
 
   it("says that it ended under its date", () => {
@@ -101,7 +101,7 @@ describe("a notice of a state that ended since", () => {
 
 describe("the devices while they are being read", () => {
   it("keeps the room of the device in hand, as a placeholder", () => {
-    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SessionsSection)));
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SessionsSection, { still: true, landed: true })));
     expect(html.match(/data-part="profile\/session-awaited"/g)).toHaveLength(1);
     expect(html).toContain('data-part="profile/sessions-loading"');
     expect(html).not.toContain('data-part="profile/session"');

@@ -24,7 +24,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 async function block(): Promise<string> {
   await i18next.changeLanguage("fr");
   const { NoticesList } = await import("./sessions-section");
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(NoticesList)))
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(NoticesList, { landed: true })))
     .replaceAll("&#x27;", "'");
 }
 

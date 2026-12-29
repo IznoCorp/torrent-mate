@@ -967,7 +967,8 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             failure: dict[str, ReasonParam] = {"name": name}
             if error_class := getattr(r, "error_class", None):
                 failure["errorClass"] = error_class
-            reasons.append(StepReason(getattr(r, "code", None) or StepReasonCode.SCRAPE_FAILED, failure))
+            code = getattr(r, "code", None) or StepReasonCode.SCRAPE_FAILED
+            reasons.append(getattr(r, "refusal", None) or StepReason(code, failure))
         # A result's own warnings are no line of the report: their codes alone carry them there.
         reasons.extend(StepReason(w.code, {"name": name, **w.params}) for w in getattr(r, "reasons", []))
 

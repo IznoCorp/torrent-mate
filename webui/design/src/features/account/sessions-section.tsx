@@ -13,9 +13,8 @@
 // THE DEVICE IN HAND AND THE FEW LAST USED ARE SHOWN, the rest behind « Voir les n autres »: an account signed in sixty
 // times had a page of sixty rows. Every one of them can still be ended, in the fold.
 //
-// WHILE THE LIST IS READ, THE ROOM OF WHAT IT DREW LAST ON THIS DEVICE IS KEPT (`sessions-room.ts`), of the device in
-// hand alone where nothing was kept: « Se déconnecter » stands under the section, and a row landing as a finger came
-// down took the button away from it.
+// WHILE THE LIST IS READ, THE ROOM OF THE DEVICE IN HAND IS KEPT. How many rows follow is not known before the answer:
+// « Mettre fin » and « Tout marquer comme lu » are drawn once every block above them has landed (`late-blocks.ts`).
 //
 // THE STATES ARE NAMED in `variants.ts`: loading, the list, only the current
 // session, one being ended, a refusal, and the network down (the end is HELD by the outbox and
@@ -39,7 +38,7 @@ import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAc
 import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
 import { forgetEndings, SESSIONS_KEY, useEndings, WORDS, type Ending } from "./session-end";
-import { keepRoom, keptRoom, shownAndFolded } from "./sessions-room";
+import { shownAndFolded } from "./sessions-shown";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
 
@@ -114,9 +113,10 @@ function OtherSession({ device, lastSeenAt }: Pick<OwnSession, "device" | "lastS
  *
  * @param props.session The session.
  * @param props.ending Where its end stands, if one was asked.
+ * @param props.still Whether every block above the list has landed.
  * @returns The row.
  */
-function SessionLine({ session, ending }: { session: OwnSession; ending: Ending | undefined }): ReactElement {
+function SessionLine({ session, ending, still }: { session: OwnSession; ending: Ending | undefined; still: boolean }): ReactElement {
   const { t } = useTranslation();
   const rowState = session.current ? "current" : (ending?.kind ?? "rest");
   return (
@@ -135,7 +135,9 @@ function SessionLine({ session, ending }: { session: OwnSession; ending: Ending 
           </p>
         ) : null}
       </div>
-      {session.current || ending?.kind === "held" ? null : (
+      {session.current || ending?.kind === "held" ? null : !still ? (
+        <button type="button" className={`${actionButton({ kind: "panelAction" })} invisible`} disabled aria-hidden="true">{t(`${WORDS}.end`)}</button>
+      ) : (
         <button type="button" className={actionButton({ kind: "panelAction" })} data-part="profile/session-end"
           data-session-end={session.id} disabled={ending?.kind === "ending"}>
           {t(ending?.kind === "ending" ? `${WORDS}.ending` : `${WORDS}.end`)}
@@ -146,40 +148,25 @@ function SessionLine({ session, ending }: { session: OwnSession; ending: Ending 
 }
 
 /**
- * The room of the list while it is read: the device in hand, and as many others as this device drew last.
+ * Whether everything this section reads has answered or failed: the sessions, the notices, and the state they tell of.
  *
- * @returns The placeholders, and the words that say the list is being read.
+ * @returns True once nothing of it is awaited.
  */
-function AwaitedSessions(): ReactElement {
-  const { t } = useTranslation();
-  const { others, folded } = keptRoom();
-  return (
-    <>
-      <div className={factsPanel()} data-part="panel">
-        <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
-          <div className="min-w-0"><AwaitedRoom><CurrentSession device={t(`${WORDS}.unknownDevice`)} /></AwaitedRoom></div>
-        </div>
-        {Array.from({ length: others }, (_, position) => (
-          <div key={position} className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
-            <div className="min-w-0"><AwaitedRoom><OtherSession device={null} lastSeenAt={0} /></AwaitedRoom></div>
-            {/* The room of « Mettre fin », taller than the words beside it: laid out and never shown. */}
-            <button type="button" className={`${actionButton({ kind: "panelAction" })} invisible`} disabled aria-hidden="true">{t(`${WORDS}.end`)}</button>
-          </div>
-        ))}
-      </div>
-      {folded ? <AwaitedRoom><Disclosure summary={t(`${WORDS}.seeOthers`, { count: 2 })}>{null}</Disclosure></AwaitedRoom> : null}
-      {/* Said by the placeholders where rows are kept: its line would leave as they land. */}
-      <p className={others > 0 ? "sr-only" : qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
-    </>
-  );
+export function useSessionsRead(): boolean {
+  const sessions = useOwnSessions();
+  const notices = useNotices();
+  const { awaited } = useStateFacts(notices.data?.notices ?? []);
+  return !sessions.isPending && !notices.isPending && !awaited;
 }
 
 /**
  * The « Appareils connectés » section.
  *
+ * @param props.still Whether every block above the section has landed: « Mettre fin » is drawn from then on.
+ * @param props.landed Whether the section's own reads have landed too: « Tout marquer comme lu » is drawn from then on.
  * @returns The section.
  */
-export function SessionsSection(): ReactElement {
+export function SessionsSection({ still, landed }: { still: boolean; landed: boolean }): ReactElement {
   const { t } = useTranslation();
   const sessions = useOwnSessions();
   const endings = useEndings();
@@ -188,10 +175,6 @@ export function SessionsSection(): ReactElement {
 
   const { shown, folded } = shownAndFolded(sessions.data?.sessions ?? []);
   const others = shown.filter((one) => !one.current);
-  const landed = sessions.data !== undefined;
-  useEffect(() => {
-    if (landed) keepRoom({ others: others.length, folded: folded.length > 0 });
-  }, [landed, others.length, folded.length]);
   const state = sessions.isError ? "failed" : sessions.data === undefined ? "loading" : others.length === 0 ? "only-current" : "list";
 
   return (
@@ -200,7 +183,14 @@ export function SessionsSection(): ReactElement {
       <h2 className={sectionHeading()} data-part="heading">{t(`${WORDS}.heading`)}</h2>
       <p className={guidance()} data-part="profile/sessions-guidance">{t(`${WORDS}.intro`)}</p>
       {state === "loading" ? (
-        <AwaitedSessions />
+        <>
+          <div className={factsPanel()} data-part="panel">
+            <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
+              <div className="min-w-0"><AwaitedRoom><CurrentSession device={t(`${WORDS}.unknownDevice`)} /></AwaitedRoom></div>
+            </div>
+          </div>
+          <p className={qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
+        </>
       ) : null}
       {state === "failed" ? (
         <div className={loadError()} role="alert" data-part="profile/sessions-failed">
@@ -210,13 +200,13 @@ export function SessionsSection(): ReactElement {
       ) : null}
       {sessions.data ? (
         <div className={factsPanel()} data-part="panel">
-          {shown.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} />)}
+          {shown.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} still={still} />)}
         </div>
       ) : null}
       {folded.length > 0 ? (
         <Disclosure data-part="profile/sessions-fold" summary={t(`${WORDS}.seeOthers`, { count: folded.length })}>
           <div className={factsPanel()} data-part="panel">
-            {folded.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} />)}
+            {folded.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} still={still} />)}
           </div>
         </Disclosure>
       ) : null}
@@ -224,7 +214,7 @@ export function SessionsSection(): ReactElement {
         <p className={qualityHint()} data-part="profile/sessions-only-current">{t(`${WORDS}.onlyCurrent`)}</p>
       ) : null}
       </div>
-      <NoticesList />
+      <NoticesList landed={landed} />
     </section>
   );
 }
@@ -233,9 +223,10 @@ export function SessionsSection(): ReactElement {
  * The notices of the account (a new sign-in, a system notice such as a refused supervisor boot), the
  * unread ones distinguished and marked read by a press.
  *
+ * @param props.landed Whether every block above the press has landed: until then its place is kept, inert.
  * @returns The block, in the state the read and the mark are in.
  */
-export function NoticesList(): ReactElement {
+export function NoticesList({ landed }: { landed: boolean }): ReactElement {
   const { t } = useTranslation();
   const client = useQueryClient();
   const notices = useNotices();
@@ -314,7 +305,9 @@ export function NoticesList(): ReactElement {
       {state === "held" ? (
         <p className={qualityHint()} role="status" data-part="profile/notices-held">{t(`${WORDS}.notices.held`)}</p>
       ) : null}
-      {unread.length > 0 ? (
+      {unread.length > 0 && !landed ? (
+        <AwaitedRoom><div className={actionButton({ kind: "cardFoot" })}>{t(`${WORDS}.notices.markAll`)}</div></AwaitedRoom>
+      ) : unread.length > 0 ? (
         <button type="button" className={actionButton({ kind: "cardFoot" })} data-part="profile/notices-mark"
           disabled={state === "marking" || state === "held"} onClick={() => void markAll()}>
           {t(state === "marking" ? `${WORDS}.notices.marking` : `${WORDS}.notices.markAll`)}
