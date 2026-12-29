@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -21,11 +20,12 @@ from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, Season
 from personalscraper.conf import ids as CID
 from personalscraper.conf.classifier import classify_from_nfo
 from personalscraper.conf.loader import load_config_dir
-from personalscraper.conf.models.categories import GenreMapping
 from personalscraper.conf.models.config import Config
+from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper._tvdb_convert import _tvdb_series_to_show_data
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.scraper import ScrapeResult
@@ -35,16 +35,6 @@ _RECORDED = Path(__file__).parents[1] / "fixtures" / "series_categories"
 _CORPUS: list[dict[str, Any]] = json.loads((_RECORDED / "corpus.json").read_text(encoding="utf-8"))
 _BY_TITLE = {row["title"]: row for row in _CORPUS}
 _TITLES = sorted(_BY_TITLE)
-
-#: The table every installation was seeded with, its ids misnumbered.
-_MISNUMBERED = {
-    27: CID.ANIME,
-    17: CID.TV_SHOWS_ANIMATION,
-    3: CID.TV_SHOWS_DOCUMENTARY,
-    8: CID.TV_PROGRAMS,
-    10: CID.TV_PROGRAMS,
-    11: CID.TV_PROGRAMS,
-}
 
 
 def _tvdb(row: dict[str, Any], **changes: Any) -> MediaDetails:
@@ -236,15 +226,6 @@ def test_the_seeded_table_numbers_the_genres_as_tvdb_does(genre: str, category: 
     table = load_config_dir(Path(__file__).parents[2] / "config.example").genre_mapping.tvdb
 
     assert table.get(listed[genre]) == category
-    # An installation seeded with the misnumbered table reads the right one, its file untouched.
-    assert GenreMapping(tvdb=_MISNUMBERED).tvdb == table
-
-
-def test_a_table_a_person_changed_is_read_as_written() -> None:
-    """Only the misnumbered table itself is read otherwise."""
-    changed = {**_MISNUMBERED, 13: CID.TV_SHOWS_DOCUMENTARY}
-
-    assert GenreMapping(tvdb=changed).tvdb == changed
 
 
 def _untold(details: MediaDetails) -> MediaDetails:
@@ -323,6 +304,18 @@ def test_a_drama_takes_the_default_category_in_silence(scraper: Scraper, tmp_pat
     assert "step.scrape.category_defaulted" not in _codes(result)
 
 
+def test_a_made_abroad_anime_is_told_by_the_country_tvdb_gives(scraper: Scraper, tmp_path: Path) -> None:
+    """TVDB's « Anime » on an American series is in doubt for its country alone, and TMDB settles it."""
+    row = _BY_TITLE["Castlevania"]
+    tagged = _tvdb(row, originalCountry="usa", genres=[{"id": 17, "name": "Animation"}, {"id": 27, "name": "Anime"}])
+    assert _tvdb_series_to_show_data(tagged, row["tvdb"]["id"])["origin_country"] == ["US"]
+    _answers(scraper, tagged, _tmdb(row))
+
+    result = _scrape(scraper, _staged(tmp_path, "Castlevania"), "tvdb", row["tvdb"]["id"], by_hand=True)
+
+    assert result.category_id == CID.TV_SHOWS_ANIMATION
+
+
 def _named(sheet: Path, category: str) -> None:
     """Write a category in a sheet.
 
@@ -339,20 +332,50 @@ def _named(sheet: Path, category: str) -> None:
 
 @pytest.mark.parametrize("own", [True, False], ids=["the-application's", "a-person's"])
 def test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons(
-    scraper: Scraper, tmp_path: Path, own: bool
+    installed: Config, scraper: Scraper, tmp_path: Path, own: bool
 ) -> None:
     """A category an earlier scrape found wrong is found again; one a person wrote is theirs."""
+    installed.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(installed.app_db_path)
     row = _BY_TITLE["Cowboy Bebop"]
     _answers(scraper, _tvdb(row), _tmdb(row))
     first = _scrape(scraper, _staged(tmp_path, "Cowboy Bebop"), "tvdb", row["tvdb"]["id"], by_hand=True)
     sheet = first.media_path / "tvshow.nfo"
     _named(sheet, CID.TV_SHOWS)
 
-    wrote: Callable[[Path], bool] = lambda path: own  # noqa: E731
-    with patch.object(scraper._written, "wrote", side_effect=wrote):
-        again = _scrape(scraper, first.media_path, "tvdb", row["tvdb"]["id"], by_hand=True)
+    if own:
+        scraper._written.note(sheet)
+
+    again = _scrape(scraper, first.media_path, "tvdb", row["tvdb"]["id"], by_hand=True)
 
     assert again.category_id == (CID.ANIME if own else CID.TV_SHOWS)
+
+
+@pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])
+def test_a_category_a_person_wrote_outlives_every_rescrape(
+    installed: Config, scraper: Scraper, tmp_path: Path, by_hand: bool
+) -> None:
+    """Written once in the sheet, it stays theirs though each rescrape writes the sheet again."""
+    installed.app_db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_app_schema(installed.app_db_path)
+    row = _BY_TITLE["Cowboy Bebop"]
+    _answers(scraper, _tvdb(row), _tmdb(row))
+    provider_id = row["tvdb"]["id"]
+    folder = _scrape(scraper, _staged(tmp_path, "Cowboy Bebop"), "tvdb", provider_id, by_hand=True).media_path
+    sheet = folder / "tvshow.nfo"
+    _named(sheet, CID.TV_SHOWS)
+    assert not scraper._written.wrote(sheet)
+
+    for number in range(1, 4):
+        if not by_hand:
+            # A sheet found drifted is set aside and written again: the category it held must not go with it.
+            episode = folder / "Saison 01" / f"S01E0{number} - One.mkv"
+            episode.parent.mkdir(exist_ok=True)
+            episode.write_bytes(b"video")
+        again = _scrape(scraper, folder, "tvdb", provider_id, by_hand=by_hand)
+        assert again.category_id == CID.TV_SHOWS
+        assert classify_from_nfo(installed, sheet, media_type="tvshow") == (CID.TV_SHOWS, "nfo_override")
+        assert scraper._written.wrote(sheet)
 
 
 @pytest.mark.parametrize(

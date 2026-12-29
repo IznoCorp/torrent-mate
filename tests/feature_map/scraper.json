@@ -59,7 +59,8 @@
         "tests/scraper/test_series_category.py::test_genres_that_contradict_each_other_are_settled_by_the_other_provider",
         "tests/scraper/test_series_category.py::test_a_default_category_is_said",
         "tests/scraper/test_series_category.py::test_a_drama_takes_the_default_category_in_silence",
-        "tests/scraper/test_series_category.py::test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons"
+        "tests/scraper/test_series_category.py::test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons",
+        "tests/scraper/test_series_category.py::test_a_category_a_person_wrote_outlives_every_rescrape"
       ]
     },
     "three-semantics-provider-registry": {

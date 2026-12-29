@@ -14,9 +14,26 @@ typed branch must populate the phase-27 fields the parser fills
 
 from __future__ import annotations
 
+from typing import Any
+
+import pytest
+
 from personalscraper.api.metadata._base import MediaDetails, SeasonInfo
 from personalscraper.scraper.models import ScraperExternalIds
 from personalscraper.scraper.tv_service import _tvdb_series_to_show_data
+
+
+@pytest.mark.parametrize(
+    "series",
+    [
+        MediaDetails(provider="tvdb", provider_id="1", origin_countries=["JP"]),
+        {"id": 1, "name": "Show", "originalCountry": "jpn"},
+    ],
+    ids=["typed", "raw"],
+)
+def test_the_country_tvdb_gives_is_kept(series: MediaDetails | dict[str, Any]) -> None:
+    """It tells an anime from an animation: lost, every Japanese one is filed with the animations."""
+    assert _tvdb_series_to_show_data(series, tvdb_id=1)["origin_country"] == ["JP"]
 
 
 class TestTypedBranch:

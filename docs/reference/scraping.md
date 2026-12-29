@@ -210,8 +210,9 @@ apart (`tvdb_genre_ids`): the two providers number other genres alike.
   answer is taken when it is clearer.
 - **No genre at either**: the default category, with the reason `step.scrape.category_defaulted` in the step's report.
   Genres none of which names a category (a drama) are an answer: the default category is theirs, and nothing is said.
-- **A rescrape finds the category again** when the sheet is the application's own, untouched. A category a person wrote
-  in the sheet, or in a `.category` file, stays.
+- **A rescrape finds the category again** when an earlier scrape found it. A category a person wrote in the sheet stays,
+  through every rescrape after it: the sheet written over theirs is recorded with it (`written_file.category_by_person`).
+  A sheet set aside because it had drifted is still read for it. Where the record cannot be read, the category stays.
 - `tests/fixtures/series_categories/` holds what both providers answered for known series, and TVDB's list of genres.
 
 ## Three semantics (Provider Registry)

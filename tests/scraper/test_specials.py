@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -10,11 +11,14 @@ import pytest
 from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo, MediaDetails, SeasonDetails, SeasonInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher
 from personalscraper.conf.models.config import Config
+from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.reports.reasons import StepReason
 from personalscraper.scraper._match_tv import _candidate_has_any_season
 from personalscraper.scraper.confidence import MatchResult
+from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import Verifier
@@ -219,18 +223,24 @@ def test_a_pack_places_its_specials_beside_its_season(
     assert status in ("valid", "fixed"), failed
 
 
-def test_a_special_the_provider_does_not_list_is_never_another_seasons_episode(
-    scraper: Scraper, tmp_path: Path
+@pytest.mark.parametrize(
+    ("name", "listed", "placed"),
+    [
+        ("Show.S00E01.mkv", (1, 1), (0, 1)),
+        ("Show.S17E01.mkv", (0, 1), (17, 1)),
+    ],
+    ids=["a-special-is-no-episode-of-a-season", "an-episode-is-no-special"],
+)
+def test_no_file_crosses_between_the_specials_and_the_seasons(
+    tmp_path: Path, name: str, listed: tuple[int, int], placed: tuple[int, int]
 ) -> None:
-    """An unknown special keeps its name: it is not taken for the same number of a season the provider lists."""
-    folder = tmp_path / "Sherlock (2010)"
-    folder.mkdir()
-    for name in ("Sherlock.S01E01.mkv", "Sherlock.S00E09.mkv"):
-        (folder / name).write_bytes(b"video")
+    """Where the setting renames what no provider lists, a file keeps the season its name says."""
+    video = tmp_path / name
+    video.touch()
 
-    result, _ = _scrape(scraper, folder, by_hand=True)
+    matched = match_episode_files([video], {listed: {"title": "Another"}}, allow_synthetic_rename=True)
 
-    assert _videos(result.media_path) == {"Saison 01/S01E01 - A Study in Pink.mkv", "Sherlock.S00E09.mkv"}
+    assert (matched[video]["season"], matched[video]["episode"], matched[video]["fallback"]) == (*placed, True)
 
 
 def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
@@ -244,7 +254,9 @@ def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
 
     result, images = _scrape(scraper, folder, by_hand=True)
 
+    assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
     assert "season00-poster.jpg" not in images
+    assert not [one for one in _verified(test_config, result.media_path)[1] if "season" in one]
     assert scraper._check_missing_tvshow_artwork(result.media_path) == []
 
 
@@ -264,3 +276,75 @@ def test_specials_rule_no_candidate_out(mock_registry: MagicMock) -> None:
 
     assert _candidate_has_any_season(tvdb, 176941, {0})
     assert not _candidate_has_any_season(tvdb, 176941, {0, 9})
+
+
+@pytest.mark.parametrize("provider", ["tvdb", "tmdb"])
+@pytest.mark.parametrize("nested", [False, True], ids=["at-the-root", "in-its-release"])
+@pytest.mark.parametrize("status", [404, 503], ids=["no-such-season", "an-outage"])
+def test_a_season_that_does_not_answer_costs_itself_alone(
+    scraper: Scraper, tmp_path: Path, provider: str, nested: bool, status: int
+) -> None:
+    """The repair of a show goes on without its specials: no such season is an answer, an outage is said."""
+    assert scraper.config is not None
+    scraper.config.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched = status == 503
+    folder = tmp_path / "Sherlock (2010)"
+    where = folder / "Sherlock.PACK-GRP" if nested else folder
+    where.mkdir(parents=True)
+    for name in ("Sherlock.S00E01.mkv", "Sherlock.S01E01.mkv"):
+        (where / name).write_bytes(b"video")
+    (folder / "tvshow.nfo").write_text(
+        f'<tvshow><title>Sherlock</title><uniqueid type="{provider}">1</uniqueid></tvshow>'
+    )
+    client = scraper._registry.get(provider)
+
+    def season(_show: int, number: int) -> SeasonDetails:
+        """Answer the first season, and refuse the specials.
+
+        Args:
+            _show: The show.
+            number: The season asked.
+
+        Returns:
+            The first season.
+
+        Raises:
+            ApiError: The specials are asked.
+        """
+        if number == 0:
+            raise ApiError(provider=provider, http_status=status, message="refused")
+        return SeasonDetails(provider, "1", 1, [EpisodeInfo(1, "A Study in Pink", season_number=1)])
+
+    if provider == "tvdb":
+        client.get_series_episodes.side_effect = season
+    else:
+        client.get_tv.return_value = replace(_show(), provider="tmdb")
+        client.get_tv_season.side_effect = season
+    reasons: list[StepReason] = []
+
+    assert scraper._repair_tvshow_dir(folder, reasons)
+
+    left = "Sherlock.PACK-GRP/Sherlock.S00E01.mkv" if nested else "Sherlock.S00E01.mkv"
+    assert _videos(folder) == {"Saison 01/S01E01 - A Study in Pink.mkv", left}
+    said = [(str(one.code), one.params["season"]) for one in reasons]
+    assert said == ([] if status == 404 else [("step.scrape.season_unread", 0)])
+
+
+@pytest.mark.parametrize("nested", [None, False, True], ids=["scraped", "repaired-root", "repaired-release"])
+def test_the_specials_are_not_asked_of_a_show_that_has_none(
+    scraper: Scraper, tmp_path: Path, nested: bool | None
+) -> None:
+    """A show without a special costs no call for season 0, though its provider lists one."""
+    folder = tmp_path / "Sherlock (2010)"
+    where = folder / "Sherlock.S01-GRP" if nested else folder
+    where.mkdir(parents=True)
+    (where / "Sherlock.S01E01.mkv").write_bytes(b"video")
+    client = scraper._registry.get("tvdb")
+    if nested is None:
+        _scrape(scraper, folder, by_hand=True)
+    else:
+        named = '<uniqueid type="tvdb">1</uniqueid>'
+        (folder / "tvshow.nfo").write_text(f"<tvshow><title>Sherlock</title>{named}</tvshow>")
+        assert scraper._repair_tvshow_dir(folder)
+
+    asked = {call.args[1] for call in client.get_series_episodes.call_args_list}
+    assert asked == {1}

@@ -485,7 +485,8 @@ def match_episode_files(
     # A season the provider lists but that was not fetched is a real season, not
     # a phantom one: only a season the provider does not know may be remapped.
     known_seasons = available_seasons | (provider_seasons or set())
-    max_season = max(available_seasons) if available_seasons else None
+    # Never the specials: an episode of a season nobody lists is no special of the show.
+    max_season = max(available_seasons - {0}, default=None)
 
     for video_path in video_files:
         # Idempotence: a file already named as a range (S02E01-E151 - Title) is

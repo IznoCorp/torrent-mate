@@ -32,6 +32,7 @@ from typing import Any
 import json5
 import pydantic
 
+from personalscraper.conf.genre_table import renumbered
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.overlay import ConfigConflictError, ConfigLoadError, merge_overlays
 from personalscraper.core.sqlite._fs_probe import is_mounted
@@ -53,6 +54,9 @@ MASTER_FILENAME = "config.json5"
 LOCAL_FILENAME = "local.json5"
 
 log = get_logger("personalscraper.conf.loader")
+
+#: The files whose TVDB genre table was said to be misnumbered: once is enough for a process.
+_said_misnumbered: set[Path] = set()
 
 #: Preferred location for the split-config directory.
 DEFAULT_CONFIG_DIR: Path = Path("./config")
@@ -105,7 +109,8 @@ def load_json5_file(path: Path) -> dict[str, Any]:
         path: Absolute path to the JSON5 file.
 
     Returns:
-        Parsed dict.
+        Parsed dict, a misnumbered TVDB genre table read as the right one
+        (:mod:`personalscraper.conf.genre_table`), said once a process.
 
     Raises:
         ConfigLoadError: If the file does not exist or cannot be opened.
@@ -115,9 +120,14 @@ def load_json5_file(path: Path) -> dict[str, Any]:
         raise ConfigLoadError(f"Overlay file not found: {path}")
     with path.open("r", encoding="utf-8") as fh:
         try:
-            return dict(json5.load(fh))
+            values = dict(json5.load(fh))
         except Exception as exc:
             raise ConfigValidationError(f"JSON5 parse error in {path}: {exc}") from exc
+    values, misnumbered = renumbered(values)
+    if misnumbered and path not in _said_misnumbered:
+        _said_misnumbered.add(path)
+        log.warning("tvdb_genre_table_renumbered", path=str(path))
+    return values
 
 
 def _build_config(

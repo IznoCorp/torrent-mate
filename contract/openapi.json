@@ -19518,6 +19518,7 @@
           "step.scrape.already_done",
           "step.scrape.no_category",
           "step.scrape.category_defaulted",
+          "step.scrape.season_unread",
           "step.scrape.skipped",
           "step.scrape.match_failed",
           "step.scrape.details_failed",
