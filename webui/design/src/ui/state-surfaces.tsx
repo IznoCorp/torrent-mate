@@ -22,7 +22,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { failureWords } from "../lib/refusal";
-import { guidance, skeleton, skeletonLine, surfaceError } from "./variants";
+import { awaitedRoom, guidance, skeleton, skeletonLine, surfaceError } from "./variants";
 
 /**
  * The placeholders a surface shows while its data is in flight.
@@ -89,6 +89,24 @@ export function SkeletonLine({
   width?: "full" | "wide" | "half" | "short";
 }): ReactElement {
   return <span className={`${skeleton({ shape: "line" })} ${skeletonLine({ width })}`} data-skeleton="" aria-hidden="true" />;
+}
+
+/**
+ * The placeholder of a block whose size is known before its answer: it takes exactly the room of what
+ * it is handed, whatever the width, so what stands below does not move when the answer lands.
+ *
+ * WHAT IT IS HANDED IS LAID OUT AND NEVER SHOWN: invisible, so neither an eye, a finger, the keyboard
+ * nor a screen reader meets words nobody has answered yet.
+ */
+export function AwaitedRoom({ children }: {
+  /** What the answer is expected to draw. */
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className={`${skeleton({ shape: "line" })} ${awaitedRoom()}`} data-skeleton="" aria-hidden="true">
+      <div className="invisible">{children}</div>
+    </div>
+  );
 }
 
 /** A read that failed: the error surface's own words, and a retry. */
