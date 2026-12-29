@@ -63,6 +63,11 @@ Nothing known.
 - A trailer filed before 2026-12-27 was never recorded as the application's own: when its medium is corrected into another,
   it stays in the folder and passes for the new medium's, which is then owed none (`written_files.py`, `remove_former`).
 
+- A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
+  trailer that comes sends an event (`TrailerDownloaded`). The new date, or the image, shows at the next read. It takes one
+  event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
+  rule in `features/media/live.ts`.
+
 ## 5. Not defects: not built
 
 Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.
