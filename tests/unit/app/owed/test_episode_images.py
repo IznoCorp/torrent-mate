@@ -206,6 +206,18 @@ def test_an_image_plex_has_not_read_yet_beside_a_plain_name_is_left_to_it(world:
     assert world.plex.asked == [("list", "7")]
 
 
+def test_an_episode_of_two_files_is_given_the_image_plex_lists(world: _World) -> None:
+    """The image belongs to the file without an accent: Plex lists it, though the other file's name has one."""
+    world.episode("7", "S01E01 - Pilot")
+    world.plex.listed["7"].append(_LOCAL)
+    episode = PlexItem("7", "", [], [], [], grandparent_key="70")
+    episode.files = [str(world.plex.files["7"]), str(world.plex.files["7"].with_name(f"{_ACCENTED}.avi"))]
+    world.plex.episodes_under = lambda _folder: [episode]  # type: ignore[method-assign]
+
+    assert world.run() == {"episode_images_for_plex": 1}
+    assert world.plex.shown("7") == _LOCAL.key
+
+
 def _locked(world: _World) -> None:
     """A person chose the frame."""
     world.plex.locked.add("7")
@@ -350,6 +362,17 @@ def test_a_pass_gives_a_few_and_the_next_goes_on(world: _World, monkeypatch: pyt
 
     assert world.run() == {"episode_images_for_plex": 2}
     assert world.run() == {"episode_images_for_plex": 1}
+
+
+def test_a_show_is_looked_at_once_a_day(world: _World) -> None:
+    """Thousands of episodes are not asked about every hour."""
+    world.episode("7", shown=_PROVIDED)
+    world.run()
+    world.plex.show("7", _FRAME)
+    world.library.now += HOUR
+
+    assert world.run() == {}
+    assert world.next_day() == {"episode_images_for_plex": 1}
 
 
 def test_a_folder_in_use_is_left_to_the_next_pass(world: _World) -> None:

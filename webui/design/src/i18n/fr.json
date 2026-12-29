@@ -1901,7 +1901,9 @@
         "plex_told_again": "signalés de nouveau à Plex",
         "plex_still_lists": "encore affichés par Plex",
         "plex_disks_unread": "disques encore à relire",
-        "posters_for_plex": "affiches que Plex peut maintenant lire"
+        "posters_for_plex": "affiches que Plex peut maintenant lire",
+        "episode_images_for_plex": "épisodes dont Plex montre maintenant notre image",
+        "episode_images_not_kept": "épisodes dont Plex n'a pas gardé notre image"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",

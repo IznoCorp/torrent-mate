@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,11 +14,13 @@ from personalscraper.api.plex import PlexSection
 from personalscraper.app.jobs import owed_retry
 from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
+from personalscraper.app.owed.episode_images import EpisodeImages
 from personalscraper.app.owed.model import Attempt, Outcome
 from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel, TunnelId, TunnelState
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from personalscraper.indexer.library_view import IndexItem
 from tests._images import jpeg
 from tests.unit.app.owed.conftest import DAY, Library, library  # noqa: F401 — the fixture
 
@@ -228,3 +231,26 @@ def test_an_accented_film_s_poster_is_named_once_plex_answers(
     assert _pass(library)["posters_for_plex"] == 1
     assert (folder / "poster.jpg").read_bytes() == jpeg()
     assert told == [folder]
+
+
+def test_the_images_of_the_episodes_are_given_where_there_is_a_plex(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job hands the shows of the library over, and its figures are the run's; without a Plex nothing is asked."""
+    monkeypatch.setattr(kinds, "KINDS", ())
+    monkeypatch.setattr(PlexGone, "run", lambda _self, _started: {})
+    library.index.episodes(library.index.item("Show", kind="show", tvdb="1"), 1, [1])
+    seen: list[str] = []
+
+    def run(_self: EpisodeImages, shows: Iterable[IndexItem], *_others: object) -> dict[str, int]:
+        """Note the shows."""
+        seen.extend(item.title for item in shows)
+        return {"episode_images_for_plex": 3}
+
+    monkeypatch.setattr(EpisodeImages, "run", run)
+    assert "episode_images_for_plex" not in _pass(library)
+
+    _with_plex(library, monkeypatch)
+    assert _pass(library)["episode_images_for_plex"] == 3
+    assert seen == ["Show"]

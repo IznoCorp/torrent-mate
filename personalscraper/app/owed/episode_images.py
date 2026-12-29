@@ -266,21 +266,21 @@ class EpisodeImages:
             if before is not None and not any(one.selected and before.is_(one) for one in shown):
                 self._remember(key, None)
                 return
-        self._give(key, episode, _Given(sha1, _State.ASKED), content)
+        self._give(key, image, _Given(sha1, _State.ASKED), content)
 
-    def _give(self, key: str, episode: PlexItem, given: _Given, content: bytes) -> None:
+    def _give(self, key: str, image: Path, given: _Given, content: bytes) -> None:
         """Give an episode the image its folder holds.
 
         Args:
             key: The episode's key.
-            episode: It.
+            image: That image: Plex lists it when the video whose name it bears has no accent.
             given: What is about to be given.
             content: The image's bytes.
 
         Raises:
             _Unanswered: Plex did not answer.
         """
-        if all(one_spelling(Path(file).name) for file in episode.files):
+        if one_spelling(image.name):
             listed = self._answered(self._plex.images(key))
             local = next((one for one in listed if one.provider == "local"), None)
             if local is None:

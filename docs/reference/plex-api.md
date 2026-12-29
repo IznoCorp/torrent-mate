@@ -117,6 +117,7 @@ host — no TLS assumption, no discovery, no plex.tv round-trip.
 | List sections   | `GET /library/sections`                            | `PlexClient.sections()`    |
 | Partial refresh | `GET /library/sections/{id}/refresh?path=<folder>` | `PlexClient.refresh(path)` |
 | Read an item again | `PUT /library/metadata/{ratingKey}/refresh`    | `PlexClient.read_again(folder)` |
+| An episode's image | `/library/metadata/{ratingKey}/thumbs`, `/posters`, `/poster` | `PlexImages` (`api/plex_images.py`) |
 
 Both send `Accept: application/json`; Plex otherwise answers XML.
 
@@ -184,6 +185,41 @@ poster is written, by the retry and by a rescrape alike: Plex away, or a process
 an hour, three, twelve, then a day each time. Only a film Plex took the word of is counted. The copy is `poster.jpg`
 whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every film is
 looked at once a day, so one that comes back is repaired. The poster a person chose in Plex stays the one it shows.
+
+An accent here is any character whose composed and decomposed forms differ: é, ç, ñ, and the Japanese voiced kana (グ).
+Read beside an episode, one name each, like any plain letter: ’ œ æ – … « » “ ” ° ² ½, the no-break spaces (U+00A0,
+U+202F), の, 一, U+F025. No other name is read for an accented episode: not its own unaccented (`Ete-thumb.jpg` beside
+`Été.mkv`), not `S01E01-thumb.jpg`, `S01E01.jpg`, `Été.jpg`, nor a `.png`.
+
+### An episode that shows a frame of its video
+
+`app/owed/episode_images.py`, in the hourly `owed-retry`. Plex shows its agent's image for most episodes, whatever the
+folder holds; without one, a frame of the video. Where it shows a frame and the folder holds a real image, that image is
+given to it: sent as a body when the name has an accent, chosen in Plex's own list when it has none.
+
+| Request | What it does (1.43.5) |
+| --- | --- |
+| `GET /library/metadata/{key}/thumbs` | the frames of the video alone; none of its online sources is asked |
+| `GET …/posters` | every image, `selected` on the one shown; its online sources are asked, about half a second |
+| `POST …/posters`, the image as the body | shown at once, listed `upload://posters/…/<SHA-1 of its bytes>`, kept once if sent twice |
+| `PUT …/poster?url=<image>` | shows an image listed; 200 too for one it does not hold |
+| `PUT /library/metadata/{key}?thumb.locked=0` | takes the lock off |
+| `DELETE …/poster` | shows none; after the unlock and a refresh, a frame again |
+
+- **Both ways of giving one lock the field.** Locked, it never changes. Unlocked, it stays through a refresh while the
+  agent has none, stays when the video is replaced, and gives way to an image the agent finds. The lock is taken off at
+  once, so that a better image wins later.
+- **A locked image is a person's and is never touched**, nor is any image that is not a frame. The one lock taken off
+  is that of an image just given, written down before it was asked and recognised by its SHA-1: one left on by a stop
+  or a refusal is taken off by the next pass.
+- **One try an image.** One that went back to a frame, or that Plex accepted and does not show, is logged
+  (`owed.episode_image_not_kept`), counted by the run (`episode_images_not_kept`) and given again only when the folder's
+  image changes.
+- **An episode that becomes another keeps the image sent to it** when its show is corrected: the folder's new image
+  replaces it. One renumbered, or moved to another show, is a new item in Plex.
+- Twenty images a pass, each show looked at once a day, a thousand episodes a pass. A Plex
+  away is asked at the next pass and nothing is counted; an unlock refused, or an episode Plex fails on, is reported by the health check after a day.
+- What was given is one row of `app.db` (`owed`, « episode_images_given », under the medium « plex »).
 
 ### What left the disks
 

@@ -1901,7 +1901,9 @@
         "plex_told_again": "told to Plex again",
         "plex_still_lists": "still shown by Plex",
         "plex_disks_unread": "disks still to be read again",
-        "posters_for_plex": "posters Plex can now read"
+        "posters_for_plex": "posters Plex can now read",
+        "episode_images_for_plex": "episodes Plex now shows our image for",
+        "episode_images_not_kept": "episodes Plex did not keep our image for"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
