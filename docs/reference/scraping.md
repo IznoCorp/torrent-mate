@@ -122,9 +122,31 @@ decision to the library folder, settles it and sends its correction to the scrap
 refused. One an earlier version re-opened on opening, never answered or left as it was, is given its verdict back by the
 watch cycle (`DecisionService.end_left_corrections`). The settled decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
 
+## Images: where they come from
+
+One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper/image_sources.py`):
+
+1. the images the medium's own details carry;
+2. each `ArtworkProvider` of the settings, in their order, asked once and only when needed. TVDB finds a film by the TMDB
+   or IMDb id it bears (`TVDBClient.find_movie_id`). An image in a language of the settings, or with no text, at any
+   provider comes before one in another language;
+3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
+   image replaces it at the next scrape or repair.
+
+- An image is decoded, written beside its place, then renamed onto it (`core/image_file.py`). One in place that does not
+  decode is replaced; a real one never is, and one the disk does not give is left alone.
+- What is not there is one reason an image: `step.scrape.image_missing` or `step.scrape.image_stand_in`, with its `part`
+  (`MissingPart`), its `season` and `episode`, and its `cause`. The journey keeps them (`tunnel.lacks_json`, `QueueCard.lacks`);
+  the medium's sheet reads the library folder itself (`app/library/lacks.py`, `MediaSheet.lacks`), so a repair clears it.
+- A medium with no poster is filed: `poster_present` is a warning.
+- A filing never loses a real image to one of the video (`dispatch/real_images.py`): a film's follows its new copy, a
+  show's stays.
+- `scraper.missing_images.repair_missing_image(folder, part, ...)` tries one image of a filed medium again. Its caller holds
+  the folder's lock and decides when.
+
 ## Artwork Recovery
 
-When the NFO is valid and the artwork is missing, the scraper reads the provider id from the NFO and downloads the
+When the NFO is valid and the artwork is missing, broken or only the video's, the scraper reads the provider id from the NFO and downloads the
 artwork again, **without scraping again** (the step's `artwork_recovered` outcome).
 
 ## TMDB /videos Endpoint

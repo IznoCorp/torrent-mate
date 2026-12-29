@@ -14,11 +14,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import requests
-
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_episode_nfo_roots
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import episode_file_stem
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.written_files import WrittenFiles
@@ -43,7 +41,12 @@ def _episode_nfo_failed(season: int, episode: int, error: Exception) -> StepReas
     """
     return StepReason(
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
-        {"season": season, "episode": episode, "errorClass": type(error).__name__},
+        {
+            "part": MissingPart.EPISODE_NFO.value,
+            "season": season,
+            "episode": episode,
+            "errorClass": type(error).__name__,
+        },
     )
 
 
@@ -102,29 +105,25 @@ class TvServiceNfoMixin:
 
     def _download_episode_thumb(
         self,
-        still_path: str,
+        address: str,
         thumb_path: Path,
+        video: Path,
         season: int,
         episode: int,
+        reasons: list[StepReason],
     ) -> None:
-        """Download an episode thumbnail from TMDB if available.
-
-        Skips if still_path is empty, thumb already exists, or dry_run.
-        Errors are logged and do not interrupt the caller.
+        """Put an episode's image in place: its provider's, else one of the video.
 
         Args:
-            still_path: TMDB still image path (e.g. "/abc123.jpg"), empty to skip.
-            thumb_path: Local destination path for the thumbnail.
-            season: Season number (for log messages).
-            episode: Episode number (for log messages).
+            address: Where the provider gives it; empty when it has none.
+            thumb_path: Its place.
+            video: The episode's file.
+            season: Season number.
+            episode: Episode number (a season pack's first).
+            reasons: Receives why it is missing, or is the video's.
         """
-        if not still_path or thumb_path.exists() or self.dry_run:
-            return
-        url = f"https://image.tmdb.org/t/p/original{still_path}"
-        try:
-            self._artwork.download_image(url, thumb_path)
-        except requests.exceptions.RequestException:
-            log.warning("episode_thumb_failed", season=season, episode=episode)
+        if not self.dry_run:
+            reasons.extend(self._artwork.download_episode_image(address, thumb_path, video, season, episode)[1])
 
     def _generate_episode_nfos(
         self,
@@ -212,7 +211,8 @@ class TvServiceNfoMixin:
                 else:
                     self._augment_episode_nfo_with_xref(nfo_path, info)
                 # Still download thumbnail if NFO exists but thumb doesn't
-                self._download_episode_thumb(still_path, thumb_path, season, episode)
+                filed_video = show_dir / season_dir_name / f"{new_stem}{video_path.suffix}"
+                self._download_episode_thumb(still_path, thumb_path, filed_video, season, episode, reasons)
                 continue
 
             # Propagate per-episode provider IDs originated by
@@ -229,7 +229,8 @@ class TvServiceNfoMixin:
                 "imdb_id": info.get("imdb_episode_id", ""),
                 "season_number": season,
                 "episode_number": episode,
-                "overview": "",
+                "overview": info.get("overview", ""),
+                "air_date": info.get("air_date", ""),
                 "mpaa": mpaa,
                 "studio": studio,
                 "crew": [],
@@ -255,7 +256,7 @@ class TvServiceNfoMixin:
                 reasons.append(_episode_nfo_failed(season, episode, e))
 
             # Download episode thumbnail
-            self._download_episode_thumb(still_path, thumb_path, season, episode)
+            self._download_episode_thumb(still_path, thumb_path, renamed_video, season, episode, reasons)
 
         return warnings
 
@@ -318,7 +319,8 @@ class TvServiceNfoMixin:
             "imdb_id": info.get("imdb_episode_id", ""),
             "season_number": season,
             "episode_number": ep_start,
-            "overview": "",
+            "overview": info.get("overview", ""),
+            "air_date": info.get("air_date", ""),
             "mpaa": mpaa,
             "studio": studio,
             "crew": [],
@@ -341,7 +343,6 @@ class TvServiceNfoMixin:
             EpisodeEnd=ep_end,
             EpisodeTitle=api_title,
         )
-        self._download_episode_thumb(
-            info.get("still_path", ""), show_dir / season_dir_name / thumb_name, season, ep_start
-        )
+        thumb_path = show_dir / season_dir_name / thumb_name
+        self._download_episode_thumb(info.get("still_path", ""), thumb_path, renamed_video, season, ep_start, reasons)
         return warnings

@@ -1092,10 +1092,10 @@ class TestWorker:
         assert passes["search"]["available"] == 1
         assert passes["grab"]["grabbed"] == 1
 
-    def test_a_pass_scoped_to_a_follow_that_did_nothing_is_a_warning(
+    def test_a_pass_scoped_to_a_follow_that_did_nothing_is_said_and_no_warning(
         self, store: AppStore, test_config: Config, logged_events: LoggedEvents
     ) -> None:
-        """A grab of one follow that took, retried and skipped nothing is logged idle, not passed in silence."""
+        """A grab of one follow that took, retried and skipped nothing is its normal state: logged idle, at info."""
         request = _running(store, _GRAB_7)
         calls: list[tuple[str, dict[str, object]]] = []
         fake = _Fake(calls)
@@ -1105,7 +1105,8 @@ class TestWorker:
             code = _run_worker(store, test_config, request.uid, _engine(calls, fake))
 
         assert code == 0
-        assert "worker.acquisition_pass_idle" in _event_names(events)
+        [idle] = [event for event in events if event["event"] == "worker.acquisition_pass_idle"]
+        assert idle["log_level"] == "info"
 
     def test_a_search_that_concluded_on_nothing_fails_the_request(
         self, store: AppStore, test_config: Config, logged_events: LoggedEvents

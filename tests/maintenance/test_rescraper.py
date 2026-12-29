@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
+from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.api.metadata.tvdb import TVDBClient
@@ -1153,7 +1154,7 @@ def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMoc
     def season(_show_id: int, number: int) -> SimpleNamespace:
         return SimpleNamespace(
             episodes=[
-                SimpleNamespace(episode_number=episode, title=title, title_fallback=False, external_ids={})
+                EpisodeInfo(episode_number=episode, title=title)
                 for episode, title in episodes_by_season.get(number, {}).items()
             ]
         )

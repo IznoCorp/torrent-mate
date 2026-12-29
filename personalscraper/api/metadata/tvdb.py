@@ -18,10 +18,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import requests
 from rapidfuzz import fuzz
@@ -84,6 +84,9 @@ _WHOLE_SHOW_PAGES = 60
 # for ``TVDBClient.validate_id`` to confirm a cross-referenced id: the scraper's auto-accept bar
 # (``HIGH_CONFIDENCE`` 0.8 in ``scraper/_match_score.py``, not imported: the API layer never imports the scraper).
 _TITLE_CONFIRM_SCORE = 80.0
+
+#: How TVDB names the providers whose ids a film is looked for by, the surest first.
+_REMOTE_SOURCES: Final = {"imdb": "IMDB", "tmdb": "TheMovieDB.com"}
 
 # The provider's own id of the record an endpoint reads, for the log line of a repaired answer.
 _RECORD_IN_PATH = re.compile(r"^/(series|movies)/(\d+)")
@@ -748,13 +751,45 @@ class TVDBClient(
             media_type: "movie" or "tv".
 
         Returns:
-            List of ArtworkItem.
+            List of ArtworkItem, the posters of a show's seasons left out.
         """
         # TVDB v4 endpoints: /movies/{id}/extended and /series/{id}/extended.
         # "tv" → "series" — naive pluralization (/tvs/) returns 400.
         endpoint = "series" if media_type == "tv" else "movies"
         raw = self._get_dict(f"/{endpoint}/{media_id}/extended")
-        return parse_artworks(raw.get("artworks", []) or [])
+        # A season's own posters are listed among the show's: none of them is the show's poster.
+        return parse_artworks([one for one in raw.get("artworks") or [] if not one.get("seasonId")])
+
+    def find_movie_id(self, remote_ids: Mapping[str, str]) -> str | None:
+        """Find the film TVDB lists under another provider's id.
+
+        A remote id is a number several sources share (a film, a show and a person may bear the same), so the film
+        found must itself name that id for that very source.
+
+        Args:
+            remote_ids: The film's ids elsewhere, by provider (``imdb``, ``tmdb``).
+
+        Returns:
+            Its TVDB id; ``None`` when TVDB lists it under none of them.
+
+        Raises:
+            ApiError: TVDB did not answer.
+        """
+        for provider, source in _REMOTE_SOURCES.items():
+            remote = remote_ids.get(provider)
+            if not remote:
+                continue
+            try:
+                found = self._get(f"/search/remoteid/{remote}")
+            except ApiError as exc:
+                if exc.http_status != 404:
+                    raise
+                continue
+            for movie_id in [str(one["movie"]["id"]) for one in found or [] if (one.get("movie") or {}).get("id")]:
+                named = self._get_dict(f"/movies/{movie_id}/extended").get("remoteIds") or []
+                if any(one.get("sourceName") == source and str(one.get("id")) == remote for one in named):
+                    return movie_id
+        return None
 
     # -- Protocol: get_episodes ---------------------------------------------
 

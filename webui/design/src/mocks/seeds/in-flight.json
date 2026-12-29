@@ -116,7 +116,35 @@
       "tmdb": "287238",
       "imdb": "tt36303968"
     },
-    "poster": "assets/posters/5bb49e46.webp"
+    "poster": "assets/posters/5bb49e46.webp",
+    "lacks": [
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Furious",
+          "part": "landscape",
+          "cause": "none"
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Furious",
+          "part": "episode_image",
+          "cause": "failed",
+          "season": 1,
+          "episode": 1
+        }
+      },
+      {
+        "code": "step.scrape.image_stand_in",
+        "params": {
+          "name": "Furious",
+          "part": "poster",
+          "cause": "none"
+        }
+      }
+    ]
   },
   {
     "title": "This City Is Ours",

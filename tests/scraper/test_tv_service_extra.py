@@ -37,7 +37,7 @@ from personalscraper.api.metadata._base import (
     SeasonDetails,
 )
 from personalscraper.naming_patterns import PATTERNS, NamingPatterns
-from personalscraper.reports.reasons import StepReasonCode
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.tv_service import (
@@ -268,42 +268,24 @@ class TestToTvdbLanguage:
 
 
 class TestDownloadEpisodeThumb:
-    """Cover lines 458-464."""
-
-    def test_skips_when_still_path_empty(self, tmp_path: Path) -> None:
-        """Empty still_path → no-op (no artwork client call)."""
-        mixin = _make_mixin()
-        mixin._download_episode_thumb("", tmp_path / "t.jpg", 1, 1)
-        assert not mixin._artwork.download_image.called  # type: ignore[union-attr]
-
-    def test_skips_when_thumb_already_exists(self, tmp_path: Path) -> None:
-        """Existing thumb file → no-op."""
-        thumb = tmp_path / "t.jpg"
-        thumb.write_bytes(b"x")
-        mixin = _make_mixin()
-        mixin._download_episode_thumb("/abc.jpg", thumb, 1, 1)
-        assert not mixin._artwork.download_image.called  # type: ignore[union-attr]
+    """An episode's image is asked to the artwork, which says what it could not do."""
 
     def test_skips_in_dry_run(self, tmp_path: Path) -> None:
         """Dry-run mode never touches the artwork client."""
         mixin = _make_mixin(dry_run=True)
-        mixin._download_episode_thumb("/abc.jpg", tmp_path / "t.jpg", 1, 1)
-        assert not mixin._artwork.download_image.called  # type: ignore[union-attr]
+        mixin._download_episode_thumb("/abc.jpg", tmp_path / "t.jpg", tmp_path / "t.mkv", 1, 1, [])
+        assert not mixin._artwork.download_episode_image.called  # type: ignore[union-attr]
 
-    def test_downloads_when_all_conditions_met(self, tmp_path: Path) -> None:
-        """Happy path: client called with the TMDB image URL."""
+    def test_what_it_lacks_is_said(self, tmp_path: Path) -> None:
+        """The reason the artwork gives reaches the scrape's."""
         mixin = _make_mixin()
-        mixin._download_episode_thumb("/abc.jpg", tmp_path / "t.jpg", 1, 1)
-        mixin._artwork.download_image.assert_called_once()  # type: ignore[union-attr]
-        url = mixin._artwork.download_image.call_args[0][0]  # type: ignore[union-attr]
-        assert url == "https://image.tmdb.org/t/p/original/abc.jpg"
+        missing = StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"part": "episode_image"})
+        mixin._artwork.download_episode_image.return_value = (False, [missing])  # type: ignore[union-attr]
+        said: list[StepReason] = []
 
-    def test_request_exception_is_swallowed(self, tmp_path: Path) -> None:
-        """``requests`` errors are logged but do not propagate."""
-        mixin = _make_mixin()
-        mixin._artwork.download_image.side_effect = requests.exceptions.ConnectionError()  # type: ignore[union-attr]
-        # Should not raise.
-        mixin._download_episode_thumb("/abc.jpg", tmp_path / "t.jpg", 2, 3)
+        mixin._download_episode_thumb("/abc.jpg", tmp_path / "t.jpg", tmp_path / "t.mkv", 2, 3, said)
+
+        assert said == [missing]
 
 
 # ---------------------------------------------------------------------------
@@ -1546,7 +1528,7 @@ class TestScrapeTvshowFullPath:
 
         season_dir_present_at_artwork_call: list[bool] = []
 
-        def _record_season_dir(_show_data: Any, _show_dir: Path, _patterns: Any) -> list[Path]:
+        def _record_season_dir(_show_data: Any, _show_dir: Path, _patterns: Any, **_: Any) -> list[Path]:
             season_dir_present_at_artwork_call.append((_show_dir / "Saison 22").is_dir())
             return []
 

@@ -455,7 +455,8 @@ def _warning_reasons(result: ScrapeResult) -> list[StepReason]:
     """
     reasons = _reasons(result)
     assert reasons[0].code is StepReasonCode.SCRAPE_SCRAPED
-    return reasons[1:]
+    # The images have their own tests (``test_reliable_images.py``): none is served here.
+    return [one for one in reasons[1:] if one.code is not StepReasonCode.SCRAPE_IMAGE_MISSING]
 
 
 def test_a_partial_merge_is_counted(
@@ -593,7 +594,10 @@ def test_an_episode_nfo_that_fails_names_the_episode(tmp_path: Path, season_pack
 
     assert len(warnings) == 1
     assert reasons == [
-        StepReason(StepReasonCode.SCRAPE_EPISODE_NFO_FAILED, {"season": 2, "episode": 3, "errorClass": "ValueError"})
+        StepReason(
+            StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
+            {"part": "episode_nfo", "season": 2, "episode": 3, "errorClass": "ValueError"},
+        )
     ]
 
 

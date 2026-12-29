@@ -192,6 +192,7 @@ post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, 
 - Movie `nfo_ids`: both a TMDB and an IMDB id are required for a pass. One missing is a WARNING (the check fails and does
   not block); both missing is an ERROR (blocks).
 - TV show `nfo_ids`: a TVDB or a TMDB id is required (IMDB is not).
+- `poster_present` is a WARNING: a medium nobody has a poster for is filed, and what it lacks is said.
 - The other checks cover the files present, the naming, the NFOs and their ids, the artwork, the season structure, the
   episode naming and NFOs, empty folders, the category, duplicate videos and NTFS-safe names; `personalscraper verify
   --list-checks` prints the catalogue, and `--check <name>` runs one.

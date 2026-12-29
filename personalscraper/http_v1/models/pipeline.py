@@ -13,6 +13,7 @@ from personalscraper.app.history.run_reader import NotTaken as NotTakenRecord
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, SearchRefusalsModel
 from personalscraper.http_v1.models.filing import FilingProgressModel
+from personalscraper.http_v1.models.reason import ReasonFact, StepReason
 
 
 class RunAnswer(ContractModel):
@@ -148,13 +149,6 @@ StepTally = Annotated[
             "properties": {name: {"type": "integer"} for name in _NAMED_COUNTS},
         }
     ),
-]
-
-
-#: A reason's fact. The contract's ``number`` covers an integer, which the union keeps as one on the wire.
-ReasonFact = Annotated[
-    reads.ReasonParam,
-    WithJsonSchema({"anyOf": [{"type": "string"}, {"type": "number"}, {"type": "array", "items": {"type": "string"}}]}),
 ]
 
 
@@ -303,18 +297,6 @@ class RunHistory(ContractModel):
     runs: list[RunSummary]
     total: int
     degraded: bool
-
-
-class StepReason(ContractModel):
-    """One reason of a step (the contract's ``StepReason``): a code and its facts.
-
-    Attributes:
-        code: What happened.
-        params: The facts the code's words name.
-    """
-
-    code: reads.StepReasonCode
-    params: dict[str, ReasonFact]
 
 
 class NotTaken(ContractModel):

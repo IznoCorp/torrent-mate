@@ -156,8 +156,8 @@ class TestValidateFromIndexEdgeCases:
         result = validate_from_index(conn)
 
         assert result.total_items == 1
-        # artwork={} after decode error → poster missing → poster_present error
-        assert "poster_present" in result.items[0].errors
+        # artwork={} after decode error → poster missing → poster_present warning
+        assert "poster_present" in result.items[0].warnings
 
     def test_artwork_json_empty_string_skips_block(self) -> None:
         """artwork_raw being empty/None skips the parse branch entirely."""

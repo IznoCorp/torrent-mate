@@ -25,10 +25,10 @@ missing TMDB id.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata
+from personalscraper.nfo_utils import extract_nfo_metadata, parse_title_year
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._shared import refuse_former_left
 from personalscraper.written_files import sheets_aside
@@ -168,6 +168,45 @@ def recover_artwork(
         artwork: The artwork downloader.
         patterns: Naming patterns for the downloaded filenames.
     """
+    # Broad catch: reading the provider (ApiError / CircuitOpenError / requests)
+    # and downloading (OSError) span a mixed API+IO surface not worth
+    # narrowing here — every failure is a non-fatal recovery warning.
+    try:
+        details = canonical_details(nfo_path, media_dir, kind=kind, registry=registry)
+        if details is None:
+            return
+        obtain = artwork.download_movie_artwork if kind == "movie" else artwork.download_tvshow_artwork
+        downloaded = obtain(details, media_dir, patterns, reasons=result.reasons)
+        if downloaded:
+            result.action = "artwork_recovered"
+            result.artwork_downloaded = [p.name for p in downloaded]
+            log.info("artwork_recovered", count=len(downloaded), directory=media_dir.name)
+    except Exception as e:  # mixed API+IO path; see comment above
+        log.warning("artwork_recovery_failed", directory=media_dir.name, exc_info=True, error=str(e))
+        result.warnings.append(f"Artwork recovery failed: {e}")
+        result.reasons.append(
+            StepReason(StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED, {"errorClass": type(e).__name__})
+        )
+
+
+def canonical_details(
+    nfo_path: Path, media_dir: Path, *, kind: str, registry: ProviderRegistry
+) -> dict[str, Any] | None:
+    """Read again the details of a medium its own sheet identifies, from the provider that identified it.
+
+    Args:
+        nfo_path: Its sheet.
+        media_dir: Its folder.
+        kind: ``"movie"`` or ``"tvshow"``.
+        registry: The providers.
+
+    Returns:
+        Its details, in the shape the images are chosen from; ``None`` when its sheet names no id of that provider's
+        family, or that provider is not configured.
+
+    Raises:
+        Exception: The provider did not answer; each client raises its own classes.
+    """
     # Lazy import (matches the codebase convention for scraper cross-imports and
     # keeps the registry error type off the module import graph).
     from personalscraper.api.metadata.registry._errors import UnknownProviderError  # noqa: PLC0415
@@ -183,55 +222,30 @@ def recover_artwork(
     elif tmdb_id is not None:
         family, api_id = "tmdb", tmdb_id
     else:
-        # No id in the canonical family → nothing to recover (unchanged
-        # early-return: a movie/tmdb-only show with no tmdb id, or a bare NFO).
-        return
-
-    # Pre-check (I4): ``registry.get(family)`` raises ``UnknownProviderError``
-    # when the family is not configured. Detect it explicitly so the operator
-    # sees a structured debug anchor instead of a generic "recovery failed"
-    # warning swallowed by the broad ``except`` below.
+        return None
     try:
         provider = registry.get(family)
     except UnknownProviderError:
         log.debug("artwork_recovery_skipped_no_provider", family=family, directory=media_dir.name)
-        return
+        return None
 
-    # Broad catch: the provider fetch (ApiError / CircuitOpenError / requests)
-    # plus the download (OSError) span a mixed API+IO surface not worth
-    # narrowing here — every failure is a non-fatal recovery warning.
-    try:
-        if kind == "movie":
-            from personalscraper.scraper._movie_convert import _coerce_to_movie_data  # noqa: PLC0415
+    if kind == "movie":
+        from personalscraper.scraper._movie_convert import _coerce_to_movie_data  # noqa: PLC0415
 
-            # Direct-dispatch cast (mirrors the old ``_recover_movie_artwork``):
-            # ``registry.get`` returns the ``Named`` protocol; the TMDB id was
-            # minted by TMDB so artwork is re-pulled from the same canonical
-            # source (chain fallback would silently switch the provider).
-            movie_data = cast("MovieDetailsProvider", provider).get_movie(api_id)
-            downloaded = artwork.download_movie_artwork(_coerce_to_movie_data(movie_data), media_dir, patterns)
-        else:
-            # Reuse the single TVDB-primary / TMDB-fallback fetch kernel via the
-            # module (never the bound name) so the patch/observation point stays
-            # ``_tvdb_convert.fetch_show_data``.
-            from personalscraper.scraper import _tvdb_convert  # noqa: PLC0415
+        # Direct-dispatch cast: ``registry.get`` returns the ``Named`` protocol; the id was minted by TMDB, so the
+        # details are read there again (chain fallback would silently switch the provider).
+        movie = _coerce_to_movie_data(cast("MovieDetailsProvider", provider).get_movie(api_id))
+        # A film's images bear its folder's title, whatever its provider now calls it: its video bears it too.
+        return {**movie, "title": parse_title_year(media_dir.name)[0]}
+    # The single TVDB-primary / TMDB-fallback kernel, through its module (never the bound name) so the
+    # patch/observation point stays ``_tvdb_convert.fetch_show_data``.
+    from personalscraper.scraper import _tvdb_convert  # noqa: PLC0415
 
-            show_data, _tmdb_xref = _tvdb_convert.fetch_show_data(
-                family,
-                api_id,
-                provider,
-                preferred_language=_RECOVERY_PREFERRED_LANGUAGE,
-                fallback_language=_RECOVERY_FALLBACK_LANGUAGE,
-            )
-            downloaded = artwork.download_tvshow_artwork(show_data, media_dir, patterns)
-
-        if downloaded:
-            result.action = "artwork_recovered"
-            result.artwork_downloaded = [p.name for p in downloaded]
-            log.info("artwork_recovered", count=len(downloaded), directory=media_dir.name, family=family)
-    except Exception as e:  # mixed API+IO path; see comment above
-        log.warning("artwork_recovery_failed", directory=media_dir.name, exc_info=True, error=str(e))
-        result.warnings.append(f"Artwork recovery failed: {e}")
-        result.reasons.append(
-            StepReason(StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED, {"errorClass": type(e).__name__})
-        )
+    show, _tmdb_xref = _tvdb_convert.fetch_show_data(
+        family,
+        api_id,
+        provider,
+        preferred_language=_RECOVERY_PREFERRED_LANGUAGE,
+        fallback_language=_RECOVERY_FALLBACK_LANGUAGE,
+    )
+    return show

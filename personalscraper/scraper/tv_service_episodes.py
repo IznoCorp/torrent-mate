@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata._contracts import EpisodeFetcher
 from personalscraper.logger import get_logger
+from personalscraper.scraper.image_sources import told_of, whole_still
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,15 +95,15 @@ def _episode_payload(ep: EpisodeInfo, episode_default_name: str) -> dict[str, An
         episode_default_name: Fallback prefix when ``ep.title`` is blank.
 
     Returns:
-        Dict carrying the display title, the still-image path
-        placeholder, and the per-provider episode IDs surfaced by the
+        Dict carrying the display title, the still image's address, and the per-provider episode IDs surfaced by the
         parser.
     """
     payload: dict[str, Any] = {
         "title": ep.title or f"{episode_default_name} {ep.episode_number}",
-        "still_path": "",
+        "still_path": whole_still(ep.still_url),
         # Not in the client's language: never a name to rename an already filed episode to.
         "title_fallback": ep.title_fallback or not ep.title,
+        **told_of(ep),
     }
     for provider, value in ep.external_ids.items():
         if not value:

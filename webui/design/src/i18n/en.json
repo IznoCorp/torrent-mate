@@ -988,6 +988,8 @@
       "trailer": "Trailer",
       "noTrailer": "No trailer supplied by the provider.",
       "trailerFiled": "Trailer filed in the library.",
+      "lacks": "Missing",
+      "standsIn": "Image of the video, for want of better",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",
@@ -3454,6 +3456,21 @@
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
+      "lacks": {
+        "filedMissing": "Filed, still missing: {{what}}.",
+        "missing": "Still missing: {{what}}.",
+        "standIn": "For want of better, an image of the video replaces {{what}}.",
+        "part": {
+          "poster": "the poster",
+          "landscape": "the background image",
+          "season_poster_one": "the poster of season {{list}}",
+          "season_poster_other": "the posters of seasons {{list}}",
+          "episode_image_one": "the image of episode {{list}}",
+          "episode_image_other": "the image of {{count}} episodes",
+          "episode_nfo_one": "the sheet of episode {{list}}",
+          "episode_nfo_other": "the sheet of {{count}} episodes"
+        }
+      },
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -5830,6 +5847,22 @@
       "content": "What was received does not allow composing it: run the step again later, or choose another identity.",
       "unknown": "Check its disk in System, then run the step again."
     },
+    "part": {
+      "poster": "the poster",
+      "landscape": "the background image",
+      "season_poster": "the poster of season {{season}}",
+      "episode_image": "the image of episode {{season}}×{{episode}}",
+      "episode_nfo": "the sheet of episode {{season}}×{{episode}}"
+    },
+    "imageCause": {
+      "none": "No provider has one.",
+      "failed": "Its download failed.",
+      "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected.",
+      "full": "Its disk is full: free some space.",
+      "gone": "Its folder or its file cannot be found: check that its disk is plugged in.",
+      "disk": "The disk answered with an error: check it in System.",
+      "unknown": "The cause was not recorded."
+    },
     "found": {
       "nfo": "sheet written",
       "artwork_one": "{{count}} artwork",
@@ -5935,6 +5968,8 @@
         "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
         "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
         "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
+        "image_missing": "{{name}}: {{partSaid}} is missing. {{causeSaid}}",
+        "image_stand_in": "{{name}}: an image of the video replaces {{partSaid}}. {{causeSaid}}",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",

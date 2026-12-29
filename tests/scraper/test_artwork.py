@@ -15,6 +15,7 @@ from personalscraper.scraper.artwork import (
     build_lang_priority,
     select_best_image,
 )
+from tests._images import jpeg
 
 # ---------------------------------------------------------------------------
 # Language priority tests
@@ -118,7 +119,7 @@ class TestDownloadImage:
         """Should download and write file on success."""
         downloader = ArtworkDownloader()
         dest = tmp_path / "poster.jpg"
-        fake_content = b"\xff\xd8\xff\xe0" + b"\x00" * 100  # Fake JPEG
+        fake_content = jpeg()
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
@@ -136,7 +137,7 @@ class TestDownloadImage:
         """Should skip download if file already exists."""
         downloader = ArtworkDownloader()
         dest = tmp_path / "poster.jpg"
-        dest.write_bytes(b"existing")
+        dest.write_bytes(jpeg())
 
         result = downloader.download_image("https://example.com/img.jpg", dest)
         assert result is False
@@ -173,7 +174,7 @@ class TestDownloadImage:
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
-            mock_resp.content = b"\xff" * 50
+            mock_resp.content = jpeg()
             mock_resp.raise_for_status = MagicMock()
             mock_session.get.return_value = mock_resp
 
@@ -189,7 +190,7 @@ class TestDownloadImage:
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
-            mock_resp.content = b"\xff" * 50
+            mock_resp.content = jpeg()
             mock_resp.raise_for_status = MagicMock()
             mock_session.get.return_value = mock_resp
 

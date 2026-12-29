@@ -29,6 +29,7 @@ from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import RescrapeAccepted
 from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
+from personalscraper.http_v1.models.reason import StepReason
 
 #: One provider id: an integer (TVDB, TMDB) or a string (IMDb). The contract's ``ProviderIds``
 #: writes the union as a ``oneOf`` — the two are disjoint — where pydantic writes an ``anyOf``.
@@ -218,6 +219,7 @@ class MediaSheet(ContractModel):
         metadata_refreshed_at: The date the library last read the provider data, or ``None``.
         trailer_filed: Whether the library folder holds a trailer while no provider trailer
             is served; unassigned when it holds none.
+        lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.
     """
 
     title: str
@@ -244,6 +246,7 @@ class MediaSheet(ContractModel):
     hero: str | None = None
     metadata_refreshed_at: date | None = None
     trailer_filed: bool = False
+    lacks: list[StepReason] | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
@@ -280,6 +283,8 @@ class MediaSheet(ContractModel):
         # whose folder holds no trailer says nothing of one.
         if facts.trailer_filed:
             show_block["trailer_filed"] = True
+        if facts.lacks:
+            show_block["lacks"] = [StepReason(code=one.code, params=one.params) for one in facts.lacks]
         return cls(
             title=facts.title,
             kind=facts.kind,

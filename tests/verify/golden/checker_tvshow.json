@@ -40,7 +40,7 @@
       "message": "",
       "name": "poster_present",
       "passed": true,
-      "severity": "error"
+      "severity": "warning"
     },
     {
       "fixable": false,
@@ -175,7 +175,7 @@
       "message": "",
       "name": "poster_present",
       "passed": true,
-      "severity": "error"
+      "severity": "warning"
     },
     {
       "fixable": false,
@@ -310,7 +310,7 @@
       "message": "",
       "name": "poster_present",
       "passed": true,
-      "severity": "error"
+      "severity": "warning"
     },
     {
       "fixable": false,
@@ -445,7 +445,7 @@
       "message": "",
       "name": "poster_present",
       "passed": true,
-      "severity": "error"
+      "severity": "warning"
     },
     {
       "fixable": false,
@@ -580,7 +580,7 @@
       "message": "",
       "name": "poster_present",
       "passed": true,
-      "severity": "error"
+      "severity": "warning"
     },
     {
       "fixable": false,

@@ -33,24 +33,28 @@ def _parsed_movie_title(ctx: CheckContext) -> str:
 
 @register_check
 class PosterPresent:
-    """Check that the poster artwork exists (blocking — dispatch requires poster)."""
+    """Check that the poster artwork exists (a warning: a medium nobody has a poster for is filed).
+
+    The scrape already asked every provider, then took an image from the video, and said what is missing: holding
+    the medium back would give it no poster, and leave it out of the library.
+    """
 
     name = "poster_present"
     group = "artwork"
     stages = frozenset({CheckStage.DISPATCH})
     media_types = frozenset({"movie", "tvshow"})
-    default_severity = Severity.ERROR
-    description = "Poster artwork must be present"
+    default_severity = Severity.WARNING
+    description = "Poster artwork should be present"
 
     def run(self, ctx: CheckContext) -> list[CheckResult]:
         """Return ``[CheckResult]`` — passed=False if poster absent.
 
         Presence is resolved by the ONE canonical detector
         (:func:`personalscraper.core.artwork_naming.artwork_status`), so this
-        dispatch gate recognises every legitimate poster spelling — the bare Kodi
+        check recognises every legitimate poster spelling — the bare Kodi
         ``poster.jpg``/``folder.jpg``, the scraper's ``{Title}-poster.jpg`` and the
         MediaElch folder-prefixed form — and agrees with the rescraper's own
-        canonical detection (F5 / DESIGN §9: the gate and the repair loop must not
+        canonical detection (F5 / DESIGN §9: the check and the repair loop must not
         contradict each other on the same directory). The error message still
         names the strict spelling the scraper *writes*, so the operator sees the
         expected filename.
@@ -72,7 +76,7 @@ class PosterPresent:
             CheckResult(
                 name="poster_present",
                 passed=exists,
-                severity=Severity.ERROR,
+                severity=Severity.WARNING,
                 message=message,
             )
         ]
@@ -101,7 +105,7 @@ class PosterPresent:
                 CheckResult(
                     name="poster_present",
                     passed=False,
-                    severity=Severity.ERROR,
+                    severity=Severity.WARNING,
                     message=t("cli_verify.poster_present.missing_from_index"),
                 )
             ]

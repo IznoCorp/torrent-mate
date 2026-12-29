@@ -771,7 +771,7 @@ class EngineKernels:
         A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
         the same for a decision settled before this run, and moves the folder's decision with the
         folder it renamed; the runner saves the tunnel with the rung. A scrape that does not pass
-        leaves the tunnel as it was.
+        leaves the tunnel as it was. What a passing scrape could not put in place is kept on the tunnel (``lacks``).
 
         Args:
             tunnel: The tunnel.
@@ -833,6 +833,11 @@ class EngineKernels:
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
+        tunnel.lacks = tuple(
+            StepReason(one.code, {"name": result.media_path.name, **one.params})
+            for one in result.reasons
+            if one.code in PROBLEM_CODES or one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN
+        )
         return result.media_path
 
     def _refused(

@@ -21,6 +21,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import NewType, Protocol
 
+from personalscraper.reports.reasons import StepReason
+
 __all__ = [
     "BlockDetails",
     "BlockReason",
@@ -262,6 +264,8 @@ class Tunnel:
             ``None`` while the folder is at its name.
         folder_mark: What proves its staged folder on the disk while a step renames it
             (:mod:`~personalscraper.app.tunnels.folder_mark`); left behind by a step cut short.
+        lacks: What its last scrape could not put in place (an image, an episode's sheet), or put for want of better:
+            it is no failure, the medium is filed all the same.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -294,6 +298,7 @@ class Tunnel:
     folder_left_at: int | None = None
     folder_taken_by: str | None = None
     folder_mark: str | None = None
+    lacks: tuple[StepReason, ...] = ()
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 

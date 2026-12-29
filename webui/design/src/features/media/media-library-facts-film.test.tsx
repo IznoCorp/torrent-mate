@@ -80,3 +80,32 @@ describe("a film's « Fichier » row", () => {
     expect(shown).toBe(fr.screens.media.unread);
   });
 });
+
+describe("what a held medium's folder lacks", () => {
+  /**
+   * The text of a film's library block.
+   *
+   * @param lacks What its sheet serves.
+   * @returns The words.
+   */
+  function said(lacks: unknown[] | undefined): string {
+    void i18next.changeLanguage("fr");
+    const sheet = { ...FILM.sheet, ...(lacks === undefined ? {} : { lacks }) } as unknown as Props["sheet"];
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(MediaLibraryFacts, { ...FILM, sheet, files: landed([]) }))).replace(/<[^>]*>/g, "|").replace(/&#x27;/g, "'");
+  }
+
+  it("is a line of its own, and what stands in for want of better another", () => {
+    const shown = said([
+      { code: "step.scrape.image_missing", params: { name: "Nosferatu", part: "landscape" } },
+      { code: "step.scrape.image_stand_in", params: { name: "Nosferatu", part: "poster" } },
+    ]).replace(/\|+/g, "|");
+
+    expect(shown).toContain(`|${fr.screens.media.lacks}|${fr.surfaces.card.lacks.part.landscape}|`);
+    expect(shown).toContain(`|${fr.screens.media.standsIn}|${fr.surfaces.card.lacks.part.poster}|`);
+  });
+
+  it("is not drawn when nothing lacks", () => {
+    expect(said(undefined)).not.toContain(fr.screens.media.lacks);
+  });
+});

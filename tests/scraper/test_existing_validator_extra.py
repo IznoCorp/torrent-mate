@@ -45,6 +45,7 @@ from personalscraper.scraper.existing_validator import (
     verify_tvshow_scrape_drift,
 )
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 from tests._written_files import AllOurs
 
 # ---------------------------------------------------------------------------
@@ -235,8 +236,8 @@ class TestVerifyDriftBranches:
             '<tvshow><title>Show</title><year>2020</year><uniqueid type="tmdb" default="true">1</uniqueid></tvshow>'
         )
         patterns = NamingPatterns()
-        (show_dir / patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / patterns.tvshow_landscape).write_bytes(jpeg())
         s01 = show_dir / "Saison 01"
         s01.mkdir()
         # Non-file child inside the season dir — must be skipped (line 171 branch).
@@ -466,7 +467,7 @@ class TestBuildRootMovedMap:
         keys must be spread into the moved-map dict, or the repaired episode NFO is
         written with no ``<uniqueid>`` and fails verify's
         ``EpisodeCanonicalUniqueidPresent`` (the original bug, root-moved variant).
-        Mutation: dropping the ``**_provider_id_fields`` spread fails this test.
+        Mutation: dropping the ``**_episode_facts`` spread fails this test.
         """
         show = tmp_path / "The Orville (2017)"
         show.mkdir()
@@ -506,10 +507,20 @@ class TestCheckMissingArtwork:
         movie_dir.mkdir()
         # Landscape present, poster missing.
         landscape = validator.patterns.format("movie_landscape", Title="Inception")
-        (movie_dir / landscape).write_bytes(b"\xff\xd8")
+        (movie_dir / landscape).write_bytes(jpeg())
         missing = validator._check_missing_movie_artwork(movie_dir, "Inception")
         assert len(missing) == 1
         assert "poster" in missing[0].lower()
+
+    def test_a_poster_cut_short_is_a_missing_one(self, tmp_path: Path) -> None:
+        """A download cut short left a file that is no image: it was kept for ever."""
+        validator = _make_validator()
+        movie_dir = tmp_path / "Inception (2010)"
+        movie_dir.mkdir()
+        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-300])
+        (movie_dir / "Inception-landscape.jpg").write_bytes(jpeg())
+
+        assert validator._check_missing_movie_artwork(movie_dir, "Inception") == ["Inception-poster.jpg"]
 
     def test_missing_movie_landscape_only(self, tmp_path: Path) -> None:
         """Landscape missing while poster is present."""
@@ -517,7 +528,7 @@ class TestCheckMissingArtwork:
         movie_dir = tmp_path / "Inception (2010)"
         movie_dir.mkdir()
         poster = validator.patterns.format("movie_poster", Title="Inception")
-        (movie_dir / poster).write_bytes(b"\xff\xd8")
+        (movie_dir / poster).write_bytes(jpeg())
         missing = validator._check_missing_movie_artwork(movie_dir, "Inception")
         assert len(missing) == 1
         assert "landscape" in missing[0].lower()
@@ -537,8 +548,8 @@ class TestCheckMissingArtwork:
         show_dir = tmp_path / "Show (2020)"
         show_dir.mkdir()
         # Show-level artwork present.
-        (show_dir / validator.patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / validator.patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / validator.patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / validator.patterns.tvshow_landscape).write_bytes(jpeg())
         # Season directory present but no per-season poster.
         (show_dir / "Saison 01").mkdir()
         missing = validator._check_missing_tvshow_artwork(show_dir)
@@ -551,8 +562,8 @@ class TestCheckMissingArtwork:
         validator = _make_validator()
         show_dir = tmp_path / "Show (2020)"
         show_dir.mkdir()
-        (show_dir / validator.patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / validator.patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / validator.patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / validator.patterns.tvshow_landscape).write_bytes(jpeg())
         (show_dir / ".actors").mkdir()
         (show_dir / "Trailers").mkdir()
         (show_dir / "extras_file.txt").write_text("notdir")

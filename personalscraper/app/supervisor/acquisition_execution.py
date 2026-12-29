@@ -692,7 +692,9 @@ def _left(job: AcquisitionJob, engine: AcquisitionEngine) -> bool:
 
 
 def _log_pass(name: str, job: AcquisitionJob, run_uid: RunUid, counts: dict[str, object]) -> None:
-    """Log what a pass did; a pass scoped to a follow that did nothing at all is a warning.
+    """Log what a pass did; a pass scoped to a follow that had nothing to do says so.
+
+    Nothing to do is the normal state of a followed medium: it is no warning, or a real one would be lost among them.
 
     Args:
         name: The pass.
@@ -702,4 +704,4 @@ def _log_pass(name: str, job: AcquisitionJob, run_uid: RunUid, counts: dict[str,
     """
     log.info("worker.acquisition_pass", uid=run_uid, step=name, followed_id=job.followed_id, **counts)
     if job.followed_id is not None and not any(value for key, value in counts.items() if key != "status"):
-        log.warning("worker.acquisition_pass_idle", uid=run_uid, step=name, followed_id=job.followed_id)
+        log.info("worker.acquisition_pass_idle", uid=run_uid, step=name, followed_id=job.followed_id)

@@ -890,6 +890,7 @@ def _rescrape_item(
     if needs_artwork:
         try:
             downloaded: list[Path] = []
+            lacking: list[StepReason] = []
             if not dry_run:
                 from personalscraper.scraper._movie_convert import (
                     _coerce_to_movie_data,
@@ -897,9 +898,14 @@ def _rescrape_item(
                 )
 
                 if media_type == "movie":
-                    downloaded = artwork_dl.download_movie_artwork(_coerce_to_movie_data(api_data), media_dir, patterns)
+                    downloaded = artwork_dl.download_movie_artwork(
+                        _coerce_to_movie_data(api_data), media_dir, patterns, reasons=lacking
+                    )
                 else:
-                    downloaded = artwork_dl.download_tvshow_artwork(_coerce_to_show_data(api_data), media_dir, patterns)
+                    downloaded = artwork_dl.download_tvshow_artwork(
+                        _coerce_to_show_data(api_data), media_dir, patterns, reasons=lacking
+                    )
+                failures.extend(StepReason(one.code, {"name": title, **one.params}) for one in lacking)
             # Only report success when files actually landed — an empty
             # download (provider has no artwork for this ID, e.g. a wrong
             # legacy NFO id) must surface as an error, not a false "fixed".
@@ -1148,7 +1154,8 @@ def _rescrape_episode_nfos(
                 "imdb_id": info.get("imdb_episode_id", ""),
                 "season_number": info["season"],
                 "episode_number": info["episode"],
-                "overview": "",
+                "overview": info.get("overview", ""),
+                "air_date": info.get("air_date", ""),
                 "mpaa": mpaa,
                 "studio": studio,
                 "crew": [],
@@ -1646,6 +1653,7 @@ def rescrape_library(
         artwork_language=scraper_config.artwork_language,
         db_path=config.indexer.db_path,
         written=written,
+        registry=registry,
     )
     patterns = NamingPatterns()
 
