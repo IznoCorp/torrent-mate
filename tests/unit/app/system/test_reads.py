@@ -547,7 +547,8 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
     ] == [
         ("repair_queue", 2, "to_clean"),
         ("outbox", 1, "to_clean"),
-        ("soft_deleted", 2, "to_clean"),
+        # No act takes them out: a figure, not something to do.
+        ("soft_deleted", 2, None),
     ]
 
 

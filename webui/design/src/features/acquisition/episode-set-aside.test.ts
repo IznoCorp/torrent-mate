@@ -98,6 +98,9 @@ describe("the card that offers the act", () => {
   it("is never a film, a one-off, nor a card the triage does not leave", () => {
     expect(setAsideUnit({ ...LEFT_EPISODE, kind: "movie" })).toBeNull();
     expect(setAsideUnit({ ...LEFT_EPISODE, requesters: [{ id: ME, via: "request" }] })).toBeNull();
+    // A REMOVED FOLLOW HAS NOTHING TO SET ASIDE IN: the server finds no show to mark, and the request ends whole.
+    expect(setAsideUnit({ ...LEFT_EPISODE, requesters: [{ id: ME, via: "followRemoved" }] })).toBeNull();
+    expect(setAsideUnit({ ...LEFT_EPISODE, requesters: [{ id: ME, via: "requestRemoved" }] })).toBeNull();
     expect(setAsideUnit({ ...LEFT_EPISODE, ladder: [{ rung: "arrived", state: "now" }] })).toBeNull();
     expect(setAsideUnit({ ...LEFT_EPISODE, ids: null })).toBeNull();
   });

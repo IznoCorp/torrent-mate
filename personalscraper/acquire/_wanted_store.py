@@ -37,6 +37,12 @@ _HOLD = tuple(sorted(HOLD_REASONS))
 #: Their placeholders, one per reason: the only text interpolated into a guard.
 _HOLD_MARKS = ", ".join("?" for _ in _HOLD)
 
+#: An episode absorbed by a season row that is open no more, or gone: the ask it points at has ended.
+_ABSORBED_BY_NO_OPEN_SEASON = (
+    "wanted.status = 'absorbed' AND NOT EXISTS (SELECT 1 FROM wanted season WHERE season.id = wanted.absorbed_by "
+    f"AND season.status IN ({', '.join(repr(status) for status in sorted(OPEN_WANTED_STATUSES))}))"
+)
+
 
 class _WantedSubStore:
     """Writer + reader for the ``wanted`` table."""
@@ -846,6 +852,10 @@ class _WantedSubStore:
         so is a ``searching`` row, which a pass holds a claim on: closing it under a grab between its claim
         and its intent would strand the torrent that grab adds.
 
+        An episode ``absorbed`` by a season that is open no more is closed with them: it points at an ask that
+        ended, and a follow taken up again opened a second row beside it. It is not returned, its season having
+        spoken for it. One absorbed by a season still holding a torrent is left to it.
+
         The SELECT runs inside the write transaction, before the UPDATE, so the rows returned are exactly
         the rows closed.
 
@@ -876,7 +886,27 @@ class _WantedSubStore:
                     "WHERE followed_id = ? AND status IN ('pending', 'available') AND grabbed_hash IS NULL",
                     (followed_id,),
                 )
+            self._conn.execute(
+                "UPDATE wanted SET status = 'abandoned' "  # noqa: S608 — constant fragments only
+                f"WHERE followed_id = ? AND {_ABSORBED_BY_NO_OPEN_SEASON}",
+                (followed_id,),
+            )
         return [_row_to_wanted(r) for r in rows]
+
+    def abandon_untaken_of_removed(self) -> list[WantedItem]:
+        """Do :meth:`abandon_untaken` for every removed follow that still holds such a row.
+
+        Returns:
+            The rows closed, as they were before the close, by follow then id.
+        """
+        removed = self._conn.execute(
+            "SELECT DISTINCT wanted.followed_id FROM wanted "  # noqa: S608 — constant fragments only
+            "JOIN followed_series ON followed_series.id = wanted.followed_id "
+            "WHERE followed_series.removed_at IS NOT NULL AND ("
+            "(wanted.status IN ('pending', 'available') AND wanted.grabbed_hash IS NULL) "
+            f"OR {_ABSORBED_BY_NO_OPEN_SEASON}) ORDER BY wanted.followed_id"
+        ).fetchall()
+        return [item for row in removed for item in self.abandon_untaken(int(row[0]))]
 
     def abandon_grabbed(self, followed_id: int, hashes: Collection[str]) -> list[WantedItem]:
         """Close ``abandoned`` the rows of a follow that hold one of *hashes*, and return them.

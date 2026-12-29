@@ -84,6 +84,9 @@ const disagreeing = {
 /** The same card where Plex lists the item and matched it to nothing (dev replay, 2026-12-28). */
 const unrecognised = { ...card, plexMatch: { title: HELD, recognised: false, ids: null } } as unknown as QueueCard;
 
+/** The same card, filed under a folder no section of Plex covers (dev replay, 2026-12-28, D3). */
+const sectionless = { ...card, plexMatch: { title: HELD, found: false, noSection: true, ids: null } } as unknown as QueueCard;
+
 /** An account holding exactly the rights named. */
 function holding(rights: Right[]): Rights {
   const role = { id: "r", name: "r", kind: "ordinary", rights } as Schemas["Role"];
@@ -203,6 +206,27 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(verbs[0]).toBe("plex-confirm");
     expect(verbs).toContain("plex-correct");
     expect(verbs).not.toContain("journey-requeue");
+  });
+});
+
+describe("a folder no section of Plex covers", () => {
+  it("says so on its card and on the resolution screen", async () => {
+    await i18next.changeLanguage("fr");
+    const words = wordsOf(mediumCardMarkup(sectionless)).replace(/&#0?39;/g, "'");
+    expect(words).toContain(wordsOf(i18next.t("surfaces.card.plexNoSection", { title: HELD })));
+    expect(words).toContain("aucune section"); // french-ok: the rendered copy the test asserts, fr.json's words
+    expect(await drawn(resolution, sectionless))
+      .toContain(i18next.t("screens.resolution.plexNoSection").replace(/'/g, "&#x27;"));
+  });
+
+  it("offers the check again and the way out, never a correction Plex has no item for", async () => {
+    for (const load of [todo, resolution]) {
+      const markup = await drawn(load, sectionless);
+      expect([...markup.matchAll(/data-(plex-correct|journey-requeue|plex-abandon|plex-confirm)="/g)].map(([, verb]) => verb))
+        .toEqual(["journey-requeue", "plex-abandon"]);
+    }
+    expect(panelActs(sectionless).map((act) => act.verb).filter((verb) => verb !== undefined && /plex|requeue/.test(verb)))
+      .toEqual(["journey-requeue", "plex-abandon"]);
   });
 });
 

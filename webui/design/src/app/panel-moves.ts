@@ -31,6 +31,18 @@ export function askPanel(): number {
 }
 
 /**
+ * The number a redraw of the open panel goes by: the last ask's own.
+ *
+ * NOBODY ASKED FOR A REDRAW, so it supersedes nothing: numbered as an ask, the one a journey's event makes dropped
+ * the panel a tap had just asked for, and the tap did nothing (« Corriger l'année », 2026-12-28).
+ *
+ * @returns The last number given, for `stillAsked`.
+ */
+export function lastAsk(): number {
+  return moves;
+}
+
+/**
  * Whether nothing has moved since the ask.
  *
  * @param asked The number `askPanel` gave the ask.

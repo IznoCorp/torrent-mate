@@ -8,7 +8,7 @@ tested here is how a read leaves out what the seam tells it, with a fake filter 
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Literal
@@ -25,6 +25,7 @@ from personalscraper.app.errors import AppBadRequest, AppForbidden, RefusalCode
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.library_view import IndexUnavailable
 
 _CEILING = InstanceCeiling(forbidden=frozenset(), read_only=False)
 
@@ -495,3 +496,85 @@ class TestAuthorisation:
         with pytest.raises(AppForbidden):
             service.read(_actor(rights=frozenset()), None)
         assert not library.closed
+
+
+class TestRefresh:
+    """How often the deck is rebuilt, as its schedule says it."""
+
+    @pytest.mark.parametrize("cron", ["0 6 * * *", None])
+    def test_the_first_page_alone_tells_the_schedule(
+        self, store: ConcreteAcquireStore, tmp_path: Path, cron: str | None
+    ) -> None:
+        """Read at each call; ``None`` says nothing rebuilds it by itself, which is told too."""
+        store.suggestions.replace_deck([_row("tmdb", str(i)) for i in range(6)])
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,
+            open_index=lambda: nullcontext(_NoTitles()),
+            cursor_key=lambda: b"k" * 32,
+            rejections=_Rejections({}),
+            owner=lambda: "account-owner",
+            bus=EventBus(),
+            refresh_cron=lambda: cron,
+        )
+
+        first = service.read(_actor(), None, limit=5)
+        second = service.read(_actor(), first.after, limit=5)
+
+        assert (first.refresh_told, first.refresh_cron) == (True, cron)
+        assert (second.refresh_told, second.refresh_cron) == (False, None)
+
+    def test_a_service_not_told_the_schedule_says_nothing_of_it(
+        self, store: ConcreteAcquireStore, tmp_path: Path
+    ) -> None:
+        """Unknown is not « never »."""
+        store.suggestions.replace_deck([_row("tmdb", "1")])
+        assert _service(tmp_path)[0].read(_actor(), None).refresh_told is False
+
+
+def _unreadable() -> list[object]:
+    """A library whose index cannot be read."""
+    raise IndexUnavailable("no index")
+
+
+class TestNothingToResemble:
+    """An empty deck says when nothing is held nor followed: no refresh can fill it."""
+
+    @pytest.mark.parametrize(
+        ("held", "follows", "cards", "told"),
+        [
+            (list, (), 0, True),
+            (lambda: ["a film"], (), 0, False),
+            (list, (True,), 0, False),
+            (list, (False,), 0, False),
+            (_unreadable, (), 0, False),
+            (list, (), 1, False),
+        ],
+        ids=["empty", "a title held", "a follow", "a paused follow", "unreadable library", "a card left"],
+    )
+    def test_it_is_told_only_when_both_are_empty(
+        self,
+        store: ConcreteAcquireStore,
+        tmp_path: Path,
+        held: Callable[[], Collection[object]],
+        follows: tuple[bool, ...],
+        cards: int,
+        told: bool,
+    ) -> None:
+        """A paused follow is still followed, and an unreadable library proves nothing."""
+        for active in follows:
+            follow = store.follow.add(FollowedSeries(media_ref=MediaRef(tvdb_id=1), title="Show", added_at=1))
+            store.follow.set_active(follow, active)
+        store.suggestions.replace_deck([_row("tmdb", str(number)) for number in range(cards)])
+        service = Suggestions(
+            open_store=lambda: build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db")),
+            open_ownership=_Library,
+            open_index=lambda: nullcontext(_NoTitles()),
+            cursor_key=lambda: b"k" * 32,
+            rejections=_Rejections({}),
+            owner=lambda: "account-owner",
+            bus=EventBus(),
+            held=held,
+        )
+
+        assert service.read(_actor(), None).nothing_to_resemble is told

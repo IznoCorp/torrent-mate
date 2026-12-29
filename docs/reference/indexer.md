@@ -90,7 +90,8 @@ of the walk (full, quick or incremental) sets `deleted_at` back to NULL and
 `miss_strikes` to 0. When the full or quick walk resurrects a row whose size or
 mtime differs from what it recorded, the file under that name is another one: its
 `release_id`, `xxh3_partial`, `xxh3_full` and `enriched_at` are cleared, to be
-linked and computed again.
+linked and computed again. A tombstoned row is kept for that return and no act takes it out: System gives its
+count as a figure (« Fichiers disparus »), never as something to clean, and it lights no badge.
 
 A directory the walk cannot list (`PermissionError`) is reported by the walk
 (`ScanVisitor.unreadable_dirs`) and its files are not « unseen »: they are stamped
@@ -99,6 +100,11 @@ their existing strikes stay as they are. `library-refresh-path` likewise keeps t
 live and names the skipped directories. A file whose visit raises
 `PermissionError` is sheltered the same way (`ScanVisitor.skip_unreadable_file`) and the walk goes on, so
 the other files and the other disks are still scanned.
+
+A file a filing replaced under another name (« S01E06-E08 » over « S01E06-E07 ») waits for no strike: the maintenance
+that follows the filing, once the disk's scan has ended well, soft-deletes the files of the folders it filed into that the
+scan did not see and that their folder, listed, lacks (`deleted_item.reason` `dispatch_replaced`,
+`dispatch/post_maintenance.py`). A disk not mounted, or a folder that does not list, retires nothing.
 
 ### Two folders holding one id
 
@@ -166,6 +172,11 @@ not listed yet. A backlog over the cap is cleared by
 `library-retire-ghost-items`, which applies every other guard with no cap.
 `media_release` rows are never deleted on their own.
 
+An item whose folder was moved to another medium's does not wait for the strikes: at its start the supervisor retires
+the items whose folder is gone and whose every video is another item's live file, same `oshash` and size, still on the
+disk (`retire_moved_items`, tombstone `videos_moved`). An item that holds no video row at all goes too. The mount and
+open-repair guards are the same; there is no cap, since a failing disk never gives a file to another item.
+
 ### Gone folders
 
 A deletion retires a folder's files and leaves their rows, and with them the folder's own `path` row, which no walk
@@ -202,7 +213,9 @@ site exists in production code:
 A copy that runs keeps `.tmp_copy_*`, `.tmp_dispatch_*` and `.tmp_replace_*` at a disk's root, and `.merge_backup` in a
 show's folder. No walk enters them, in any mode (`scanner/_exclusions.py`, names from `core/dispatch_marks.py`). The rows
 a scan wrote for them before that rule leave at the start of the next full, incremental or quick scan, without the wait of
-the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, and no file is touched.
+the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, on a disk that answers, and no file is
+touched. They are deleted, not soft-deleted, and one soft-deleted before goes too: it is no medium that could come back. The marker that declares a disk root a sandbox's own
+(`.tm-preprod-root`, `.tm-dev-root`, `conf/sandbox_guard.py`) is left out and retired the same way.
 
 ### Repair queue
 
@@ -226,6 +239,10 @@ plus one utility mode. The mode is chosen with `--mode` on the CLI.
 | `enrich`      | Only files where `enriched_at IS NULL` or `enriched_at` is stale.   | Back-fill mediainfo + NFO + artwork after add.   |
 | `full`        | Every file on every disk, regardless of cached mtimes.              | Cold rebuild; after disk replacement.            |
 | `verify`      | Re-stat every file; enqueue a repair on mismatch; no soft-delete. | On-demand quality gate (wraps `library-verify`). |
+
+A filing reads its own files at once (`dispatch/post_maintenance.py`, `read_filed_files`): the headers of the files below
+the folder just filed or corrected, for 30 s at most, with no lock held while a file is read. What the budget leaves,
+and what no filing brought, is the `index_enrich` job's.
 
 `--disk LABEL` narrows any mode to a single disk and forces `max_workers=1` to
 prevent accidental parallel I/O on the USB hub.

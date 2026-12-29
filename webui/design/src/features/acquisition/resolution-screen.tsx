@@ -44,12 +44,12 @@ import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useDecisions } from "./decision-queries";
-import { leftDecisionOf, openedMedium, pendingDecisionOf } from "./pending-decision";
+import { correctedDecisionOf, leftDecisionOf, openedJourney, openedMedium, pendingDecisionOf } from "./pending-decision";
 import { useAcquisitionQueue, useStaging } from "../../lib/queue";
 import { useUiState } from "../../lib/store-access";
 import { Candidates, DecisionCard, ReleaseCard, folderName } from "./resolution-cards";
 import { PlexNotFoundBlock } from "./plex-not-found-block";
-import { plexFoundNothing, plexUnrecognised } from "./card-markup";
+import { plexFoundNothing, plexNoSection, plexUnrecognised } from "./card-markup";
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
@@ -58,7 +58,7 @@ import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
 import { bridge } from "../../lib/shell-doors";
-import { correctable } from "./correct-verb";
+import { folderTitle } from "../../lib/titles";
 import { asMediaKind } from "../../lib/held-identity";
 
 export function ResolutionScreen() {
@@ -66,6 +66,7 @@ export function ResolutionScreen() {
   // Defensive: `__screens.resolution` already normalises on write, but an entry
   // reached by a typed/bookmarked URL did not necessarily go through it.
   const folder = raw.normalize("NFC");
+  const title = folderTitle(folder);
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
   // THE DECISIONS COME FROM THE CACHE (invariant 4). `decisionPending` and
@@ -97,21 +98,26 @@ export function ResolutionScreen() {
   // possible lie on the one screen whose job is to name what is on disk. The
   // decision is joined to the folder's card by the staged medium they share:
   // the server keys it by the folder's staging path, which is not the card's title.
-  const medium = openedMedium(folder, carried, [
+  const cards = [
     ...(staging?.stuck ?? []),
     ...(staging?.moving ?? []),
     ...(staging?.settled ?? []),
     ...(queue?.arrivals ?? []),
     ...(queue?.blocked ?? []),
     ...(queue?.inFlight ?? []),
-  ]);
+  ];
+  const medium = openedMedium(folder, carried, cards);
   // ONE LEFT AS IT IS OFFERS ITS CANDIDATES AGAIN: a choice among them takes the folder up from where it was left.
-  const decision = pendingDecisionOf(decisions?.pending ?? [], folder, medium) ??
+  const waiting = pendingDecisionOf(decisions?.pending ?? [], folder, medium, openedJourney(folder, medium, cards)) ??
     leftDecisionOf(decisions?.settled ?? [], medium);
+  // A FILED MEDIUM BEING CORRECTED: its decision is settled and stays so until a candidate is chosen.
+  const corrected = waiting ? null : correctedDecisionOf(settledDecisions, folder, ui.resolveCorrection);
+  const decision = waiting ?? (corrected && { ...corrected, kept: corrected.choice });
   // A FOLDER ALREADY SETTLED ASKS NOTHING: its decision says who named it and what, and none of the acts below
   // applies. A folder left as it was is taken up again from here, and a replaced decision says nothing of it.
+  const settledName = folder.startsWith("/") ? folderName(folder) : folder;
   const settledHere = decision || held ? undefined
-    : settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === folder);
+    : settledDecisions.find((one) => one.state === "resolved" && folderName(one.folder).normalize("NFC") === settledName);
   // THE STAGED MEDIUM « Ce n'est pas un média » files: the opening card's, else the waiting
   // decision's; unsaid where neither speaks, and the verb then asks the folder's own cards. A medium
   // the door kept for another screen's target says nothing here. WHERE IT IS NAMED AS NONE, the
@@ -125,7 +131,7 @@ export function ResolutionScreen() {
   // cards count too: a decision is found through the medium they carry.
   const unread = !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
-  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== decision);
+  const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one.id !== corrected?.id);
   // The legacy screen picked its own subject between `decision.folder` and
   // `state.resolveTarget`; here the ROUTE PARAM is the identity, and
   // the decision is found through that very `folder` — so the two legacy branches
@@ -137,7 +143,7 @@ export function ResolutionScreen() {
       data-part="screen"
       data-open=""
       data-key={`resolution:${folder}`}
-      aria-label={folder}
+      aria-label={title}
     >
       <div className={screenBar()} data-part="screen/bar">
         <button className={backAction()} data-part="screen/back" onClick={() => bridge.back()}>
@@ -148,7 +154,7 @@ export function ResolutionScreen() {
       <div className={scrollport()} data-part="viewport">
         <div className={body()} data-part="surface/body">
           <h2 className={sectionHeading()} data-part="heading">
-            <code>{folder}</code>
+            <code>{title}</code>
           </h2>
           {/* DECISIONS THAT COULD NOT BE READ are not « aucun média identifié »: the read says so, and is asked again. */}
           {decisions === undefined && decisionsFailed ? (
@@ -159,7 +165,8 @@ export function ResolutionScreen() {
             {decision
               ? reasonDetail(decision.reason)
               : nothingFound
-              ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised" : "screens.resolution.plexNotFound")
+              ? t(plexUnrecognised(held) ? "screens.resolution.plexUnrecognised"
+                : plexNoSection(held) ? "screens.resolution.plexNoSection" : "screens.resolution.plexNotFound")
               : held
               ? t("screens.resolution.plexHeld", { title: held.title })
               : settledHere
@@ -199,8 +206,7 @@ export function ResolutionScreen() {
               <DecisionCard decision={settledHere} />
               {settledHere.choice ? (
                 <>
-                  {/* ONLY WHERE THE SHEET OFFERS « CORRIGER »: an engine's match filed since has none. */}
-                  {correctable(settledHere) ? <p className={ruleNote()}>{t("screens.resolution.settledCorrect")}</p> : null}
+                  <p className={ruleNote()}>{t("screens.resolution.settledCorrect")}</p>
                   <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
                     <button
                       className={actionButton({ kind: "panelAction" })}
@@ -233,7 +239,8 @@ export function ResolutionScreen() {
                   {t("screens.resolution.searchManually")}
                 </button>
               </div>
-              <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
+              {/* A FILED MEDIUM IS NOT LEFT « TEL QUEL »: nothing was asked of it, and leaving the screen is enough. */}
+              {corrected ? null : <div className={sheetActions({ secondary: true })} data-part="sheet/actions">
                 <button className={actionButton({ kind: "panelAction" })} data-part="sheet/action"
                   data-leave={folder || undefined} data-staged-medium={medium ?? undefined}>
                   <Icon paths={icons.check} />
@@ -250,10 +257,10 @@ export function ResolutionScreen() {
                     {t("screens.resolution.notMedia")}
                   </button>
                 )}
-              </div>
+              </div>}
               <div className={guidance()} data-part="guidance">
-                <b>{t("screens.resolution.note2Title")}</b>{" "}
-                {t("screens.resolution.note2Body")}
+                <b>{t(corrected ? "screens.resolution.correctTitle" : "screens.resolution.note2Title")}</b>{" "}
+                {t(corrected ? "screens.resolution.correctBody" : "screens.resolution.note2Body")}
               </div>
             </>
           )}

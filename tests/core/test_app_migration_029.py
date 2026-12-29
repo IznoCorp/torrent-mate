@@ -77,7 +77,7 @@ def _tunnel(conn: sqlite3.Connection, tunnel_id: str, state: str, **columns: obj
         "info_hash": f"{tunnel_id:0<40}"[:40],
         "wanted_id": 7,
         "followed_id": 3,
-        "media_key": "tmdb:movie:101",
+        "media_key": "tmdb:101",
         "kind": "movie",
         "season": None,
         "episode": None,
@@ -156,7 +156,7 @@ def _populate(conn: sqlite3.Connection) -> sqlite3.Connection:
             closed_at=120,
             closure_winner="Invented.Film.2024.2160p-WIN" if reason == "superseded" else None,
             folder_left_at=130 if reason == "files_absent" else None,
-            folder_taken_by="tmdb:movie:102" if reason == "files_absent" else None,
+            folder_taken_by="tmdb:102" if reason == "files_absent" else None,
         )
     tunnels = [row[0] for row in conn.execute("SELECT id FROM tunnel ORDER BY id")]
     for at, tunnel_id in enumerate(tunnels):
@@ -172,12 +172,12 @@ def _populate(conn: sqlite3.Connection) -> sqlite3.Connection:
         conn.execute(
             "INSERT INTO filed_release (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at,"
             " filed_at) VALUES (?, NULL, NULL, ?, 'h', 'Invented.Release', 1, 2)",
-            (f"tmdb:movie:{200 + at}", tunnel_id),
+            (f"tmdb:{200 + at}", tunnel_id),
         )
         conn.execute(
             "INSERT INTO filed_release_history (media_key, season, episode, tunnel_id, info_hash, release_name,"
             " chosen_at, filed_at, replaced_at) VALUES (?, 1, 2, ?, 'h', 'Invented.Old', 1, 2, 3)",
-            (f"tmdb:movie:{200 + at}", tunnel_id),
+            (f"tmdb:{200 + at}", tunnel_id),
         )
     for reason in _AT_28:
         conn.execute(

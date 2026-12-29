@@ -1245,6 +1245,62 @@ def test_a_filed_tunnel_ended_on_its_scrape_keeps_its_filing_done(
     assert found[LadderRung.VERIFIED].state is StageState.SKIPPED
 
 
+@pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING, TunnelState.BLOCKED])
+def test_a_correction_at_its_scrape_reads_its_filing_done(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, state: TunnelState
+) -> None:
+    """A filed film's correction waits for a provider, or runs: the film is filed, nothing of it is on its way."""
+    blocked = state is TunnelState.BLOCKED
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-correction",
+            staging_path="/disk/films/Heat (1995)",
+            filed_path="/disk/films/Heat (1995)",
+            rung=Rung.SCRAPE,
+            state=state,
+            block_reason=BlockReason.PROVIDER_UNREACHABLE if blocked else None,
+            resumes=Resumes.AUTO if blocked else None,
+            blocked_since=1500 if blocked else None,
+            rungs=[RungEntry(Rung.SCRAPE, RungState.BLOCKED if blocked else RungState.RUNNING, 1400)],
+        )
+    )
+
+    queue = reads.queue(_actor(ALICE))
+    card = _only([*queue.arrivals, *queue.in_flight, *queue.blocked])
+
+    assert _rung(card.ladder, LadderRung.SHELVED).state is StageState.DONE
+    assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.PENDING
+
+
+def test_a_correction_checking_plex_reads_its_filing_done(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """A filed film's correction passed its scrape in place: it is filed, so nothing of it is on its way.
+
+    It never dispatches. Read pending, its deletion said that a new version was coming (replay of 2026-12-28).
+    """
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(
+        _tunnel(
+            "t-correction",
+            staging_path="/disk/films/Heat (1995)",
+            filed_path="/disk/films/Heat (1995)",
+            rung=Rung.PLEX,
+            state=TunnelState.BLOCKED,
+            block_reason=BlockReason.PLEX_UNREACHABLE,
+            resumes=Resumes.AUTO,
+            blocked_since=1500,
+            rungs=[*_passed(Rung.SCRAPE), RungEntry(Rung.PLEX, RungState.BLOCKED, 1400)],
+        )
+    )
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert _rung(card.ladder, LadderRung.SHELVED).state is StageState.DONE
+    assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.BLOCKED
+
+
 def test_a_filed_tunnel_ended_queued_on_plex_reads_verified_aside(
     reads: CardReads, repository: TunnelRepository
 ) -> None:
@@ -2995,6 +3051,20 @@ def test_an_item_plex_did_not_recognise_is_no_match(
     [card] = reads.queue(_actor(ALICE)).arrivals
 
     assert card.plex_match == PlexMatch("Silo", recognised=False)
+
+
+def test_a_folder_no_plex_section_covers_is_said_so(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """The card names the missing section beside the medium held: nothing was found, and nothing will be."""
+    acquisitions.add(_acquisition(1, ALICE))
+    details = {"cause": "no_section", "held_title": "Silo", "held_key": "tvdb:403245"}
+    blocked = {"rung": Rung.PLEX, "state": TunnelState.BLOCKED, "block_reason": BlockReason.PLEX_MATCH}
+    repository.save(_tunnel("t-no-section", **blocked, block_details=details))
+
+    [card] = reads.queue(_actor(ALICE)).arrivals
+
+    assert card.plex_match == PlexMatch("Silo", None, found=False, no_section=True)
 
 
 _PENDING_MATCH = LiftedBlock(

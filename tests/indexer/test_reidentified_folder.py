@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import pytest
 
-from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.corrected_index import OwedIndex, refresh_corrected, tell_owed
 from personalscraper.conf.models.config import Config
-from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
+from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.duplicates import find_provider_id_duplicates
+from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
+from personalscraper.indexer.scanner import ScanMode, scan
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
+from personalscraper.indexer.schema import DiskRow
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
 
 
@@ -114,27 +118,6 @@ def _held(config: Config) -> dict[str, set[str]]:
     return held
 
 
-def _kernels(config: Config) -> EngineKernels:
-    """The engine's kernels over a configuration, with no client.
-
-    Args:
-        config: The configuration.
-
-    Returns:
-        The kernels.
-    """
-    return EngineKernels(
-        config=config,
-        settings=Settings(),
-        event_bus=EventBus(),
-        registry=MagicMock(),
-        torrent_client=None,
-        acquire=None,
-        decisions=None,
-        destruction=None,
-    )
-
-
 @pytest.mark.parametrize("moved", ["Friends (1994)", "Friends [UNCUT] (1994)"])
 @pytest.mark.parametrize("renamed", [None, "Joey (1994)"])
 def test_one_folder_of_two_leaves_its_medium_and_the_other_stays(
@@ -156,7 +139,7 @@ def test_one_folder_of_two_leaves_its_medium_and_the_other_stays(
     scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
     _nfo(scraped, "70000")
 
-    _kernels(config)._refresh_index(folder, scraped, "tvshow")
+    refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
 
     numbers = {"Friends (1994)": (1, 2), "Friends [UNCUT] (1994)": (1, 3)}
     assert _held(config) == {
@@ -178,6 +161,199 @@ def test_a_medium_in_one_folder_leaves_no_empty_row_behind(config: Config) -> No
     scraped = folder.rename(folder.with_name("Joey (2004)"))
     _nfo(scraped, "70000")
 
-    _kernels(config)._refresh_index(folder, scraped, "tvshow")
+    refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
 
     assert _held(config) == {"70000": {"Joey (2004)/S01E01", "Joey (2004)/S01E02"}}
+
+
+def _records(config: Config) -> list[Path]:
+    """What is written down for the index to be told.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        The records.
+    """
+    return sorted((config.paths.data_dir / "index-refreshes").glob("*.json"))
+
+
+@pytest.fixture
+def mounted(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Say whether the temporary disk is mounted: a folder of the system's own disk never is.
+
+    Args:
+        monkeypatch: The test's patches.
+
+    Returns:
+        A list whose last value is the answer, mounted at first.
+    """
+    said = [True]
+    monkeypatch.setattr("personalscraper.app.tunnels.corrected_index.is_mounted", lambda _path: said[-1])
+    return said
+
+
+@pytest.mark.parametrize("renamed", [None, "Joey (2004)"])
+def test_a_correction_made_during_a_scan_is_told_once_the_index_is_free(
+    config: Config, mounted: list[bool], renamed: str | None
+) -> None:
+    """The scan holds the index: nothing is lost, and the next cycle after it ends tells it whole.
+
+    Killed by: only logging the refusal; and by forgetting the rows the folder left, which no longer own it by then.
+    """
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with sqlite3.connect(str(db_path)) as conn:  # a row an old version made: its files alone say what it owns
+        conn.execute("DELETE FROM item_attribute WHERE key = ?", (_ATTR_DISPATCH_PATH,))
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
+
+    with indexer_lock(db_path):
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+        assert tell_owed(config, event_bus=EventBus()) == 0
+        assert len(_records(config)) == 1
+
+    assert tell_owed(config, event_bus=EventBus()) == 1
+    assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
+    assert (_records(config), tell_owed(config, event_bus=EventBus())) == ([], 0)
+
+
+def test_a_folder_corrected_twice_during_a_scan_ends_under_its_last_name(config: Config, mounted: list[bool]) -> None:
+    """The name between was never indexed: it stops neither the first name's end nor the last one's start."""
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with indexer_lock(db_path):
+        for name, tvdb in (("Joey (2004)", "70000"), ("Episodes (2011)", "70001")):
+            scraped = folder.rename(folder.with_name(name))
+            _nfo(scraped, tvdb)
+            refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+            folder = scraped
+
+    assert tell_owed(config, event_bus=EventBus()) == 2
+
+    assert _held(config) == {"70001": {"Episodes (2011)/S01E01", "Episodes (2011)/S01E02"}}
+    assert _records(config) == []
+
+
+def test_an_absent_disk_is_waited_for(config: Config, mounted: list[bool]) -> None:
+    """Its folders would read as gone: the index hears nothing of them until it is back."""
+    folder = _show(config, "Friends (1994)", "79168", (1,))
+    _index(config, folder)
+    _nfo(folder, "70000")
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with indexer_lock(db_path):
+        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
+
+    mounted.append(False)
+    assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (0, 1)
+    mounted.append(True)
+    assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (1, 0)
+
+
+def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, mounted: list[bool]) -> None:
+    """The index free, a folder that cannot be told is not read for ever: the disk's next scan has it."""
+    folder = _show(config, "Friends (1994)", "79168", (1,))
+    _index(config, folder)
+    with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", side_effect=OSError("unreadable")):
+        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
+        for _ in range(8):
+            tell_owed(config, event_bus=EventBus())
+        assert len(_records(config)) == 1
+        tell_owed(config, event_bus=EventBus())
+
+    assert _records(config) == []
+
+
+def _scan(config: Config, mode: ScanMode) -> None:
+    """Pass over the whole library, as the index run that held the lock does.
+
+    Args:
+        config: The configuration.
+        mode: The pass.
+    """
+    conn = sqlite3.connect(str(config.indexer.db_path), isolation_level=None)
+    conn.execute("PRAGMA foreign_keys=ON")
+    columns = "id, uuid, label, mount_path, last_seen_at, merkle_root, is_mounted, unreachable_strikes"
+    row = conn.execute(f"SELECT {columns} FROM disk").fetchone()
+    disk = DiskRow(**dict(zip(columns.split(", "), row, strict=True)))
+    with patch("personalscraper.indexer.scanner.guard_disk_mounted", return_value=None):
+        scan([disk], mode, 5, conn, event_bus=EventBus(), config=config)
+    conn.close()
+
+
+@pytest.mark.parametrize("mode", [ScanMode.full, ScanMode.incremental, ScanMode.quick])
+@pytest.mark.parametrize("renamed", [None, "Gracepoint (2014)"])
+def test_the_former_medium_leaves_the_library_though_the_scan_saw_the_new_folder_first(
+    config: Config, mounted: list[bool], mode: ScanMode, renamed: str | None
+) -> None:
+    """The dev replay of 2026-12-28: the pass moved the videos, and the former show stayed with no file.
+
+    What is owed is on the disk alone: whoever tells it next, a supervisor started since included, ends it.
+    """
+    folder = _show(config, "Vina (2008)", "79168", (1, 2))
+    _index(config, folder)
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with indexer_lock(db_path):
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+        _scan(config, mode)
+
+    read: list[dict[str, set[Path]]] = []
+    with patch(
+        "personalscraper.dispatch.post_maintenance.read_filed_files",
+        lambda _c, folders, event_bus: read.append(folders),
+    ):
+        OwedIndex(config, EventBus()).tell()
+
+    assert read == [{config.disks[0].id: {scraped}}], "the quality waits for the weekly enrichment"
+    assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
+
+
+@pytest.fixture
+def verified(monkeypatch: pytest.MonkeyPatch) -> list[DiskMountStatus]:
+    """Say whether the temporary disk is proven to be the one the index knows.
+
+    Args:
+        monkeypatch: The test's patches.
+
+    Returns:
+        A list whose last value is the answer, proven at first.
+    """
+    said = [DiskMountStatus.MOUNTED_AND_VERIFIED]
+    monkeypatch.setattr("personalscraper.indexer.merkle.verify_disk_mounted", lambda _disk: said[-1])
+    return said
+
+
+def test_a_medium_an_earlier_version_left_leaves_the_library(
+    config: Config, mounted: list[bool], verified: list[DiskMountStatus]
+) -> None:
+    """Nothing was written down then: its folder is gone and its videos are another medium's, which says it."""
+    folder = _show(config, "Vina (2008)", "79168", (1, 2))
+    other = _show(config, "Friends (1994)", "79169", (1,))
+    _index(config, folder, other)
+    _nfo(folder.rename(folder.with_name("Gracepoint (2014)")), "70000")
+    _scan(config, ScanMode.full)
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    index = OwedIndex(config, EventBus())
+
+    with indexer_lock(db_path):
+        index.tell()
+    assert "79168" in _held(config)
+    verified.append(DiskMountStatus.UNMOUNTED)
+    index.tell()
+    assert "79168" in _held(config)
+    verified.append(DiskMountStatus.MOUNTED_AND_VERIFIED)
+    index.tell()
+
+    assert _held(config) == {
+        "70000": {"Gracepoint (2014)/S01E01", "Gracepoint (2014)/S01E02"},
+        "79169": {"Friends (1994)/S01E01"},
+    }

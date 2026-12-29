@@ -141,6 +141,7 @@ from personalscraper.lock import is_index_held, is_library_folder_held
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
 from personalscraper.scraper.episode_manager import episode_file_stem, episode_name_span, may_hold_episodes
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.api.torrent import TorrentItem
@@ -501,6 +502,7 @@ class EpisodeCorrections:
         records: Callable[[], AbstractContextManager[FiledRecords]],
         torrents: Callable[[], Sequence[TorrentItem] | None],
         bus: EventBus,
+        written: WrittenFiles,
         clock: Callable[[], float] = time.time,
     ) -> None:
         """Hold what the acts go through; nothing is opened yet.
@@ -517,6 +519,7 @@ class EpisodeCorrections:
             torrents: Lists every torrent of the client, whoever's; ``None`` when no client is configured. It raises
                 when the client does not answer.
             bus: The process's bus, where a correction is published.
+            written: The record of the files the application writes, which the corrected NFO enters.
             clock: The epoch clock.
         """
         self._queue = queue
@@ -525,6 +528,7 @@ class EpisodeCorrections:
         self._store = store
         self._deletion = deletion
         self._journal = journal
+        self._written = written
         self._records = records
         self._torrents = torrents
         self._bus = bus
@@ -543,7 +547,7 @@ class EpisodeCorrections:
             The new names, or the reason.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the file does not wait any more.
+            AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.
             AppUnavailable: ``library.unavailable``.
         """
         del actor  # authorised by ``@requires``
@@ -587,7 +591,7 @@ class EpisodeCorrections:
             What was done.
 
         Raises:
-            AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.
+            AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.
             AppConflict: ``library.locked``, ``library.folders_changed`` or ``library.correction_refused``: every file
                 has the name it had.
             AppInternalError: ``internal`` when it stopped on the way: the correction is listed as stopped, and its
@@ -633,6 +637,8 @@ class EpisodeCorrections:
                 mark=mark,
             )
             corrections.done(correction_id, self._clock())
+            if place is not None and nfo is not None:
+                self._written.note(place)
             self._deletion._drain_outbox()
         log.info("app.library.episode_corrected", correction=correction_id, files=len(plan.rename.moves))
         self._told(plan.rename)
@@ -654,7 +660,7 @@ class EpisodeCorrections:
             What was put back.
 
         Raises:
-            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppNotFound: ``library.correction_gone`` when no such correction stands.
             AppConflict: ``library.locked`` or ``library.correction_refused``: every file is where it was before the
                 undo.
             AppInternalError: ``internal`` when it stopped on the way: it is listed as stopped, and can be taken up
@@ -704,7 +710,7 @@ class EpisodeCorrections:
             wait_s: How long it waits for the index, before ``library.locked``.
 
         Raises:
-            AppNotFound: ``media.not_found`` when no such correction stands.
+            AppNotFound: ``library.correction_gone`` when no such correction stands.
             AppConflict: ``library.locked``; ``library.folders_changed`` when it can be undone, or may be later;
                 ``library.correction_refused`` when the seeding records could not follow. It stands then.
         """
@@ -912,7 +918,7 @@ class EpisodeCorrections:
             The show and its folder.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.file_not_waiting``.
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
         plan = self._as_shown(file_id, target, seen)
@@ -929,7 +935,7 @@ class EpisodeCorrections:
             The show and its folder.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
             AppConflict: ``library.correction_refused`` when the folder is not reached.
         """
         one = self._standing(correction_id, seen)
@@ -946,7 +952,7 @@ class EpisodeCorrections:
             The show and its folder, which may be gone.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
         """
         one = self._standing(correction_id, seen)
         return GoingFile(one.title, (str(one.root / _folder_of(one)),))
@@ -979,12 +985,12 @@ class EpisodeCorrections:
             It.
 
         Raises:
-            AppNotFound: ``media.not_found``, thirty days after a whole one too.
+            AppNotFound: ``library.correction_gone``, thirty days after a whole one too.
             AppConflict: ``library.folders_changed`` when it is not the one that was shown.
         """
         found = self._store.corrections.correction(correction_id)
         if found is None or (found.whole and found.begun_at < self._clock() - SHOWN_S):
-            raise AppNotFound("No such correction stands.", code=RefusalCode.MEDIA_NOT_FOUND)
+            raise AppNotFound("No such correction stands.", code=RefusalCode.LIBRARY_CORRECTION_GONE)
         if found.seen != seen:
             raise _changed()
         return found
@@ -1001,7 +1007,7 @@ class EpisodeCorrections:
             The plan.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.file_not_waiting``.
             AppConflict: ``library.folders_changed`` or ``library.correction_refused``.
         """
         with open_reader(self._index) as reader:
@@ -1156,7 +1162,7 @@ class EpisodeCorrections:
             Both.
 
         Raises:
-            AppNotFound: ``media.not_found``.
+            AppNotFound: ``library.correction_gone``.
             AppConflict: ``library.correction_refused`` when it cannot be undone.
         """
         correction = self._standing(correction_id, seen)

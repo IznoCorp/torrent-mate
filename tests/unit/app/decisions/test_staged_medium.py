@@ -22,9 +22,17 @@ from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.decisions.staged_medium import DecisionMedia
+from personalscraper.app.decisions.staged_medium import DecisionMedia, HeldIdentity
 from personalscraper.app.store.store import _MIGRATIONS_DIR
-from personalscraper.app.tunnels.model import ClosureReason, Reclassification, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    Reclassification,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.read_model import (
     CardReads,
     CardRequester,
@@ -39,6 +47,7 @@ from tests.unit.app.tunnels.test_card_reads import FakeAcquisitions, FakeDownloa
 OWNER = AccountId("account-owner")
 STAGING_ROOT = Path("/staging")
 FOLDER = f"{STAGING_ROOT}/001-TV Shows/Silo"
+LIBRARY = "/library/Films/King Kong (1933)"
 MOVED_TO = f"{STAGING_ROOT}/098-AUTRES/Silo"
 
 
@@ -382,3 +391,33 @@ def test_the_contract_serves_a_decision_s_journey_as_a_card_s() -> None:
         assert schemas[name]["properties"]["journeyId"]["type"] == ["string", "null"], name
     assert schemas["QueueCard"]["properties"]["journeyId"]["type"] == ["string", "null"]
     assert "id" in schemas["PendingDecision"]["required"]
+
+
+@pytest.mark.parametrize(
+    ("scrape_done", "media_key", "expected"),
+    [
+        (False, "tmdb:244", {LIBRARY: HeldIdentity("tmdb", 244)}),
+        (False, None, {LIBRARY: None}),
+        (True, "tmdb:244", {}),
+    ],
+    ids=["refused", "refused, identity unknown", "applied"],
+)
+def test_a_correction_the_scrape_did_not_apply_says_what_the_folder_is_still_held_as(
+    repository: TunnelRepository,
+    folders: FakeFolders,
+    scrape_done: bool,
+    media_key: str | None,
+    expected: dict[str, HeldIdentity | None],
+) -> None:
+    """The choice names another medium than the folder's until the scrape gave it that identity."""
+    correction = _tunnel("t-correction", staging_path=LIBRARY, filed_path=LIBRARY, media_key=media_key)
+    correction.advance(Rung.SCRAPE, 110)
+    if scrape_done:
+        correction.pass_rung(120)
+    else:
+        correction.block(BlockReason.STEP_ERROR, {"error": "taken"}, 120)
+    repository.save(correction)
+
+    served = DecisionMedia(repository, folders, staging_root=STAGING_ROOT).places([LIBRARY])
+
+    assert served.held_as == expected

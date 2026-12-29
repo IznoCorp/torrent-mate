@@ -20,13 +20,14 @@ import pytest
 
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.dispatch import _movie, _tv
-from personalscraper.enforce.structure_validator import _validate_movie
+from personalscraper.enforce.structure_validator import _OwnFiles, _validate_movie
 from personalscraper.naming_patterns import is_merge_landing, merge_landings_in
 from personalscraper.process.extract import strip_sample_artifacts
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.scraper.episode_manager import _cleanup_orphan_episode_siblings
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from tests._destruction_journal import RecordingJournal
+from tests._written_files import AllOurs
 from tests.scraper.test_existing_validator_extra import _make_validator, _write_show_nfo
 
 
@@ -51,7 +52,7 @@ def test_the_extra_nfo_removal_keeps_a_landing(tmp_path: Path) -> None:
     _write(movie / "Film.nfo", b"<movie/>")
     landing = _write(movie / ".merging-Film.nfo", b"<movie><title>Film</title></movie>")
 
-    result = _validate_movie(movie, dry_run=False)
+    result = _validate_movie(movie, False, _OwnFiles(AllOurs(), RecordingJournal(), False))
 
     assert landing.exists()
     assert f"Merge landing kept, to check by hand: {landing}" in result.warnings
@@ -64,7 +65,7 @@ def test_the_duplicate_artwork_removal_keeps_a_landing(tmp_path: Path) -> None:
     _write(movie / "Film-poster.jpg", b"canonical")
     landing = _write(movie / ".merging-Film-poster.jpg")
 
-    result = _validate_movie(movie, dry_run=False)
+    result = _validate_movie(movie, False, _OwnFiles(AllOurs(), RecordingJournal(), False))
 
     assert landing.exists()
     assert f"Merge landing kept, to check by hand: {landing}" in result.warnings
@@ -76,7 +77,7 @@ def test_the_release_dir_cleanup_keeps_a_folder_holding_a_landing(tmp_path: Path
     show = tmp_path / "Show (2020)"
     landing = _write(show / "Release.Dir" / ".merging-Show.S01E01.nfo")
 
-    removed = _cleanup_empty_release_dirs(show, staging_dir=None, journal=RecordingJournal())
+    removed = _cleanup_empty_release_dirs(show, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
 
     assert removed == 0
     assert landing.exists()
@@ -172,7 +173,7 @@ def test_the_release_dir_cleanup_keeps_a_folder_it_cannot_list_whole(tmp_path: P
     _write(locked / ".merging-Show.S01E01.mkv")
     locked.chmod(0)
     try:
-        removed = _cleanup_empty_release_dirs(show, staging_dir=None, journal=RecordingJournal())
+        removed = _cleanup_empty_release_dirs(show, staging_dir=None, journal=RecordingJournal(), written=AllOurs())
     finally:
         locked.chmod(0o755)
 
@@ -279,7 +280,12 @@ def test_the_episode_sibling_cleanup_keeps_a_landing(tmp_path: Path) -> None:
     season = tmp_path / "Saison 01"
     landing = _write(season / ".merging-S01E01.nfo", b"<episodedetails/>")
 
-    _cleanup_orphan_episode_siblings(season / ".merging-S01E01.mkv", season / "S01E01 - Ep.mkv", dry_run=False)
+    _cleanup_orphan_episode_siblings(
+        season / ".merging-S01E01.mkv",
+        season / "S01E01 - Ep.mkv",
+        dry_run=False,
+        remove=AllOurs().remover(RecordingJournal(), actor="scrape", detail="renamed"),
+    )
 
     assert landing.exists()
 

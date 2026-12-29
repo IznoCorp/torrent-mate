@@ -696,7 +696,7 @@
         "day": {
           "whole": "{{date}}: {{uploaded}} uploaded, {{downloaded}} downloaded.",
           "running": "{{date}}, so far: {{uploaded}} uploaded, {{downloaded}} downloaded.",
-          "partial": "{{date}}, incomplete readings: at least {{uploaded}} uploaded and {{downloaded}} downloaded.",
+          "partial": "{{date}}, incomplete readings: {{uploaded}} uploaded and {{downloaded}} downloaded by the readings available.",
           "unmeasured": "{{date}}: not enough readings, volumes unknown.",
           "unread": "{{date}}: no reading, volumes unknown."
         },
@@ -1272,6 +1272,7 @@
       "plexHeld": "Plex recognised it as “{{title}}”. If it is the right one, choose it; otherwise, look for the right identity.",
       "plexNotFound": "Plex does not show what was filed: there is nothing to confirm.",
       "plexUnrecognised": "Plex lists it without having recognised it: there is nothing to confirm. “Correct” asks Plex to match it to the title below.",
+      "plexNoSection": "No Plex section covers the folder where this title is filed: Plex cannot show it. Add that folder to a section, then check again.",
       "plexSearched": "Title searched",
       "noCandidates": "The providers returned no candidate for this name. There is nothing to choose: manual search is the only way.",
       "emptyTitle": "None of these?",
@@ -1281,6 +1282,8 @@
       "notMedia": "This is not a title",
       "note2Title": "Leaving as is does not mean ignoring.",
       "note2Body": "It means “later”: the folder stays on the machine, set aside, folded at the end of “To handle” — out of its count, never forgotten. You pick it up from there whenever you want.",
+      "correctTitle": "Nothing has changed yet.",
+      "correctBody": "This medium stays filed as it is until you choose. A choice rebuilds its details and renames its folder.",
       "settledHere": "This folder is already settled: it is no longer waiting for an answer.",
       "settledCorrect": "The medium is reached through its sheet: that is where its identity is corrected.",
       "settledSheet": "See the sheet",
@@ -1590,6 +1593,7 @@
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
       "schedulerWarned": "last pass with warnings",
+      "filesGoneKept": "Nothing to do: the index remembers them, to know a file that comes back.",
       "outboxWaiting": "waiting",
       "outboxOldest": "the oldest has waited since {{moment}}",
       "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",
@@ -1788,6 +1792,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
@@ -2482,6 +2487,7 @@
         "origin": "came from {{origin}}",
         "originUnknown": "unknown origin",
         "since": "set aside: {{when}}",
+        "queued": "Its deletion is queued: it will go at its turn.",
         "choose": "Choose what goes",
         "act_one": "Delete {{count}} folder · {{size}}",
         "act_other": "Delete {{count}} folders · {{size}}",
@@ -3428,6 +3434,7 @@
       "byEngine": "the engine, alone",
       "when": "When",
       "state": "Decision",
+      "notApplied": "This choice is not applied: the folder keeps the identity it had.",
       "correct": "Correct"
     },
     "card": {
@@ -3478,6 +3485,7 @@
       "plexTitleSuspect": "Plex holds the right identifier, under another title: “{{title}}”. Confirm if it is this medium.",
       "plexNotFound": "Plex does not show what was filed. Searched: “{{title}}”.",
       "plexUnrecognised": "Plex lists it without having recognised it. “Correct” asks Plex to match it to “{{title}}”.",
+      "plexNoSection": "No Plex section covers the folder where “{{title}}” is filed: Plex cannot show it. Add that folder to a section, then check again.",
       "stoppedStep": "Stopped on purpose at the “{{step}}” step.",
       "stoppedStepBy": "Stopped on purpose by {{by}}, at the “{{step}}” step.",
       "failedStep": "The “{{step}}” step failed.",
@@ -3558,6 +3566,7 @@
       "toConfirm": "{{rung}} — to confirm",
       "notFound": "{{rung}} — not found",
       "unrecognised": "{{rung}} — not recognised",
+      "noSection": "{{rung}} — no section",
       "closed": "closed",
       "ratioWithoutThreshold": "Deferred: this torrent's ratio is below the filing floor.",
       "ratioUnderFilingFloor": "Deferred: this torrent's ratio ({{ratio}}) is below the filing floor ({{minimum}}).",
@@ -3571,11 +3580,12 @@
         "insufficient_space": "Deferred: not enough space on the disk of the sorting area to receive it.",
         "content_missing": "Deferred: the disk where qBittorrent downloaded it is not readable.",
         "library_full": "No library disk has room to receive it ({{size}}).",
-        "tracker_unreachable": "{{tracker}} is not answering: the torrent cannot be retrieved.",
+        "tracker_unreachable_one": "{{tracker}} is not answering: the torrent cannot be retrieved.",
+        "tracker_unreachable_other": "{{tracker}} are not answering: the torrent cannot be retrieved.",
         "provider_unreachable": "{{provider}} is not answering: identification is waiting.",
         "plex_unreachable": "Plex is not answering: the match cannot be verified.",
         "client_unreachable": "qBittorrent is not answering: the download is no longer tracked.",
-        "identity_pending": "Identification is waiting for your choice: the scrape cannot decide alone.",
+        "identity_pending": "Identification is waiting for your choice.",
         "step_error": "A step failed: only a relaunch or an abandon unblocks it.",
         "kept_for_seeding": "Downloaded, but kept for seeding only: it will not be shelved while its torrent carries that tag in qBittorrent.",
         "already_taken": "Downloaded, but this instance already took this torrent once: it will not be shelved a second time. Drop the request, or pick another release.",
@@ -3587,13 +3597,15 @@
         "insufficient_space": "It resumes on its own once room is made.",
         "content_missing": "It resumes on its own once this disk is back.",
         "library_full": "It is shelved on its own once a disk has room.",
-        "tracker_unreachable": "It resumes on its own once {{tracker}} answers.",
+        "tracker_unreachable_one": "It resumes on its own once {{tracker}} answers.",
+        "tracker_unreachable_other": "It resumes on its own once {{tracker}} answer.",
         "provider_unreachable": "It resumes on its own once {{provider}} answers.",
         "plex_unreachable": "The check resumes on its own once Plex answers.",
         "client_unreachable": "Tracking resumes on its own once qBittorrent answers."
       },
       "searchReasons": {
-        "tracker_unreachable": "{{tracker}} is not answering: the search waits."
+        "tracker_unreachable_one": "{{tracker}} is not answering: the search waits.",
+        "tracker_unreachable_other": "{{tracker}} are not answering: the search waits."
       },
       "blockedLine": "blocked — {{cause}}",
       "resumedLine": "resumed",
@@ -4290,6 +4302,7 @@
       "metaAlone": "Acquisition journey",
       "yearLabel": "Release year of the film",
       "yearSend": "Save the year",
+      "yearCorrect": "Correct the year",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -4460,7 +4473,11 @@
         "plexEntryValue": "{{count}} · to check",
         "followedOne": "“{{title}}” is followed.",
         "followedMany": "{{count}} of these titles are followed.",
-        "followedText": "Unless you act, these episodes will be downloaded again on the next search.",
+        "followedText": "Unless you act, what is followed will be downloaded again on the next search.",
+        "followedBrought_one": "It was filed since it was asked for: once deleted, it is not searched again, and its follow ends.",
+        "followedBrought_other": "They were filed since they were asked for: once deleted, they are not searched again, and their follow ends.",
+        "followedBroughtNamed_one": "Except “{{titles}}”, filed since it was asked for: it is not searched again.",
+        "followedBroughtNamed_other": "Except {{titles}}, filed since they were asked for: they are not searched again.",
         "onItsWay": {
           "lead_one": "A new version of “{{title}}” is on its way.",
           "lead_other": "New versions of {{count}} of these media are on their way.",
@@ -4484,7 +4501,7 @@
           "refused": "Setting it aside was refused.",
           "nothingDeleted": "The new version could not be set aside: nothing was deleted from the library. {{why}}"
         },
-        "followedTextStopped": "Automatic search is stopped: unless you act, these episodes will be downloaded again once it resumes.",
+        "followedTextStopped": "Automatic search is stopped: unless you act, what is followed will be downloaded again once it resumes.",
         "deleteAndStop": "Delete and stop following",
         "followStopped": "The follow is stopped.",
         "deleteAndKeep": "Delete, keep following",
@@ -4554,10 +4571,26 @@
       "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
       "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
+      "decisionsUnread": "“{{target}}” resumes without identification: the waiting decisions could not be read, “{{title}}” was not applied.",
+      "keptNotIdentified": "The network is back and the folder resumed, but “{{title}}” could not be applied to it: choose it again in “To handle”.",
+      "folderHoldsShow": "“{{title}}” is a film, and this folder holds a show: nothing was associated, the folder is still to handle. Choose a show.",
+      "folderHoldsFilm": "“{{title}}” is a show, and this folder holds a film: nothing was associated, the folder is still to handle. Choose a film.",
+      "filmWithoutTmdb": "“{{title}}” has no TMDB id, and a film is only associated by one: nothing was associated, the folder is still to handle.",
+      "resultWithoutId": "“{{title}}” has no id: it cannot be associated. Choose another result.",
       "plexConfirmed": "Plex match confirmed: {{title}}",
       "reclassified": "“{{title}}” shelved in “{{destination}}” — it leaves the acquisitions.",
       "plexCorrected": "Plex match corrected: {{title}} is “{{choice}}”",
       "plexCorrectionRefused": "The correction was not made: the server refused it without saying why.",
+      "lostAbandon": {
+        "bodyBefore": "The journey of ",
+        "bodyAfter": " is closed and its card leaves “To handle”. No file is touched: its folder, if it is still in the sorting area, stays there.",
+        "confirm": "Abandon",
+        "done": "Journey of “{{title}}” abandoned: no file was touched.",
+        "refused": "The abandon was refused: the card stays in “To handle”.",
+        "held": "Offline: the abandon of “{{title}}” will go out when the network is back, its card stays in “To handle”.",
+        "failed": "The network did not answer: “{{title}}” was not abandoned.",
+        "gone": "The folder of “{{title}}” is no longer looked for: nothing was abandoned."
+      },
       "plexAbandon": {
         "bodyAfter": " stays filed: nothing is moved or deleted. Its journey is closed and its card leaves “To handle”.",
         "confirm": "Abandon",
@@ -4601,18 +4634,21 @@
       "requestDrop": {
         "act": "Drop the request",
         "bodyAfterLeft": " will be dropped: its download will not be shelved in the library. Its torrent will stay in qBittorrent and keep seeding; nothing will be deleted. To take it up again, ask for it again from its sheet.",
-        "doneLeft": "Request for “{{title}}” dropped: its torrent keeps seeding, nothing is deleted.",
+        "doneLeft": "Request for “{{title}}” dropped: nothing is deleted, its torrent is left as it is.",
         "heading": "Drop the request for “{{title}}”?",
         "bodyBefore": "The request for {{title}}",
         "bodyAfter": " will be dropped: nothing was downloaded and nothing will be deleted. It will not come back on its own: to take it up again, ask for the season again from its sheet.",
         "confirm": "Drop the request",
         "cancel": "Keep the request",
         "done": "Request for “{{title}}” dropped: nothing was downloaded.",
+        "gone": "The request for “{{title}}” had already ended.",
         "refused": "Dropping the request was refused: it goes on.",
         "held": "Offline: dropping the request for “{{title}}” will go out when the network is back; it goes on until then.",
         "failed": "The network did not answer: dropping the request for “{{title}}” is not confirmed."
       },
       "stagedRemoval": {
+        "gone": "The folder of “{{title}}” is no longer in the sorting area: there is nothing left to remove from it.",
+        "notThere": "The folder of “{{title}}” is no longer where its card says: it may have been renamed or filed since. Nothing was removed.",
         "others": "Show the {{count}} other videos",
         "othersFold": "Fold the list",
         "holdsOthers": "This folder also holds files other accounts asked for: it cannot be removed from your account."
@@ -5044,6 +5080,8 @@
     "skip": "Skip",
     "onTmdb": " on TMDB",
     "emptyReserve": "No suggestion for the moment.",
+    "noSeedRest": "A suggestion resembles a title of your library or a followed one: the library is empty and nothing is followed.",
+    "noSeedNext": "File or follow a first film or show to receive some.",
     "noSourceLead": "No suggestion can come.",
     "noSourceRest": "Suggestions come from providers that recommend, and none is active:",
     "noSourceCause": {
@@ -5052,8 +5090,10 @@
     },
     "deckSource": "Suggestions from {{provider}}.",
     "about": {
-      "from": "These titles resemble what you follow and what your library holds. The list is rebuilt every week.",
-      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds. The list is rebuilt every week.",
+      "from": "These titles resemble what you follow and what your library holds.",
+      "fromSource": "{{provider}} suggests these titles because they resemble what you follow and what your library holds.",
+      "rebuilt": "The list is rebuilt {{schedule}}.",
+      "notRebuilt": "The list is not rebuilt on its own: its job is off.",
       "leaves": "A title leaves the list when you follow it, when it reaches the library, or when you tap « Not interested »."
     },
     "sourceRefusedLead": "{{provider}} refuses our key.",
@@ -5074,7 +5114,7 @@
     "reason": {
       "similar_to_owned": {
         "named": "Because you have {{titles}}.",
-        "unnamed": "Close to what your library holds.",
+        "unnamed": "Suggested from your library, when the suggestions were last updated.",
         "counted_one": "Matched by {{figure}} title in your library.",
         "counted_other": "Matched by {{figure}} titles in your library.",
         "countedNamed_one": "Matched by {{figure}} title in your library, including {{titles}}.",
@@ -5296,6 +5336,8 @@
       "unavailable": "The library is unavailable: the server cannot read it right now. Try again in a moment.",
       "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
       "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
+      "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
+      "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
       "correction_refused": "This file cannot be renamed so: nothing changed."
     },
     "acquisition": {
@@ -5305,6 +5347,9 @@
       "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
       "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
       "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+      "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
+      "still_arriving": "Its download is still awaited: nothing has changed.",
+      "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
       "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
       "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
     },
@@ -5326,7 +5371,9 @@
       "place_taken": "A folder of the same name already holds that place: nothing was moved.",
       "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
       "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
-      "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in."
+      "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in.",
+      "folder_gone": "The folder is no longer in the sorting area: there is nothing left to remove from it.",
+      "unreadable": "The sorting area could not be read: nothing changed. Check that its disk is plugged in."
     },
     "device": {
       "unknown": "This device is no longer registered to your account.",
@@ -5362,6 +5409,7 @@
       "not_pending": "This decision has already been settled.",
       "not_settled": "This decision cannot be taken back: no choice of yours settled it.",
       "started": "Too late to take it back: the scrape has started. Use Correct instead.",
+      "filing": "This medium is being filed: nothing was changed. Correct it from its sheet once it is in the library.",
       "folder_taken": "The correction was not made: another decision already holds this medium's library folder.",
       "medium_gone": "Nothing was done: this decision's medium is no longer in the sorting area nor carried by a tunnel."
     },
@@ -5736,6 +5784,7 @@
       "crashed": "The step crashed ({{errorClass}})",
       "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
       "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
+      "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
       "skipped": "Step skipped: nothing to work on",
       "ingest": {
         "copied": "{{name}}: copied",
@@ -5821,6 +5870,8 @@
         "root_videos_kept_one": "{{name}}: {{count}} video at the root, none removed without a proven merge",
         "root_videos_kept_other": "{{name}}: {{count}} videos at the root, none removed without a proven merge",
         "merge_identity_unverified": "{{name}}: not merged into the folder already holding its name, their identity could not be verified",
+        "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
         "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
         "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
@@ -5906,6 +5957,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "folder not found since a step was cut short"
+        },
         "verify": {
           "blocked": {
             "undated": "the film's year is unknown",

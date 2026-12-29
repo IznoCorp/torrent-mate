@@ -499,3 +499,51 @@ def test_a_requester_joining_an_open_season_is_announced_once(world: FollowWorld
 
     assert first.reused
     assert [one.media_ref for one in changed] == [SHOW.ref()]
+
+
+def test_a_season_asked_then_the_show_followed_is_no_longer_dropped_alone(world: FollowWorld) -> None:
+    """« Drop the request » on a card drawn before the follow removed the whole follow (the preprod, 2026-12-28)."""
+    _hold_owned(world)
+    world.seasons.ask(actor(ALICE), OWNED, 2)
+    (found,) = world.store.follow.find_all_by_ref(OWNED.ref(), kind="show")
+    assert found.id is not None
+    world.follows.create(actor(ALICE), OWNED, title="Owned Show", kind="show", year=2020)
+
+    assert world.requesters(found.id) == {ALICE: ("follow", None, False)}
+    with pytest.raises(AppConflict) as refusal:
+        world.follows.remove(actor(ALICE), OWNED, request_only=True)
+    assert refusal.value.code is RefusalCode.ACQUISITION_NOW_FOLLOWED
+    assert (world.row(found.id).active, world.row(found.id).removed_at) == (True, None)
+
+    world.follows.remove(actor(ALICE), OWNED)
+    assert world.row(found.id).removed_at is not None
+
+
+def test_a_season_asked_once_is_dropped_alone(world: FollowWorld) -> None:
+    """Nobody follows the show: the request ends, its season with it."""
+    _hold_owned(world)
+    world.seasons.ask(actor(ALICE), OWNED, 2)
+    (found,) = world.store.follow.find_all_by_ref(OWNED.ref(), kind="show")
+    assert found.id is not None
+
+    world.follows.remove(actor(ALICE), OWNED, request_only=True)
+
+    assert world.row(found.id).removed_at is not None
+    assert [one.status for one in world.store.wanted.list_for_followed(found.id, kind="season")] == ["abandoned"]
+
+
+def test_a_season_left_waiting_under_a_removed_follow_is_not_already_asked(world: FollowWorld) -> None:
+    """No pass took it: asked again, it is a new ask, with one open row and no episode left on the ended one."""
+    _hold_show(world)
+    row = _followed(world)
+    remove_follow_row(world.store, row, now=NOW)
+    left = world.season_row(row, 2)
+    absorbed = world.episode(row, 2, 1, "pending")
+    world.store.wanted.absorb_episodes(left, (absorbed,))
+
+    asked = world.seasons.ask(actor(BOB), SHOW, 2)
+
+    assert (asked.reused, asked.queued) == (False, True)
+    seasons = world.store.wanted.list_for_followed(row, kind="season")
+    assert [one.status for one in seasons if one.id != left] == ["pending"]
+    assert world.status(left) == "abandoned"

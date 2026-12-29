@@ -32,7 +32,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI
 
-from personalscraper.api.metadata._base import MediaDetails
+from personalscraper.api.metadata._base import MediaDetails, SearchResult
 from personalscraper.app.accounts.credentials import OwnerPlexIdentity
 from personalscraper.app.composition import build_app_services
 from personalscraper.conf.models.config import Config
@@ -92,6 +92,49 @@ class AppServer:
     library: SeededLibrary
 
 
+class SearchableClient(FakeClient):
+    """The lane's TMDB and TVDB: their table, and the films its title search answers whatever is typed."""
+
+    def search_movie(self, title: str, year: int | None = None) -> list[SearchResult]:
+        """Answer every film of the table.
+
+        Args:
+            title: What is searched.
+            year: The year searched.
+
+        Returns:
+            Them.
+        """
+        return [
+            SearchResult(provider="tmdb", provider_id=film.provider_id, title=film.title, year=film.year)
+            for film in self.movies.values()
+        ]
+
+    def search_tv(self, title: str, year: int | None = None) -> list[SearchResult]:
+        """Answer no show.
+
+        Args:
+            title: What is searched.
+            year: The year searched.
+
+        Returns:
+            Nothing.
+        """
+        return []
+
+    def search_series(self, title: str, year: int | None = None) -> list[SearchResult]:
+        """Answer no show, as TVDB's client names its search.
+
+        Args:
+            title: What is searched.
+            year: The year searched.
+
+        Returns:
+            Nothing.
+        """
+        return []
+
+
 class OfflineProviders:
     """The metadata providers of the lane: they answer from a table, never from the network.
 
@@ -100,7 +143,7 @@ class OfflineProviders:
     """
 
     def __init__(self) -> None:
-        """Hold TMDB's answer for the seeded movie; TVDB knows nothing."""
+        """Hold TMDB's answers for the seeded movie and the films it is corrected to; TVDB knows nothing."""
         heat = MediaDetails(
             provider="tmdb",
             provider_id="949",
@@ -109,7 +152,12 @@ class OfflineProviders:
             overview="Provider synopsis.",
             external_ids={"imdb": "tt0113277"},
         )
-        self._clients = {"tmdb": FakeClient(movies={"949": heat}), "tvdb": FakeClient()}
+        magnolia = MediaDetails(
+            provider="tmdb", provider_id="334", title="Magnolia", year=1999, overview="", external_ids={}
+        )
+        fargo = MediaDetails(provider="tmdb", provider_id="275", title="Fargo", year=1996, overview="", external_ids={})
+        films = {"949": heat, "334": magnolia, "275": fargo}
+        self._clients = {"tmdb": SearchableClient(movies=films), "tvdb": SearchableClient()}
 
     def get(self, provider: str) -> FakeClient:
         """Return the client of ``provider``.

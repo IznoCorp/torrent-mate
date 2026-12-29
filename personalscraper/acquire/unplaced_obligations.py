@@ -51,8 +51,10 @@ class TorrentTraces:
 
     Attributes:
         info_hash: The torrent.
-        ref: Its medium's provider ids; ``None`` when nothing says them.
-        kind: ``movie``, ``season`` or ``episode``; ``None`` when unknown.
+        refs: Its medium's provider ids: what it was grabbed for, and what a person said its folder holds. Its files
+            may lie under either; none when nothing says them.
+        kind: What it was grabbed as, ``movie``, ``season`` or ``episode``; ``None`` when unknown.
+        corrected: Whether a person said what its folder holds: the kind it was grabbed as proves nothing then.
         names: The names its release, its follow and its staged folder bore.
         status: Its provenance's status; ``None`` without a provenance.
         recorded: Whether it has a provenance.
@@ -60,12 +62,13 @@ class TorrentTraces:
     """
 
     info_hash: str
-    ref: MediaRef | None
+    refs: tuple[MediaRef, ...]
     kind: str | None
     names: tuple[str, ...]
     status: str | None
     recorded: bool
     staged_at: str | None
+    corrected: bool = False
 
     @property
     def elsewhere(self) -> bool:
@@ -87,13 +90,14 @@ class TorrentTraces:
         Returns:
             Whether its ids or a name are known.
         """
-        return self.ref is not None or bool(self.names)
+        return bool(self.refs) or bool(self.names)
 
 
 def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     """Say whether a library path may hold a torrent's files, from what is known of both.
 
-    The provider ids rule when both sides name one of the same provider; else the title of the folder must open one of
+    The provider ids rule when both sides name one of the same provider: a folder that is none of the media the torrent
+    is known by does not hold it. Else the title of the folder must open one of
     the torrent's names, or a file under the path must still bear its release's name.
 
     Args:
@@ -105,13 +109,16 @@ def may_be_filed_in(path: Path, traces: TorrentTraces) -> bool:
     """
     above = (path, *path.parents)[:_LEVELS]
     folder_kind, ids = _identity(above)
-    if folder_kind is not None and traces.kind is not None and (traces.kind == "movie") != (folder_kind == "movie"):
+    kind = None if traces.corrected else traces.kind
+    if folder_kind is not None and kind is not None and (kind == "movie") != (folder_kind == "movie"):
         return False
     if ids is None:
         return True  # what the folder is cannot be read: unknown is never free
-    same = _same_ids(ids, traces.ref)
-    if same is not None:
-        return same
+    same = [_same_ids(ids, ref) for ref in traces.refs]
+    if True in same:
+        return True
+    if same and None not in same:
+        return False
     if any(_names_title(name, one.name, film=traces.kind == "movie") for one in above for name in traces.names):
         return True
     releases = {release_key(name) for name in traces.names}
@@ -172,7 +179,7 @@ def _ids_of(sheet: Path) -> dict[str, str] | None:
     return {key: str(read[f"{key}_id"]) for key in ("tvdb", "tmdb", "imdb") if read[f"{key}_id"]}
 
 
-def _same_ids(ids: dict[str, str], ref: MediaRef | None) -> bool | None:
+def _same_ids(ids: dict[str, str], ref: MediaRef) -> bool | None:
     """Compare a folder's provider ids with a torrent's.
 
     Args:
@@ -182,8 +189,6 @@ def _same_ids(ids: dict[str, str], ref: MediaRef | None) -> bool | None:
     Returns:
         Whether one they share is equal; ``None`` when no provider names both.
     """
-    if ref is None:
-        return None
     known = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id, "imdb": ref.imdb_id}
     shared = [ids[key] == str(value) for key, value in known.items() if value is not None and key in ids]
     return any(shared) if shared else None

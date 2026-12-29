@@ -400,6 +400,15 @@ describe("what the review asked of the system page's lines", () => {
     expect(line).toBe("4 s");
   });
 
+  // Files gone from the disks stay in the index so that one that comes back is known again. No act clears them:
+  // « à nettoyer » sent the reader looking for one, and lit the menu's badge on every screen.
+  it("says files gone as a figure, with nothing to do", () => {
+    const row = indexRow({ id: "soft_deleted", count: 2, state: null, parts: null, at: null, mode: null });
+    expect(row.value).toBe(i18next.t("screens.system.indexSome.soft_deleted", { count: 2, figure: "2" }));
+    expect(row.tone).toBe("info");
+    expect(row.secondaryLine).toBe(i18next.t("screens.system.filesGoneKept"));
+  });
+
   it("agrees « aucun » with the two masculine figures, and keeps « aucune » for the others", () => {
     const none = (id: Schemas["IndexFact"]["id"]) =>
       indexRow({ id, count: 0, state: "none", parts: null, at: null, mode: null }).value;

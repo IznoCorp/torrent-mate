@@ -19,9 +19,8 @@ import { Icon } from "../../ui/icon";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { useDecisions, type Decisions } from "./decision-queries";
-import { correctable } from "./correct-verb";
 import { decisionHeadingPlace } from "./variants";
-import { decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
+import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
 
 declare module "../../ui/panel/contract" {
@@ -30,16 +29,36 @@ declare module "../../ui/panel/contract" {
   }
 }
 
-/** A medium, as the block finds its decision: its title, and its provider ids when known. */
-export type DecisionSubject = { title: string; ids?: Record<string, string | number | null | undefined> };
+/**
+ * A medium, as the block finds its decision: its title, and its provider ids when known, with the kind they are of
+ * (null while nothing says it).
+ */
+export type DecisionSubject = {
+  title: string;
+  ids?: Record<string, string | number | null | undefined>;
+  kind?: string | null;
+};
+
+/**
+ * The provider ids a medium is known by.
+ *
+ * @param subject The medium.
+ * @returns Its `[provider, id]` pairs, the empty ones left out.
+ */
+const namesOf = (subject: DecisionSubject) =>
+  Object.entries(subject.ids ?? {}).filter(([, id]) => id !== null && id !== undefined && id !== "");
 
 /**
  * The medium's latest settled decision, or none — nothing while one is pending.
  *
  * THE ONE DERIVATION both sheets read. A decision is the medium's when its
- * choice names one of the medium's provider ids, or, lacking ids, when its
- * folder or its title is the medium's. The settled list is newest first, so the first
- * match is the latest.
+ * choice names one of the medium's provider ids under its kind (TMDB numbers films
+ * and shows apart), or, lacking ids, when its folder or its title is the medium's.
+ * The settled list is newest first, so the first match is the latest.
+ *
+ * A CHOICE NOT APPLIED IS NOT WHAT ITS FOLDER IS (`heldAs`): the decision stays on the
+ * medium the folder is held as, whose sheet corrects it again, and is never the chosen
+ * medium's, whose sheet would open another medium's folder.
  *
  * @param decisions The decisions read, both lists.
  * @param subject The medium.
@@ -48,12 +67,15 @@ export type DecisionSubject = { title: string; ids?: Record<string, string | num
 export function settledDecisionOf(decisions: Decisions | undefined, subject: DecisionSubject): SettledDecision | null {
   if (decisions === undefined) return null;
   if (decisions.pending.some((pending) => pending.title === subject.title)) return null;
-  const known = Object.entries(subject.ids ?? {}).filter(([, id]) => id !== null && id !== undefined && id !== "");
-  const byId = (decision: SettledDecision) =>
-    decision.choice !== undefined &&
-    known.some(([provider, id]) => provider === decision.choice!.provider && String(id) === String(decision.choice!.id));
+  const known = namesOf(subject);
+  const byId = (decision: SettledDecision) => {
+    const named = decision.heldAs === undefined ? decision.choice : decision.heldAs;
+    return named != null && decision.kind === subject.kind &&
+      known.some(([provider, id]) => provider === named.provider && String(id) === String(named.id));
+  };
   const byTitle = (decision: SettledDecision) =>
-    decision.folder === subject.title || decision.title === subject.title || decision.choice?.title === subject.title;
+    decision.folder === subject.title || decision.title === subject.title ||
+    (decision.heldAs === undefined && decision.choice?.title === subject.title);
   return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
 }
 
@@ -75,7 +97,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
       ? ["choice", t("surfaces.decision.chosen"),
-         `${decision.choice.title} · ${decision.choice.provider.toUpperCase()} ${decision.choice.id}`]
+         choiceWords(decision.choice, namesOf(subject).length > 0 && decision.heldAs === undefined ? subject.title : undefined)]
       : ["state", t("surfaces.decision.state"), state?.[1] ?? decision.state],
     ["count", t("surfaces.decision.among"), t("surfaces.decision.candidates", { count: decision.candidates.length })],
     ["author", t("surfaces.decision.by"),
@@ -96,6 +118,9 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
             <span>{value}</span>
           </div>
         ))}
+        {decision.heldAs === undefined ? null : (
+          <p className={ruleNote()} data-decision-part="not-applied">{t("surfaces.decision.notApplied")}</p>
+        )}
         {decision.state === "resolved" ? null : (
           <p className={ruleNote()} data-decision-part="sentence">
             {decisionStateDetail(decision.state)}
@@ -104,7 +129,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {correctOffered && correctable(decision) ? <div className={sheetActions()}>
+      {correctOffered ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/correct"

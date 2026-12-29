@@ -45,6 +45,64 @@ ffprobe returns ISO 639-2/B codes (`fre`); a Kodi NFO expects 639-2/T (`fra`). C
   still passes; both missing is an ERROR) and for a TVDB or a TMDB id on a show (both missing is an ERROR, there is no
   WARNING tier). See [`pipeline-internals.md`](pipeline-internals.md#verify).
 
+## Corrected identity
+
+A folder identified as another medium keeps nothing the application wrote for the former one. Each sheet, image,
+`.plexmatch` and trailer written is remembered by the SHA-256 of its content with the medium its folder's own sheet named
+(`written_file` in `app.db`, `personalscraper/written_files.py`). Once the new sheet is written, `remove_former` removes
+the files recorded for another medium only, each journaled first. A file whose content is not recorded stays: a person's,
+one a person edited, or one written before the record existed. A video or a subtitle is never a candidate.
+A record that cannot be read stops the scrape with an error, before a file is judged; a `.plexmatch` that could not be
+written is not recorded. The sheets an episode correction writes are recorded too.
+
+A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then
+« forced » (`Film.sdh.en.srt`, `Film.fr.forced.srt`), an idx/sub pair together, two of one language kept apart. The
+language comes after `sdh`: Plex's reader of local files takes the last word for the language, and `sdh` is Southern
+Kurdish's code; its server finds `sdh` between any two dots. A name given once is kept. Nothing is renamed over a file,
+and a subtitle of another cut, year, title or video keeps its name. In the library, the subtitles follow the video only
+when a correction renames it; until the new sheet is written, a correction refused gives them and the video their names
+back.
+
+The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
+the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
+The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each
+start of the supervisor (`docs/reference/indexer.md` « Ghost items »).
+
+Which medium a folder holds has one answer, `ProvenanceRow.folder_ref`: the medium a correction or a chosen candidate
+recorded (`dispatch.record_folder_medium`), else the one its download was grabbed for. The full run, `scrape-resolve` and
+`acquisition-rescrape` all take it. The deletion permit alone reads both: a download that names no torrent holds back
+the files of the medium it was grabbed for and those of the medium it was corrected to.
+
+The same proof holds for every sheet and image a staging step used to remove by its name (`WrittenFiles.remove_own`): a
+film's extra sheet and second image of a type, the poster of an absent season (`enforce`, which removes nothing without
+a journal), the sheets that are not the medium's own (the repair of a folder already scraped), what an episode's or a
+title's rename leaves behind. Only a file whose exact content is recorded goes, journaled first; when the record or the
+journal does not answer, it stays. A video or a subtitle under a former title goes only when the one under the new title
+holds the same bytes. A release's subfolder goes once it holds nothing but its own-named sheet, a sample, a checksum
+list, a system's junk or files recorded as the application's: an image, another sheet or a file of an unknown kind keeps
+it. What stays blocks no filing: the verification reads an episode's sheet only when its video stands beside it.
+
+A show whose sheet no longer agrees with its folder is searched again. Its `tvshow.nfo` is first renamed
+`tvshow.nfo.former`: a search that fails, or waits for a decision, leaves the show with no sheet, and the verification
+holds it back instead of filing it under the identity in doubt. Once the new sheet is written, the one set aside goes if
+the application wrote it; a person's stays.
+
+Every reader of a film's identity takes the folder's own sheet first (`glob_nfo_candidates`, `own_sheet_first`), so a
+sheet that stays does not name the medium.
+
+A correction accepted is always scraped before anything is filed. A run reads the folder's decision before each rung past
+its scrape, and once more inside the dispatch, its locks held and nothing copied (`DecisionRecords.asked_since`): a choice
+made since the scrape sends it back there, and a folder sent to arbitration by hand (trigger `manual`) stops it on
+`identity_pending`, which no clean match of the engine's settles. A tunnel paused past its scrape goes back to it too
+(`steps._start_rung`). From the dispatch's entry to the filing, « Corriger » and the choice are refused
+`decision.filing`: the medium is corrected from its sheet once filed. A journey the pause stopped between two rungs is
+corrected as one at rest: it keeps the state of a run, and its request waiting says no worker is on it
+(`service.climbs`). Opening « Corriger » on a filed medium writes
+nothing: the screen shows the settled decision's candidates and a search's, and the choice (`resolve`) alone moves the
+decision to the library folder, settles it and sends its correction to the scrape, or gives everything back when it is
+refused. One an earlier version re-opened on opening, never answered or left as it was, is given its verdict back by the
+watch cycle (`DecisionService.end_left_corrections`). The settled decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
+
 ## Artwork Recovery
 
 When the NFO is valid and the artwork is missing, the scraper reads the provider id from the NFO and downloads the

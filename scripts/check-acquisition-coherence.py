@@ -31,7 +31,9 @@ Ownership and queue shape:
 - PENDING_OWNED       — wanted 'pending'/'searching' whose work IS owned
   (needless future grab).
 - ABANDONED_MISSING   — wanted 'abandoned' episode, present in the aired-episode
-  cache, NOT owned (an aired episode nobody will ever fetch).
+  cache, NOT owned (an aired episode nobody will ever fetch). Not under a removed
+  follow, whose asks end abandoned, nor while its season is asked whole: the season
+  brings it, or falls back to its missing episodes.
 - QUEUE_ABSORBED_DANGLING — an ``absorbed`` row whose ``absorbed_by`` is NULL or names
   a row that does not exist. ``absorbed`` is a POINTER to the season wanted carrying the
   acquisition, and the queue follows it (#411); a pointer it cannot follow leaves the row
@@ -45,6 +47,18 @@ Ownership and queue shape:
 - DUPLICATE_WANTED    — two or more OPEN wanted rows sharing
   (followed_id, kind, season, episode) — NULL-safe grouping. A closed row beside an open
   one is the history of a request asked again, never a duplicate.
+- OPEN_UNDER_REMOVED  — a want still waiting (or absorbed by a season open no more) whose
+  follow was removed: no pass takes it, no screen shows it, and the same season asked
+  again is said « already asked ». The watch cycle ends such rows.
+- GRABBED_NEVER_FILED — a grabbed want under a removed follow whose complete torrent the
+  arrival watch will never take (kept for seeding only, taken once already): its card
+  waits for ever. Read with the client and the journeys; skipped without the client.
+- SCOPE_VIA_MISMATCH  — a standing follow all its requesters « requested » once, or a
+  one-off somebody « follows »: its cards offer to abandon a request where the act
+  would end the follow. Readers correct the first; the watch cycle writes it.
+- SEASON_AND_EPISODES_OPEN — a season's ask and its episodes' asks waiting side by side:
+  each release would be asked for twice. One transaction writes both, so a run under way
+  never shows it. An episode holding a torrent, or held for a person's choice, is right.
 - FOLLOW_NO_REF       — a follow whose media_ref_json has no tvdb/tmdb/imdb id
   (detect silently skips it).
 - SHOW_NO_CATALOG     — an ACTIVE show follow with zero aired_episode rows
@@ -116,16 +130,25 @@ import json
 import sqlite3
 import sys
 import time
+from collections.abc import Collection
+from contextlib import closing
 from dataclasses import asdict, dataclass, field
 
 from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 from personalscraper.indexer.ownership import is_owned, owned_episode_pairs
 from personalscraper.app.acquisition.states import (
     derive_episode_state,
     governing_facts_by_episode,
 )
+
+#: The tokens of a standing follow, on ``followed_series.scope`` and on ``acquisition_requester.via``.
+_FOLLOW = "follow"
+#: A row a removed follow no longer waits with: only one holding a torrent goes on.
+_WAITING_STATUSES = ("pending", "searching", "available")
+#: A row whose torrent is on its way: a season fallen back to its episodes still holds its pack.
+_HOLDING_STATUSES = ("grabbed", "fallback_episodes")
 
 # Statuses that mean "the queue still intends to fetch this in the future".
 _FUTURE_STATUSES = ("pending", "searching")
@@ -370,6 +393,7 @@ def collect_anomalies(
     acquire_conn: sqlite3.Connection,
     indexer_conn: sqlite3.Connection,
     client_hashes: set[str] | None,
+    never_filed: Collection[str] = (),
 ) -> list[Anomaly]:
     """Cross-check acquire.db, library.db and the torrent client hash set.
 
@@ -383,6 +407,8 @@ def collect_anomalies(
         client_hashes: The torrent client's known info-hashes (lowercase),
             or ``None`` when the client is unavailable — the client-side rule
             (GRABBED_HASH_MISSING) is then skipped entirely.
+        never_filed: The client's complete torrents (lowercase) the arrival watch will never take; empty
+            when the client did not answer.
 
     Returns:
         The anomaly list, in rule-evaluation order (per-wanted rules first,
@@ -391,7 +417,7 @@ def collect_anomalies(
     followed: dict[int, sqlite3.Row] = {}
     acquire_conn.row_factory = sqlite3.Row
     for row in acquire_conn.execute(
-        "SELECT id, title, active, kind, media_ref_json, poster_url, replace_owned, removed_at FROM followed_series"
+        "SELECT id, title, active, kind, media_ref_json, poster_url, replace_owned, removed_at, scope FROM followed_series"
     ):
         followed[row["id"]] = row
     #: The hashes whose journey reached the library: a replacement's film reads owned on these alone (row 1012).
@@ -407,12 +433,13 @@ def collect_anomalies(
 
     wanted_rows = acquire_conn.execute(
         "SELECT id, followed_id, media_ref_json, kind, season, episode, status, grabbed_hash, "
-        "last_search_at, last_search_outcome, last_search_found, absorbed_by, enqueued_at, last_grab_at "
+        "last_search_at, last_search_outcome, last_search_found, absorbed_by, enqueued_at, last_grab_at, last_grab_reason "
         "FROM wanted ORDER BY id"
     ).fetchall()
     #: Every wanted id that EXISTS — the referent set an ``absorbed_by`` pointer is
     #: checked against (the column carries no FK; the table is advisory).
     known_wanted_ids = {row["id"] for row in wanted_rows}
+    open_wanted_ids = {row["id"] for row in wanted_rows if row["status"] in OPEN_WANTED_STATUSES}
 
     aired_keys: set[tuple[int, int, int]] = set()
     aired_count: dict[int, int] = {}
@@ -507,6 +534,12 @@ def collect_anomalies(
                         )
                     )
 
+    open_seasons = {
+        (w["followed_id"], w["season"]): w["id"]
+        for w in wanted_rows
+        if w["kind"] == "season" and w["status"] in OPEN_WANTED_STATUSES
+    }
+
     # ------------------------------------------------------------------
     # Rules 1-4 — per wanted row
     # ------------------------------------------------------------------
@@ -536,6 +569,33 @@ def collect_anomalies(
             "followed_id": w["followed_id"],
         }
 
+        removed = follow_row is not None and follow_row["removed_at"] is not None
+        absorbed_by_none = w["status"] == "absorbed" and w["absorbed_by"] not in open_wanted_ids
+        if removed and (w["status"] in _WAITING_STATUSES or absorbed_by_none):
+            anomalies.append(
+                Anomaly(
+                    rule="OPEN_UNDER_REMOVED",
+                    explanation=f"status='{w['status']}' under a removed follow — no pass takes it and no screen "
+                    "shows it, yet the same season asked again would be said already asked",
+                    **common,
+                )
+            )
+
+        if (
+            removed
+            and not owned
+            and w["status"] in _HOLDING_STATUSES
+            and (w["grabbed_hash"] or "").lower() in never_filed
+        ):
+            anomalies.append(
+                Anomaly(
+                    rule="GRABBED_NEVER_FILED",
+                    explanation="its follow was removed and its complete torrent will never be filed "
+                    "— the card waits for ever; the ask should be closed",
+                    **common,
+                )
+            )
+
         if w["status"] == "grabbed":
             if owned:
                 anomalies.append(
@@ -554,7 +614,7 @@ def collect_anomalies(
                         Anomaly(
                             rule="GRABBED_HASH_MISSING",
                             explanation=f"grabbed_hash {shown} unknown to the torrent client and not owned "
-                            "(lost grab; should be requeued)",
+                            f"(lost grab; should be {'closed, its follow was removed' if removed else 'requeued'})",
                             **common,
                         )
                     )
@@ -568,9 +628,11 @@ def collect_anomalies(
             )
         elif (
             w["status"] == "abandoned"
+            and not removed
             and w["kind"] == "episode"
             and w["followed_id"] is not None
             and (w["followed_id"], w["season"], w["episode"]) in aired_keys
+            and (w["followed_id"], w["season"]) not in open_seasons
             and not owned
         ):
             anomalies.append(
@@ -700,6 +762,35 @@ def collect_anomalies(
             )
 
     # ------------------------------------------------------------------
+    # SEASON_AND_EPISODES_OPEN — a season asked for beside its own episodes
+    # ------------------------------------------------------------------
+    beside: dict[tuple[int | None, int | None], list[int]] = {}
+    for w in wanted_rows:
+        season_key = (w["followed_id"], w["season"])
+        if (
+            w["kind"] == "episode"
+            and w["status"] in _WAITING_STATUSES
+            and w["grabbed_hash"] is None
+            and w["last_grab_reason"] not in HOLD_REASONS
+            and season_key in open_seasons
+        ):
+            beside.setdefault(season_key, []).append(w["id"])
+    for (followed_id, season), episode_ids in beside.items():
+        anomalies.append(
+            Anomaly(
+                rule="SEASON_AND_EPISODES_OPEN",
+                title=_title_of(followed_id),
+                kind="season",
+                season=season,
+                episode=None,
+                wanted_ids=[open_seasons[followed_id, season], *episode_ids],
+                followed_id=followed_id,
+                explanation=f"season {season} is asked for and so are {len(episode_ids)} of its episodes "
+                "— the season should have absorbed them",
+            )
+        )
+
+    # ------------------------------------------------------------------
     # Rules 14-15 — the provenance spine: every grab must have a journey
     # ------------------------------------------------------------------
     # ``_grab_pass`` writes a ``staging_provenance`` row for every FOLLOW-DRIVEN grab,
@@ -791,7 +882,25 @@ def collect_anomalies(
         == "up_to_date"
     )
 
+    vias: dict[int, set[str]] = {}
+    for row in acquire_conn.execute("SELECT followed_id, via FROM acquisition_requester"):
+        vias.setdefault(row["followed_id"], set()).add(row["via"])
+
     for fid, f in followed.items():
+        asked_via = vias.get(fid)
+        if f["removed_at"] is None and asked_via and (f["scope"] == _FOLLOW) != (_FOLLOW in asked_via):
+            anomalies.append(
+                Anomaly(
+                    rule="SCOPE_VIA_MISMATCH",
+                    title=f["title"],
+                    kind=f["kind"],
+                    season=None,
+                    episode=None,
+                    followed_id=fid,
+                    explanation=f"scope='{f['scope']}' while its requesters asked via "
+                    f"{', '.join(sorted(asked_via))} — its cards offer an act that does not match the follow",
+                )
+            )
         if f["replace_owned"]:
             orphan = _replacement_orphan(f, [w for w in wanted_rows if w["followed_id"] == fid], now)
             if orphan is not None:
@@ -888,6 +997,45 @@ def _open_ro(path: str) -> sqlite3.Connection:
     return conn
 
 
+def _never_filed(config: object, acquire_conn: sqlite3.Connection) -> set[str]:
+    """Read which grabbed torrents of removed follows the arrival watch will never take, fail-soft.
+
+    The reading of ``FollowService``'s own housekeeping, over the journeys opened read-only.
+
+    Args:
+        config: The loaded configuration.
+        acquire_conn: Open connection to ``acquire.db``.
+
+    Returns:
+        The lowercase hashes; none when the client or the journeys cannot be read (announced on stderr).
+    """
+    from personalscraper.app.tunnels.facts import NeverTaken, SharedTorrentClient  # noqa: PLC0415
+    from personalscraper.app.tunnels.repository import TunnelRepository  # noqa: PLC0415
+    from personalscraper.core.sqlite import connect_read_only  # noqa: PLC0415
+    from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415
+
+    grabbed_at = {
+        (row[0] or "").lower(): int(row[1] or 0)
+        for row in acquire_conn.execute(
+            "SELECT w.grabbed_hash, s.grabbed_at FROM wanted w JOIN followed_series f ON f.id = w.followed_id "
+            "LEFT JOIN staging_provenance s ON lower(s.info_hash) = lower(w.grabbed_hash) "
+            "WHERE w.status IN (?, ?) AND w.grabbed_hash IS NOT NULL AND f.removed_at IS NOT NULL",
+            _HOLDING_STATUSES,
+        )
+    }
+    try:
+        with closing(connect_read_only(config.app_db_path)) as conn:  # type: ignore[attr-defined]
+            reading = NeverTaken(
+                SharedTorrentClient(config.torrent).downloads_of,  # type: ignore[attr-defined]
+                TunnelRepository(conn).by_hash,
+                IngestTracker(tracker_file(config.paths.data_dir)).is_ingested,  # type: ignore[attr-defined]
+            )(grabbed_at, grabbed_at)
+            return set(reading.never_taken)
+    except Exception as exc:  # noqa: BLE001 — fail-soft, as the hashes' read is
+        print(f"⚠️  journeys or client unreadable ({exc}) — SKIPPING GRABBED_NEVER_FILED", file=sys.stderr)
+        return set()
+
+
 def _fetch_client_hashes(config: object) -> set[str] | None:
     """Fetch the torrent client's known info-hashes, fail-soft.
 
@@ -953,7 +1101,8 @@ def main() -> int:
         )
         return 2
     try:
-        anomalies = collect_anomalies(acquire_conn, indexer_conn, client_hashes)
+        never_filed = _never_filed(config, acquire_conn) if client_hashes is not None else set()
+        anomalies = collect_anomalies(acquire_conn, indexer_conn, client_hashes, never_filed)
     finally:
         acquire_conn.close()
         indexer_conn.close()

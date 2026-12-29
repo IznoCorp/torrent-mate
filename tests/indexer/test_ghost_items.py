@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.ghost_items import GHOST_REASON, configured_disks, retire_ghost_items
+from personalscraper.indexer.ghost_items import GHOST_REASON, configured_disks, retire_ghost_items, retire_moved_items
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.schema import DiskRow
 
@@ -466,3 +466,47 @@ def test_an_open_repair_on_a_release_or_a_file_of_the_item_keeps_it(
 
     assert [(k.item_id, k.reason) for k in report.kept] == [(ghost, "pending_repair")]
     assert ghost in _items(conn)
+
+
+@pytest.mark.parametrize(
+    ("why", "kept"),
+    [
+        ("its videos are another's", False),
+        ("it holds no video", False),
+        ("no other holds its videos", True),
+        ("the other's file is not on the disk", True),
+        ("the other's file is struck", True),
+        ("its folder is there", True),
+        ("a repair names it", True),
+        ("the disk is not proven", True),
+    ],
+)
+def test_an_item_whose_videos_became_anothers_is_retired(
+    library: tuple[sqlite3.Connection, DiskRow, Path], why: str, kept: bool
+) -> None:
+    """Only a move is proof: whatever else hides a folder leaves its item to the full scan's own rules."""
+    conn, disk, root = library
+    former = _item(conn, root / "movies" / "Vina (2008)", title="Vina")
+    other = _item(conn, root / "movies" / "Gracepoint (2014)", title="Gracepoint")
+    held = root / "movies" / str(other) / "f.mkv"
+    held.parent.mkdir()
+    if why != "the other's file is not on the disk":
+        held.write_bytes(b"x")
+    if why != "it holds no video":
+        _file(conn, former, disk, deleted_at=None)
+    if why != "no other holds its videos":
+        _file(conn, other, disk, deleted_at=5 if why == "the other's file is struck" else None)
+    (root / "movies" / "Gracepoint (2014)").mkdir()
+    if why == "its folder is there":
+        (root / "movies" / "Vina (2008)").mkdir()
+    if why == "a repair names it":
+        conn.execute(
+            "INSERT INTO repair_queue (scope, scope_id, reason, enqueued_at, status) VALUES ('item', ?, 'x', 1, ?)",
+            (former, "pending"),
+        )
+    status = DiskMountStatus.NO_SENTINEL if why == "the disk is not proven" else _MOUNTED
+
+    retired = retire_moved_items(conn, disk, status)
+
+    assert retired == (None if why == "the disk is not proven" else 0 if kept else 1)
+    assert (former in _items(conn), other in _items(conn)) == (kept, True)

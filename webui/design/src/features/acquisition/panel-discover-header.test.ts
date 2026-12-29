@@ -51,6 +51,32 @@ describe("the discover header's panel", () => {
   });
 });
 
+describe("how often the deck is rebuilt", () => {
+  /**
+   * The line that says where the titles come from, for a deck rebuilt so.
+   *
+   * @param refresh What the first page says of its schedule, if anything.
+   * @returns The line, past the sentence that names the source.
+   */
+  async function rebuilt(refresh?: { cron: string | null }): Promise<string | undefined> {
+    await i18next.changeLanguage("fr");
+    const page = { suggestions: [card("movie")], nextCursor: null, source: "tmdb", ...(refresh ? { refresh } : {}) };
+    const drawn = producerFor("discover-header")!("", { held: () => page as never });
+    const line = (drawn?.blocs?.[1] as { text?: string } | undefined)?.text;
+    return line?.replace(i18next.t("discover.about.fromSource", { provider: i18next.t("settings.labels.tmdb") }), "").replace(/\s/g, " ").trim();
+  }
+
+  it("says the schedule's own frequency, never a fixed one", async () => {
+    expect(await rebuilt({ cron: "0 6 * * *" })).toBe("La liste est refaite chaque jour à 06 h 00."); // french-ok: the rendered line
+    expect(await rebuilt({ cron: "30 4 * * 1" })).toMatch(/^La liste est refaite le lundi à 04 h 30\.$/); // french-ok: the rendered line
+  });
+
+  it("says nothing rebuilds it where its job is off, and nothing at all where the server does not tell", async () => {
+    expect(await rebuilt({ cron: null })).toBe(i18next.t("discover.about.notRebuilt").replace(/\s/g, " "));
+    expect(await rebuilt()).toBe("");
+  });
+});
+
 describe("the discover header", () => {
   it("counts the deck's totals, not the page loaded", async () => {
     await i18next.changeLanguage("fr");

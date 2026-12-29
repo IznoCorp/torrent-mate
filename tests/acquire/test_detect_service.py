@@ -8,8 +8,10 @@ gets its own coverage here (it used to be buried in the CLI command).
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -748,6 +750,80 @@ def test_season_detect_reopens_an_abandoned_season(store: ConcreteAcquireStore) 
 
     assert [a.outcome for a in result.actions if a.kind == "season"] == [DetectOutcome.RESURRECTED]
     assert store.wanted.get(wid).status == "pending"  # type: ignore[union-attr]
+
+
+def test_a_reopened_season_absorbs_its_episodes(store: ConcreteAcquireStore) -> None:
+    """The season's ask back beside six of its episodes' asked for each release twice, and listed them all."""
+    ref = MediaRef(tvdb_id=99)
+    fid = store.follow.add(FollowedSeries(media_ref=ref, title="Severance", added_at=1))
+    wid = store.wanted.add(
+        WantedItem(
+            media_ref=ref, kind="season", status="pending", enqueued_at=1, followed_id=fid, season=2, episode=None
+        )
+    )
+    store.wanted.set_status(wid, "abandoned")
+    today = date(2024, 6, 15)
+    bus = EventBus()
+    absorbed: list[SeasonAbsorbedEpisodes] = []
+    bus.subscribe(SeasonAbsorbedEpisodes, absorbed.append)
+    svc = DetectService(
+        store=store,
+        ownership=_StubPerEpisodeOwnership(set()),
+        registry=MagicMock(),
+        event_bus=bus,
+        config=_config(),
+    )
+
+    eps = _aired_season(ref, 2, 6, today=today, last_days_ago=14)
+    with patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs(eps)):
+        svc.run(series=None, dry_run=False, today=today, now=100 * 86_400)
+
+    episodes = store.wanted.list_for_followed(fid, kind="episode")
+    assert [(one.status, one.absorbed_by) for one in episodes] == [("absorbed", wid)] * 6
+    assert [(one.season_wanted_id, len(one.absorbed_ids)) for one in absorbed] == [(wid, 6)]
+
+
+def test_a_show_is_written_as_one_unit_and_said_once_written(store: ConcreteAcquireStore, tmp_path: Path) -> None:
+    """« In progress » read 246, then 15: the queue listed each episode of long seasons before their seasons did.
+
+    Another connection reads the store at each write of the pass, and each event: none sees an episode
+    waiting beside its season, nor a show half written.
+    """
+    ref = MediaRef(tvdb_id=99)
+    store.follow.add(FollowedSeries(media_ref=ref, title="Severance", added_at=1))
+    today = date(2024, 6, 15)
+    seen: list[tuple[int, int]] = []
+
+    def look(*_: object) -> None:
+        with closing(sqlite3.connect(tmp_path / "acquire.db")) as conn:
+            rows = conn.execute("SELECT kind, COUNT(*) FROM wanted WHERE status = 'pending' GROUP BY kind").fetchall()
+        waiting = dict(rows)
+        seen.append((waiting.get("season", 0), waiting.get("episode", 0)))
+
+    add = store.wanted.add
+
+    def add_and_look(item: WantedItem) -> int:
+        row = add(item)
+        look()
+        return row
+
+    bus = EventBus()
+    bus.subscribe(WantedEnqueued, look)
+    bus.subscribe(SeasonAbsorbedEpisodes, look)
+    svc = DetectService(
+        store=store, ownership=_StubPerEpisodeOwnership(set()), registry=MagicMock(), event_bus=bus, config=_config()
+    )
+    eps = [
+        *_aired_season(ref, 1, 6, today=today, last_days_ago=300),
+        *_aired_season(ref, 2, 6, today=today, last_days_ago=14),
+    ]
+    with (
+        patch("personalscraper.acquire.detect.poll_catalog", return_value=_catalogs(eps)),
+        patch.object(store.wanted, "add", side_effect=add_and_look),
+    ):
+        svc.run(series=None, dry_run=False, today=today, now=100 * 86_400)
+
+    assert set(seen) == {(0, 0), (2, 0)}
 
 
 def test_season_detect_absorbs_episode_wanteds(store: ConcreteAcquireStore) -> None:

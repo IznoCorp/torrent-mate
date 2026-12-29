@@ -402,7 +402,14 @@ def _enforce_run(
     app_context = bundle.app_context
     assert app_context is not None
     try:
-        report = run_enforce(bundle.settings, config, dry_run=dry_run, only=only, event_bus=app_context.event_bus)
+        report = run_enforce(
+            bundle.settings,
+            config,
+            dry_run=dry_run,
+            only=only,
+            event_bus=app_context.event_bus,
+            destruction=app_context.destruction,
+        )
     except KeyError as exc:
         raise typer.BadParameter(str(exc)) from exc
     console.print(

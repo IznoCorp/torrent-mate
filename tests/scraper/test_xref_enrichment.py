@@ -24,6 +24,7 @@ from personalscraper.naming_patterns import PATTERNS, NamingPatterns
 from personalscraper.scraper.tv_service import TvServiceMixin
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
 from personalscraper.scraper.tv_service_write import TvServiceWriteMixin
+from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
 
 
@@ -39,6 +40,7 @@ def _make_mixin(
 ) -> TvServiceMixin:
     """Build a bare :class:`TvServiceMixin` for direct method calls."""
     mixin = _ScrapeTvMixin.__new__(_ScrapeTvMixin)
+    mixin._written = WrittenFiles(None)
     mixin._journal = RecordingJournal()
     mixin.dry_run = False
 

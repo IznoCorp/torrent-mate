@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Final
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.accounts.rights import Right
-from personalscraper.app.errors import AppConflict, AppRefusal, RefusalCode
+from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, RefusalCode
 from personalscraper.app.library.deleting import ConfirmedDeletion
 from personalscraper.app.library.deletion import KeptReason, MediaDeletion, PlexOutcome
 from personalscraper.app.library.episode_correction import EpisodeTarget
@@ -515,6 +515,23 @@ class HandActs:
         )
         return self._queue(actor, act)
 
+    @requires("readQuarantine")
+    def quarantined_waiting(self, actor: Actor) -> frozenset[str]:
+        """The entries of the quarantine whose deletion is asked and not over, whoever asked it.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            Their names: asking again would only join the act that waits.
+        """
+        del actor  # authorised by ``@requires``
+        return frozenset(
+            one.hand_act.target
+            for one in self._store.runs.acts(self._clock())
+            if one.hand_act.verb is ActVerb.DELETE_QUARANTINED and not _is_over(one)
+        )
+
     @requires("enqueueForResolution")
     def enqueue_staged(self, actor: Actor, media_id: str, media_kind: str | None) -> Enqueued | QueuedAct:
         """File a decision for a staged medium, now or once nothing holds the staging.
@@ -648,6 +665,8 @@ class HandActs:
         try:
             return self._perform(actor, act, begin)
         except AppRefusal as exc:
+            if exc.code is RefusalCode.STAGING_FOLDER_GONE:  # judged as any medium that is gone
+                exc = AppNotFound("The folder left the staging.", code=RefusalCode.MEDIA_NOT_FOUND)
             if exc.code in _HELD:
                 self._stop_at_its_turn(actor, request)
                 raise ActHeld from exc
@@ -663,6 +682,9 @@ class HandActs:
             if exc.code is RefusalCode.MEDIA_NOT_FOUND and act.verb not in _NOT_DONE_WHEN_GONE:
                 # What was to go is gone already, or left the staging by hand: there is nothing left to do.
                 return ActEnd(ActResult.DONE, RefusalCode.MEDIA_NOT_FOUND.value)
+            if exc.code is RefusalCode.LIBRARY_CORRECTION_GONE and act.verb is ActVerb.CLOSE_CORRECTION:
+                # Closed or undone on another page meanwhile: nothing is left to close.
+                return ActEnd(ActResult.DONE, RefusalCode.LIBRARY_CORRECTION_GONE.value)
             if (
                 exc.code is RefusalCode.MEDIA_NOT_FOUND
                 and act.verb is ActVerb.ENQUEUE_STAGED

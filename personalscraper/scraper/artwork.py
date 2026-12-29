@@ -30,6 +30,7 @@ from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.written_files import WrittenFiles
 
 log = get_logger("artwork")
 
@@ -150,7 +151,13 @@ class ArtworkDownloader:
             outbox publish on :meth:`download_image`.  ``None`` disables publishing.
     """
 
-    def __init__(self, dry_run: bool = False, artwork_language: str = "en", db_path: Path | None = None):
+    def __init__(
+        self,
+        dry_run: bool = False,
+        artwork_language: str = "en",
+        db_path: Path | None = None,
+        written: WrittenFiles | None = None,
+    ):
         """Initialize the artwork downloader.
 
         Args:
@@ -159,7 +166,9 @@ class ArtworkDownloader:
             db_path: Resolved ``Config.indexer.db_path`` passed through from
                 the caller.  When ``None``, the write-through outbox publish
                 in :meth:`download_image` is silently skipped (best-effort contract).
+            written: Remembers each image as the application's; ``None`` remembers none.
         """
+        self._written = written or WrittenFiles(None)
         self.dry_run = dry_run
         self._lang_priority = build_lang_priority(artwork_language)
         self._session = requests.Session()
@@ -206,6 +215,7 @@ class ArtworkDownloader:
 
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(response.content)
+        self._written.note(dest)
 
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
         # Skipped when _db_path is None (no config available at construction time)

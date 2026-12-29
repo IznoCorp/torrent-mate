@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 
 from personalscraper._fs_utils import is_apple_double
+from personalscraper.conf.sandbox_guard import ROOT_MARKERS
 from personalscraper.core.dispatch_marks import is_dispatch_mark
 
 # ---------------------------------------------------------------------------
@@ -34,6 +35,8 @@ EXCLUDED_NAMES: frozenset[str] = frozenset(
         # orphan with ``release_id IS NULL`` because no media_item owns
         # the disk root).
         ".personalscraper-disk-id",
+        # The marker that declares a disk root a sandbox's own (``conf/sandbox_guard.py``): the same case.
+        *ROOT_MARKERS.values(),
     }
 )
 

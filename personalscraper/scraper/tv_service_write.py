@@ -27,14 +27,17 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._tvdb_convert import fetch_show_data
+from personalscraper.scraper._writeback import names_no_other, remove_former_medium, remove_sheets_aside
 from personalscraper.scraper.classifier import _parse_folder_name
-from personalscraper.scraper.plexmatch import write_plexmatch
+from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
 from personalscraper.scraper.rename_service import (
+    JoinsStaged,
     _cleanup_empty_release_dirs,
     _cleanup_stale_files,
     apply_canonical_dir_rename,
 )
 from personalscraper.text_utils import canonical_name
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -70,6 +73,9 @@ class TvServiceWriteMixin:
     _journal: DestructionPort
     # Class default: a scraper given no records renames no library folder.
     _filings: FiledRecords | None = None
+    # Class default: only a journey, which holds the folder joined, lets the show a person identified join it.
+    enter_staged: Callable[[Path], None] | None = None
+    _written: WrittenFiles
     _imdb: Any
     _rotten_tomatoes: Any
     _scraper_language: str
@@ -156,6 +162,9 @@ class TvServiceWriteMixin:
             journal=self._journal,
             staging_dir=self.config.paths.staging_dir if self.config is not None else None,
             filings=self._filings,
+            joins=None
+            if self.enter_staged is None
+            else JoinsStaged({f"{match.source}_id": str(match.api_id)}, self.enter_staged),
         )
         if result.error is not None:
             return result
@@ -163,9 +172,12 @@ class TvServiceWriteMixin:
             show_dir = renamed
             # Non-critical: clean stale files from before the rename. TV show
             # artwork uses fixed names (poster.jpg, tvshow.nfo), so this is a
-            # no-op for standard shows — kept as a safety net.
+            # no-op for standard shows — kept as a safety net. A folder joined holds another's files: none is stale.
             try:
-                _cleanup_stale_files(show_dir, old_dir_name, canonical)
+                if self.enter_staged is None or not result.merged:
+                    _cleanup_stale_files(
+                        show_dir, old_dir_name, canonical, written=self._written, journal=self._journal
+                    )
             except OSError as exc:
                 log.warning("stale_cleanup_failed", directory=show_dir.name, error=str(exc))
 
@@ -180,7 +192,7 @@ class TvServiceWriteMixin:
             title=resolved_title,
             api_data=show_data,
             tmdb_id=tmdb_id,
-            nfo_path=nfo_path if nfo_path.exists() else None,
+            nfo_path=nfo_path if names_no_other(nfo_path, match.source, match.api_id) else None,
         )
         result.category_id = category_id
         if category_id is None and self.config is not None:
@@ -223,12 +235,22 @@ class TvServiceWriteMixin:
         except ValueError:
             plex_tvdb_id = None
         if plex_tvdb_id is not None:
-            write_plexmatch(
+            hinted = write_plexmatch(
                 show_dir,
                 title=resolved_title,
                 tvdb_id=plex_tvdb_id,
                 dry_run=self.dry_run,
             )
+            # A hint that was not rewritten is still the former medium's, and goes with it.
+            if hinted and not self.dry_run:
+                self._written.note(show_dir / PLEXMATCH_FILENAME)
+
+        # WHAT THE FORMER MEDIUM LEFT GOES before the episodes and the artwork are looked at: an image or a sheet
+        # already there is kept as it is, whoever it was made for.
+        if not self.dry_run:
+            if not remove_former_medium(self._written, show_dir, self._journal, result):
+                return result
+            remove_sheets_aside(self._written, show_dir, self._journal)
 
         # Process episodes — rglob to find files nested in release-group subdirs,
         # but skip files already organized in Saison XX/ directories.
@@ -306,6 +328,7 @@ class TvServiceWriteMixin:
                         show_dir,
                         staging_dir=self.config.paths.staging_dir if self.config is not None else None,
                         journal=self._journal,
+                        written=self._written,
                     )
                 except OSError as exc:
                     log.warning("show_clean_release_dirs_failed", show=show_dir.name, error=str(exc))

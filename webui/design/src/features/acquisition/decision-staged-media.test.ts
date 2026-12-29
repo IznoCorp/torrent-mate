@@ -34,16 +34,20 @@ const held = vi.hoisted(() => ({
   pending: [] as unknown[],
   settled: [] as unknown[],
   state: {} as Record<string, unknown>,
+  answer: undefined as unknown,
+  refusal: undefined as unknown,
 }));
 
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol.for("test-held"),
   send: async (method: string, address: string) => {
     held.addressed.push(`${method} ${address}`);
+    if (held.refusal !== undefined) throw held.refusal;
+    if (held.answer !== undefined) return held.answer;
     return { ok: true, destination: "Docs", mediaId: "0a1b2c3d4e5f6071" };
   },
   read: async () => [{ name: "Docs" }],
-  isRequestFailure: () => false,
+  isRequestFailure: (error: unknown) => error !== undefined && error === held.refusal,
   get sharedQueryClient() {
     return held.client;
   },
@@ -71,7 +75,11 @@ vi.mock("../../lib/engine-drawing", () => ({
 vi.mock("../../lib/store-access", () => ({
   useUiState: () => held.state,
   useStoreContent: () => 0,
-  store: { read: () => ({ state: held.state }), touch: () => undefined },
+  store: {
+    read: () => ({ state: held.state }),
+    write: (patch: Record<string, unknown>) => void Object.assign(held.state, patch),
+    touch: () => undefined,
+  },
 }));
 vi.mock("../../lib/account", () => ({
   useRights: () => ({ known: true, id: "a", forbidden: [], holds: () => true, holdsAny: () => true }),
@@ -185,6 +193,11 @@ function drawnBlock(): string {
   return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious" } }));
 }
 
+/** The block a medium's sheet draws, the medium addressed by its number. */
+function drawnOn(kind: "movie" | "show" | null, ids: Record<string, number>): string {
+  return renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "King Kong", ids, kind } }));
+}
+
 /** The candidates screen of the decision's folder, drawn in French. */
 const drawnScreen = (): string => renderToStaticMarkup(createElement(ResolutionScreen));
 
@@ -200,6 +213,8 @@ beforeEach(async () => {
   held.produced.length = 0;
   held.pending = [];
   held.settled = [];
+  held.answer = undefined;
+  held.refusal = undefined;
   held.state = { scen: "", phase: "ready" };
   held.client = new QueryClient();
   await i18next.changeLanguage("fr");
@@ -212,25 +227,59 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(held.opened).toEqual([FOLDER]);
   });
 
-  it("sends nothing for a decision naming no staged medium, and says there is nothing to correct", async () => {
-    await correct(settledDecision("engine", null));
-    expect(held.addressed).toEqual([]);
-    expect(held.opened).toEqual([]);
-    expect(held.shown).toEqual([i18next.t("verbs.decision.correctRefused.gone")]);
-  });
-
-  it("is offered on a decision naming its staged medium, and not on one naming none", () => {
-    held.settled = [settledDecision("engine", MEDIUM)];
-    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
-    held.settled = [settledDecision("engine", null)];
-    expect(drawnBlock()).not.toContain("data-decision-correct");
-  });
-
-  it("re-opens the operator's own choice by its id, staged medium or none", async () => {
-    held.settled = [settledDecision("operator", null)];
-    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
-    await correct(settledDecision("operator", null));
+  // FILED SINCE THE SCREEN WAS READ: its decision moved to its library folder, and opened on the staging one the
+  // screen said « aucun média identifié » (replay of 2026-12-28, D2).
+  it("opens the operator's own choice on the folder the server answered", async () => {
+    const library = "/disk/shows/Furious (2023)";
+    held.answer = { decisionId: "decision-7", folder: library, candidatesCount: 2 };
+    await correct(settledDecision("operator", MEDIUM));
     expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/reopen"]);
+    expect(held.opened).toEqual([library]);
+  });
+
+  // A DECISION'S FOLDER IS A PATH on the real server: « /medias/staging/… » was the name of what waits its turn.
+  it("says what waits its turn by its title, never by its path", async () => {
+    held.answer = { status: "queued", act: "act-1" };
+    await correct({ ...settledDecision("engine", MEDIUM), folder: "/medias/staging/001-MOVIES/Winter Harbour (2021)" });
+    expect(held.opened).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("acts.taken", { what: i18next.t("acts.what.enqueue_staged"), title: "Winter Harbour" })]);
+  });
+
+  // OPENING WRITES NOTHING on a filed medium: re-opened by the tap, a screen looked at and left kept the film in
+  // « À traiter » and took « Corriger » off its sheet (replay of 2026-12-28, second pass).
+  it.each(["engine", "operator"] as const)("only searches for a filed medium the %s identified, and opens it", async (by) => {
+    held.settled = [settledDecision(by, null)];
+    expect(drawnBlock()).toContain('data-decision-correct="decision-7"');
+    held.answer = [{ provider: "tmdb", id: 334, title: "Magnolia", score: 0.5 }];
+    await correct(settledDecision(by, null));
+    expect(held.addressed).toEqual(["POST /api/v1/decisions/decision-7/search"]);
+    expect(held.opened).toEqual([FOLDER]);
+    const drawn = drawnScreen();
+    expect(drawn).toContain("Magnolia");
+    expect(drawn).toContain(i18next.t("screens.resolution.correctBody").split("'")[0]);
+    expect(drawn).not.toContain("data-leave");
+  });
+
+  it("offers what the decision offered when the search of a filed medium is refused", async () => {
+    held.refusal = { status: 503, detail: "", code: "provider.unavailable" };
+    const decision = settledDecision("engine", null);
+    await correct(decision);
+    expect(held.opened).toEqual([FOLDER]);
+    expect(held.shown).toEqual([]);
+    expect((held.state.resolveCorrection as { candidates: unknown }).candidates).toEqual(decision.candidates);
+  });
+
+  it("draws a filed medium's settled decision, with no candidate, on a screen no « Corriger » opened", () => {
+    held.settled = [settledDecision("engine", null)];
+    expect(drawnScreen()).toContain(i18next.t("screens.resolution.settledHere").split("'")[0]);
+  });
+
+  it("says a medium being filed is, and where its correction goes on", async () => {
+    held.refusal = { status: 409, detail: "", code: "decision.filing" };
+    await correct(settledDecision("engine", MEDIUM));
+    expect(held.opened).toEqual([]);
+    expect(held.shown).toEqual([i18next.t("refusals.decision.filing")]);
+    expect(held.shown[0]).toContain("médiathèque");
   });
 
   it("re-opens the operator's own choice by its id even where it names a staged medium", async () => {
@@ -324,5 +373,31 @@ describe("« Ce n'est pas un média » on a decision's candidates screen", () =>
     expect(held.produced).toEqual([]);
     expect(held.addressed).toEqual([]);
     expect(held.shown).toEqual([i18next.t("verbs.acquisition.failed"), i18next.t("verbs.acquisition.failed")]);
+  });
+});
+
+describe("the decision a sheet draws", () => {
+  /** A film's decision, chosen as TMDB 244. */
+  const chosen = { ...settledDecision("operator", null), kind: "movie",
+    choice: { title: "King Kong", provider: "tmdb", id: 244, via: "pick", poster: null } };
+
+  // TMDB NUMBERS FILMS AND SHOWS APART: 244 is one of each, and the show's sheet drew the film's.
+  it("is of the sheet's own kind, and none while the kind is unknown", () => {
+    held.settled = [chosen];
+    expect(drawnOn("movie", { tmdb: 244 })).toContain('data-decision-id="decision-7"');
+    expect(drawnOn("show", { tmdb: 244 })).toBe("");
+    expect(drawnOn(null, { tmdb: 244 })).toBe("");
+  });
+
+  // REFUSED, the library's folder keeps its identity: its own sheet keeps « Corriger », and the sheet of the
+  // medium chosen in vain does not open another medium's folder.
+  it("stays on the medium the folder is held as where the choice was not applied", () => {
+    held.settled = [{ ...chosen, heldAs: { provider: "tmdb", id: 949 } }];
+    const own = drawnOn("movie", { tmdb: 949 });
+    expect(own).toContain('data-decision-correct="decision-7"');
+    expect(own).toContain('data-decision-part="not-applied"');
+    expect(drawnOn("movie", { tmdb: 244 })).toBe("");
+    held.settled = [{ ...chosen, heldAs: null }];
+    expect(drawnOn("movie", { tmdb: 244 })).toBe("");
   });
 });

@@ -320,6 +320,7 @@ class PlexMatchModel(ContractModel):
         title: Its title; the title held when nothing was found or recognised.
         ids: Its provider identity, ``None`` when the match names no key the providers know.
         found: ``False`` when Plex showed no item for the filed folder; left out otherwise.
+        no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.
         title_suspect: ``True`` when Plex holds the identifier held under another title: the match is
             the right one, to confirm, and no correction would change it; left out otherwise.
         recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.
@@ -330,6 +331,7 @@ class PlexMatchModel(ContractModel):
     found: bool = True
     title_suspect: bool = False
     recognised: bool = True
+    no_section: bool = False
 
     @classmethod
     def from_match(cls, match: PlexMatch) -> PlexMatchModel:
@@ -341,6 +343,8 @@ class PlexMatchModel(ContractModel):
         Returns:
             The body.
         """
+        if match.no_section:
+            return cls(title=match.title, ids=None, found=False, no_section=True)
         if not match.found:
             return cls(title=match.title, ids=None, found=False)
         if not match.recognised:
@@ -413,6 +417,7 @@ class QueueCardModel(ContractModel):
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
         failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
             veto names its cause); left out when the step said nothing, the card then names the step alone.
+        typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
         plex_match: Plex's match, while it waits for the operator.
         dropped_by_hand: The folder was put in the staging by hand.
         requesters: Who asked for it.
@@ -459,6 +464,7 @@ class QueueCardModel(ContractModel):
     ladder: list[JourneyStageModel] | None = None
     failed_step: _FailedStep | None = None
     failed_reason: StepReason | None = None
+    typed_year: int | None = None
     plex_match: PlexMatchModel | None = None
     dropped_by_hand: bool | None = None
     requesters: list[CardAccountModel] | None = None
@@ -520,6 +526,8 @@ class QueueCardModel(ContractModel):
             values["failed_step"] = card.failed_step.value
         if card.failed_reason is not None:
             values["failed_reason"] = StepReason(code=card.failed_reason.code, params=card.failed_reason.params)
+        if card.typed_year is not None:
+            values["typed_year"] = card.typed_year
         if card.plex_match is not None:
             values["plex_match"] = PlexMatchModel.from_match(card.plex_match)
         if card.closure is not None:

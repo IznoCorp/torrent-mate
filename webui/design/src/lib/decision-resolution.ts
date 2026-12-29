@@ -2,8 +2,9 @@
 //
 // ITS OWN MODULE because the queue's is at its size ceiling, and only its acts call this.
 import type { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
-import { read } from "./query-client";
+import { isRequestFailure, read } from "./query-client";
 
 /** How an identity was reached: one the decision offered, or one a search found (`resolveDecision`'s `via`). */
 type IdentityRoute = Schemas["DecisionRoute"];
@@ -12,9 +13,25 @@ type IdentityRoute = Schemas["DecisionRoute"];
  * The identity a folder is answered with: the provider's id of the chosen medium.
  *
  * It is what `resolveDecision` applies; a title alone applies nothing (`continueStagedMedia` logs it
- * `choice_not_applied`).
+ * `choice_not_applied`). The title goes with it so that the settled decision can name a medium a search found,
+ * which no candidate of the decision names.
+ *
+ * `kind` is said by a search result, which may be of the other kind than the folder: it is compared here and never
+ * sent, since the server reads the kind off its own decision.
  */
-export type Identity = { provider: string; providerId: number; via: IdentityRoute };
+export type Identity = { provider: string; providerId: number; via: IdentityRoute; title?: string; kind?: Schemas["PendingDecision"]["kind"] };
+
+/** An association that cannot be, said in the interface's words: nothing was sent. */
+export class NotAssociable extends Error {}
+
+/**
+ * The waiting decision of a FILED medium (« Corriger » on its library sheet): its folder left the staging, so no
+ * staged medium names it and its acts are addressed by the decision itself. Its card is the one of its journey.
+ */
+export type FiledDecision = { decisionId: string; journeyId: string | null };
+
+/** What an act of the arbitration is about: a staged medium by its id, a filed one by its decision, or nothing known. */
+export type Subject = string | FiledDecision | null;
 
 /** The key the decisions are cached under (the address, deliberately: `features/acquisition/decision-queries.ts`). */
 export const DECISIONS_KEY = ["/api/v1/decisions/"];
@@ -22,8 +39,14 @@ export const DECISIONS_KEY = ["/api/v1/decisions/"];
 /** The state of a decision whose folder a person left as it is, the contract's own token. */
 const LEFT: Schemas["DecisionState"] = "dismissed";
 
-/** The one send that applies a choice: the decision's resolve, and what it carries. */
-export type Resolution = { address: string; body: Identity };
+/** The one send that answers a decision: its address, and the identity a resolve carries. */
+export type Resolution = { address: string; body?: Identity };
+
+/** What a send came to: « unread » is a folder sent on without its identity, the decisions not read. */
+export type Delivered = "resolved" | "continued" | "held" | "unread";
+
+/** What is read of a decision that waits. */
+type Waiting = { id: string; kind?: Schemas["PendingDecision"]["kind"] };
 
 /** What the decisions read answers with, as the interface's own query shapes it. */
 type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["SettledDecision"][] };
@@ -36,7 +59,7 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
  *
  * THE CACHE IS ASKED FIRST, THEN THE SERVER: the decisions read is cached for good and refreshed by
  * events, so a cache that is empty, not loaded yet or behind holds no proof that none waits. Only the
- * server's answer says so; one that fails says nothing, and the folder is then only continued.
+ * server's answer says so; one that fails never says that none was waiting.
  *
  * @param queryClient The cache.
  * @param mediaId The staged medium.
@@ -45,35 +68,51 @@ type DecisionsRead = { pending: Schemas["PendingDecision"][]; settled: Schemas["
 async function decisionWaitingOn(
   queryClient: QueryClient,
   mediaId: string,
-): Promise<{ id: string } | undefined> {
-  const waiting = (answer: Partial<DecisionsRead> | undefined): { id: string } | undefined =>
+): Promise<Waiting | undefined> {
+  const waiting = (answer: Partial<DecisionsRead> | undefined): Waiting | undefined =>
     answer?.pending?.find((decision) => decision.mediaId === mediaId) ??
     answer?.settled?.find((decision) => decision.mediaId === mediaId && decision.state === LEFT);
   const known = waiting(queryClient.getQueryData<DecisionsRead>(DECISIONS_KEY));
   if (known !== undefined) return known;
-  try {
-    return waiting(
-      await queryClient.fetchQuery({
-        queryKey: DECISIONS_KEY,
-        queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
-        staleTime: 0,
-      }),
-    );
-  } catch {
-    return undefined;
-  }
+  return waiting(
+    await queryClient.fetchQuery({
+      queryKey: DECISIONS_KEY,
+      queryFn: () => read<DecisionsRead>("/api/v1/decisions/"),
+      staleTime: 0,
+    }),
+  );
+}
+
+/**
+ * What a decision's resolve carries, when the medium chosen can be the folder's.
+ *
+ * A FILM ON A SHOW'S FOLDER APPLIES NOTHING: one provider number can name both (TVDB numbers its films and its shows
+ * apart), so the server would take it for the show of that number. Said by its name, and nothing is sent.
+ *
+ * @param identity The identity the tap carried.
+ * @param waiting The decision, where it is held.
+ * @returns The body.
+ * @throws NotAssociable When the folder holds the other kind, or the provider names no film by that number.
+ */
+function answerOf({ kind, ...body }: Identity, waiting: Waiting | undefined): Identity {
+  const say = (key: string) => i18next.t(`verbs.acquisition.${key}`, { title: body.title });
+  if (kind !== undefined && waiting?.kind !== undefined && kind !== waiting.kind)
+    throw new NotAssociable(say(waiting.kind === "show" ? "folderHoldsShow" : "folderHoldsFilm"));
+  if (kind === "movie" && body.provider !== "tmdb") throw new NotAssociable(say("filmWithoutTmdb"));
+  return body;
 }
 
 /**
  * Whether the decisions held say that one waits on a staged medium.
  *
  * @param queryClient The cache.
- * @param mediaId The staged medium, or null where nothing names it.
+ * @param subject The staged medium, a filed one's decision, or null where nothing names it.
  * @returns True when one does; false too where the cache holds none.
  */
-export function decisionHeldWaits(queryClient: QueryClient, mediaId: string | null): boolean {
+export function decisionHeldWaits(queryClient: QueryClient, subject: Subject): boolean {
   const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY);
-  return mediaId !== null && (held?.pending ?? []).some((decision) => decision.mediaId === mediaId);
+  return subject !== null && (held?.pending ?? []).some((decision) =>
+    typeof subject === "string" ? decision.mediaId === subject : decision.id === subject.decisionId);
 }
 
 /**
@@ -83,18 +122,42 @@ export function decisionHeldWaits(queryClient: QueryClient, mediaId: string | nu
  * never a title looked up in the decision: two candidates can share a title.
  *
  * @param queryClient The cache.
- * @param mediaId The staged medium, or null where the card names none.
+ * @param mediaId The staged medium.
  * @param identity The identity the tap carried, if any.
  * @returns The resolve to send; undefined where no identity was carried or no decision waits, and the
- *   folder is then only continued.
+ *   folder is then only continued. « unread » where no server answered: the folder is sent on too, which the
+ *   outbox keeps while the network is down, and what is said is that the identity was not applied.
+ * @throws The server's own refusal of the read: nothing is sent, and its reason is said.
  */
 export async function resolutionOf(
   queryClient: QueryClient,
-  mediaId: string | null,
+  mediaId: string,
   identity: Identity | undefined,
-): Promise<Resolution | undefined> {
-  if (mediaId === null || identity === undefined) return undefined;
-  const waiting = await decisionWaitingOn(queryClient, mediaId);
+): Promise<Resolution | "unread" | undefined> {
+  if (identity === undefined) return undefined;
+  let waiting: Waiting | undefined;
+  try {
+    waiting = await decisionWaitingOn(queryClient, mediaId);
+  } catch (failure) {
+    if (isRequestFailure(failure)) throw failure;
+    return "unread";
+  }
   if (waiting === undefined) return undefined;
-  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: identity };
+  return { address: `/api/v1/decisions/${encodeURIComponent(waiting.id)}/resolve`, body: answerOf(identity, waiting) };
+}
+
+/**
+ * What answers the decision of a filed medium: its resolve with the identity chosen, or its dismissal, which
+ * leaves the medium as it was filed. There is no « continue »: nothing of it waits in the staging area.
+ *
+ * @param queryClient The cache, which says the kind of the medium the decision is about.
+ * @param filed The decision.
+ * @param identity The identity the tap carried; none for « Laisser tel quel ».
+ * @returns The send.
+ */
+export function filedAnswer(queryClient: QueryClient, filed: FiledDecision, identity: Identity | undefined): Resolution {
+  const address = `/api/v1/decisions/${encodeURIComponent(filed.decisionId)}`;
+  if (identity === undefined) return { address: `${address}/dismiss` };
+  const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY)?.pending;
+  return { address: `${address}/resolve`, body: answerOf(identity, held?.find((one) => one.id === filed.decisionId)) };
 }

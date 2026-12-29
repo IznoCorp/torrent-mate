@@ -44,10 +44,12 @@ from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, Ru
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.dispatch._types import DispatchResult
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
+from personalscraper.dispatch.post_maintenance import collect_touched_destinations
 from personalscraper.ingest.outcome import DeferralReason, IngestOutcome, OutcomeKind
 from personalscraper.models import StepReport
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -772,7 +774,7 @@ def test_a_folder_left_as_it_is_is_asked_afresh_once_a_journey_takes_it_up(
     monkeypatch.setattr("personalscraper.scraper.run.scrape_item", scraped)
     records = MagicMock()
     records.operator_choice.return_value = None
-    records.of_folder.return_value = None if status is None else MagicMock(status=status)
+    records.of_folder.return_value = None if status is None else MagicMock(status=status, awaits_a_person=False)
     monkeypatch.setattr(EngineKernels, "_decisions", lambda self: records)
 
     _kernels(config).scrape(_tunnel(), medium)
@@ -877,18 +879,30 @@ def test_a_scrape_awaiting_a_decision_leaves_the_tunnel_unidentified(
 
 
 def test_the_enforce_runs_on_the_medium_alone(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The enforce is handed the medium as its one item."""
+    """The enforce is handed the medium as its one item, and the journal its removals are recorded in."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
     items: list[Path | None] = []
 
-    def _run_enforce(settings: Settings, cfg: Config, *, event_bus: EventBus, item: Path | None) -> StepReport:
+    journals: list[DestructionPort | None] = []
+
+    def _run_enforce(
+        settings: Settings,
+        cfg: Config,
+        *,
+        event_bus: EventBus,
+        item: Path | None,
+        destruction: DestructionPort | None,
+    ) -> StepReport:
         items.append(item)
+        journals.append(destruction)
         return StepReport(name="enforce")
 
     monkeypatch.setattr("personalscraper.enforce.run.run_enforce", _run_enforce)
 
-    assert _kernels(config).enforce(_tunnel(), medium) is None
+    kernels = _kernels(config)
+    assert kernels.enforce(_tunnel(), medium) is None
     assert items == [medium]
+    assert journals == [kernels.destruction] and kernels.destruction is not None
 
 
 def test_a_failed_enforce_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1078,6 +1092,23 @@ def test_a_filed_medium_has_its_catalogue_filled_after_its_maintenance(
     assert kwargs == {"dry_run": False}
 
 
+def test_a_filed_medium_has_its_quality_read_after_its_maintenance(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What was filed is read at once, the maintenance having put it in the index: not at the week's end."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    seen = _dispatching(monkeypatch, medium)
+    read: list[tuple[object, int]] = []
+
+    def _read(cfg: Config, destinations: object, **_: object) -> None:
+        read.append((destinations, len(seen.maintained)))
+
+    monkeypatch.setattr("personalscraper.dispatch.post_maintenance.read_filed_files", _read)
+
+    assert _kernels(config).dispatch(_tunnel(), medium) is None
+    assert read == [(collect_touched_destinations(seen.maintained[0]), 1)]
+
+
 class _Filings:
     """The records of what is in place, in memory: read by the precedence, written per filed unit."""
 
@@ -1159,7 +1190,7 @@ def _chosen(**fields: object) -> Tunnel:
         "created_at": 900,
         "updated_at": 900,
         "info_hash": _HASH,
-        "media_key": "movie:tmdb:438631",
+        "media_key": "tmdb:438631",
         "release_name": "Dune.2021.1080p",
         "chosen_at": 100,
     }
@@ -1172,9 +1203,7 @@ def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_th
 ) -> None:
     """The dispatch gets the rule bound to the tunnel's key and choice date; the film filed is recorded."""
     medium = _folder(config, "001-MOVIES", "Dune (2021)")
-    filings = _Filings(
-        FiledRelease(FilingUnit("show:tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210)
-    )
+    filings = _Filings(FiledRelease(FilingUnit("tvdb:1", 1, 1), TunnelId("t-other"), None, "Other.S01E01", 200, 210))
     handed, _ = _filing(monkeypatch, DispatchResult(source=medium, action="replaced", disk="disk_a"))
     kernels = replace(_kernels(config), filings=filings)
 
@@ -1182,11 +1211,11 @@ def test_the_dispatch_hands_the_rule_bound_to_the_tunnels_release_and_records_th
 
     (precedence,) = handed
     assert isinstance(precedence, ReleasePrecedence)
-    assert (precedence.media_key, precedence.chosen_at) == ("movie:tmdb:438631", 100)
+    assert (precedence.media_key, precedence.chosen_at) == ("tmdb:438631", 100)
     assert [
         (record.unit, record.tunnel_id, record.info_hash, record.release_name, record.chosen_at)
         for record in filings.recorded
-    ] == [(FilingUnit("movie:tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
+    ] == [(FilingUnit("tmdb:438631"), TunnelId("tunnel-1"), _HASH, "Dune.2021.1080p", 100)]
 
 
 def test_a_pack_records_every_episode_it_filed_and_none_it_left(
@@ -1199,13 +1228,13 @@ def test_a_pack_records_every_episode_it_filed_and_none_it_left(
     )
     filings = _Filings()
     _filing(monkeypatch, result, media_type="tvshow")
-    tunnel = _chosen(media_key="show:tvdb:403245", release_name="Silo.S01.1080p")
+    tunnel = _chosen(media_key="tvdb:403245", release_name="Silo.S01.1080p")
 
     replace(_kernels(config), filings=filings).dispatch(tunnel, medium)
 
     assert [record.unit for record in filings.recorded] == [
-        FilingUnit("show:tvdb:403245", 1, 1),
-        FilingUnit("show:tvdb:403245", 1, 3),
+        FilingUnit("tvdb:403245", 1, 1),
+        FilingUnit("tvdb:403245", 1, 3),
     ]
 
 
@@ -1239,7 +1268,7 @@ def test_the_filing_tells_the_tunnel_what_its_release_carried(
     """A tunnel opened with no kind (a direct add) learns it from its filing: the card's « rangé » reads it (BK4)."""
     medium = _folder(config, "001-MOVIES", "Silo (2023)")
     _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
-    tunnel = _chosen(media_key="show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631")
+    tunnel = _chosen(media_key="tvdb:403245" if media_type == "tvshow" else "tmdb:438631")
     assert (tunnel.kind, tunnel.season, tunnel.episode) == (None, None, None)
 
     replace(_kernels(config), filings=_Filings()).dispatch(tunnel, medium)
@@ -1292,7 +1321,7 @@ def test_the_filing_keeps_what_the_tunnel_holds_and_names_no_season_over_several
     """A kind, season or episode the tunnel already holds is kept; a filing over several seasons leaves it intact."""
     medium = _folder(config, "001-MOVIES", "Silo (2023)")
     _filing(monkeypatch, replace(result, source=medium), media_type=media_type)
-    key = "show:tvdb:403245" if media_type == "tvshow" else "movie:tmdb:438631"
+    key = "tvdb:403245" if media_type == "tvshow" else "tmdb:438631"
     tunnel = _chosen(media_key=key, **held)
 
     with caplog.at_level(logging.ERROR, logger="app.tunnels.kernels"):

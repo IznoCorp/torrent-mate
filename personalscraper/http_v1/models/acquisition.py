@@ -385,6 +385,7 @@ class FollowModel(ContractModel):
         release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow
             paused or not (row 813); left out otherwise.
         release_undated: The provider announces the film and names no date; left out otherwise.
+        filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.
         subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.
         profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.
         refused_by_profile: How many of its requests a change of the profile searches again; left out when none.
@@ -421,6 +422,7 @@ class FollowModel(ContractModel):
     pick_held: HeldPick | None = None
     release_date: str | None = None
     release_undated: bool | None = None
+    filed_since_asked: bool | None = None
     subtitles_accepted: bool | None = None
     profile_override: ProfileOverrideModel | None = None
     refused_by_profile: int | None = None
@@ -479,6 +481,9 @@ class FollowModel(ContractModel):
         awaited: dict[str, Any] = {} if view.release_date is None else {"release_date": view.release_date}
         if view.release_undated:
             awaited["release_undated"] = True
+        # Left out, not false, where a deletion would have it searched again: the same reading.
+        if view.filed_since_asked:
+            awaited["filed_since_asked"] = True
         # Left out, not false, where the acquisition keeps the common rule: the same reading.
         exception: dict[str, Any] = {"subtitles_accepted": True} if view.subtitles_accepted else {}
         if not view.profile_override.empty:

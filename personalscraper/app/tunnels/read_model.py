@@ -72,6 +72,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.staged_contents import journeys_on, on_its_folder, same_stop, units_of
+from personalscraper.app.tunnels.typed_year import correctable_year
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
@@ -580,6 +581,7 @@ class PlexMatch:
             match is the right one, there is nothing a correction would change, only to confirm.
         recognised: ``False`` when Plex lists the item and matched it to nothing: there is nothing to confirm,
             only the held medium to match it to.
+        no_section: ``True`` beside ``found`` ``False`` when no section of Plex covers the filed folder.
     """
 
     title: str
@@ -587,6 +589,7 @@ class PlexMatch:
     found: bool = True
     title_suspect: bool = False
     recognised: bool = True
+    no_section: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,6 +616,8 @@ class Card:
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
+        typed_year: The year a person typed for its film, while it can still be corrected
+            (:func:`~personalscraper.app.tunnels.typed_year.correctable_year`); ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
@@ -661,6 +666,7 @@ class Card:
     plex_match: PlexMatch | None = None
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
+    typed_year: int | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
@@ -764,6 +770,7 @@ _HELD_TITLE: Final = "held_title"
 _CAUSE: Final = "cause"
 _CAUSE_NOT_FOUND: Final = "not_found"
 _CAUSE_UNRECOGNISED: Final = "unrecognised"
+_CAUSE_NO_SECTION: Final = "no_section"
 #: The cause of a ``plex_match`` block whose item holds the right identifier under another title (``plex.py``).
 _CAUSE_TITLE_SUSPECT: Final = "title_suspect"
 
@@ -1060,7 +1067,8 @@ def _laid(
     The rung the tunnel stands on lends its state (running → ``now``, queued → ``waiting``, blocked
     → ``blocked`` with its block); the element reads ``done`` once a rung of ``done_on`` passed; any
     other ``pending``. A closed tunnel's rung stays ``blocked`` when a block was named on it,
-    ``pending`` otherwise. A tunnel at its end reads ``done`` only the rungs it really left done (or
+    ``pending`` otherwise. A filed medium's correction reads the filing's rungs it never climbed ``done``,
+    undated, whichever rung it stands on. A tunnel at its end reads ``done`` only the rungs it really left done (or
     the filing's, once its medium is filed); the rung it ended on without passing it reads ``aside``,
     dated when it ended, and the rungs it never reached stay ``pending``.
 
@@ -1103,7 +1111,9 @@ def _laid(
             )
         return Stage(token, StageState.PENDING, blocks=lifted)
     passed = _left(tunnel, finished)
-    if passed is not None:
+    # A correction scrapes its medium where it is filed: from its first rung, the filing it never climbs is behind it.
+    behind = tunnel.filed_path is not None and finished <= _FILING
+    if passed is not None or behind:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
 
@@ -2105,6 +2115,7 @@ class CardReads:
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             failed_reason=_failed_reason(tunnel),
+            typed_year=correctable_year(tunnel),
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns or shares else None,
@@ -2329,11 +2340,13 @@ class CardReads:
                 return None
             details = pending.details
         cause = details.get(_CAUSE)
-        if cause in (_CAUSE_NOT_FOUND, _CAUSE_UNRECOGNISED):
+        if cause in (_CAUSE_NOT_FOUND, _CAUSE_NO_SECTION, _CAUSE_UNRECOGNISED):
             held = details.get(_HELD_TITLE)
             if not isinstance(held, str):
                 return None
-            return PlexMatch(held, found=False) if cause == _CAUSE_NOT_FOUND else PlexMatch(held, recognised=False)
+            if cause == _CAUSE_UNRECOGNISED:
+                return PlexMatch(held, recognised=False)
+            return PlexMatch(held, found=False, no_section=cause == _CAUSE_NO_SECTION)
         title = details.get(_MATCH_TITLE)
         if not isinstance(title, str):
             return None
@@ -2375,9 +2388,9 @@ class CardReads:
                 # A tunnel opens on its torrent's completion: the download is behind a grab that is known.
                 _dated(LadderRung.DOWNLOADING, grabbed_at),
             )
-        # The metadata and the posters are the scrape's own writes: fetched once it passed.
+        # The metadata and the posters are the scrape's own writes: fetched once it passed, and held by a filed medium.
         scraped_at = _left(tunnel, _IDENTIFIED)
-        scraped = scraped_at is not None or (tunnel.state is TunnelState.DONE and tunnel.filed_path is not None)
+        scraped = scraped_at is not None or tunnel.filed_path is not None
         fetched = StageState.DONE if scraped else StageState.PENDING
         enriched = _carrying(
             LadderRung.ENRICHED,

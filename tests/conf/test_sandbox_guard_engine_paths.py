@@ -567,8 +567,9 @@ def test_spine_rescrape_row_fails_the_refused_item_only(
 
     from personalscraper.commands import spine
 
+    ref = SimpleNamespace(tmdb_id=603, tvdb_id=None)
     row: Any = SimpleNamespace(
-        current_path=str(preprod.media), kind="movie", media_ref=SimpleNamespace(tmdb_id=603, tvdb_id=None)
+        current_path=str(preprod.media), kind="movie", media_ref=ref, scraped_ref=None, folder_ref=ref
     )
     monkeypatch.setattr("personalscraper.scraper.run._open_provenance_store", lambda config: None)
     monkeypatch.setattr(

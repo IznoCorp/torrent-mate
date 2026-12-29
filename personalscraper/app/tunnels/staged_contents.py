@@ -36,6 +36,7 @@ __all__ = [
     "on_its_folder",
     "same_stop",
     "still_holds",
+    "surely_filed",
     "unclaimed",
     "units_of",
     "videos_in",
@@ -293,15 +294,48 @@ def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]
     return {
         key: frozenset(one.carried) or _covered(one)
         for one in reversed(on_folder)
-        for key in _own_releases(one, staged, on_folder)
+        # Its own name too: its files may lie under it, deeper than the show's entries.
+        for key in _own_releases(one, staged, on_folder) | {release_key(one.release_name or "")}
+        if staged
     }
+
+
+def _placed_of_its_own(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether the scrape placed an episode only this journey can have brought, when nothing says which it brought.
+
+    A folder dropped whole in the show's place names no episode: what nobody else can have brought there is its own.
+    In doubt it is not: a journey taken as filed ends, and its torrent's records would name the library's folder.
+
+    Args:
+        tunnel: The journey.
+        folder: The show's staged folder.
+        on_folder: Every journey that names the folder, newest first.
+
+    Returns:
+        Whether it did; never for a torrent's journey, for one whose episodes are known, nor beside another whose
+        episodes are not.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import episodes_at, placed_videos  # noqa: PLC0415 — idem
+
+    if tunnel.info_hash is not None or _covered(tunnel):
+        return False
+    # A journey that filed the folder before took its files along: one of the same number there now is not its own.
+    others = [_covered(one) for one in journeys_on(on_folder) if one.id != tunnel.id]
+    if not all(others):
+        return False
+    claimed = frozenset[tuple[int, int]]().union(*others)
+    return any(not episodes_at(video) <= claimed for video in placed_videos(folder))
 
 
 def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
     """Whether a filing of a staged show would leave this journey's own files in the staging.
 
     The show's checks pass with any episode the scrape placed, whoever brought it: the journey of an episode that
-    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them.
+    stayed unnamed beside it has not passed its own, and must neither file the others nor end with them. One that
+    brought a placed episode too files it as a pack partly placed does: what stays is a staged folder of its own.
 
     Args:
         tunnel: The journey.
@@ -319,7 +353,51 @@ def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) ->
 
     journeys = [tunnel, *(one for one in on_folder if one.id != tunnel.id)]
     own = _own_releases(tunnel, staged_releases(folder), journeys)
-    return bool(own & releases_left(folder, brought_to(folder, journeys)))
+    # Several journeys may share an entry that bears none of their names: each is answered by its own episodes.
+    brought = {**brought_to(folder, journeys), **dict.fromkeys(own, frozenset(tunnel.carried) or _covered(tunnel))}
+    if not own & releases_left(folder, brought):
+        return False
+    return not _placed_of_its_own(tunnel, folder, on_folder)
+
+
+def surely_filed(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
+    """Whether a filing of a staged show is known to take files of this journey, whatever its folders are named.
+
+    An unplaced video under no journey's release name may be anyone's: a folder the sort named by its title and that
+    joined the show, a file renamed. The journey's episodes tell then, and in doubt nothing is said filed.
+
+    Args:
+        tunnel: The journey.
+        folder: The show's staged folder.
+        on_folder: Every journey that names the folder.
+
+    Returns:
+        Whether it is.
+
+    Raises:
+        OSError: The folder cannot be listed whole.
+    """
+    from personalscraper.verify.unplaced import episodes_at, placed_videos, unplaced_videos  # noqa: PLC0415 — idem
+
+    if left_by_filing(tunnel, folder, on_folder):
+        return False
+    others = [one for one in on_folder if one.id != tunnel.id]
+    named = {release_key(one.release_name) for one in others if one.release_name}
+    own = release_key(tunnel.release_name or "")
+    strays = [
+        video
+        for video in unplaced_videos(folder)
+        if release_key(video.parts[0]) != own and not named & {release_key(part) for part in video.parts}
+    ]
+    if not strays:
+        return True
+    there = [episodes_at(video) for video in strays]
+    placed = frozenset[tuple[int, int]]().union(*map(episodes_at, placed_videos(folder)))
+    taken = ((_covered(tunnel) | frozenset(tunnel.carried)) & placed).difference(*there)
+    if all(there):
+        return bool(taken)
+    # A video whose episode nothing says may be this journey's copy of one that another journey brought too.
+    return bool(taken.difference(*map(_covered, others)))
 
 
 def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:

@@ -14,6 +14,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.enforce import coherence_checker, structure_validator
 from personalscraper.enforce.run import run_enforce
 from personalscraper.pipeline_events import ItemProgressed
+from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -57,6 +58,7 @@ def _movie(tmp_path: Path, title: str) -> Path:
     return folder
 
 
+@pytest.mark.usefixtures("all_ours")
 def test_enforce_on_one_medium_leaves_the_other_untouched(tmp_path: Path, enforce_config: MagicMock) -> None:
     """``item=A`` fixes A's junk and residual NFO; B keeps both."""
     first = _movie(tmp_path, "Alpha")
@@ -65,7 +67,9 @@ def test_enforce_on_one_medium_leaves_the_other_untouched(tmp_path: Path, enforc
     items: list[str] = []
     bus.subscribe(ItemProgressed, lambda event: items.append(event.item))
 
-    report = run_enforce(MagicMock(), enforce_config, dry_run=False, event_bus=bus, item=first)
+    report = run_enforce(
+        MagicMock(), enforce_config, dry_run=False, event_bus=bus, item=first, destruction=RecordingJournal()
+    )
 
     assert not (first / ".DS_Store").exists()
     assert not (first / "Alpha.MULTI.nfo").exists()
@@ -84,7 +88,7 @@ def test_the_batch_calls_the_kernels_once_per_medium(tmp_path: Path, enforce_con
         patch.object(structure_validator, "_validate_movie", wraps=structure_validator._validate_movie) as validate,
         patch.object(coherence_checker, "_coherence_for", wraps=coherence_checker._coherence_for) as coherence,
     ):
-        run_enforce(MagicMock(), enforce_config, dry_run=False, event_bus=EventBus())
+        run_enforce(MagicMock(), enforce_config, dry_run=False, event_bus=EventBus(), destruction=RecordingJournal())
 
     assert [call.args[0] for call in validate.call_args_list] == [first, second]
     assert [call.args[0] for call in coherence.call_args_list] == [first, second]
@@ -97,6 +101,8 @@ def test_an_item_outside_the_staging_categories_is_refused(tmp_path: Path, enfor
     (stray / ".DS_Store").write_bytes(b"\x00")
 
     with pytest.raises(ValueError, match="Stray"):
-        run_enforce(MagicMock(), enforce_config, dry_run=False, event_bus=EventBus(), item=stray)
+        run_enforce(
+            MagicMock(), enforce_config, dry_run=False, event_bus=EventBus(), item=stray, destruction=RecordingJournal()
+        )
 
     assert (stray / ".DS_Store").exists()

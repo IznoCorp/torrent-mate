@@ -15,9 +15,12 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.acquire.domain import WantedItem
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.cli import app
+from personalscraper.commands.spine import _is_film
 from personalscraper.core.identity import MediaRef
 from tests._follows import seeded
 from tests.conftest import make_cli_runner
@@ -283,3 +286,42 @@ def test_rescrape_skips_manual_item_without_media_ref(test_config: Any, tmp_path
         assert store.provenance.by_hash("h").status == "ingested"  # type: ignore[union-attr]
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("corrected", [False, True])
+def test_rescrape_takes_the_medium_the_folder_holds(test_config: Any, tmp_path: Path, corrected: bool) -> None:
+    """What a person said the folder is goes before what its torrent was grabbed for, or the correction is undone."""
+    staging = tmp_path / "staging" / "001-MOVIES" / "Drift"
+    staging.mkdir(parents=True)
+    test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+    cfg = _cfg_with_acquire(test_config, tmp_path / "acquire.db")
+    store = build_acquire_store(cfg.acquire)
+    store.provenance.upsert_grab("h", followed_id=None, media_ref=MediaRef(tmdb_id=1), kind="movie", grabbed_at=1)
+    store.provenance.set_ingest("h", ingest_path=str(staging), ingested_at=2)
+    if corrected:
+        store.provenance.set_scraped_ref(str(staging), MediaRef(tmdb_id=2))
+    store.close()
+
+    with (
+        patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
+        patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+        patch("personalscraper.commands.spine.acquire_scrape_resolve_lock", return_value=Path("/fake/scrape.lock")),
+        patch("personalscraper.commands.spine.release_scrape_resolve_lock"),
+        patch("personalscraper.commands.spine.per_step_boundary", _mock_boundary(MagicMock())),
+        patch(_PATCH_MOVIE_FORCED, side_effect=_forced_movie_ok) as forced,
+    ):
+        result = runner.invoke(app, ["acquisition-rescrape", "--hash", "h"])
+
+    assert result.exit_code == 0, result.output
+    assert [call.args[1] for call in forced.call_args_list] == [2 if corrected else 1]
+
+
+@pytest.mark.parametrize(("corrected", "sheet", "film"), [(False, "tvshow.nfo", True), (True, "tvshow.nfo", False)])
+def test_a_corrected_folder_is_of_the_kind_its_sheet_says(
+    tmp_path: Path, corrected: bool, sheet: str, film: bool
+) -> None:
+    """Grabbed as a film and said to be a show, it is scraped again as a show."""
+    (tmp_path / sheet).write_text("<tvshow/>")
+    row = MagicMock(kind="movie", scraped_ref=MediaRef(tmdb_id=2) if corrected else None)
+
+    assert _is_film(row, tmp_path) is film

@@ -748,6 +748,17 @@ def test_a_follow_is_left_and_the_last_to_leave_removes_it(v1_client: ClientFact
     assert (again.status_code, again.json()["code"]) == (404, "acquisition.not_found")
 
 
+def test_dropping_a_request_never_ends_a_follow(v1_client: ClientFactory) -> None:
+    """``requestOnly=1`` on a followed medium: 409 ``acquisition.now_followed``, and the follow stands."""
+    client = v1_client()
+    _follow(client)
+
+    refused = client.delete(f"/acquisition/followed/{SILO_KEY}", params={"requestOnly": "1"})
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "acquisition.now_followed")
+    assert len(_titles(client)) == 1
+
+
 def test_a_removed_follow_comes_back_as_it_was(v1_client: ClientFactory) -> None:
     """``restoreFollow``: the year, the date it was followed since and the searches survive the removal."""
     client = v1_client()

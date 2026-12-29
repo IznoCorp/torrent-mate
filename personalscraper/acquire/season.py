@@ -21,13 +21,41 @@ from personalscraper.acquire.events import SeasonAbsorbedEpisodes
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable
+
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.season")
 
-__all__ = ["SeasonRecovery"]
+__all__ = ["SeasonRecovery", "without_covered"]
+
+
+def without_covered(items: Iterable[WantedItem], held_for_a_person: Collection[int]) -> list[WantedItem]:
+    """Leave out the episodes an open season row of the same follow asks for already.
+
+    The passes absorb such an episode when they reach it; until then a list and a count would say the season's
+    ask and its episodes' both. An episode holding a torrent is on its way by itself, and one held for a
+    person's choice waits on them: both stay.
+
+    Args:
+        items: Open wanted rows, of any follow.
+        held_for_a_person: The rows whose last grab attempt waits on a person (``HOLD_REASONS``).
+
+    Returns:
+        The others, in their order.
+    """
+    rows = list(items)
+    covered = {(one.followed_id, one.season) for one in rows if one.kind == "season"}
+    return [
+        one
+        for one in rows
+        if one.kind != "episode"
+        or one.grabbed_hash is not None
+        or one.id in held_for_a_person
+        or (one.followed_id, one.season) not in covered
+    ]
 
 
 class SeasonRecovery:

@@ -696,7 +696,7 @@
         "day": {
           "whole": "{{date}} : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
           "running": "{{date}}, jusqu'ici : {{uploaded}} envoyés, {{downloaded}} téléchargés.",
-          "partial": "{{date}}, relevés incomplets : au moins {{uploaded}} envoyés et {{downloaded}} téléchargés.",
+          "partial": "{{date}}, relevés incomplets : {{uploaded}} envoyés et {{downloaded}} téléchargés d'après les relevés disponibles.",
           "unmeasured": "{{date}} : pas assez de relevés, volumes inconnus.",
           "unread": "{{date}} : pas de relevé, volumes inconnus."
         },
@@ -1272,6 +1272,7 @@
       "plexHeld": "Plex l'a reconnu comme « {{title}} ». Si c'est bien lui, choisissez-le ; sinon, cherchez la bonne identité.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé : il n'y a rien à confirmer.",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu : il n'y a rien à confirmer. « Corriger » demande à Plex de le rattacher au titre ci-dessous.",
+      "plexNoSection": "Aucune section de Plex ne couvre le dossier où ce média est rangé : Plex ne peut pas l'afficher. Ajoutez ce dossier à une section, puis revérifiez.",
       "plexSearched": "Titre cherché",
       "noCandidates": "Les fournisseurs n'ont renvoyé aucun candidat pour ce nom. Il n'y a rien à choisir : la recherche manuelle est la seule voie.",
       "emptyTitle": "Aucun de ceux-là ?",
@@ -1281,6 +1282,8 @@
       "notMedia": "Ce n'est pas un média",
       "note2Title": "Laisser tel quel n'est pas ignorer.",
       "note2Body": "C'est « plus tard » : le dossier reste sur la machine, mis de côté, replié en fin d'« À traiter » — hors de son compte, jamais oublié. Vous le reprenez de là quand vous voulez.",
+      "correctTitle": "Rien n'est changé pour l'instant.",
+      "correctBody": "Ce média reste rangé tel quel tant que vous n'avez rien choisi. Un choix refait ses informations et renomme son dossier.",
       "settledHere": "Ce dossier est déjà réglé : il n'attend plus de réponse.",
       "settledCorrect": "Le média se retrouve par sa fiche : c'est de là que l'identité se corrige.",
       "settledSheet": "Voir la fiche",
@@ -1590,6 +1593,7 @@
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "schedulerWarned": "dernier passage avec alertes",
+      "filesGoneKept": "Rien à faire : l'index s'en souvient pour reconnaître un fichier qui reviendrait.",
       "outboxWaiting": "en attente",
       "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
@@ -1788,6 +1792,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
         "verify_blocked": "Vérification bloquée. Points non remplis : {{checks}}.",
@@ -2482,6 +2487,7 @@
         "origin": "venait de {{origin}}",
         "originUnknown": "origine inconnue",
         "since": "mis de côté : {{when}}",
+        "queued": "Sa suppression est en file : elle partira à son tour.",
         "choose": "Choisissez ce qui part",
         "act_one": "Supprimer {{count}} dossier · {{size}}",
         "act_other": "Supprimer {{count}} dossiers · {{size}}",
@@ -3428,6 +3434,7 @@
       "byEngine": "le moteur, seul",
       "when": "Quand",
       "state": "Décision",
+      "notApplied": "Ce choix n'est pas appliqué : le dossier garde l'identité qu'il avait.",
       "correct": "Corriger"
     },
     "card": {
@@ -3478,6 +3485,7 @@
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
       "plexNotFound": "Plex ne montre pas ce qui a été rangé. Recherché : « {{title}} ».",
       "plexUnrecognised": "Plex l'affiche sans l'avoir reconnu. « Corriger » demande à Plex de le rattacher à « {{title}} ».",
+      "plexNoSection": "Aucune section de Plex ne couvre le dossier où « {{title}} » est rangé : Plex ne peut pas l'afficher. Ajoutez ce dossier à une section, puis revérifiez.",
       "stoppedStep": "Arrêté volontairement à l'étape « {{step}} ».",
       "stoppedStepBy": "Arrêté volontairement par {{by}}, à l'étape « {{step}} ».",
       "failedStep": "L'étape « {{step}} » a échoué.",
@@ -3558,6 +3566,7 @@
       "toConfirm": "{{rung}} — à confirmer",
       "notFound": "{{rung}} — introuvable",
       "unrecognised": "{{rung}} — non reconnu",
+      "noSection": "{{rung}} — aucune section",
       "closed": "clos",
       "ratioWithoutThreshold": "Différé : le ratio de ce torrent est sous le seuil de rangement.",
       "ratioUnderFilingFloor": "Différé : le ratio de ce torrent ({{ratio}}) est sous le seuil de rangement ({{minimum}}).",
@@ -3571,11 +3580,12 @@
         "insufficient_space": "Différé : pas assez d'espace sur le disque de la zone de tri pour le recevoir.",
         "content_missing": "Différé : le disque où qBittorrent l'a téléchargé n'est pas lisible.",
         "library_full": "Aucun disque de la médiathèque n'a la place de le recevoir ({{size}}).",
-        "tracker_unreachable": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : le torrent ne peut pas être récupéré.",
+        "tracker_unreachable_other": "{{tracker}} ne répondent pas : le torrent ne peut pas être récupéré.",
         "provider_unreachable": "{{provider}} ne répond pas : l'identification attend.",
         "plex_unreachable": "Plex ne répond pas : le match ne peut pas être vérifié.",
         "client_unreachable": "qBittorrent ne répond pas : le téléchargement n'est plus suivi.",
-        "identity_pending": "L'identification attend votre choix : le scrape ne peut pas décider seul.",
+        "identity_pending": "L'identification attend votre choix.",
         "step_error": "Une étape a échoué : seule une relance ou un abandon la débloque.",
         "kept_for_seeding": "Téléchargé, mais gardé pour le partage seul : il ne sera pas rangé tant que son torrent porte cette étiquette dans qBittorrent.",
         "already_taken": "Téléchargé, mais ce torrent a déjà été pris une fois par cette instance : il ne sera pas rangé une seconde fois. Abandonnez la demande, ou choisissez une autre release.",
@@ -3587,13 +3597,15 @@
         "insufficient_space": "Il repart seul dès que la place est faite.",
         "content_missing": "Il repart seul dès que ce disque est de retour.",
         "library_full": "Il est rangé seul dès qu'un disque a la place.",
-        "tracker_unreachable": "Il repart seul dès que {{tracker}} répond.",
+        "tracker_unreachable_one": "Il repart seul dès que {{tracker}} répond.",
+        "tracker_unreachable_other": "Il repart seul dès que {{tracker}} répondent.",
         "provider_unreachable": "Elle reprend seule dès que {{provider}} répond.",
         "plex_unreachable": "La vérification reprend seule dès que Plex répond.",
         "client_unreachable": "Le suivi reprend seul dès que qBittorrent répond."
       },
       "searchReasons": {
-        "tracker_unreachable": "{{tracker}} ne répond pas : la recherche attend."
+        "tracker_unreachable_one": "{{tracker}} ne répond pas : la recherche attend.",
+        "tracker_unreachable_other": "{{tracker}} ne répondent pas : la recherche attend."
       },
       "blockedLine": "bloqué — {{cause}}",
       "resumedLine": "repris",
@@ -4290,6 +4302,7 @@
       "metaAlone": "Parcours de l'acquisition",
       "yearLabel": "Année de sortie du film",
       "yearSend": "Valider l'année",
+      "yearCorrect": "Corriger l'année",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -4460,7 +4473,11 @@
         "plexEntryValue": "{{count}} · à vérifier",
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
-        "followedText": "Sans action de votre part, ces épisodes seront re-téléchargés à la prochaine recherche.",
+        "followedText": "Sans action de votre part, ce qui est suivi sera re-téléchargé à la prochaine recherche.",
+        "followedBrought_one": "Il a été rangé depuis sa demande : une fois supprimé, il ne sera plus cherché, et son suivi prendra fin.",
+        "followedBrought_other": "Ils ont été rangés depuis leur demande : une fois supprimés, ils ne seront plus cherchés, et leur suivi prendra fin.",
+        "followedBroughtNamed_one": "Sauf « {{titles}} », rangé depuis sa demande : il ne sera plus cherché.",
+        "followedBroughtNamed_other": "Sauf {{titles}}, rangés depuis leur demande : ils ne seront plus cherchés.",
         "onItsWay": {
           "lead_one": "Une nouvelle version de « {{title}} » est en route.",
           "lead_other": "De nouvelles versions de {{count}} de ces médias sont en route.",
@@ -4484,7 +4501,7 @@
           "refused": "La mise en quarantaine a été refusée.",
           "nothingDeleted": "La nouvelle version n'a pas pu être mise en quarantaine : rien n'a été supprimé de la médiathèque. {{why}}"
         },
-        "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ces épisodes seront re-téléchargés quand elle reprendra.",
+        "followedTextStopped": "La recherche automatique est arrêtée : sans action de votre part, ce qui est suivi sera re-téléchargé quand elle reprendra.",
         "deleteAndStop": "Supprimer et arrêter le suivi",
         "followStopped": "Le suivi est arrêté.",
         "deleteAndKeep": "Supprimer, garder le suivi",
@@ -4554,10 +4571,26 @@
       "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
+      "decisionsUnread": "« {{target}} » reprend sans identification : les décisions en attente n'ont pas pu être lues, « {{title}} » n'a pas été appliqué.",
+      "keptNotIdentified": "Le réseau est revenu et le dossier a repris, mais « {{title}} » n'a pas pu lui être appliqué : choisissez-le de nouveau dans « À traiter ».",
+      "folderHoldsShow": "« {{title}} » est un film, et ce dossier contient une série : rien n'a été associé, le dossier reste à traiter. Choisissez une série.",
+      "folderHoldsFilm": "« {{title}} » est une série, et ce dossier contient un film : rien n'a été associé, le dossier reste à traiter. Choisissez un film.",
+      "filmWithoutTmdb": "« {{title}} » n'a pas d'identifiant TMDB, et un film ne s'associe que par lui : rien n'a été associé, le dossier reste à traiter.",
+      "resultWithoutId": "« {{title}} » n'a pas d'identifiant : il ne peut pas être associé. Choisissez un autre résultat.",
       "plexConfirmed": "Match Plex confirmé : {{title}}",
       "reclassified": "« {{title}} » rangé dans « {{destination}} » — il quitte les acquisitions.",
       "plexCorrected": "Match Plex corrigé : {{title}} est « {{choice}} »",
       "plexCorrectionRefused": "La correction n'a pas été faite : le serveur l'a refusée sans dire pourquoi.",
+      "lostAbandon": {
+        "bodyBefore": "Le parcours de ",
+        "bodyAfter": " est clos et sa carte quitte « À traiter ». Aucun fichier n'est touché : son dossier, s'il est encore dans la zone de tri, y reste.",
+        "confirm": "Abandonner",
+        "done": "Parcours de « {{title}} » abandonné : aucun fichier n'a été touché.",
+        "refused": "L'abandon a été refusé : la carte reste dans « À traiter ».",
+        "held": "Hors connexion : l'abandon de « {{title}} » partira au retour du réseau, sa carte reste dans « À traiter ».",
+        "failed": "Le réseau n'a pas répondu : « {{title}} » n'a pas été abandonné.",
+        "gone": "Le dossier de « {{title}} » n'est plus cherché : rien n'a été abandonné."
+      },
       "plexAbandon": {
         "bodyAfter": " reste rangé : rien n'est déplacé ni supprimé. Son parcours est clos et sa carte quitte « À traiter ».",
         "confirm": "Abandonner",
@@ -4601,18 +4634,21 @@
       "requestDrop": {
         "act": "Abandonner la demande",
         "bodyAfterLeft": " sera abandonnée : son téléchargement ne sera pas rangé dans la médiathèque. Son torrent restera dans qBittorrent et continuera de partager ; rien ne sera supprimé. Pour le reprendre, redemandez-le depuis sa fiche.",
-        "doneLeft": "Demande de « {{title}} » abandonnée : son torrent reste en partage, rien n'est supprimé.",
+        "doneLeft": "Demande de « {{title}} » abandonnée : rien n'est supprimé, son torrent n'est pas touché.",
         "heading": "Abandonner la demande de « {{title}} » ?",
         "bodyBefore": "La demande de {{title}}",
         "bodyAfter": " sera abandonnée : rien n'a été téléchargé et rien ne sera supprimé. Elle ne reviendra pas d'elle-même : pour la reprendre, redemandez la saison depuis sa fiche.",
         "confirm": "Abandonner la demande",
         "cancel": "Garder la demande",
         "done": "Demande de « {{title}} » abandonnée : rien n'a été téléchargé.",
+        "gone": "La demande de « {{title}} » était déjà terminée.",
         "refused": "L'abandon de la demande a été refusé : elle continue.",
         "held": "Hors connexion : l'abandon de la demande de « {{title}} » partira au retour du réseau, elle continue d'ici là.",
         "failed": "Le réseau n'a pas répondu : l'abandon de la demande de « {{title}} » n'est pas confirmé."
       },
       "stagedRemoval": {
+        "gone": "Le dossier de « {{title}} » n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
+        "notThere": "Le dossier de « {{title}} » n'est plus à la place indiquée : il a pu être renommé ou rangé entre-temps. Rien n'a été retiré.",
         "others": "Voir les {{count}} autres vidéos",
         "othersFold": "Replier la liste",
         "holdsOthers": "Ce dossier contient aussi des fichiers demandés par d'autres comptes : il ne peut pas être retiré depuis votre compte."
@@ -5044,6 +5080,8 @@
     "skip": "Passer",
     "onTmdb": " sur TMDB",
     "emptyReserve": "Aucune suggestion pour le moment.",
+    "noSeedRest": "Une suggestion ressemble à un titre de votre médiathèque ou à un titre suivi : la médiathèque est vide et rien n'est suivi.",
+    "noSeedNext": "Rangez ou suivez un premier film ou une première série pour en recevoir.",
     "noSourceLead": "Aucune suggestion ne peut arriver.",
     "noSourceRest": "Les suggestions viennent de fournisseurs qui recommandent, et aucun n'est actif :",
     "noSourceCause": {
@@ -5052,8 +5090,10 @@
     },
     "deckSource": "Suggestions proposées par {{provider}}.",
     "about": {
-      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
-      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque. La liste est refaite chaque semaine.",
+      "from": "Ces titres ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
+      "fromSource": "{{provider}} propose ces titres parce qu'ils ressemblent à ce que vous suivez et à ce que contient votre médiathèque.",
+      "rebuilt": "La liste est refaite {{schedule}}.",
+      "notRebuilt": "La liste n'est pas refaite automatiquement : sa tâche est désactivée.",
       "leaves": "Un titre quitte la liste quand vous le suivez, quand il arrive dans la médiathèque, ou quand vous touchez « Pas intéressé »."
     },
     "sourceRefusedLead": "{{provider}} refuse notre clé.",
@@ -5074,7 +5114,7 @@
     "reason": {
       "similar_to_owned": {
         "named": "Parce que vous avez {{titles}}.",
-        "unnamed": "Proche de ce que contient votre médiathèque.",
+        "unnamed": "Proposé d'après votre médiathèque, à la dernière mise à jour des suggestions.",
         "counted_one": "Recoupé par {{figure}} titre de votre médiathèque.",
         "counted_other": "Recoupé par {{figure}} titres de votre médiathèque.",
         "countedNamed_one": "Recoupé par {{figure}} titre de votre médiathèque, dont {{titles}}.",
@@ -5296,6 +5336,8 @@
       "unavailable": "La médiathèque est indisponible : le serveur ne peut pas la lire pour le moment. Réessayez dans un instant.",
       "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
       "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
+      "correction_gone": "Cette correction n'est plus en place : elle a été annulée, fermée, ou elle a quitté la liste. Rien n'a changé.",
+      "file_not_waiting": "Ce fichier n'est plus en attente : il a été renommé, accepté, ou il a quitté la liste. Rien n'a changé.",
       "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé."
     },
     "acquisition": {
@@ -5305,6 +5347,9 @@
       "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
       "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
       "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
+      "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
+      "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
+      "now_followed": "Ce titre est maintenant suivi : sa demande ne s'abandonne plus seule. Pour l'arrêter, retirez-le de vos suivis.",
       "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
       "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
     },
@@ -5326,7 +5371,9 @@
       "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
       "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
       "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
-      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
+      "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché.",
+      "folder_gone": "Le dossier n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
+      "unreadable": "La zone de tri n'a pas pu être lue : rien n'a changé. Vérifiez que son disque est branché."
     },
     "device": {
       "unknown": "Cet appareil n'est plus inscrit à votre compte.",
@@ -5362,6 +5409,7 @@
       "not_pending": "Cette décision est déjà réglée.",
       "not_settled": "Cette décision ne peut pas être reprise : aucun choix de votre part ne l'a réglée.",
       "started": "Trop tard pour annuler : le scrape a commencé. Utilisez « Corriger ».",
+      "filing": "Ce média est en train d'être rangé : rien n'a été changé. Corrigez-le depuis sa fiche une fois qu'il est dans la médiathèque.",
       "folder_taken": "La correction n'a pas été faite : une autre décision tient déjà le dossier de ce média dans la médiathèque.",
       "medium_gone": "Rien n'a été fait : le média de cette décision n'est plus dans la zone de tri ni porté par un tunnel."
     },
@@ -5736,6 +5784,7 @@
       "crashed": "L'étape a planté ({{errorClass}})",
       "stopped": "Arrêté volontairement. Rien n'a échoué : une relance le reprend où il en était.",
       "stoppedBy": "Arrêté volontairement par {{by}}. Rien n'a échoué : une relance le reprend où il en était.",
+      "folder_lost": "« {{name}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
       "skipped": "Étape sautée : rien à traiter",
       "ingest": {
         "copied": "{{name}} : copié",
@@ -5821,6 +5870,8 @@
         "root_videos_kept_one": "{{name}} : {{count}} vidéo à la racine, aucune retirée sans fusion prouvée",
         "root_videos_kept_other": "{{name}} : {{count}} vidéos à la racine, aucune retirée sans fusion prouvée",
         "merge_identity_unverified": "{{name}} : pas fusionné dans le dossier qui porte déjà son nom, leur identité n'a pas pu être vérifiée",
+        "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "join_name_taken": "{{name}} : pas réuni avec {{newName}}, rien n'a été déplacé. Les deux dossiers ont un fichier du même nom : {{filesSaid}}",
         "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
@@ -5906,6 +5957,9 @@
     },
     "short": {
       "step": {
+        "folder_lost": {
+          "unknown": "dossier introuvable depuis une étape coupée"
+        },
         "verify": {
           "blocked": {
             "undated": "l'année du film est inconnue",

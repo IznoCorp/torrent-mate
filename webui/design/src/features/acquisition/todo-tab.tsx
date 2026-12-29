@@ -12,7 +12,7 @@
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
 import type { MediumCardFoot } from "./card-markup";
-import { asksYear } from "../../lib/reasons";
+import { asksYear, folderLost } from "../../lib/reasons";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -22,7 +22,7 @@ import { isOwn } from "../../lib/rights";
 import { askedOnce, requestDropFoot } from "./request-drop";
 import { episodeSetAsideFoot } from "./episode-set-aside";
 import { useRights } from "../../lib/account";
-import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
+import { blockDoor, lostSeedCardMarkup, mediumCardMarkup, onSchedule, outageCardMarkup, plexFoundNothing, plexNoSection, plexTitleSuspect, triggerHoldCardMarkup } from "./card-markup";
 import { closureFoot } from "./closure-markup";
 import { lostSeedCards, outageCards, setAsideCards, todoCards, ladderIdOf } from "../../lib/arrival-slots";
 import { causeOf, opensProfile, orderTodoItems, todoMarks } from "./todo-order";
@@ -122,14 +122,17 @@ export function TodoTab(): ReactElement {
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no
         // readable id taller than R47 allows its poster, and at 390 px beside the two others it wrapped. The journey's
         // own rescrape stands in its panel, under the whole sentence that names it.
-        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse.
+        // NO FOLDER, NOTHING TO SET ASIDE: the act is not offered where it could only refuse. A FOLDER NOT FOUND since a
+        // step was cut short leaves the journey itself to give up.
+        ...(folderLost(card.failedReason) ? ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-lost-abandon": card.title, ...onJourney(card) } }) : []),
         ...(card.mediaId == null ? [] : [{ label: t("screens.acquisition.abandonFoot"), attributes: { "data-journey-abandon": card.title, ...onFolder(card) } }]),
       ], card, rights);
     // NOTHING FOUND, NOTHING TO CONFIRM: « Corriger » looks the item up again, « Revérifier »
     // runs the Plex check again, and « Abandonner » is the way out when Plex never shows it.
     if (cause === "plex" && plexFoundNothing(card.plexMatch))
       return offeredFeet([
-        ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
+        // NO SECTION OF PLEX, NO ITEM TO CORRECT: the act could only be refused.
+        ...(plexNoSection(card.plexMatch) ? [] : ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), solid: true, attributes: { "data-plex-correct": card.title, ...onJourney(card) } })),
         ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.abandonFoot"), attributes: { "data-plex-abandon": card.title, ...onJourney(card) } }),
       ], card, rights);
@@ -177,7 +180,7 @@ export function TodoTab(): ReactElement {
       return offeredFeet({ label: t("screens.releases.openProfile"), attributes: { "data-profile": card.title, [`data-${FOLLOW_KEY}`]: carriedId(followKeyOf(card)) } },
         card, rights);
     if (cause === "resolve")
-      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card) } },
+      return offeredFeet({ label: t("screens.acquisition.blockedFoot"), attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) } },
         card, rights);
     // AN EXTERNAL BLOCK'S FOOT HOLDS ITS DOOR ALONE (DECIDED 6), where its
     // cause is settled; « Abandonner » stays in its panel.
@@ -244,7 +247,7 @@ export function TodoTab(): ReactElement {
                         [
                           {
                             label: t("screens.acquisition.blockedFoot"),
-                            attributes: { "data-resolution": card.title, ...onFolder(card) },
+                            attributes: { "data-resolution": card.title, ...onFolder(card), ...onJourney(card) },
                           },
                           {
                             label: t("screens.acquisition.deleteFoot"),

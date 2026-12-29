@@ -20,6 +20,7 @@ import { refusalWords } from "../../lib/refusal";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
 import { leftByTheTriage } from "../../lib/arrival-slots";
 import { FOLLOW_KEY, idOn } from "../../lib/act-ids";
+import { askRemoved } from "./request-drop";
 import { titledRuns } from "./title-runs";
 import { sendVerb } from "./verb-outcome";
 import type { MediumCardFoot } from "./card-markup";
@@ -57,12 +58,13 @@ export type SetAsideUnit = { key: string; season: number; episode: number | null
  *
  * @param card The card, as the queue serves it.
  * @returns The unit when the card is a followed show's episode (or season) whose complete download is never filed;
- *     else null — a film and a one-off end by « Abandonner la demande ».
+ *     else null — a film, a one-off and a removed follow's request end by « Abandonner la demande ».
  */
 export function setAsideUnit(card: EpisodeCard): SetAsideUnit | null {
   if (!leftByTheTriage(card) || card.kind === "movie" || card.season == null) return null;
   const via = (card.requesters ?? [])[0]?.via ?? card.requester?.via;
-  if (via === ASKED_ONCE) return null;
+  // A REMOVED FOLLOW has no show to set an episode aside in: its request ends whole, by « Abandonner la demande ».
+  if (via === ASKED_ONCE || askRemoved(card)) return null;
   const key = followKeyOf(card);
   return key === null ? null : { key, season: card.season, episode: card.episode ?? null };
 }

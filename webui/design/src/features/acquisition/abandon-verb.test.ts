@@ -252,10 +252,37 @@ describe("abandoning a tunnel error", () => {
   });
 
   it("says the server's own refusal of the read, never the network's", async () => {
-    folder = { status: 404, title: "no staged medium", code: "media.not_found", params: {} };
+    folder = { status: 404, title: "no staged medium", code: "staging.folder_gone", params: {} };
     await confirm("Lucky");
     expect(opened).toEqual([]);
-    expect(said).toEqual([i18next.t("refusals.media.not_found")]);
+    expect(said).toEqual([i18next.t("verbs.acquisition.stagedRemoval.gone", { title: "Lucky" })]);
+    expect(invalidated).toHaveLength(3);
+  });
+
+  // The replay of 2026-12-28: « Ce média est inconnu », and the card stayed with its act.
+  it("says the folder left the staging when it went before the confirmation, and reads the cards again", async () => {
+    panelOpened();
+    refusal = { status: 404, title: "no staged medium", code: "staging.folder_gone", params: {} };
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t("verbs.acquisition.stagedRemoval.gone", { title: "Lucky" })]);
+    expect(said[0]).not.toBe("verbs.acquisition.stagedRemoval.gone");
+    expect(invalidated).toHaveLength(3);
+    expect(closed).toBe(1);
+    panelLeft();
+  });
+
+  // RENAMED BY ITS JOURNEY, OR NOT READ: « nothing is left of it » was said of a folder still there.
+  it.each([
+    ["media.not_found", "verbs.acquisition.stagedRemoval.notThere"],
+    ["staging.unreadable", "refusals.staging.unreadable"],
+  ])("never says gone a folder that may be there, and keeps its panel: %s", async (code, sentence) => {
+    panelOpened();
+    refusal = { status: 404, title: "no staged medium", code, params: {} };
+    await confirm("Lucky");
+    expect(said).toEqual([i18next.t(sentence, { title: "Lucky" })]);
+    expect(i18next.exists(sentence)).toBe(true);
+    expect(closed).toBe(0);
+    panelLeft();
   });
 
   it("sends nothing and says there is no folder for an act no card drew", async () => {

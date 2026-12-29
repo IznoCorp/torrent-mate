@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
-from personalscraper.text_utils import canonical_name
+from personalscraper.text_utils import canonical_name, sanitize_filename
 
 
 def release_key(name: str) -> str:
@@ -119,6 +119,9 @@ class NamingPatterns:
     def format(self, pattern_name: str, **kwargs: object) -> str:
         """Format a pattern by name with the given variables.
 
+        A title is made a file name before it is put in the pattern: a « ? » that ends it would otherwise leave its
+        space before what follows (« Title -poster.jpg » beside « Title.mkv »).
+
         Args:
             pattern_name: Name of the pattern attribute (e.g. "movie_poster").
             **kwargs: Template variables (Title, Year, Season, Episode, EpisodeTitle).
@@ -131,7 +134,8 @@ class NamingPatterns:
             KeyError: If a required template variable is missing.
         """
         pattern = getattr(self, pattern_name)
-        return canonical_name(pattern.format(**kwargs))
+        named = {key: sanitize_filename(value) if isinstance(value, str) else value for key, value in kwargs.items()}
+        return canonical_name(pattern.format(**named))
 
 
 # Singleton — patterns are constants, no need for multiple instances

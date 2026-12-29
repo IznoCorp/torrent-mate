@@ -8,9 +8,9 @@
 // THE KEY IS THE ADDRESS, deliberately: two surfaces reading one resource share
 // its invalidations.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
-import type { QueueCard } from "../../lib/engine-queue";
 import { read } from "../../lib/query-client";
-import { openedMedium, pendingDecisionOf } from "./pending-decision";
+import type { FiledDecision } from "../../lib/decision-resolution";
+import { correctedDecisionOf, openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
 
 /** What the decisions read answers with, once it wears the engine's names. */
@@ -58,6 +58,8 @@ export const DECISIONS_QUERY = {
 export function installDecisionLookup(queryClient: QueryClient): void {
   pendingDecisions = () =>
     (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.pending ?? [];
+  settledDecisions = () =>
+    (queryClient.getQueryData(["/api/v1/decisions/"]) as Decisions | undefined)?.settled ?? [];
 }
 
 /**
@@ -73,11 +75,49 @@ export function installDecisionLookup(queryClient: QueryClient): void {
  */
 export function pendingMediumOf(
   folder: string,
-  cards: readonly Pick<QueueCard, "title" | "mediaId">[] = [],
+  cards: readonly JoinedCard[] = [],
 ): string | null | undefined {
   const pending = pendingDecisions?.() ?? [];
   return pendingDecisionOf(pending, folder, openedMedium(folder, undefined, cards))?.mediaId;
 }
 
+/**
+ * The decision of a filed medium a folder names, waiting or being corrected: one with no staged medium,
+ * answered by its own id.
+ *
+ * @param folder The folder the arbitration was opened on: the library folder, or a card's title.
+ * @param carried The staged medium the door carried: a card that names one is a staged folder's.
+ * @param cards Every card the cache holds.
+ * @param correction The settled decision « Corriger » named, if any.
+ * @returns The decision and its journey; undefined where the folder is a staged one, or nothing waits on it.
+ */
+export function filedDecisionOf(
+  folder: string,
+  carried: string | null | undefined,
+  cards: readonly JoinedCard[],
+  correction?: unknown,
+): FiledDecision | undefined {
+  if (typeof carried === "string") return undefined;
+  const medium = openedMedium(folder, carried, cards);
+  const waiting = pendingDecisionOf(pendingDecisions?.() ?? [], folder, medium, openedJourney(folder, medium, cards));
+  const answered = waiting ?? correctedDecisionOf(settledDecisions?.() ?? [], folder, correction);
+  return answered === null || answered.mediaId !== null ? undefined
+    : { decisionId: answered.id, journeyId: answered.journeyId };
+}
+
+/**
+ * The library folder of the filed medium a journey corrects: what the arbitration is opened on from its card.
+ *
+ * @param journey The journey its card carries, or null.
+ * @returns The folder; undefined where no decision with no staged medium waits on that journey.
+ */
+export function filedFolderOf(journey: string | null): string | undefined {
+  if (journey === null) return undefined;
+  return (pendingDecisions?.() ?? []).find((one) => one.mediaId === null && one.journeyId === journey)?.folder;
+}
+
 /** The pending decisions, read synchronously by the dying engine — filled at install. */
 export let pendingDecisions: (() => PendingDecision[]) | undefined;
+
+/** The settled decisions, read the same way. */
+let settledDecisions: (() => SettledDecision[]) | undefined;

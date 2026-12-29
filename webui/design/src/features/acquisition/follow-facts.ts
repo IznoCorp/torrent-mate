@@ -35,11 +35,11 @@ import type { Follow, FollowSubject } from "./types";
 import { awaitedReleaseLabel, followFraction, UNKNOWN_FRACTION } from "./follow-vocabulary";
 import { followKeyOf, isOfMedium } from "../../lib/follow-key";
 import { costDoor, costDoorBesideProfile, filteredWord, waitsForAPick } from "../../lib/follow-outcome";
-import { failureInWords, asksYear } from "../../lib/reasons";
+import { failureInWords, asksYear, folderLost } from "../../lib/reasons";
 import {
   heldUp, inFlightCards, ladderIdOf, leftByTheTriage, liveCards, setAsideCards, answeringStops, triageWait,
 } from "../../lib/arrival-slots";
-import { originLine, plexChip, plexFoundNothing, plexTitleSuspect } from "./card-markup";
+import { originLine, plexChip, plexFoundNothing, plexNoSection, plexTitleSuspect } from "./card-markup";
 import { followOffered } from "./follow-offer";
 import { opensProfile } from "./todo-order";
 import { DECISIONS_QUERY, type Decisions } from "./decision-queries";
@@ -118,6 +118,8 @@ export type FollowFacts = {
   plexTitleSuspect: boolean;
   /** And Plex shows no item for the folder: nothing to confirm, corrected or checked again. */
   plexNotFound: boolean;
+  /** Because no section of Plex covers it: checked again once one does, never corrected. */
+  plexNoSection?: boolean;
   /**
    * In « À traiter », a step that cannot finish: relaunched or abandoned, never resolved. Read over
    * EVERY card there answering to the subject, never the first one: their order says nothing.
@@ -125,6 +127,10 @@ export type FollowFacts = {
   tunnelError: boolean;
   /** One of them waits on its film's year: the act opens the journey it is typed in. */
   asksYear: boolean;
+  /** One of them lost its folder since a step was cut short: its journey is given up, there is none to set aside. */
+  folderLost: boolean;
+  /** One of them carries a year typed for its film, which can still be corrected in its journey. */
+  typedYear: boolean;
   /**
    * What each failed step says in full (row 949): the reason's whole sentence with its way out, else the step's own
    * sentence. Read over EVERY card answering to the subject, never the first one: two folders of one subject refused for
@@ -143,6 +149,8 @@ export type FollowFacts = {
   errorMedium: string | null;
   setAsideMedium: string | null;
   resolveMedium: string | null;
+  /** The journey of the card to resolve: what names a filed medium in correction, which has no staged one. */
+  resolveJourney: string | null;
   /** In « À traiter », a tunnel closed and not yet seen (Q8, Q9): its card's title, for the words said of it, else null. */
   closure: string | null;
   /**
@@ -599,16 +607,20 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     plexMatch: todo?.plexMatch !== undefined,
     plexTitleSuspect: plexTitleSuspect(todo?.plexMatch),
     plexNotFound: nothingFound,
+    plexNoSection: plexNoSection(todo?.plexMatch),
     tunnelError: answer
       ? answeringStops(answer, subject.own).some((one) => one.failedStep !== undefined)
       : false,
     asksYear: answer ? answeringStops(answer, subject.own).some((one) => asksYear(one.failedReason)) : false,
+    folderLost: answer ? answeringStops(answer, subject.own).some((one) => folderLost(one.failedReason)) : false,
+    typedYear: answer ? answeringStops(answer, subject.own).some((one) => one.typedYear !== undefined) : false,
     failures: failuresOf(answer, subject),
     // OVER EVERY ANSWERING CARD, in error or not: beside a card of another folder, the panel names
     // none, so « Abandonner » opened from that other card moves no folder.
     errorMedium: answer ? oneMediumOf(answeringStops(answer, subject.own), subject) : null,
     setAsideMedium: answer ? oneMediumOf(setAsideCards(answer), subject) : null,
     resolveMedium: oneMediumOf(resolvable, subject),
+    resolveJourney: oneIdOf(resolvable, subject, "journeyId"),
     closure: closed === undefined ? null : closed.title,
     journeyId: answer ? oneIdOf(answeringStops(answer, subject.own), subject, "journeyId") : null,
     closureJourneyId: closed?.journeyId ?? null,

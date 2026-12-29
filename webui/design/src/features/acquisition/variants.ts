@@ -244,7 +244,7 @@ export const candidateCard = cva("text-left p-0 [font:inherit] text-inherit");
  *  a candidate whose provider gave no synopsis: the body, two short lines and a
  *  chip, sat centred on the poster and the button's 44 px reached up to the
  *  title. At the foot it stands after the meta whatever the body holds. */
-export const pickPlace = cva("flex-none self-end mr-5 mb-5 [&>button]:w-auto");
+export const pickPlace = cva("flex-none self-end ml-auto mr-5 mb-5 [&>button]:w-auto");
 
 /**
  * Two or three feet on one line. A card of « À traiter » that offers several

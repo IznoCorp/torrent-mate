@@ -75,7 +75,7 @@ def _tunnel_row(
 
 def test_a_new_store_has_the_six_tunnel_tables(store: sqlite3.Connection) -> None:
     """Every tunnel table exists and ``user_version`` reads the baseline's number."""
-    assert store.execute("PRAGMA user_version").fetchone()[0] == 38
+    assert store.execute("PRAGMA user_version").fetchone()[0] == 40
     names = {row[0] for row in store.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert set(_TABLES) <= names
 
@@ -134,13 +134,13 @@ def test_a_filed_unit_has_one_record_even_without_season_or_episode(store: sqlit
         " (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
         " VALUES (?, ?, ?, 't-1', NULL, 'Release', 1, 2)"
     )
-    store.execute(insert, ("movie:tmdb:1", None, None))
+    store.execute(insert, ("tmdb:1", None, None))
     with pytest.raises(sqlite3.IntegrityError):
-        store.execute(insert, ("movie:tmdb:1", None, None))
-    store.execute(insert, ("show:tvdb:2", 1, 1))
-    store.execute(insert, ("show:tvdb:2", 1, 2))
+        store.execute(insert, ("tmdb:1", None, None))
+    store.execute(insert, ("tvdb:2", 1, 1))
+    store.execute(insert, ("tvdb:2", 1, 2))
     with pytest.raises(sqlite3.IntegrityError):
-        store.execute(insert, ("show:tvdb:2", 1, 2))
+        store.execute(insert, ("tvdb:2", 1, 2))
 
 
 def test_the_children_go_with_their_tunnel(store: sqlite3.Connection) -> None:
@@ -162,7 +162,7 @@ def test_the_children_go_with_their_tunnel(store: sqlite3.Connection) -> None:
     store.execute(
         "INSERT INTO filed_release"
         " (media_key, season, episode, tunnel_id, info_hash, release_name, chosen_at, filed_at)"
-        " VALUES ('movie:tmdb:1', NULL, NULL, 't-1', NULL, 'Release', 1, 2)"
+        " VALUES ('tmdb:1', NULL, NULL, 't-1', NULL, 'Release', 1, 2)"
     )
 
     store.execute("DELETE FROM tunnel WHERE id = 't-1'")

@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
 import personalscraper.app.tunnels.facts as facts_module
 from personalscraper.acquire.cadence import Cadence, CadenceTier
 from personalscraper.acquire.desired import cadence_from_config
-from personalscraper.acquire.domain import FollowedSeries, FollowRequester, WantedItem
+from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.search_schedule import SearchFires
@@ -31,7 +31,7 @@ from personalscraper.app.tunnels.facts import (
     queued_follow_passes,
     searches_under_way,
 )
-from personalscraper.app.tunnels.model import TunnelKind
+from personalscraper.app.tunnels.model import Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.read_model import CardRequester, Download, RequesterVia, StageWait, TrackerDown
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.acquire import CadenceConfig
@@ -425,6 +425,11 @@ class TestAcquisition:
                     followed_id=followed, account_id="account-a", via="request", floor=None, paused=False, since=11
                 )
             )
+            store.requesters.upsert(
+                FollowRequester(
+                    followed_id=followed, account_id="account-b", via="follow", floor=None, paused=False, since=12
+                )
+            )
             wanted = store.wanted.add(
                 WantedItem(
                     media_ref=MediaRef(tvdb_id=81189),
@@ -465,6 +470,7 @@ class TestAcquisition:
         assert (acquisition.grabbed_at, acquisition.release_name) == (30, "Breaking.Bad.S01E02.1080p")
         assert acquisition.requesters == (
             CardRequester(AccountId("account-a"), "name of account-a", RequesterVia.REQUEST),
+            CardRequester(AccountId("account-b"), "name of account-b", RequesterVia.FOLLOW),
         )
 
     def test_a_follow_holding_no_title_is_titled_by_its_key(self, test_config: Config) -> None:
@@ -735,7 +741,7 @@ class TestAcquisition:
                         status="pending",
                         enqueued_at=20,
                         followed_id=followed,
-                        season=1,
+                        season=1 if kind == "episode" else 2,
                         episode=number,
                     )
                 )
@@ -749,6 +755,34 @@ class TestAcquisition:
 
         assert owned == {ids[("episode", 1)]: True, ids[("episode", 2)]: False, ids[("season", None)]: False}
         assert reader.closed
+
+    def test_a_season_asked_for_is_listed_without_its_waiting_episodes(self, test_config: Config) -> None:
+        """One season asked is one card, not one and its ten episodes; what runs or waits on a person stays."""
+        with _store(test_config) as store:
+            followed = _show(store)
+
+            def ask(kind: Literal["season", "episode"], season: int, episode: int | None = None) -> int:
+                return store.wanted.add(
+                    WantedItem(
+                        media_ref=MediaRef(tvdb_id=81189),
+                        kind=kind,
+                        status="pending",
+                        enqueued_at=20,
+                        followed_id=followed,
+                        season=season,
+                        episode=episode,
+                    )
+                )
+
+            season, waiting, elsewhere = ask("season", 1), ask("episode", 1, 1), ask("episode", 2, 1)
+            grabbed, held = ask("episode", 1, 2), ask("episode", 1, 3)
+            store.wanted.mark_grabbed(grabbed, _HASH)
+            store.wanted.record_grab_failure(held, CHOSEN_RELEASE_GONE, 30)
+
+        listed = {one.wanted_id for one in _facts(test_config).open_acquisitions()}
+
+        assert listed == {season, elsewhere, grabbed, held}
+        assert waiting not in listed
 
     def test_an_open_film_row_says_whether_the_library_holds_the_film(self, test_config: Config) -> None:
         """Row 891 (review 1470 c1): a followed film the library holds reads owned, one it lacks does not."""
@@ -1312,11 +1346,15 @@ def test_never_taken_asks_the_client_once_whatever_the_number_of_torrents(
     held = ["a" * 40, "b" * 40, "c" * 40]
     client = _HeldClient(held, error=ConnectionError("down") if down else None)
     _borrowing(monkeypatch, client)
-    reader = NeverTaken(SharedTorrentClient(test_config.torrent).downloads_of, lambda info_hash: None, lambda _: False)
+    reader = NeverTaken(
+        SharedTorrentClient(test_config.torrent).read_downloads, lambda info_hash: None, lambda _: False
+    )
 
-    stranded = reader([*held, "d" * 40])
+    reading = reader([*held, "d" * 40])
 
-    assert stranded == (set() if down else set(held))
+    assert reading.answered is not down
+    assert reading.never_taken == (set() if down else set(held))
+    assert reading.gone == (set() if down else {"d" * 40}), "silence is not an absence"
     assert client.calls == 1
 
 
@@ -1332,4 +1370,57 @@ def test_never_taken_names_only_the_complete_downloads_the_watch_passes_by() -> 
     )
     reader = NeverTaken(torrents.downloads_of, lambda info_hash: None, lambda info_hash: info_hash == "i" * 40)
 
-    assert reader(["K" * 40, "i" * 40, "d" * 40, "t" * 40, "a" * 40]) == {"k" * 40, "i" * 40}
+    assert reader(["K" * 40, "i" * 40, "d" * 40, "t" * 40, "a" * 40]).never_taken == {"k" * 40, "i" * 40}
+
+
+@pytest.mark.parametrize(
+    ("state", "grabbed_at", "gone"),
+    [
+        (TunnelState.RUNNING, 50, False),
+        (TunnelState.BLOCKED, 50, False),
+        (TunnelState.DONE, 50, False),
+        (TunnelState.DONE, 150, True),
+        (TunnelState.CLOSED, 50, True),
+        (None, 50, True),
+    ],
+)
+def test_a_torrent_the_client_lacks_is_gone_unless_a_journey_files_it(
+    state: TunnelState | None, grabbed_at: int, gone: bool
+) -> None:
+    """Staged, the medium needs its torrent no more; filed for this ask, the reconciliation closes it as owned."""
+    tunnel = (
+        None
+        if state is None
+        else Tunnel(
+            id=TunnelId("tunnel-1"),
+            kind=TunnelKind.MOVIE,
+            info_hash="f" * 40,
+            state=state,
+            chosen_at=100,
+            created_at=100,
+            updated_at=100,
+        )
+    )
+    reader = NeverTaken(_Torrents({}).downloads_of, lambda _: tunnel, lambda _: False)
+
+    reading = reader(["F" * 40], {"f" * 40: grabbed_at})
+
+    assert (reading.absent, reading.gone) == ({"f" * 40}, {"f" * 40} if gone else set())
+
+
+def test_a_download_its_own_journey_filed_is_taken_not_passed_by() -> None:
+    """Told when it was grabbed, the reader names a torrent filed before that grab, never one filed since."""
+    done = Tunnel(
+        id=TunnelId("tunnel-1"),
+        kind=TunnelKind.MOVIE,
+        info_hash="f" * 40,
+        state=TunnelState.DONE,
+        chosen_at=100,
+        created_at=100,
+        updated_at=100,
+    )
+    reader = NeverTaken(_Torrents({"f" * 40: Download(progress=1.0)}).downloads_of, lambda _: done, lambda _: True)
+
+    assert reader(["f" * 40]).never_taken == {"f" * 40}
+    assert reader(["f" * 40], {"f" * 40: 50}).never_taken == set()
+    assert reader(["f" * 40], {"f" * 40: 150}).never_taken == {"f" * 40}

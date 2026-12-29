@@ -1054,7 +1054,11 @@ class SystemReads:
                 figures.nfo_invalid + figures.nfo_missing,
                 {"invalid": figures.nfo_invalid, "missing": figures.nfo_missing},
             ),
-            _counted("soft_deleted", figures.soft_deleted),
+            # A FIGURE, NOT AN ANOMALY: a file gone keeps its row so that one that comes back is known again, and
+            # no act takes it out. « To clean » sent its reader looking for one, and lit the menu on every screen.
+            replace(
+                _counted("soft_deleted", figures.soft_deleted), state=None if figures.soft_deleted else IndexState.NONE
+            ),
             _counted("unidentified", figures.unidentified),
         ]
         return tuple(facts)

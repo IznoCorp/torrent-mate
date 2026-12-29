@@ -61,6 +61,7 @@ from personalscraper.app.supervisor.model import (
     TunnelJob,
 )
 from personalscraper.app.supervisor.service import ANSWERS, RequesterLookup, RunAsked
+from personalscraper.app.tunnels.blocks import is_folder_lost
 from personalscraper.app.tunnels.closures import held_folder
 from personalscraper.app.tunnels.events import (
     TunnelBlocked,
@@ -83,6 +84,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.plex import (
+    CAUSE_NO_SECTION,
     CAUSE_NOT_FOUND,
     CAUSE_UNRECOGNISED,
     DETAIL_CAUSE,
@@ -92,11 +94,19 @@ from personalscraper.app.tunnels.plex import (
     held_keys,
 )
 from personalscraper.app.tunnels.staged_contents import same_stop
-from personalscraper.app.tunnels.typed_year import FIRST_FILM_YEAR, awaits_year, year_details
+from personalscraper.app.tunnels.typed_year import (
+    FIRST_FILM_YEAR,
+    awaits_year,
+    correct_year,
+    correctable_year,
+    former_years,
+    year_details,
+)
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.conf.sandbox_guard import under_own_root
 from personalscraper.core.event_bus import EventBus
 from personalscraper.logger import get_logger
+from personalscraper.verify.film_year import film_year
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
@@ -107,12 +117,15 @@ __all__ = [
     "JourneyFiled",
     "JourneyNotFiled",
     "JourneyRunning",
+    "MediumFiling",
     "NotAtPlexMatch",
     "NothingToConfirm",
     "PlexCorrectionRefused",
     "TunnelNotFound",
     "TunnelService",
     "YearNotAwaited",
+    "climbs",
+    "is_filing",
     "runs",
     "scrape_begun",
 ]
@@ -163,6 +176,39 @@ def runs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
     return tunnel.state is TunnelState.RUNNING or any(request.state is RequestState.RUNNING for request in requests)
 
 
+def climbs(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
+    """Say whether a worker is on a tunnel now.
+
+    A journey the pause stopped before its next rung keeps the state of a run, its request back in the queue:
+    :func:`runs` says it runs, and nothing of it moves until the request is admitted again.
+
+    Args:
+        tunnel: The tunnel.
+        requests: Its open requests.
+
+    Returns:
+        Whether one is; a run with no request to tell is taken for one.
+    """
+    if any(request.state is RequestState.RUNNING for request in requests):
+        return True
+    return tunnel.state is TunnelState.RUNNING and not requests
+
+
+def is_filing(tunnel: Tunnel) -> bool:
+    """Say whether a tunnel is inside its dispatch, its medium not filed yet: no correction reaches it.
+
+    The run looks at the folder's decision for the last time in there, before it copies. What is written
+    after that look would be lost, and nothing says from outside whether it was taken.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it is.
+    """
+    return tunnel.state is TunnelState.RUNNING and tunnel.rung is Rung.DISPATCH and not tunnel.filed
+
+
 def scrape_begun(tunnel: Tunnel, requests: Sequence[RunRequest]) -> bool:
     """Say whether a tunnel's scrape began since its decision's resolve (the window of O-14 A closed).
 
@@ -196,6 +242,18 @@ def _past_scrape(tunnel: Tunnel) -> bool:
     last = tunnel.rungs[-1] if tunnel.rungs else None
     left_done = last is not None and last.rung is Rung.SCRAPE and last.state is RungState.DONE
     return at > _SCRAPE_AT or (at == _SCRAPE_AT and left_done)
+
+
+class MediumFiling(AppConflict):
+    """The medium is being filed: a correction would reach neither the staging nor the library."""
+
+    def __init__(self, tunnel_id: TunnelId) -> None:
+        """Name it.
+
+        Args:
+            tunnel_id: The tunnel filing it.
+        """
+        super().__init__(f"tunnel {tunnel_id} is filing its medium", code=RefusalCode.DECISION_FILING)
 
 
 class TunnelNotFound(LookupError):
@@ -413,6 +471,8 @@ class TunnelService:
     def set_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
         """Keep the year a person typed for a film no source dates, and send the film on from its verification.
 
+        Typed again while the film is in the staging and no worker is on it, it corrects the one typed before.
+
         Args:
             actor: Who asks; as for :meth:`requeue`.
             tunnel_id: The tunnel.
@@ -424,7 +484,8 @@ class TunnelService:
         Raises:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
-            YearNotAwaited: It waits on no year: the one typed would be dropped in silence.
+            YearNotAwaited: It waits on no year, and none typed can be corrected: this one would be dropped in
+                silence.
             AppBadRequest: ``request.invalid`` naming ``year``, before the first film or after next year.
             AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
         """
@@ -433,12 +494,56 @@ class TunnelService:
             raise AppBadRequest(
                 "No film is of that year.", code=RefusalCode.REQUEST_INVALID, params={"fields": ["year"]}
             )
-        stopped_alike = self._stopped_alike(actor, self._read(tunnel_id))
+        tunnel = self._read(tunnel_id)
+        if correctable_year(tunnel) is not None:
+            return self._correct_year(actor, tunnel, year)
+        stopped_alike = self._stopped_alike(actor, tunnel)
         answer = self._keep_year(actor, tunnel_id, year)
         for other in stopped_alike:  # another release of the film, on the same folder: one card asked for them all
             with suppress(JourneyEnded, YearNotAwaited):  # it moved meanwhile: it waits on this year no more
                 self._keep_year(actor, other, year)
         return answer
+
+    def _correct_year(self, actor: Actor, tunnel: Tunnel, year: int) -> RunAsked:
+        """Correct the year typed for a film, on every release of its folder the actor may act on, and verify it again.
+
+        Args:
+            actor: Who asks, authorised.
+            tunnel: The tunnel its card stands for.
+            year: The right year, checked.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            YearNotAwaited: A worker is on one of them, or a source has dated the film since: nothing changed.
+        """
+        folder = tunnel.staging_path
+        if folder is None:
+            raise YearNotAwaited(f"year of tunnel {tunnel.id} not corrected: it is in no folder")
+        said = film_year(Path(folder))
+        with self._store.immediate():
+            carried = [one for one in self._store.tunnels.on_staging_path(folder) if one.carries_staged_folder]
+            dated = [one for one in carried if correctable_year(one) is not None]
+            typed = {str(one) for each in dated for one in (correctable_year(each), *former_years(each))}
+            # ANOTHER'S JOURNEY IS LEFT AS IT STANDS, as when the year is first typed.
+            dated = [one for one in dated if one.id == tunnel.id or self._may_act_on(actor, one.id)]
+            running = any(
+                one.state is TunnelState.RUNNING
+                or any(ask.state is RequestState.RUNNING for ask in self._store.runs.open_for_tunnel(one.id))
+                for one in carried
+            )
+            if running or tunnel.id not in {one.id for one in dated} or (said and said not in typed):
+                raise YearNotAwaited(f"year of tunnel {tunnel.id} not corrected: a worker or a source has it")
+            lifted = [one for one in dated if one.state is TunnelState.BLOCKED]
+            answers: dict[TunnelId, RunAsked] = {}
+            for one in dated:
+                correct_year(one, year, int(self._clock()))
+                self._store.tunnels.save(one)
+                answers[one.id] = self._ask(actor, one.id, TunnelAction.RESUME, RunTrigger.WEB)
+        for one in lifted:
+            self._bus.emit(TunnelResumed(**identity_of(one), reason=one.blocks[-1].reason))
+        return answers[tunnel.id]
 
     def _keep_year(self, actor: Actor, tunnel_id: TunnelId, year: int) -> RunAsked:
         """Keep the year typed in a tunnel's block, and lift it.
@@ -486,12 +591,25 @@ class TunnelService:
         for other in self._store.tunnels.on_staging_path(tunnel.staging_path):
             if other.id == tunnel.id or not same_stop(tunnel, other):
                 continue
-            try:
-                self._authorise_target(actor, other.id)
-            except AppForbidden:
-                continue
-            alike.append(other.id)
+            if self._may_act_on(actor, other.id):
+                alike.append(other.id)
         return alike
+
+    def _may_act_on(self, actor: Actor, tunnel_id: TunnelId) -> bool:
+        """Whether an actor may pilot a tunnel (:meth:`_authorise_target`).
+
+        Args:
+            actor: Who acts.
+            tunnel_id: The tunnel.
+
+        Returns:
+            Whether it may.
+        """
+        try:
+            self._authorise_target(actor, tunnel_id)
+        except AppForbidden:
+            return False
+        return True
 
     def waiting_beside(self, tunnel: Tunnel) -> list[TunnelId]:
         """The tunnels that share a folder just taken up again, each waiting on the same identity.
@@ -589,11 +707,12 @@ class TunnelService:
 
     @requires("abandonJourney")
     def abandon_filed(self, actor: Actor, tunnel_id: TunnelId) -> Tunnel:
-        """End a tunnel whose medium is filed: it leaves « À traiter », nothing on disk moves (DOIT-7).
+        """End a tunnel whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).
 
-        The journey verb of a card Plex shows no item for. A medium still in the staging is refused:
-        it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which
-        quarantines it.
+        The journey verb of a card Plex shows no item for, and of one whose folder nothing proves since a step was
+        cut short: it has no folder to set aside. Its card leaves « À traiter ». A medium still in the staging is
+        refused: it is abandoned by its folder (:meth:`abandon`, through ``discardStagedMedia``), which quarantines
+        it. The other journeys that lost the same folder end with it: one card said them all.
 
         Args:
             actor: Who asks.
@@ -606,10 +725,21 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: The tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: Its medium is not filed.
+            JourneyNotFiled: Its medium is not filed, and its folder is not lost.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        return self._end(actor, tunnel_id, filed_only=True)
+        seen = self._store.tunnels.get(tunnel_id)
+        beside = (
+            []
+            if seen is None or not is_folder_lost(seen)
+            else self._store.tunnels.on_staging_path(seen.staging_path or "")
+        )
+        ended = self._end(actor, tunnel_id, filed_only=True)
+        for other in beside:
+            if other.id != tunnel_id and is_folder_lost(other):
+                with suppress(JourneyEnded, JourneyRunning, JourneyNotFiled):  # it moved meanwhile: it is not lost
+                    self._end(actor, other.id, filed_only=True)
+        return ended
 
     def _end(self, actor: Actor, tunnel_id: TunnelId, *, filed_only: bool) -> Tunnel:
         """End a tunnel that does not run, its open requests given up, and announce it done.
@@ -617,7 +747,7 @@ class TunnelService:
         Args:
             actor: Who asks.
             tunnel_id: The tunnel.
-            filed_only: Refuse a tunnel whose medium is not filed (the journey's abandon).
+            filed_only: Refuse a tunnel whose medium is in the staging (the journey's abandon).
 
         Returns:
             The tunnel, done.
@@ -626,7 +756,7 @@ class TunnelService:
             TunnelNotFound: No such tunnel.
             JourneyEnded: ``filed_only``, and the tunnel has ended.
             JourneyRunning: Its worker is on it, or its request is admitted.
-            JourneyNotFiled: ``filed_only``, and its medium is not filed.
+            JourneyNotFiled: ``filed_only``, and its medium is neither filed nor lost.
             IllegalMove: The tunnel has ended.
         """
         now = self._clock()
@@ -638,7 +768,7 @@ class TunnelService:
             # A request admitted is a worker on its way to the tunnel, even before its first rung moves it.
             if runs(tunnel, requests):
                 raise JourneyRunning(f"abandon of tunnel {tunnel_id} refused: it is running")
-            if filed_only and not tunnel.filed:
+            if filed_only and not tunnel.filed and not is_folder_lost(tunnel):
                 raise JourneyNotFiled(f"abandon of tunnel {tunnel_id} refused: its medium is not filed")
             for request in requests:
                 request.abandon(now)
@@ -735,13 +865,14 @@ class TunnelService:
         """Send on a tunnel whose medium's decision was just resolved: the resolve's resume (DESIGN § 2.10).
 
         Blocked on its scrape (``identity_pending``, a step error), its block is lifted and its run
-        asked from the scrape, which reads the identity resolved; past its scrape, its medium still
-        staged, a rescrape is asked (a corrected identity scraped again); running its scrape, which read
-        the decision before the resolve, a rescrape is asked too (it never joins the running request);
-        queued, or running before its scrape, the ask joins its request. A tunnel blocked before its
-        scrape keeps its own block (its scrape will read the resolve when it comes), and one that ended,
-        or past its scrape with its medium filed (a filed medium is corrected by a tunnel of its own,
-        O-11 A), is not moved.
+        asked from the scrape, which reads the identity resolved; past its scrape (or paused on it done,
+        before the next rung), its medium still staged, a rescrape is asked (a corrected identity scraped
+        again); running its scrape, which read the decision before the resolve, a rescrape is asked too.
+        Neither rescrape joins a running request; the run itself reads the choice before it files
+        (``steps._climb``), and the rescrape is for one that stops before that. Queued, or running before
+        its scrape, the ask joins its request. A tunnel blocked before its scrape keeps its own block (its
+        scrape will read the resolve when it comes), and one that ended, or past its scrape with its medium
+        filed (a filed medium is corrected by a tunnel of its own, O-11 A), is not moved.
 
         Args:
             actor: Who resolved.
@@ -752,11 +883,14 @@ class TunnelService:
 
         Raises:
             TunnelNotFound: No such tunnel.
+            MediumFiling: It is filing the medium.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
         lifted: BlockReason | None = None
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
+            if is_filing(tunnel):
+                raise MediumFiling(tunnel_id)
             at = None if tunnel.rung is None else _LADDER.index(tunnel.rung)
             past = at is not None and at > _SCRAPE_AT
             before = at is not None and at < _SCRAPE_AT
@@ -768,10 +902,12 @@ class TunnelService:
                 tunnel.resume(int(self._clock()))
                 self._store.tunnels.save(tunnel)
             # A scrape running now read the decision before the resolve: a resume would join its request
-            # and be lost, so a rescrape is asked, which a running request never absorbs.
-            scraping = tunnel.state is TunnelState.RUNNING and at == _SCRAPE_AT and not tunnel.filed
-            action = TunnelAction.RESCRAPE if past or scraping else TunnelAction.RESUME
-            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB)
+            # and be lost, so a rescrape is asked, which a running request never absorbs. So is it for a
+            # tunnel paused on its scrape done: a resume would climb on with the identity corrected.
+            scraping = tunnel.state is TunnelState.RUNNING and at == _SCRAPE_AT
+            again = not tunnel.filed and (scraping or _past_scrape(tunnel))
+            action = TunnelAction.RESCRAPE if again else TunnelAction.RESUME
+            answer = self._ask(actor, tunnel_id, action, RunTrigger.WEB, behind_running=again)
         if lifted is not None:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
@@ -822,16 +958,16 @@ class TunnelService:
     def hold_for_correction(self, actor: Actor, tunnel_id: TunnelId) -> bool:
         """Hold a tunnel whose staged medium's decision is re-opened, so nothing files the identity corrected (O-11 A).
 
-        Past its scrape, its queued requests are given up and it waits on its scrape again
-        (``identity_pending``), which the resolve resumes with the new choice. At or before its scrape,
-        it is left as it is: its scrape reads the decision pending and blocks on it.
+        On its scrape or past it, its queued requests are given up and it waits on its scrape again
+        (``identity_pending``), which the resolve resumes with the new choice; one the pause stopped does
+        too. Before its scrape, or blocked on it, it is left as it is.
 
         Args:
             actor: Who corrects.
             tunnel_id: The tunnel carrying the decision's staged folder.
 
         Returns:
-            ``True`` when it is held (or needs no holding); ``False`` when it runs (nothing moved).
+            ``True`` when it is held (or needs no holding); ``False`` when a worker is on it (nothing moved).
 
         Raises:
             TunnelNotFound: No such tunnel.
@@ -841,9 +977,10 @@ class TunnelService:
         with self._store.immediate():
             tunnel = self._read(tunnel_id)
             requests = self._store.runs.open_for_tunnel(tunnel_id)
-            if runs(tunnel, requests):
+            if climbs(tunnel, requests):
                 return False
-            rewound = tunnel.state not in _ENDED and not tunnel.filed and _past_scrape(tunnel)
+            on_scrape = tunnel.rung is Rung.SCRAPE and tunnel.state is not TunnelState.BLOCKED
+            rewound = tunnel.state not in _ENDED and not tunnel.filed and (on_scrape or _past_scrape(tunnel))
             if rewound:
                 for request in requests:
                     request.abandon(now)
@@ -956,8 +1093,8 @@ class TunnelService:
                 those still on their rungs end too, the correction carrying their check.
 
         Returns:
-            The new tunnel, blocked on its scrape; ``None`` when one of the filing tunnels runs (nothing
-            moved).
+            The new tunnel, blocked on its scrape; ``None`` when a worker is on one of the filing tunnels
+            (nothing moved).
 
         Raises:
             TunnelNotFound: No such tunnel.
@@ -971,13 +1108,15 @@ class TunnelService:
                 raise IllegalMove(f"correction of tunnel {filed_id} refused: it filed no medium")
             filing = [filed, *(self._read(other) for other in also_ending if other != filed_id)]
             open_requests = {tunnel.id: self._store.runs.open_for_tunnel(tunnel.id) for tunnel in filing}
-            if any(runs(tunnel, open_requests[tunnel.id]) for tunnel in filing):
+            if any(climbs(tunnel, open_requests[tunnel.id]) for tunnel in filing):
                 return None
             ended = [tunnel for tunnel in filing if tunnel.state not in _ENDED]
             for tunnel in ended:
                 for request in open_requests[tunnel.id]:
                     request.abandon(now)
                     self._store.runs.save(request)
+                if tunnel.state is TunnelState.RUNNING:  # a wait in Plex's check is not a check passed
+                    tunnel.leave_unfinished(int(now))
                 tunnel.done(int(now))
                 self._store.tunnels.save(tunnel)
             correction = Tunnel(
@@ -1129,7 +1268,7 @@ class TunnelService:
         now = int(self._clock())
         with self._store.immediate():
             tunnel = self._plex_blocked(tunnel_id)
-            if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_UNRECOGNISED):
+            if tunnel.block_details.get(DETAIL_CAUSE) in (CAUSE_NOT_FOUND, CAUSE_NO_SECTION, CAUSE_UNRECOGNISED):
                 raise NothingToConfirm(f"confirmation of tunnel {tunnel_id} refused: Plex showed no match to confirm")
             tunnel.resume(now)
             tunnel.advance(Rung.PLEX, now)
@@ -1264,7 +1403,15 @@ class TunnelService:
             self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=lifted))
         return answer
 
-    def _ask(self, actor: Actor, tunnel_id: TunnelId, action: TunnelAction, trigger: RunTrigger) -> RunAsked:
+    def _ask(
+        self,
+        actor: Actor,
+        tunnel_id: TunnelId,
+        action: TunnelAction,
+        trigger: RunTrigger,
+        *,
+        behind_running: bool = False,
+    ) -> RunAsked:
         """Queue the tunnel's request, or answer with the one of that tunnel queued or running.
 
         A rescrape joins only a rescrape: over a start or a resume still queued it takes that
@@ -1276,13 +1423,22 @@ class TunnelService:
             tunnel_id: The tunnel.
             action: What the request asks.
             trigger: What the ask comes from.
+            behind_running: Never join a running request, not even the same ask: what it runs was read
+                before this ask (an identity resolved since).
 
         Returns:
             The answer.
         """
         asked = RunRequest.ask(RunKind.TUNNEL, trigger, TunnelJob(action, tunnel_id), actor.account_id, self._clock())
         opened = self._store.runs.open_for_tunnel(tunnel_id)
-        joinable = next((request for request in opened if asked.joins(request)), None)
+        joinable = next(
+            (
+                request
+                for request in opened
+                if asked.joins(request) and not (behind_running and request.state is RequestState.RUNNING)
+            ),
+            None,
+        )
         queued = next((request for request in opened if request.state is RequestState.QUEUED), None)
         event = "app.tunnels.asked"
         if joinable is not None:

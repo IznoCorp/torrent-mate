@@ -51,8 +51,10 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RequestState, RunRequest, RunTrigger
 from personalscraper.app.supervisor.service import RunAsked
-from personalscraper.app.tunnels.blocks import block_for_removal
+from personalscraper.app.tunnels.blocks import block_for_removal, volume_of
+from personalscraper.app.tunnels.decisions import DecisionRecords, DecisionRow
 from personalscraper.app.tunnels.events import StagingChanged
+from personalscraper.app.tunnels.folder_mark import interrupted_marks
 from personalscraper.app.tunnels.model import (
     IllegalMove,
     MediumFiled,
@@ -61,7 +63,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
 )
 from personalscraper.app.tunnels.read_model import ended_holds, media_id_for, staging_media_id
-from personalscraper.app.tunnels.service import JourneyRunning, TunnelService, runs
+from personalscraper.app.tunnels.service import JourneyRunning, MediumFiling, TunnelService, is_filing, runs
 from personalscraper.app.tunnels.staged_contents import (
     Confirmed,
     Copies,
@@ -81,6 +83,7 @@ from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_wit
 from personalscraper.conf.staging import find_by_file_type, folder_name, staging_path
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
     OP_DELETE,
@@ -120,6 +123,8 @@ __all__ = [
     "SetAside",
     "StagedMedia",
     "StagedMediumChanged",
+    "StagedFolderGone",
+    "StagedFolderUnread",
     "StagedMediumNotFound",
     "StagedShown",
     "StagingMoveFailed",
@@ -154,6 +159,14 @@ _FOLDER_YEAR_RE: Final = re.compile(r"^(?P<title>.*?)\s*\((?P<year>\d{4})\)\s*$"
 
 class StagedMediumNotFound(LookupError):
     """No folder the staging holds has the ``mediaId`` asked."""
+
+
+class StagedFolderGone(StagedMediumNotFound):
+    """The folder a journey waits on is read as absent from a directory that is there: nothing of it is left."""
+
+
+class StagedFolderUnread(StagedMediumNotFound):
+    """Its directory cannot be read, or its disk is away: nothing says that the folder is gone."""
 
 
 class NotEnqueueable(StagedMediumNotFound):
@@ -848,6 +861,8 @@ class StagedMedia:
             Where it was put, and whether the journal holds the move.
 
         Raises:
+            StagedFolderGone: The folder is gone already: the journeys that waited on it are ended.
+            StagedFolderUnread: Its directory cannot be read: nothing changed.
             StagedMediumNotFound: No staged folder has that id.
             StagedMediumChanged: Its videos are not those confirmed: nothing moved.
             OutsideSandbox: In a sandbox, the folder or the quarantine is outside its roots: nothing moved.
@@ -858,7 +873,7 @@ class StagedMedia:
                 is in the quarantine and its source could not be removed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
         """
-        folder = self._find(media_id).folder
+        folder = self._find_to_remove(actor, media_id)
         self._refuse_others(actor, folder)
         quarantine = self._quarantine_path(media_id)
         self._guard(folder, quarantine)
@@ -896,6 +911,8 @@ class StagedMedia:
             Whether the journal holds the deletion.
 
         Raises:
+            StagedFolderGone: The folder is gone already: the journeys that waited on it are ended.
+            StagedFolderUnread: Its directory cannot be read: nothing changed.
             StagedMediumNotFound: No staged folder has that id.
             StagedMediumChanged: Its videos are not those confirmed, or cannot be read: nothing removed.
             OutsideSandbox: In a sandbox (preprod), the folder is outside its roots: nothing removed.
@@ -907,7 +924,7 @@ class StagedMedia:
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` (the staging clone's
                 ceiling) or ``instance.read_only``.
         """
-        folder = self._find(media_id).folder
+        folder = self._find_to_remove(actor, media_id)
         self._refuse_others(actor, folder)
         self._guard(folder)
         self._require_journal()
@@ -929,6 +946,121 @@ class StagedMedia:
             self._settle_removed(actor, folder, media_id, claim)
         self._log_destroyed("app.tunnels.staging.deleted", media_id, journaled, actor)
         return Deleted(journaled=journaled)
+
+    def _find_to_remove(self, actor: Actor, media_id: str) -> Path:
+        """Find the folder a removal is asked of, and end its journeys when it is gone already.
+
+        GONE BY ANOTHER HAND, the card that offered the removal waited on nothing: refused and left, it offered it
+        again until the supervisor looked. A folder a step was cut short over may stand under another name, and a
+        directory that cannot be read says nothing: those journeys are left.
+
+        Args:
+            actor: Who asks.
+            media_id: The medium.
+
+        Returns:
+            Its folder.
+
+        Raises:
+            StagedFolderGone: It was there and is gone: its journeys are ended.
+            StagedFolderUnread: Whether it is there cannot be read: nothing changed.
+            StagedMediumNotFound: No staged folder has that id.
+        """
+        try:
+            return self._find(media_id).folder
+        except StagedMediumNotFound as exc:
+            named = self._named(media_id)
+            absence = self._absence(actor, media_id, named)
+            if named is None or not isinstance(absence, StagedFolderGone):
+                raise absence from exc
+            try:
+                self._settle_removed(actor, named, media_id, self._claim(named))
+            except JourneyRunning:  # started since: it may have moved its folder
+                raise exc from None
+            log.info("app.tunnels.staging.gone_already", media_id=media_id, account_id=actor.account_id)
+            raise absence from exc
+
+    def _named(self, media_id: str) -> Path | None:
+        """The folder a journey says a staged medium is, whether it is there or not.
+
+        Args:
+            media_id: The medium.
+
+        Returns:
+            It; ``None`` when no journey names it that carries its folder, or that a person ended leaving it as it
+            is: that one still says where it was once it is seen gone, never once it was moved away.
+        """
+        root = self._config.paths.staging_dir
+        return next(
+            (
+                Path(one.staging_path)
+                for one in self._store.tunnels.listed()
+                if one.staging_path is not None
+                and (one.carries_staged_folder or (one.set_aside and one.folder_taken_by is None))
+                and staging_media_id(one.staging_path, root) == media_id
+            ),
+            None,
+        )
+
+    def _absence(self, actor: Actor, media_id: str, named: Path | None) -> StagedMediumNotFound:
+        """Say what a staged medium no folder answers to is: gone, not read, or unknown.
+
+        GONE IS WHAT THE DISK SAYS, and only of a directory that was read: an error passed for an absence ends
+        the journey of a folder that is still there. A folder whose journey runs, or was cut short over it, may
+        stand under another name: that one is not said gone.
+
+        Args:
+            actor: Who asks: told nothing of a folder that others asked for.
+            media_id: The medium.
+            named: The folder a journey says it is.
+
+        Returns:
+            The refusal, to raise.
+        """
+        unknown = StagedMediumNotFound(f"no staged medium {media_id}")
+        if named is not None and not self._sees_all(actor, named):
+            return unknown
+        unread = StagedFolderUnread(f"the directory of staged medium {media_id} cannot be read")
+        if not self._is_readable(named):
+            return unread
+        if named is None:
+            return unknown
+        try:
+            named.lstat()
+        except FileNotFoundError:
+            journeys = self._store.tunnels.on_staging_path(str(named))
+            if interrupted_marks(journeys) or any(
+                runs(one, self._store.runs.open_for_tunnel(one.id)) for one in journeys
+            ):
+                return unknown
+            return StagedFolderGone(f"the folder of staged medium {media_id} is gone")
+        except OSError:
+            return unread
+        return unknown
+
+    def _is_readable(self, named: Path | None) -> bool:
+        """Whether the disk can say that a staged folder is absent: mounted, its directory listed.
+
+        Args:
+            named: The folder; ``None`` for one no journey names, which every directory may hold.
+
+        Returns:
+            Whether it can. A directory of the configuration never made yet holds nothing: it hides no folder.
+        """
+        volume = volume_of(str(self._config.paths.staging_dir))
+        if volume is not None and not is_mounted(volume):
+            return False
+        entries = self._config.staging_dirs
+        for directory in [named.parent] if named is not None else [staging_path(self._config, one) for one in entries]:
+            try:
+                with os.scandir(directory):
+                    pass
+            except FileNotFoundError:
+                if named is not None:
+                    return False
+            except OSError:
+                return False
+        return True
 
     def _settle_removed(self, actor: Actor, folder: Path, media_id: str, claim: _Claim) -> None:
         """Write everywhere that a folder left the staging, once the journal holds it.
@@ -1111,9 +1243,14 @@ class StagedMedia:
             What an act on it is confirmed on.
 
         Raises:
+            StagedFolderGone: The folder is gone.
+            StagedFolderUnread: Its directory cannot be read.
             StagedMediumNotFound: No staged folder has that id.
         """
-        folder = self._find(media_id).folder
+        try:
+            folder = self._find(media_id).folder
+        except StagedMediumNotFound as exc:
+            raise self._absence(actor, media_id, self._named(media_id)) from exc
         title = _title_from_folder(folder.name)
         if not self._sees_all(actor, folder):
             return Contents(title, Copies.UNKNOWN, None, holds_others=True)
@@ -1161,6 +1298,7 @@ class StagedMedia:
             PlaceTaken: The reclassed item's place is taken: nothing moved.
             WriterRunning: A writer of the staging is alive, or the item is held: nothing moved.
             IllegalMove: The tunnel carrying an ``other`` item runs: nothing moved.
+            MediumFiling: A tunnel is filing the medium: its decision is as it was.
             OutsideSandbox: In a sandbox, the item or its new place is outside its roots: nothing moved.
             StagingMoveFailed: The reclass move failed.
             AppForbidden: ``right.missing``, ``instance.forbidden_write`` or ``instance.read_only``.
@@ -1168,6 +1306,7 @@ class StagedMedia:
         # Before any move: an unsorted item reclassed with no decision to show for it is lost.
         db_path = self._config.app_db_path
         staged = self._find(media_id)
+        self._refuse_filing(staged.folder)
         kind, folder, title, year = self._enqueue_target(actor, staged, media_id, media_kind, db_path)
         seeded = True
         try:
@@ -1175,7 +1314,15 @@ class StagedMedia:
         except ProviderSearchError as exc:
             log.warning("app.tunnels.staging.seed_failed", media_id=media_id, error=str(exc))
             candidates, seeded = [], False
+        self._refuse_filing(folder)  # it may have begun while the providers were asked
+        settled = DecisionRecords(db_path).of_folder(folder)
         decision_id = self._upsert(db_path, folder, kind, title, year, candidates)
+        if decision_id is not None:
+            try:
+                self._refuse_filing(folder)  # or since: whether its last look saw this decision is not known
+            except MediumFiling:
+                self._take_back(db_path, decision_id, settled)
+                raise
         if decision_id is None:
             if folder != staged.folder:
                 self._move_back(folder, staged.folder, media_id)
@@ -1199,6 +1346,48 @@ class StagedMedia:
             candidates_count=len(candidates),
             candidates_seeded=seeded,
         )
+
+    def _refuse_filing(self, folder: Path) -> None:
+        """Refuse a correction of a folder a tunnel is filing.
+
+        Args:
+            folder: The folder.
+
+        Raises:
+            MediumFiling: One is.
+        """
+        for tunnel in self._store.tunnels.on_staging_path(str(folder)):
+            if is_filing(tunnel):
+                raise MediumFiling(tunnel.id)
+
+    @staticmethod
+    def _take_back(db_path: Path, decision_id: int, before: DecisionRow | None) -> None:
+        """Put the decision of a folder back as it stood before it was filed by hand.
+
+        Args:
+            db_path: ``app.db``, the decisions.
+            decision_id: The decision.
+            before: Its row then; ``None`` when there was none, which leaves the folder as it is.
+        """
+        from personalscraper.scraper.decision_writer import DecisionWriter, SettledRow  # noqa: PLC0415 — idem _upsert
+
+        writer = DecisionWriter(db_path)
+        if before is None:
+            writer.dismiss(decision_id)
+        elif before.status != "pending":
+            writer.undo_reopen(
+                decision_id,
+                SettledRow(
+                    status=before.status,
+                    staging_path=before.staging_path,
+                    candidates_json=before.candidates_json,
+                    created_at=before.created_at,
+                    resolved_at=before.resolved_at,
+                    settled_by=before.settled_by,
+                    resolution_json=before.resolution_json,
+                    trigger=before.trigger,
+                ),
+            )
 
     def _enqueue_target(
         self, actor: Actor, staged: _Staged, media_id: str, media_kind: str | None, db_path: Path
@@ -1260,14 +1449,17 @@ class StagedMedia:
         Returns:
             The decision's id; ``None`` when the write failed (the writer is fail-soft).
         """
-        from personalscraper.scraper.decision_writer import DecisionWriter  # noqa: PLC0415 — the scraper's writer
+        from personalscraper.scraper.decision_writer import (  # noqa: PLC0415 — the scraper's writer
+            MANUAL_TRIGGER,
+            DecisionWriter,
+        )
 
         return DecisionWriter(db_path).upsert(
             staging_path=folder,
             media_kind=kind,
             extracted_title=title,
             extracted_year=year,
-            trigger="manual",
+            trigger=MANUAL_TRIGGER,
             candidates_json=json.dumps([one.model_dump() for one in candidates]),
             run_uid=None,
             reopen=True,
@@ -1415,7 +1607,7 @@ class StagedMedia:
             except OSError:
                 continue
             for child in children:
-                if child.is_dir():
+                if os.path.isdir(child):  # one that cannot be looked into is none, never an error
                     yield entry, child
 
     def _destination_entries(self) -> list[StagingDirConfig]:

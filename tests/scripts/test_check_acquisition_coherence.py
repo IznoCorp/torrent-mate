@@ -46,6 +46,11 @@ Plus the replacement flag's rule (row 1012):
 - REPLACE_FLAG_ORPHAN fires on a flag raised on a show, or on a film with no want open nor
   abandoned under a standing follow; silent on a live replacement (a want open, or abandoned
   by age under a standing follow, or a torrent in flight under a removed one).
+
+Plus what the play of a real store showed the script blind to: a request left open, or waiting for
+ever, under a removed follow; a torrent gone from the client under one; a follow and its requesters
+that disagree; a season asked for beside its own episodes. Each fires on such a store, and is silent
+on the right one.
 """
 
 from __future__ import annotations
@@ -59,7 +64,7 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.acquire.domain import OPEN_WANTED_STATUSES
+from personalscraper.acquire.domain import HOLD_REASONS, OPEN_WANTED_STATUSES
 from personalscraper.acquire.orchestrator import INCONCLUSIVE_OUTCOMES
 from personalscraper.core.sqlite import apply_migrations as apply_acquire_migrations
 from personalscraper.indexer.db import apply_migrations as apply_indexer_migrations
@@ -1094,3 +1099,134 @@ def test_a_replacement_in_flight_over_an_owned_film_is_not_grabbed_owned(tmp_pat
     _own_movie(indexer, tmdb_id=777)
 
     assert "GRABBED_OWNED" not in _rules(acquire, indexer)
+
+
+def _remove(conn: sqlite3.Connection, followed_id: int) -> None:
+    """Mark a follow removed, as its last requester leaving does."""
+    conn.execute("UPDATE followed_series SET active = 0, removed_at = ? WHERE id = ?", (NOW, followed_id))
+
+
+def _ask(conn: sqlite3.Connection, followed_id: int, *, scope: str, vias: tuple[str, ...]) -> None:
+    """Set a follow's scope and one requester per *vias*."""
+    conn.execute("UPDATE followed_series SET scope = ? WHERE id = ?", (scope, followed_id))
+    for at, via in enumerate(vias):
+        conn.execute(
+            "INSERT INTO acquisition_requester (followed_id, account_id, via, since) VALUES (?, ?, ?, ?)",
+            (followed_id, f"account-{at}", via, NOW),
+        )
+
+
+@pytest.mark.parametrize("status", ["pending", "searching", "available"])
+def test_open_under_removed_fires_on_a_request_still_waiting(tmp_path: Path, status: str) -> None:
+    """No pass takes it and no screen shows it."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=2, status=status)
+    assert "OPEN_UNDER_REMOVED" not in _rules(acquire, indexer)
+    _remove(acquire, 1)
+    assert "OPEN_UNDER_REMOVED" in _rules(acquire, indexer)
+
+
+def test_open_under_removed_fires_on_an_episode_whose_season_ended(tmp_path: Path) -> None:
+    """An episode absorbed by an abandoned season waits on nothing; one absorbed by a pack on its way is right."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=2, status="grabbed", grabbed_hash="aa")
+    _insert_wanted(acquire, 2, followed_id=1, season=2, episode=1, status="absorbed", absorbed_by=1)
+    _remove(acquire, 1)
+    assert "OPEN_UNDER_REMOVED" not in _rules(acquire, indexer)
+    acquire.execute("UPDATE wanted SET status = 'abandoned' WHERE id = 1")
+    (found,) = [a for a in collect_anomalies(acquire, indexer, None) if a.rule == "OPEN_UNDER_REMOVED"]
+    assert found.wanted_ids == [2]
+
+
+def test_an_ask_ended_with_its_follow_is_no_abandoned_missing(tmp_path: Path) -> None:
+    """Removing the follow asked for exactly that: nobody looks for the episode any more."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_aired(acquire, 1, 2, 1)
+    _insert_wanted(acquire, 1, followed_id=1, season=2, episode=1, status="abandoned")
+    assert "ABANDONED_MISSING" in _rules(acquire, indexer)
+    _remove(acquire, 1)
+    assert "ABANDONED_MISSING" not in _rules(acquire, indexer)
+
+
+def test_an_abandoned_episode_its_season_is_asked_for_is_no_abandoned_missing(tmp_path: Path) -> None:
+    """A show left, then its season asked again: the old rows stay closed, and the season brings the episodes."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_aired(acquire, 1, 2, 1)
+    _insert_wanted(acquire, 1, followed_id=1, season=2, episode=1, status="abandoned")
+    _insert_wanted(acquire, 2, followed_id=1, kind="season", season=2, status="pending")
+    assert "ABANDONED_MISSING" not in _rules(acquire, indexer)
+    acquire.execute("UPDATE wanted SET status = 'abandoned' WHERE id = 2")
+    assert "ABANDONED_MISSING" in _rules(acquire, indexer)
+
+
+def test_a_torrent_gone_from_the_client_is_said_under_a_removed_follow(tmp_path: Path) -> None:
+    """The card of a download that will never end; its ask is to be closed, not queued again."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1, ref=_REF_MOVIE, kind="movie")
+    _insert_wanted(acquire, 1, followed_id=1, ref=_REF_MOVIE, kind="movie", status="grabbed", grabbed_hash="aa")
+    _remove(acquire, 1)
+    assert [a.rule for a in collect_anomalies(acquire, indexer, {"aa"}) if a.rule.startswith("GRABBED")] == []
+    (found,) = [a for a in collect_anomalies(acquire, indexer, {"bb"}) if a.rule == "GRABBED_HASH_MISSING"]
+    assert "its follow was removed" in found.explanation
+
+
+@pytest.mark.parametrize("status", ["grabbed", "fallback_episodes"])
+def test_grabbed_never_filed_fires_on_a_complete_download_nothing_takes(tmp_path: Path, status: str) -> None:
+    """The client holds it, so no other rule sees it: complete, kept for seeding, its follow removed."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=1, status=status, grabbed_hash="AA")
+
+    def fires(never_filed: set[str]) -> bool:
+        return any(a.rule == "GRABBED_NEVER_FILED" for a in collect_anomalies(acquire, indexer, {"aa"}, never_filed))
+
+    assert not fires({"aa"})  # a standing follow's card offers its own way out
+    _remove(acquire, 1)
+    assert fires({"aa"})
+    assert not fires(set())
+
+
+@pytest.mark.parametrize(
+    ("scope", "vias", "fires"),
+    [
+        ("follow", ("request",), True),
+        ("request", ("follow",), True),
+        ("follow", ("follow", "request"), False),
+        ("request", ("request",), False),
+        ("follow", (), False),
+    ],
+)
+def test_scope_via_mismatch(tmp_path: Path, scope: str, vias: tuple[str, ...], fires: bool) -> None:
+    """A follow somebody follows, a one-off nobody does; without a requester nothing disagrees."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _ask(acquire, 1, scope=scope, vias=vias)
+    assert ("SCOPE_VIA_MISMATCH" in _rules(acquire, indexer)) is fires
+
+
+def test_season_and_episodes_open_fires_on_both_waiting(tmp_path: Path) -> None:
+    """The season and two of its episodes are asked for side by side: one line, naming the three."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=2)
+    _insert_wanted(acquire, 2, followed_id=1, season=2, episode=1)
+    _insert_wanted(acquire, 3, followed_id=1, season=2, episode=2, status="searching")
+    _insert_wanted(acquire, 4, followed_id=1, season=3, episode=1)
+    (found,) = [a for a in collect_anomalies(acquire, indexer, None) if a.rule == "SEASON_AND_EPISODES_OPEN"]
+    assert found.wanted_ids == [1, 2, 3]
+
+
+def test_season_and_episodes_open_silent_on_what_the_season_leaves_live(tmp_path: Path) -> None:
+    """Absorbed, holding its own torrent, or held for a person's choice: each stands beside its season rightly."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_wanted(acquire, 1, followed_id=1, kind="season", season=2)
+    _insert_wanted(acquire, 2, followed_id=1, season=2, episode=1, status="absorbed", absorbed_by=1)
+    _insert_wanted(acquire, 3, followed_id=1, season=2, episode=2, status="grabbed", grabbed_hash="aa")
+    _insert_wanted(acquire, 4, followed_id=1, season=2, episode=3)
+    acquire.execute("UPDATE wanted SET last_grab_reason = ? WHERE id = 4", (sorted(HOLD_REASONS)[0],))
+    assert "SEASON_AND_EPISODES_OPEN" not in _rules(acquire, indexer)

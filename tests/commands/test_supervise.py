@@ -1291,6 +1291,35 @@ class TestLiftWatch:
         assert isinstance(built["lifts"], LiftWatch)
         assert isinstance(built["lift_probes"], EngineLiftProbes)
 
+    def test_the_tunnels_on_end_what_removed_follows_still_ask(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The loop is handed the follows' own look at the asks whose follow was removed."""
+        from personalscraper.app.acquisition.follows import FollowService
+
+        looks: list[str] = []
+        with patch.object(FollowService, "end_left_asks", lambda _self: looks.append("looked")):
+            self._boot(
+                cli_runner,
+                self._config(test_config, monkeypatch, tunnels=True),
+                during=lambda supervisor: supervisor.tick_left_asks(),
+            )
+
+        assert looks == ["looked"]
+
+    def test_the_tunnels_on_tell_the_index_what_it_is_owed(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The loop is handed what tells the index the corrections a scan kept from it."""
+        told: list[Path] = []
+        config = self._config(test_config, monkeypatch, tunnels=True)
+        with patch(
+            "personalscraper.commands.supervise.OwedIndex.tell", lambda self: told.append(self._config.paths.data_dir)
+        ):
+            self._boot(cli_runner, config, during=lambda supervisor: supervisor.tick_owed_index())
+
+        assert told == [config.paths.data_dir]
+
     def test_the_lift_probes_read_the_engines_tracker_health(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

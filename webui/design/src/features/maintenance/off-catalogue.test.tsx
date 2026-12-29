@@ -37,7 +37,7 @@ const written = (text: string) => text.replaceAll("'", "&#x27;");
 
 const { accept, correct, dismiss, offCatalogueQuery, takeBack, undo } = await import("./off-catalogue-acts");
 const { OffCatalogue } = await import("./off-catalogue");
-const { CorrectionForm, PreviewLines, targetOf } = await import("./off-catalogue-form");
+const { CorrectionForm, isReading, PreviewLines, targetOf } = await import("./off-catalogue-form");
 const { refusalWords } = await import("../../lib/refusal");
 
 const say = (key: string, options?: Record<string, string | number>) =>
@@ -278,6 +278,28 @@ describe("the correction of an episode", () => {
     expect(toasts.at(-1)?.message).toBe(words);
   });
 
+  it.each(["undo", "dismiss"] as const)("says that a correction ended elsewhere is over, and reads the list again: %s", async (act) => {
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [CORRECTION] });
+    answer = Object.assign(new Error("refused"), { status: 404, code: "library.correction_gone" });
+    if (act === "undo") await undo(client, CORRECTION);
+    else {
+      dismiss(client, CORRECTION);
+      opened.at(-1)?.actions?.find((one) => one.tone === "primary")?.run?.();
+    }
+    await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(i18next.t("refusals.library.correction_gone")));
+    expect(toasts.at(-1)?.message).not.toBe(i18next.t("refusals.media.not_found"));
+    await vi.waitFor(() => expect(client.getQueryState(offCatalogueQuery.queryKey)?.isInvalidated).toBe(true));
+  });
+
+  it("says that a file renamed or accepted elsewhere waits no more, never an unknown medium", async () => {
+    client.setQueryData(offCatalogueQuery.queryKey, { shows: [], accepted: [], uncompared: 0, unplaced: [], corrections: [] });
+    answer = Object.assign(new Error("refused"), { status: 404, code: "library.file_not_waiting" });
+    await correct(client, show(file(12)), file(12), { season: 1, episode: 5, lastEpisode: 5 }, "seen");
+    expect(toasts.at(-1)?.message).toBe(i18next.t("refusals.library.file_not_waiting"));
+    expect(toasts.at(-1)?.message).not.toBe(i18next.t("refusals.media.not_found"));
+    expect(client.getQueryState(offCatalogueQuery.queryKey)?.isInvalidated).toBe(true);
+  });
+
   it("words every reason a correction is refused", () => {
     const reasons = Object.keys(i18next.getResource("fr", "translation", "screens.maintenance.offCatalogue.block") as object);
     const asked = contract.components.schemas.EpisodeCorrection.properties.block.enum.filter((one) => one !== null);
@@ -377,4 +399,13 @@ describe("the correction of an episode", () => {
     expect(html).toContain(say("moreCorrections", { count: 25 }));
     expect(drawn([], { corrections: [{ ...CORRECTION, ref: null }] })).not.toContain("data-mediasheet");
   });
+});
+
+// « Renommer » tapped just after the last key did nothing, and nothing said why (dev, 2026-12-28).
+it("says the new names are being read from the last key typed until they are held", () => {
+  const target = { season: 1, episode: 3, lastEpisode: 3 };
+  expect(isReading(target, false, false)).toBe(true);
+  expect(isReading(target, true, true)).toBe(true);
+  expect(isReading(target, true, false)).toBe(false);
+  expect(isReading(null, false, false)).toBe(false);
 });

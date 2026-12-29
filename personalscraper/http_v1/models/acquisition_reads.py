@@ -417,11 +417,11 @@ class SuggestionsUnavailableModel(ContractModel):
     """The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.
 
     Attributes:
-        reason: ``no_source``: no provider that recommends is able to run.
-        sources: The recommenders, each with why it is no source.
+        reason: ``no_source``: no provider that recommends is able to run; ``no_seed``: nothing is held nor followed.
+        sources: The recommenders, each with why it is no source; empty for ``no_seed``.
     """
 
-    reason: Literal["no_source"]
+    reason: Literal["no_source", "no_seed"]
     sources: list[MissingSourceModel]
 
 
@@ -466,6 +466,16 @@ class SuggestionTotalsModel(ContractModel):
     shows: int
 
 
+class SuggestionsRefreshModel(ContractModel):
+    """The contract's ``SuggestionsRefresh``: how the deck is rebuilt.
+
+    Attributes:
+        cron: The schedule it is rebuilt on, a 5-field cron expression; ``None`` when nothing rebuilds it by itself.
+    """
+
+    cron: str | None
+
+
 class SuggestionPageModel(ContractModel):
     """The contract's ``SuggestionPage``: one page of the suggestions deck.
 
@@ -475,6 +485,7 @@ class SuggestionPageModel(ContractModel):
         unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.
         source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.
         totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.
+        refresh: How the deck is rebuilt, on the first page; absent otherwise.
     """
 
     suggestions: list[SuggestionModel]
@@ -482,20 +493,21 @@ class SuggestionPageModel(ContractModel):
     source: str | None
     unavailable: SuggestionsUnavailableModel | None = None
     totals: SuggestionTotalsModel | None = None
+    refresh: SuggestionsRefreshModel | None = None
 
     @model_serializer(mode="wrap")
     # NO RETURN ANNOTATION ON PURPOSE: one would replace the body's schema in the contract with a bare object.
     def _omit_absent_reason(self, handler: SerializerFunctionWrapHandler):  # type: ignore[no-untyped-def]
-        """Leave ``unavailable`` and ``totals`` out of the body when the page has nothing to say of them.
+        """Leave ``unavailable``, ``totals`` and ``refresh`` out of the body when the page says nothing of them.
 
         Args:
             handler: Pydantic's own serialisation of the model.
 
         Returns:
-            The body, without ``unavailable`` when it is ``None``.
+            The body, without those that are ``None``.
         """
         body = handler(self)
-        for absent in ("unavailable", "totals"):
+        for absent in ("unavailable", "totals", "refresh"):
             if body.get(absent) is None:
                 body.pop(absent, None)
         return body
@@ -523,6 +535,8 @@ class SuggestionPageModel(ContractModel):
                     ],
                 )
                 if page.no_source
+                else SuggestionsUnavailableModel(reason="no_seed", sources=[])
+                if page.nothing_to_resemble
                 else None
             ),
             totals=(
@@ -530,6 +544,7 @@ class SuggestionPageModel(ContractModel):
                 if page.totals is None
                 else SuggestionTotalsModel(movies=page.totals.get("movie", 0), shows=page.totals.get("show", 0))
             ),
+            refresh=SuggestionsRefreshModel(cron=page.refresh_cron) if page.refresh_told else None,
         )
 
 

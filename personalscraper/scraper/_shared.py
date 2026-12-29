@@ -59,6 +59,7 @@ class ScrapeResult:
         merged_one_onto_one: Whether that merge brought exactly one root video onto a folder that held
             exactly one, counted on each side before the merge, every item moved: the only case in
             which the second root video may be removed (R-1), the same film twice.
+        refusal: On an error the card words, why, with the names it says.
         folder_taken: On an error, the name another library folder already holds: nothing was renamed nor merged.
     """
 
@@ -79,6 +80,7 @@ class ScrapeResult:
     decision_trigger: str | None = None
     merged: bool = False
     merged_one_onto_one: bool = False
+    refusal: StepReason | None = None
     folder_taken: str | None = None
 
 

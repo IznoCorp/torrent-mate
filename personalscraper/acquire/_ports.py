@@ -432,10 +432,19 @@ class WantedSubStore(Protocol):
         """Close ``abandoned`` every waiting row of a follow that holds no torrent, and return them.
 
         Only ``pending`` and ``available`` rows with no ``grabbed_hash``: a row holding a torrent, or one a
-        pass holds a claim on (``searching``), is left as it is.
+        pass holds a claim on (``searching``), is left as it is. The episodes absorbed by a season no longer
+        open are closed with them, and not returned: their season spoke for them.
 
         Args:
             followed_id: The follow's rowid.
+
+        Returns:
+            The rows closed, as they were before the close.
+        """
+        ...
+
+    def abandon_untaken_of_removed(self) -> list[WantedItem]:
+        """Do :meth:`abandon_untaken` for every removed follow that still holds such a row.
 
         Returns:
             The rows closed, as they were before the close.
@@ -968,7 +977,11 @@ class RequesterSubStore(Protocol):
     """Writer + reader for the ``acquisition_requester`` table (migration 027)."""
 
     def list_for(self, followed_id: int) -> list[FollowRequester]:
-        """Return the requesters of one follow, the oldest ask first."""
+        """Return the requesters of one follow, the oldest ask first; a follow none of them follows is all of theirs."""
+        ...
+
+    def align_vias(self) -> int:
+        """Write what ``list_for`` reads of a follow whose requesters all say « request »; how many were rewritten."""
         ...
 
     def upsert(self, requester: FollowRequester) -> None:
@@ -1065,6 +1078,10 @@ class SuggestionSubStore(Protocol):
 
     def remember_seeds(self, asked_seeds: Mapping[str, int]) -> None:
         """Record when seeds were answered for (``seed_key`` → unix time), the deck left as it is (row 924)."""
+        ...
+
+    def withdraw(self, seeds: Collection[str], gone: Collection[int], moved: Sequence[SuggestionRow]) -> None:
+        """Forget *seeds*, remove the cards *gone*, write *moved* under their new seeds, in one transaction."""
         ...
 
     def seeds_asked_at(self) -> dict[str, int]:
@@ -1398,6 +1415,10 @@ class ProvenanceSubStore(Protocol):
 
     def set_scrape_run(self, staging_path: str, *, run_uid: str | None, scraped_at: int) -> None:
         """Stamp the scrape stage + run on everything *staging_path* holds, and re-point it (F3)."""
+        ...
+
+    def set_scraped_ref(self, staging_path: str, ref: MediaRef) -> None:
+        """Record the medium a person said the open rows of *staging_path* hold, beside the one grabbed for."""
         ...
 
     def record_dispatch_by_path(

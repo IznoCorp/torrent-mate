@@ -11,11 +11,12 @@ Also hosts the three NFO helper functions extracted from
 
 import codecs
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from personalscraper._fs_utils import is_apple_double
+from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.logger import get_logger
 
 log = get_logger("nfo_utils")
@@ -24,7 +25,7 @@ log = get_logger("nfo_utils")
 # Values that appear in <uniqueid> text but do not identify a real record.
 # These come from legacy NFOs written before a53a44f, when missing TMDB/TVDB
 # ids were still emitted as "0" or the literal string "None" (from str(None)).
-_INVALID_UNIQUEID_VALUES = frozenset({"0", "none"})
+INVALID_UNIQUEID_VALUES = frozenset({"0", "none"})
 
 # Title (Year) pattern — same as _parse_folder_name in scraper
 _TITLE_YEAR_RE = re.compile(r"^(.+?)\s*\((\d{4})\)\s*$")
@@ -44,8 +45,38 @@ _NFO_RATING_SOURCE_REVERSE: dict[str, str] = {
 }
 
 
+def is_own_sheet(folder: Path, name: str) -> bool:
+    """Whether a film folder's ``.nfo`` bears the folder's own name: the sheet of the film it is.
+
+    Args:
+        folder: The film's folder.
+        name: The sheet's file name.
+
+    Returns:
+        ``True`` for ``<title>.nfo`` and ``<folder name>.nfo``, however each is spelled on the disk.
+    """
+    stem = name_key(Path(name).stem).casefold()
+    return stem in {name_key(one).casefold() for one in (parse_title_year(folder.name)[0], folder.name)}
+
+
+def own_sheet_first(folder: Path, names: Iterable[str]) -> list[str]:
+    """Order a film folder's sheets, the folder's own first, then by name.
+
+    A folder may hold another film's sheet: the one it was first taken for, or one a person left. Read in the order
+    of the alphabet, the folder took that film's identity whenever its title came first.
+
+    Args:
+        folder: The film's folder.
+        names: The sheets' file names.
+
+    Returns:
+        Them, ordered.
+    """
+    return sorted(names, key=lambda name: (not is_own_sheet(folder, name), name))
+
+
 def glob_nfo_candidates(base: Path) -> list[Path]:
-    """Return ``base/*.nfo`` sorted, skipping macOS AppleDouble metadata files.
+    """Return ``base/*.nfo``, the folder's own sheet first, skipping macOS AppleDouble metadata files.
 
     AppleDouble files (``._<name>``) are binary metadata sidecars
     created by macOS on NTFS / SMB volumes. They share the ``.nfo``
@@ -60,9 +91,10 @@ def glob_nfo_candidates(base: Path) -> list[Path]:
         base: Directory to glob (typically a media item's dispatch dir).
 
     Returns:
-        Sorted list of real ``.nfo`` paths (zero or more).
+        The real ``.nfo`` paths (zero or more), in the order of :func:`own_sheet_first`.
     """
-    return sorted(f for f in base.glob("*.nfo") if not is_apple_double(f.name))
+    names = [path.name for path in base.glob("*.nfo") if not is_apple_double(path.name)]
+    return [base / name for name in own_sheet_first(base, names)]
 
 
 def is_nfo_complete(nfo_path: Path) -> bool:
@@ -90,7 +122,7 @@ def is_nfo_complete(nfo_path: Path) -> bool:
         tree = ET.parse(nfo_path)
         root = tree.getroot()
         for uid in root.findall("uniqueid"):
-            if uid.text and uid.text.strip().lower() not in _INVALID_UNIQUEID_VALUES and uid.text.strip():
+            if uid.text and uid.text.strip().lower() not in INVALID_UNIQUEID_VALUES and uid.text.strip():
                 return True
         return False
     except ET.ParseError:

@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from datetime import time as wall_time
 from enum import StrEnum
@@ -61,7 +61,7 @@ LEDGER_DAYS: Final = 14
 
 _DAY_SECONDS: Final = 24 * 60 * 60
 
-#: Two readings further apart than this leave a gap: what moved between them is given to no day when they stand
+#: Two readings further apart than this leave a gap: what moved between them is given to no kept day when they stand
 #: on two. The poll reads hourly; a missed pass or two is no gap.
 _GAP_SECONDS: Final = 3 * 60 * 60 + 15 * 60
 
@@ -85,7 +85,7 @@ class DayState(StrEnum):
     WHOLE = "whole"
     #: Today: measured from midnight to the last reading.
     RUNNING = "running"
-    #: Readings are missing, or a counter went down: the figures are a minimum.
+    #: Readings are missing, or a counter went down: what moved unread is counted on the day it was read.
     PARTIAL = "partial"
     #: Read, and no two readings measure any of it: its volumes are unknown.
     UNMEASURED = "unmeasured"
@@ -335,6 +335,32 @@ def fresh_days(store: TrackerObservationSubStore, tracker: str) -> list[TrackerD
     return fold_days(readings, before)
 
 
+def _with_the_rise_before(days: Sequence[TrackerDay]) -> list[TrackerDay]:
+    """Count on each day what moved since the last reading of the day before it that holds one.
+
+    The fold gives a rise across a long gap to no day (:func:`fold_days`), and a ledger of days all reading
+    nothing stood beside a rate that had seen it. It is counted on the day it was READ, which stays partial
+    (``from_start`` is false): nothing says how it was shared. The counters are cumulative, so the days already
+    kept are counted right too. A day a counter went down on keeps what it measured by itself.
+
+    Args:
+        days: The days that hold a reading, oldest first.
+
+    Returns:
+        The same days, in the same order.
+    """
+    counted = list(days[:1])
+    for earlier, day in zip(days, days[1:], strict=False):
+        if not day.from_start and not day.restarted:
+            day = replace(
+                day,
+                uploaded_delta=day.uploaded_bytes - earlier.uploaded_bytes,
+                downloaded_delta=day.downloaded_bytes - earlier.downloaded_bytes,
+            )
+        counted.append(day)
+    return counted
+
+
 def _state_of(day: TrackerDay, today: date, followed_at: float) -> DayState:
     """Say how much of a day its figures cover.
 
@@ -517,7 +543,8 @@ class LedgerRead:
             latest = readings.latest(tracker)
             held = {day.day: day for day in readings.days(tracker, since)}
             held.update((day.day, day) for day in fresh_days(readings, tracker) if day.day >= since)
-        ordered = [held[day] for day in sorted(held)]
+        ordered = _with_the_rise_before([held[day] for day in sorted(held)])
+        held = {day.day: day for day in ordered}
         trend = trend_of(ordered, now)
         # Each day that holds a reading with the first reading made after it; none yet, now stands for it.
         followed = {day.day: later.first_at for day, later in zip(ordered, ordered[1:], strict=False)}

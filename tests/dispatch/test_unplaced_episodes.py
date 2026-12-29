@@ -22,7 +22,7 @@ from tests.dispatch.test_filing_precedence import _dispatch, _folder, _in_place,
 
 __all__ = ["config", "disk"]
 
-_KEY = "show:tvdb:403245"
+_KEY = "tvdb:403245"
 _SHOW = "Drift (2020)"
 _SEASON = "Saison 01"
 #: Brackets and a star are pattern characters for rsync: they are read as themselves.

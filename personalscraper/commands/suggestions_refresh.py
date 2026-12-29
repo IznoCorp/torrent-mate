@@ -51,7 +51,7 @@ def acquisition_suggestions_refresh(
 ) -> None:
     """Rebuild the suggestions deck from the providers' recommendations, at most ``--max`` seeds.
 
-    Prints a JSON summary (asked, failed, stored, remaining, fresh, details_remaining,
+    Prints a JSON summary (asked, failed, stored, remaining, fresh, withdrawn, details_remaining,
     synopses_stored, synopses_remaining). A provider failure on one seed is counted and the run goes on; a run
     in which no provider answered leaves the previous deck as it was.
 

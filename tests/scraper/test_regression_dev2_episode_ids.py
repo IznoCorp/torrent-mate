@@ -37,6 +37,7 @@ from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.tv_service import TvServiceMixin
 from personalscraper.scraper.tv_service_nfo import TvServiceNfoMixin
+from personalscraper.written_files import WrittenFiles
 
 # ---------------------------------------------------------------------------
 # Helpers (mirror tests/scraper/test_tv_service_extra.py)
@@ -62,6 +63,7 @@ def _make_mixin(
     play.
     """
     mixin = _TestTvMixin.__new__(_TestTvMixin)
+    mixin._written = WrittenFiles(None)
     mixin.dry_run = False
 
     _tvdb_client = tvdb if tvdb is not None else MagicMock()

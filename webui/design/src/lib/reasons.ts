@@ -142,6 +142,32 @@ export function asksYear(reason: StepReason | null | undefined): boolean {
   return reason?.params?.missing === MISSING_YEAR;
 }
 
+/** What a journey says when its folder is not found since a step was cut short. */
+const FOLDER_LOST = "step.folder_lost";
+
+/**
+ * Whether a journey stands on a folder nothing proves: it has none to set aside, and is given up by itself.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where the folder is not found.
+ */
+export function folderLost(reason: StepReason | null | undefined): boolean {
+  return reason?.code === FOLDER_LOST;
+}
+
+/** What a correction says when another library folder bears the name it gives: that folder, in its `folder`. */
+const FOLDER_TAKEN = "step.scrape.library_folder_taken";
+
+/**
+ * Whether a step was refused for the name another library folder bears.
+ *
+ * @param reason The step's own reason.
+ * @returns True where the reason names that folder.
+ */
+export function namesFolderTaken(reason: StepReason): boolean {
+  return reason.code === FOLDER_TAKEN;
+}
+
 /** The checks the year typed answers: the film's sheet, and the folder its year names. */
 const YEAR_CHECKS = ["nfo_valid", "dir_naming"];
 

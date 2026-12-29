@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from personalscraper.app.decisions.staged_medium import DecisionPlaces
+from personalscraper.app.decisions.staged_medium import DecisionPlaces, HeldIdentity
 from personalscraper.app.tunnels.decisions import (
     DecisionChoice,
     Decisions,
@@ -197,6 +197,18 @@ class PendingDecisionModel(ContractModel):
         return cls(**values)
 
 
+class HeldIdentityModel(ContractModel):
+    """The contract's ``HeldIdentity``: a medium by its provider's number.
+
+    Attributes:
+        provider: ``tmdb`` or ``tvdb``.
+        id: The number there.
+    """
+
+    provider: str
+    id: int
+
+
 class SettledDecisionModel(ContractModel):
     """The contract's ``SettledDecision``: a decision already settled.
 
@@ -214,6 +226,8 @@ class SettledDecisionModel(ContractModel):
         choice: The identity it was resolved with; left out when dismissed or superseded.
         candidates: What it offered.
         settled_by: ``operator`` or ``engine``.
+        held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing
+            says which; left out where ``choice`` is what the folder is.
     """
 
     id: str
@@ -229,26 +243,24 @@ class SettledDecisionModel(ContractModel):
     choice: DecisionChoiceModel | None = None
     candidates: list[DecisionCandidateModel]
     settled_by: Literal["operator", "engine"]
+    held_as: HeldIdentityModel | None = None
 
     @classmethod
-    def from_settled(
-        cls, decision: SettledDecision, media_id: str | None, journey_id: str | None
-    ) -> SettledDecisionModel:
+    def from_settled(cls, decision: SettledDecision, places: DecisionPlaces) -> SettledDecisionModel:
         """Map one settled decision.
 
         Args:
             decision: The service's decision.
-            media_id: The staged medium its folder's card names, or ``None``.
-            journey_id: The latest tunnel opened on its folder, or ``None``.
+            places: What its folder is.
 
         Returns:
-            The body; ``year`` and ``choice`` left out where the decision holds none.
+            The body; ``held_as``, ``year`` and ``choice`` left out where the decision holds none.
         """
         values: dict[str, Any] = {
             "id": str(decision.id),
             "folder": decision.folder,
-            "media_id": media_id,
-            "journey_id": journey_id,
+            "media_id": places.media_ids.get(decision.folder),
+            "journey_id": places.journey_ids.get(decision.folder),
             "kind": decision.kind,
             "title": decision.title,
             "reason": decision.reason,
@@ -261,6 +273,9 @@ class SettledDecisionModel(ContractModel):
             values["year"] = decision.year
         if decision.choice is not None:
             values["choice"] = DecisionChoiceModel.from_choice(decision.choice)
+        if decision.folder in places.held_as:
+            held: HeldIdentity | None = places.held_as[decision.folder]
+            values["held_as"] = None if held is None else HeldIdentityModel(provider=held.provider, id=held.id)
         return cls(**values)
 
 
@@ -292,10 +307,7 @@ class DecisionsModel(ContractModel):
                 PendingDecisionModel.from_pending(one, media.get(one.folder), journeys.get(one.folder))
                 for one in decisions.pending
             ],
-            settled=[
-                SettledDecisionModel.from_settled(one, media.get(one.folder), journeys.get(one.folder))
-                for one in decisions.settled
-            ],
+            settled=[SettledDecisionModel.from_settled(one, places) for one in decisions.settled],
         )
 
 
@@ -307,11 +319,13 @@ class ResolveAsk(ContractModel):
         provider_id: The provider's id of the chosen medium.
         via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,
             ``pick`` (the default) for one the decision offered (row 141).
+        title: The chosen medium's title, as it was shown: kept, never matched on.
     """
 
     provider: str
     provider_id: int
     via: _DecisionRoute = "pick"
+    title: str | None = None
 
 
 class SearchAsk(ContractModel):

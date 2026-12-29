@@ -23,15 +23,16 @@ blocked medium stays staged and asks; nothing is overwritten.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.provenance_port import StagingProvenanceWriter
 from personalscraper.indexer.scanner._modes._item_stage import nfo_metadata_for_dir
 from personalscraper.logger import get_logger
-from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, parse_title_year
+from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete, own_sheet_first, parse_title_year
 
 log = get_logger(__name__)
 
@@ -64,8 +65,8 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     """Return the provider IDs from a movie folder's NFO, or ``None``.
 
     The movie NFO is ``<title>.nfo`` (Kodi convention); the folder may hold
-    other ``.nfo`` files, so we read every non-``tvshow.nfo`` NFO and take the
-    first COMPLETE one that carries at least one provider ID.
+    other ``.nfo`` files, so we read every non-``tvshow.nfo`` NFO, the folder's own
+    first, and take the first COMPLETE one that carries at least one provider ID.
 
     Args:
         movie_dir: Path to the movie folder.
@@ -80,7 +81,7 @@ def _movie_nfo_ids(movie_dir: Path) -> dict[str, Any] | None:
     # ``os.scandir`` raises on a folder it cannot list; ``Path.glob`` would yield nothing, read as no id.
     with os.scandir(movie_dir) as entries:
         names = [e.name for e in entries if e.name.lower().endswith(".nfo") and e.name.lower() != "tvshow.nfo"]
-    candidates = [movie_dir / name for name in sorted(names)]
+    candidates = [movie_dir / name for name in own_sheet_first(movie_dir, names)]
     for nfo_path in candidates:
         nfo_path.read_bytes()  # a read error raises here, never read as an NFO with no id
         if not is_nfo_complete(nfo_path):
@@ -148,7 +149,11 @@ def _first_provider_conflict(staging_ids: dict[str, Any], target_ids: dict[str, 
 
 
 def _unproven_identity(
-    read: Callable[[Path], dict[str, Any] | None], verb: str, staging_dir: Path, target_dir: Path
+    read: Callable[[Path], dict[str, Any] | None],
+    verb: str,
+    staging_dir: Path,
+    target_dir: Path,
+    chosen: Mapping[str, Any] | None = None,
 ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None]:
     """Read both sides' provider IDs and say why their identity cannot be proven, if it cannot.
 
@@ -157,6 +162,7 @@ def _unproven_identity(
         verb: ``"Replace"`` or ``"Merge"``, for the reason.
         staging_dir: The incoming staging folder.
         target_dir: The library folder.
+        chosen: The ids a person gave the incoming folder, read when its own NFO carries none.
 
     Returns:
         ``(reason, staging ids, target ids)``: a block reason when a side's NFO cannot be read, a side
@@ -169,6 +175,8 @@ def _unproven_identity(
         except OSError as exc:
             return f"{verb} blocked: the {side}'s NFO cannot be read ({exc}) - identity unverified (§7).", None, None
     staging_ids, target_ids = sides
+    if staging_ids is None and chosen is not None:
+        staging_ids = dict(chosen)
     why = None
     if target_ids is None:
         why = "the library folder carries no provider id"
@@ -295,7 +303,7 @@ def replace_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None
     return None
 
 
-def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
+def merge_identity_conflict(staging_dir: Path, target_dir: Path, chosen: Mapping[str, Any] | None = None) -> str | None:
     """Return a reason when a MERGE would write into a DIFFERENT show, or one not proven the same.
 
     TV counterpart of :func:`replace_identity_conflict`. A merge writes the
@@ -312,13 +320,15 @@ def merge_identity_conflict(staging_dir: Path, target_dir: Path) -> str | None:
         staging_dir: The incoming staging show folder (source of truth for the
             new media's identity).
         target_dir: The existing library show folder the merge would write into.
+        chosen: The provider ids a person identified the incoming folder by, which has no sheet yet; the target's
+            are only ever read from its own.
 
     Returns:
         A block reason for the log and the event payload (the report carries its
         code, ``DISPATCH_MERGE_IDENTITY_CONFLICT``, or ``DISPATCH_IDENTITY_UNVERIFIED``
         when the identity was unproven), or ``None`` to allow the merge.
     """
-    unproven, staging_ids, target_ids = _unproven_identity(_tvshow_nfo_ids, "Merge", staging_dir, target_dir)
+    unproven, staging_ids, target_ids = _unproven_identity(_tvshow_nfo_ids, "Merge", staging_dir, target_dir, chosen)
     if staging_ids is None or target_ids is None:
         log.warning(
             "dispatch.merge_identity_unverifiable", staging=str(staging_dir), target=str(target_dir), reason=unproven
@@ -425,11 +435,34 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
     return None
 
 
+def record_folder_medium(
+    provenance: StagingProvenanceWriter, media_type: str, folder: Path, provider: str, provider_id: int
+) -> None:
+    """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+    Read again from what the torrent was grabbed for, a later scrape would give the folder its former identity, and
+    remove the files written for the chosen one.
+
+    Args:
+        provenance: The provenance.
+        media_type: ``"movie"`` or ``"tvshow"``.
+        folder: The folder, scraped with the identity chosen.
+        provider: The provider chosen.
+        provider_id: Its id of the medium.
+    """
+    chosen = MediaRef(tvdb_id=provider_id) if provider == "tvdb" else MediaRef(tmdb_id=provider_id)
+    # The sheet says the medium's other ids too, unless it is still another medium's.
+    said = media_ref_from_nfo(media_type, folder)
+    same = said is not None and provider_id == (said.tvdb_id if provider == "tvdb" else said.tmdb_id)
+    provenance.set_scraped_ref(str(folder), said if said is not None and same else chosen)
+
+
 __all__ = [
     "UnverifiedCause",
     "conflicting_ids",
     "media_ref_from_nfo",
     "merge_identity_conflict",
+    "record_folder_medium",
     "replace_identity_conflict",
     "unverified_cause",
 ]

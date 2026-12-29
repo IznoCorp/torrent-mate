@@ -21,6 +21,7 @@ from personalscraper.nfo_utils import episode_nfo_usable_or_unreadable, read_epi
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import episode_file_stem
 from personalscraper.scraper.nfo_generator import NFOGenerator
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.naming_patterns import NamingPatterns
@@ -86,6 +87,7 @@ class TvServiceNfoMixin:
     dry_run: bool
     _nfo: NFOGenerator
     _artwork: ArtworkDownloader
+    _written: WrittenFiles
 
     def _augment_episode_nfo_with_xref(self, nfo_path: Path, info: dict[str, Any]) -> None:
         """Append missing xref ``<uniqueid>`` rows to an existing episode NFO.
@@ -95,7 +97,8 @@ class TvServiceNfoMixin:
         """
         from personalscraper.scraper._xref import augment_episode_nfo_with_xref  # noqa: PLC0415
 
-        augment_episode_nfo_with_xref(nfo_path, info, dry_run=self.dry_run)
+        with self._written.rewriting(nfo_path):
+            augment_episode_nfo_with_xref(nfo_path, info, dry_run=self.dry_run)
 
     def _download_episode_thumb(
         self,

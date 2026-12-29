@@ -431,7 +431,10 @@ class SeasonAsk:
                 # The VOSTFR exception and the profile's override belonged to the ask that ended.
                 store.follow.set_subtitles_accepted(int(asked.id), False)
                 store.follow.set_profile_override(int(asked.id), ProfileOverride())
-                abandoned = self._narrow(store, asked.id, season)
+                # What the ask that ended still held waiting is not this one: found open, it answered « already
+                # asked » for a recovery nothing ran.
+                ended = store.wanted.abandon_untaken(int(asked.id))
+                abandoned = (*(one.media_ref for one in ended), *self._narrow(store, asked.id, season))
             started = repository.save(asked, asked.in_force(account_rights(self._app_store)))
             joined = revived or all(one.account_id != actor.account_id for one in follow.requesters_or_owner(owner))
         else:

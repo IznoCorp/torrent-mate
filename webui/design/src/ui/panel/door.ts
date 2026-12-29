@@ -21,7 +21,8 @@ export type Panel = {
   // registry decides which feature answers. A kind nobody registered raises;
   // a producer answering `null` opens nothing, which is the honest reply for a
   // subject the cache does not hold yet.
-  produce: (kind: string, subject?: string) => void;
+  // Handed back while its read is out: what was tapped is held until the panel opens.
+  produce: (kind: string, subject?: string) => Promise<void> | void;
   // RE-PRODUCING THE PANEL THAT IS ALREADY OPEN, from a cache that has moved
   // under it. A producer is a function from the cache to a descriptor and NOT
   // a component: nothing subscribes while the panel is open, so a verb that

@@ -118,7 +118,7 @@ the others add a suffix, `library-staging.db`, …) and each in `paths.data_dir`
 | --- | --- | --- |
 | `library.db` | `indexer/` | the index of the permanent disks: titles, seasons, episodes, files, streams, repair queue, outbox |
 | `acquire.db` | `acquire/` | follows, wanted rows and their candidates, seed obligations, ratio, cross-seed, provenance, the tracker health, the aired catalogue and the library's synopses in the metadata language |
-| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions and the destructive journal** |
+| `app.db` | `app/store/` | accounts and sessions, the supervisor's lease and request queue, schedules and jobs, tunnels, push subscriptions, **the run history, the scrape decisions, the destructive journal and the proof of the files the application wrote into a media folder** |
 
 Each store is built by one baseline script, then ordinary migrations: `library.db` at 19, `acquire.db` 037 and
 038, `app.db` 028 (`indexer/migrations/`, `acquire/migrations/`, `app/store/migrations/`). A store that is neither empty nor at its baseline's
@@ -126,7 +126,7 @@ number is refused with its path and the two numbers; a store newer than the code
 
 The engine never imports `app/`. What it writes to `app.db` goes through three ports declared in `core/`
 (`run_history_port.py`, `decision_port.py`, `destruction_port.py`), given by the composition root; the engine's
-writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them.
+writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them. `written_files.py` keeps `written_file` itself, through `core/app_store.py`.
 
 **Processes.** One PM2 app per role, in each environment:
 
@@ -459,6 +459,29 @@ client.
 | zero search results | terminal | `searching` → `abandoned` | `WantedAbandoned('no_candidates')` |
 | everything hard-filtered | terminal | `searching` → `abandoned` | `WantedAbandoned('all_filtered')` |
 | tracker authentication (401, 403) | terminal | `searching` → `abandoned` | `WantedAbandoned('auth_failed:…')` |
+
+**A removed follow's asks** (`app/acquisition/follows.py`). The removal closes the asks that hold no torrent and those
+whose complete download the arrival watch will never take; one on its way is left, so that a right download is still
+filed. If that one ends kept for seeding only, `FollowService.end_left_asks`, called by the supervisor at each watch
+cycle, closes it; `deleteFollow` sent again by whoever held the follow does the same at once
+(`acquisition.still_arriving` while the download is awaited, `acquisition.client_silent` when the client does not
+answer). A torrent the client no longer holds, and that no journey files, is awaited by nobody: the watch cycle closes
+its ask once the absence is confirmed, on the reconciliation's own marks and delay, and the act does so at once for a
+grab older than that delay. Both publish `WantedAbandoned('follow_removed')`, and
+neither touches the torrent nor its seeding obligation. The same look closes what such a follow still asks for with no
+torrent behind it, the episodes absorbed by a season that ended included: no pass takes those rows, and no screen shows
+them.
+
+**A one-off request, then a follow.** A season asked once is a follow of scope `request`, its asker `via` `request`. The
+asker who then follows the show follows it: its `via` becomes `follow`. A stored follow of scope `follow` that no
+requester follows is read as followed by them all, and the watch cycle writes it so. « Abandonner la demande » sends
+`requestOnly=1`: on a medium followed meanwhile, `deleteFollow` refuses it `acquisition.now_followed` and the follow
+stands.
+
+**A season beside its episodes.** Detection decides one show and writes it in one transaction, its events after the
+commit: no reader sees the episodes of a finished season waiting before the season absorbs them. A season reopened absorbs
+them as a new one does. The queue and the counters leave out a waiting episode whose season is asked for
+(`season.without_covered`); one that holds a torrent, or waits on a person, stays.
 
 **Atomic claims.** The service never reads then writes. `claim_for_search` is one `UPDATE … WHERE status='pending'`
 inside `BEGIN IMMEDIATE`, true only when one row changed. `mark_grabbed` persists the status and the hash together and

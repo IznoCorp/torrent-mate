@@ -407,6 +407,89 @@ class TestDeck:
         assert [r.provider_id for r in _deck(store)] == ["ok"]
 
 
+class TestDepartedTitles:
+    """A title neither held nor followed any more is no source: what it alone brought leaves, whatever answers."""
+
+    def test_an_emptied_library_empties_the_deck_and_forgets_its_seeds(self, store: ConcreteAcquireStore) -> None:
+        """The preprod's case: every title deleted, nothing to ask, and 277 cards stood."""
+        index = _FakeIndex([_item("show", "A", imdb="tt1"), _item("movie", "Bb", imdb="tt2")])
+        answers = {"tt1": [_rec("x", "X")], "tt2": [_rec("y", "Y", MediaType.MOVIE)]}
+        refresh_suggestions(store, index, [_Provider(answers=answers)], now=_NOW, max_seeds=10)
+        index.items = []
+
+        report = refresh_suggestions(store, index, [_Provider()], now=_NOW + 60, max_seeds=10, force=True)
+
+        assert (report.asked, report.stored, report.withdrawn) == (0, 0, 2)
+        assert _deck(store) == []
+        assert store.suggestions.seeds_asked_at() == {}
+
+    def test_a_card_another_title_recommends_stays_in_its_place_under_that_title(
+        self, store: ConcreteAcquireStore
+    ) -> None:
+        """No source answers at the second run: what is stored alone says the card has another title."""
+        store.follow.add(FollowedSeries(media_ref=MediaRef(imdb_id="tt2"), title="Bb", added_at=1, kind="show"))
+        gone, both = _rec("gone", "Gone"), _rec("both", "Both")
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        answers = {"tt2": [both, _rec("own", "Own")], "tt1": [both, gone]}
+        refresh_suggestions(store, index, [_Provider(answers=answers)], now=_NOW, max_seeds=10)
+        before = {row.provider_id: row.id for row in _deck(store)}
+        index.items = []
+
+        report = refresh_suggestions(store, index, [], now=_NOW + 60, max_seeds=10, force=True)
+
+        assert report.withdrawn == 1
+        assert {row.provider_id: row.id for row in _deck(store)} == {k: v for k, v in before.items() if k != "gone"}
+        assert {(row.seed_key, row.also_seeds) for row in _deck(store)} == {("imdb:tt2", ())}
+
+    def test_a_card_whose_first_title_left_takes_the_other_s_reason(self, store: ConcreteAcquireStore) -> None:
+        """Shown because of a follow, then only because of a held title: the reason follows."""
+        follow = store.follow.add(
+            FollowedSeries(media_ref=MediaRef(imdb_id="tt2"), title="Bb", added_at=1, kind="show")
+        )
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        answers = {"tt2": [_rec("both", "Both")], "tt1": [_rec("both", "Both")]}
+        refresh_suggestions(store, index, [_Provider(answers=answers)], now=_NOW, max_seeds=10)
+        assert _deck(store)[0].reason == "similar_to_followed"
+        store.follow.set_active(follow, False)
+
+        refresh_suggestions(store, index, [], now=_NOW + 60, max_seeds=10, force=True)
+
+        (card,) = _deck(store)
+        assert (card.reason, card.seed_key) == ("similar_to_owned", "imdb:tt1")
+
+    def test_a_fresh_deck_is_cleaned_too(self, store: ConcreteAcquireStore) -> None:
+        """The interval spares the providers' calls, it does not keep a departed title's cards."""
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        index.items = []
+
+        refresh_suggestions(store, index, [_Provider()], now=_NOW + 60, max_seeds=10)
+
+        assert _deck(store) == []
+
+    def test_a_title_known_by_a_new_id_has_not_left(self, store: ConcreteAcquireStore) -> None:
+        """A show that gained its TVDB id is keyed by it: the cards kept under the old id stand."""
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        index.items = [_item("show", "A", imdb="tt1", tvdb=7)]
+
+        report = refresh_suggestions(store, index, [], now=_NOW + 60, max_seeds=10, force=True)
+
+        assert (report.withdrawn, len(_deck(store))) == (0, 1)
+
+    def test_an_unreadable_library_removes_nothing(self, store: ConcreteAcquireStore) -> None:
+        """An index that cannot be read says nothing of what left."""
+        index = _FakeIndex([_item("show", "A", imdb="tt1")])
+        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        index.items = IndexUnavailable("no index")
+
+        with pytest.raises(IndexUnavailable):
+            refresh_suggestions(store, index, [], now=_NOW + 60, max_seeds=10, force=True)
+
+        assert len(_deck(store)) == 1
+        assert store.suggestions.seeds_asked_at() == {"imdb:tt1": _NOW}
+
+
 class TestPoliteness:
     """The refresh costs the providers little, as the catalogue's does."""
 
@@ -1307,7 +1390,9 @@ class TestSourceOutcomes:
     def test_two_sources_failing_are_both_written_and_the_deck_stands(self, store: ConcreteAcquireStore) -> None:
         """Trakt refuses, TMDB is unreachable: both outcomes stored, the previous deck kept (rows 916, 924)."""
         index = _FakeIndex([_item("movie", "F", tmdb=1, imdb="tt1")])
-        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        refresh_suggestions(
+            store, index, [_Provider(answers={"tt1": [_rec("x", "X", MediaType.MOVIE)]})], now=_NOW, max_seeds=10
+        )
         tmdb = _TmdbProvider()
         tmdb.failing = {"1"}
         later = _NOW + DEFAULT_MIN_INTERVAL_S + 1
@@ -1363,7 +1448,9 @@ class TestSourceOutcomes:
         The screens read the deck's feeder (``source()``), not « answered », to say where the suggestions come from.
         """
         index = _FakeIndex([_item("movie", "F", tmdb=1, imdb="tt1")])
-        refresh_suggestions(store, index, [_Provider(answers={"tt1": [_rec("x", "X")]})], now=_NOW, max_seeds=10)
+        refresh_suggestions(
+            store, index, [_Provider(answers={"tt1": [_rec("x", "X", MediaType.MOVIE)]})], now=_NOW, max_seeds=10
+        )
         later = _NOW + DEFAULT_MIN_INTERVAL_S + 1
 
         refresh_suggestions(store, index, [_Refusing(), _TmdbProvider()], now=later, max_seeds=10)
@@ -1467,6 +1554,7 @@ class TestCommand:
             "stored": 1,
             "remaining": 0,
             "fresh": False,
+            "withdrawn": 0,
             "details_remaining": 0,
             "synopses_stored": 0,
             "synopses_remaining": 0,

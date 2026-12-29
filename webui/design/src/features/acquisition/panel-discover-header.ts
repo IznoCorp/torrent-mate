@@ -10,7 +10,7 @@ import i18next from "i18next";
 import type { Schemas } from "../../lib/contract-schemas";
 import { store } from "../../lib/store-access";
 import { registerProducer, type PanelCache, type PanelDescriptor } from "../../ui/panel/contract";
-import { suggestionsQuery } from "./queries";
+import { rebuiltWords, suggestionsQuery } from "./queries";
 
 // THE KIND A FILM IS SERVED AS; every other kind is a series.
 const FILM: Schemas["Suggestion"]["kind"] = "movie";
@@ -49,11 +49,12 @@ function headerPanel(_subject: string, cache: PanelCache): PanelDescriptor | nul
   const from = source == null
     ? i18next.t("discover.about.from")
     : i18next.t("discover.about.fromSource", { provider: i18next.t(`settings.labels.${source}`, { defaultValue: source }) });
+  const rebuilt = rebuiltWords(read);
   return {
     title: i18next.t("screens.acquisition.headerTitle"),
     blocs: [
       { type: "note", text: sentence },
-      { type: "note", text: from },
+      { type: "note", text: rebuilt === undefined ? from : `${from} ${rebuilt}` },
       { type: "note", text: i18next.t("discover.about.leaves") },
     ],
   };

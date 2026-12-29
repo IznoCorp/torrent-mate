@@ -3576,7 +3576,7 @@
       },
       "FollowModel": {
         "additionalProperties": false,
-        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
+        "description": "The contract's ``Follow``: a medium followed, as the signed-in account reads it.\n\nAttributes:\n    title: The title.\n    kind: ``movie`` or ``show``.\n    year: The year, ``None`` when unknown. The contract also lets a string through (the maquette's own\n        mocks hold one); the service serves an integer or ``None``.\n    status: The acquisition status token.\n    show_status: Whether the show is still running, ``None`` for a film.\n    added_at: Unix-epoch seconds the follow was made.\n    next_air_date: ISO date of the next release, ``None`` when none is known.\n    searches: How many searches have run for it.\n    next_search_at: The search pass that takes one of its waiting rows again, epoch seconds; left out when\n        none waits on a search, one was never searched (the next pass takes it), the follow is paused, or no\n        scheduled pass will run.\n    all_filtered: A waiting row's last search found releases and the quality profile rejected every one; left\n        out otherwise.\n    search_inconclusive: A waiting row was searched and the search concluded nothing about what the trackers\n        hold (an outage, a broken key, an API error); left out otherwise.\n    search_key_refused: A waiting row's last search was refused by every tracker for the identifier given;\n        left out otherwise.\n    ask_counts: Its waiting wanted rows counted per outcome of their last search; left out when none waits.\n    owned: A show's episodes held; unassigned on a film.\n    aired: A show's episodes aired; unassigned on a film.\n    fresh: Made recently enough to be marked as such.\n    ids: The medium's provider ids.\n    poster: The poster's address, ``None`` when none is known.\n    requesters: Who asked for it.\n    own_quality: The floor the caller set, ``None`` when none.\n    quality: The floor in force, ``None`` when none is set.\n    own_paused: Whether the caller asked for a pause.\n    paused: Whether the follow is paused in force.\n    search_refusals: What the latest concluded search of a row waiting on a search found and why it kept\n        none (row 857); left out when no waiting row's search concluded.\n    replacing: A film follow replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    search_set_aside: What the latest search that kept a release refused beside it, while that release is\n        offered or taken and not yet filed; left out when it refused none.\n    pick_held: Why the release a person picked for one of its rows was not taken, while that row waits to be\n        taken again; left out when no row is held for a pick.\n    release_date: A film's release date while it is ahead and nothing was found nor taken for it, the follow\n        paused or not (row 813); left out otherwise.\n    release_undated: The provider announces the film and names no date; left out otherwise.\n    filed_since_asked: The film was filed since it was asked: deleted, it is not searched again; left out otherwise.\n    subtitles_accepted: This acquisition also takes a release subtitled in French; left out otherwise.\n    profile_override: What this acquisition changes in the quality profile for itself; left out when nothing.\n    refused_by_profile: How many of its requests a change of the profile searches again; left out when none.\n    grab_failed: Why one of its requests still waits after a grab; left out when none does.\n    rule: The follow rule that asked for it; left out when a person did.",
         "properties": {
           "addedAt": {
             "title": "Addedat",
@@ -3613,6 +3613,17 @@
                 "type": "null"
               }
             ]
+          },
+          "filedSinceAsked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filedsinceasked"
           },
           "fresh": {
             "anyOf": [
@@ -4215,6 +4226,26 @@
           "buildCommit"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HeldIdentityModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``HeldIdentity``: a medium by its provider's number.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    id: The number there.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "id"
+        ],
+        "title": "HeldIdentityModel",
         "type": "object"
       },
       "IncompleteShow": {
@@ -7527,7 +7558,7 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
         "properties": {
           "found": {
             "default": true,
@@ -7554,6 +7585,11 @@
               }
             ],
             "title": "Ids"
+          },
+          "noSection": {
+            "default": false,
+            "title": "Nosection",
+            "type": "boolean"
           },
           "recognised": {
             "default": true,
@@ -8237,8 +8273,12 @@
       },
       "QuarantinedModel": {
         "additionalProperties": false,
-        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.",
+        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.",
         "properties": {
+          "deletionQueued": {
+            "title": "Deletionqueued",
+            "type": "boolean"
+          },
           "files": {
             "title": "Files",
             "type": "integer"
@@ -8306,14 +8346,15 @@
           "sizeBytes",
           "files",
           "state",
-          "kept"
+          "kept",
+          "deletionQueued"
         ],
         "title": "QuarantinedModel",
         "type": "object"
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -8749,6 +8790,17 @@
               "string",
               "null"
             ]
+          },
+          "typedYear": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typedyear"
           },
           "withoutPoster": {
             "anyOf": [
@@ -9588,6 +9640,8 @@
           "provider.key_refused",
           "library.folders_changed",
           "library.correction_refused",
+          "library.correction_gone",
+          "library.file_not_waiting",
           "library.folder_unreadable",
           "library.locked",
           "library.obligations_unreadable",
@@ -9598,6 +9652,9 @@
           "acquisition.release_unavailable",
           "acquisition.season_unknown",
           "acquisition.nothing_sought",
+          "acquisition.client_silent",
+          "acquisition.still_arriving",
+          "acquisition.now_followed",
           "acquisition.store_quarantined",
           "acquisition.store_unreadable",
           "follow.not_restorable",
@@ -9618,6 +9675,8 @@
           "staging.not_enqueueable",
           "staging.in_tunnel",
           "staging.quarantine_unreadable",
+          "staging.folder_gone",
+          "staging.unreadable",
           "plex_correction.no_match",
           "plex_correction.plex_unreachable",
           "plex_correction.identity_not_held",
@@ -9637,6 +9696,7 @@
           "decision.not_pending",
           "decision.not_settled",
           "decision.started",
+          "decision.filing",
           "decision.folder_taken",
           "decision.medium_gone",
           "tracker.not_found",
@@ -10129,7 +10189,7 @@
       },
       "ResolveAsk": {
         "additionalProperties": false,
-        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.\n    via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,\n        ``pick`` (the default) for one the decision offered (row 141).",
+        "description": "``resolveDecision``'s ask.\n\nAttributes:\n    provider: ``tmdb`` or ``tvdb``.\n    provider_id: The provider's id of the chosen medium.\n    via: How the candidate was reached: ``search_override`` for one ``searchForDecision`` found,\n        ``pick`` (the default) for one the decision offered (row 141).\n    title: The chosen medium's title, as it was shown: kept, never matched on.",
         "properties": {
           "provider": {
             "title": "Provider",
@@ -10138,6 +10198,17 @@
           "providerId": {
             "title": "Providerid",
             "type": "integer"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "via": {
             "default": "pick",
@@ -10916,7 +10987,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH`` (``status``,\n``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when a sandbox's\nguard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``FOLDER_LOST`` (``folder``: a step was cut short and the staged folder is\nno longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -10931,6 +11002,7 @@
           "scrape_failed",
           "provider_key_refused",
           "library_folder_taken",
+          "folder_lost",
           "enforce_failed",
           "verify_blocked",
           "verify_blocked_at_dispatch",
@@ -12360,7 +12432,7 @@
       },
       "SettledDecisionModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.",
+        "description": "The contract's ``SettledDecision``: a decision already settled.\n\nAttributes:\n    id: The decision, as the verbs address it.\n    folder: The folder it settled.\n    media_id: The staged medium its folder's card names; ``None`` where none does.\n    journey_id: The latest tunnel opened on its folder; ``None`` where none was.\n    kind: ``movie`` or ``show``.\n    title: The title read from the folder.\n    reason: Why the scrape could not decide alone, as a token.\n    state: ``resolved``, ``dismissed`` or ``superseded``.\n    at: When it was settled, epoch seconds.\n    year: The year, where the folder names one.\n    choice: The identity it was resolved with; left out when dismissed or superseded.\n    candidates: What it offered.\n    settled_by: ``operator`` or ``engine``.\n    held_as: The medium the folder is still held as where ``choice`` was not applied, ``None`` where nothing\n        says which; left out where ``choice`` is what the folder is.",
         "properties": {
           "at": {
             "title": "At",
@@ -12386,6 +12458,16 @@
           "folder": {
             "title": "Folder",
             "type": "string"
+          },
+          "heldAs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HeldIdentityModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "title": "Id",
@@ -12809,6 +12891,7 @@
           "step.crashed",
           "step.skipped",
           "step.stopped",
+          "step.folder_lost",
           "step.ingest.copied",
           "step.ingest.moved",
           "step.ingest.copied_obligation_unknown",
@@ -12878,6 +12961,8 @@
           "step.scrape.orphan_video_kept",
           "step.scrape.root_videos_kept",
           "step.scrape.merge_identity_unverified",
+          "step.scrape.join_name_taken",
+          "step.scrape.library_folder_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
           "step.scrape.episode_nfo_failed",
@@ -13203,7 +13288,7 @@
       },
       "SuggestionPageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.",
+        "description": "The contract's ``SuggestionPage``: one page of the suggestions deck.\n\nAttributes:\n    suggestions: The page's cards, in deck order.\n    next_cursor: The ``cursor`` the next page is asked with, ``None`` once the deck has no more.\n    unavailable: Why the deck cannot be refilled, on the deck's first page; absent otherwise.\n    source: The provider the deck was fed by (row 924), ``None`` when the deck holds no card.\n    totals: What there is to discover, by kind, counted over the deck, on the first page; absent otherwise.\n    refresh: How the deck is rebuilt, on the first page; absent otherwise.",
         "properties": {
           "nextCursor": {
             "anyOf": [
@@ -13215,6 +13300,16 @@
               }
             ],
             "title": "Nextcursor"
+          },
+          "refresh": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionsRefreshModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
             "anyOf": [
@@ -13322,12 +13417,37 @@
         "title": "SuggestionTotalsModel",
         "type": "object"
       },
+      "SuggestionsRefreshModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SuggestionsRefresh``: how the deck is rebuilt.\n\nAttributes:\n    cron: The schedule it is rebuilt on, a 5-field cron expression; ``None`` when nothing rebuilds it by itself.",
+        "properties": {
+          "cron": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cron"
+          }
+        },
+        "required": [
+          "cron"
+        ],
+        "title": "SuggestionsRefreshModel",
+        "type": "object"
+      },
       "SuggestionsUnavailableModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run.\n    sources: The recommenders, each with why it is no source.",
+        "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run; ``no_seed``: nothing is held nor followed.\n    sources: The recommenders, each with why it is no source; empty for ``no_seed``.",
         "properties": {
           "reason": {
-            "const": "no_source",
+            "enum": [
+              "no_source",
+              "no_seed"
+            ],
             "title": "Reason",
             "type": "string"
           },
@@ -15718,7 +15838,7 @@
     },
     "/acquisition/followed/{followedId}": {
       "delete": {
-        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.",
+        "description": "Stop following: the caller leaves the follow, which ends with its last requester.\n\nArgs:\n    followed_id: The medium's key.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    request_only: Whether the caller drops a one-off request, which never ends a follow.\n\nReturns:\n    The acknowledgement.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``followedId`` for a malformed key.\n    AppNotFound: ``acquisition.not_found`` when no follow holds the key.\n    AppForbidden: ``acquisition.not_requester`` when the caller did not ask for it.\n    AppConflict: ``acquisition.now_followed`` when a request is dropped where a follow stands.",
         "operationId": "deleteFollow",
         "parameters": [
           {
@@ -15730,6 +15850,25 @@
               "description": "the medium's key, `<provider>:<providerId>` \u2014 TVDB first for a show, TMDB first for a film (the operator's ruling O-1 A): it names a medium followed or not, and a removed follow, never its title",
               "title": "Followedid",
               "type": "string"
+            }
+          },
+          {
+            "description": "the caller drops a one-off request: refused `acquisition.now_followed` where a follow stands",
+            "in": "query",
+            "name": "requestOnly",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "1",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the caller drops a one-off request: refused `acquisition.now_followed` where a follow stands",
+              "title": "Requestonly"
             }
           },
           {
@@ -17251,7 +17390,7 @@
     },
     "/acquisition/journeys/{journeyId}/abandon": {
       "post": {
-        "description": "Abandon one journey whose medium is filed: its tunnel ends, nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while its Plex check runs: the act waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
+        "description": "Abandon one journey whose medium is filed, or whose folder is not found: nothing on disk moves (DOIT-7).\n\nArgs:\n    journey_id: The journey.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The acknowledgement; 202 while its Plex check runs: the act waits its turn.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId``.\n    AppConflict: ``journey.ended`` or ``journey.not_filed``.\n    AppForbidden: ``right.missing`` without ``pipeline.control``.",
         "operationId": "abandonJourney",
         "parameters": [
           {
@@ -22699,7 +22838,7 @@
     },
     "/decisions/{decisionId}/dismiss": {
       "post": {
-        "description": "Leave the folder as it is: the pending decision dismissed, nothing re-scraped.\n\nArgs:\n    decision_id: The decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state, ``dismissed``.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
+        "description": "Leave the folder as it is: the pending decision dismissed, nothing re-scraped.\n\nArgs:\n    decision_id: The decision.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The decision's new state: ``dismissed``, or ``resolved`` for a filed medium that kept its choice.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``decisionId``.",
         "operationId": "dismissDecision",
         "parameters": [
           {
@@ -24713,7 +24852,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/dismiss": {
       "post": {
-        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
+        "description": "Close a correction whose undo will not go: every file stays where it is, and can be corrected again.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was closed, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.correction_gone`` when no such correction stands.\n    AppConflict: ``library.folders_changed`` when it can be undone, or may be later;\n        ``library.correction_refused`` when the seeding records could not follow; it stands then.",
         "operationId": "dismissEpisodeCorrection",
         "parameters": [
           {
@@ -24846,7 +24985,7 @@
     },
     "/library/off-catalogue/corrections/{correctionId}/undo": {
       "post": {
-        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
+        "description": "Put a corrected file, its companions and its NFO back where they were.\n\nArgs:\n    correction_id: The correction.\n    body: Which one the page showed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was put back, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.correction_gone`` when no such correction stands.\n    AppConflict: ``library.correction_refused``; everything is as it was.",
         "operationId": "undoEpisodeCorrection",
         "parameters": [
           {
@@ -24979,7 +25118,7 @@
     },
     "/library/off-catalogue/{fileId}/correct": {
       "post": {
-        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Rename a file and its companions as another episode of its show; nothing is overwritten nor deleted.\n\nArgs:\n    file_id: The file.\n    body: What it is, and the preview confirmed.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What was done, or that it waits its turn.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.\n    AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "correctEpisode",
         "parameters": [
           {
@@ -25112,7 +25251,7 @@
     },
     "/library/off-catalogue/{fileId}/correction": {
       "get": {
-        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``media.not_found`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
+        "description": "Every name a correction would write, or why it cannot be done; nothing is touched.\n\nArgs:\n    file_id: The file.\n    season: The season it is said to be of, 0 for a special.\n    episode: Its first episode.\n    last_episode: Its last one.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The preview.\n\nRaises:\n    AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.\n    AppUnavailable: ``library.unavailable``.",
         "operationId": "previewEpisodeCorrection",
         "parameters": [
           {
@@ -29878,7 +30017,7 @@
         "summary": "Delete Quarantined"
       },
       "get": {
-        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, and why it would be kept if anything needs it.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
+        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, why it would be kept if anything needs it, and whether its deletion\n    already waits its turn.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
         "operationId": "readQuarantine",
         "responses": {
           "200": {

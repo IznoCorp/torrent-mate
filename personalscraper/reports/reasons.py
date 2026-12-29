@@ -26,6 +26,7 @@ class StepReasonCode(StrEnum):
     CRASHED = "step.crashed"  # errorClass
     SKIPPED = "step.skipped"  # the step was not run, having nothing to work on
     STOPPED = "step.stopped"  # by: who stopped it, left out when it is not known. Nothing failed.
+    FOLDER_LOST = "step.folder_lost"  # name: gone from its name since a step was cut short, not found
 
     INGEST_COPIED = "step.ingest.copied"  # name
     INGEST_MOVED = "step.ingest.moved"  # name
@@ -99,6 +100,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_ORPHAN_VIDEO_KEPT = "step.scrape.orphan_video_kept"  # name, file, errorClass
     SCRAPE_ROOT_VIDEOS_KEPT = "step.scrape.root_videos_kept"  # name, count: no proven merge, none removed
     SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
+    SCRAPE_JOIN_NAME_TAKEN = "step.scrape.join_name_taken"  # name, newName, files: list, nothing moved
+    SCRAPE_LIBRARY_FOLDER_TAKEN = "step.scrape.library_folder_taken"  # folder: another library folder, nothing moved
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
     SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, season, episode, errorClass
@@ -170,6 +173,7 @@ class StepReasonCode(StrEnum):
 PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
     {
         StepReasonCode.CRASHED,
+        StepReasonCode.FOLDER_LOST,
         StepReasonCode.INGEST_ORPHAN_ENTRY,
         StepReasonCode.INGEST_CONTENT_MISSING,
         StepReasonCode.INGEST_ALL_CONTENT_MISSING,
@@ -215,6 +219,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
         StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT,
         StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,
+        StepReasonCode.SCRAPE_JOIN_NAME_TAKEN,
+        StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN,
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,

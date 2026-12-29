@@ -53,6 +53,9 @@
     "release_unavailable": "This release cannot be grabbed now: it is still being searched or grabbed, or already done.",
     "season_unknown": "The episode list of this show is not known yet. Its season cannot be asked for now.",
     "nothing_sought": "Nothing waits on a search for this title: no search was started.",
+    "client_silent": "qBittorrent does not answer: there is no telling whether its download is still awaited. Nothing has changed, try again in a moment.",
+    "still_arriving": "Its download is still awaited: nothing has changed.",
+    "now_followed": "This title is followed now: its request is not dropped alone. To stop, remove it from your follows.",
     "store_quarantined": "The acquisitions database was set aside because it is damaged: nothing is read or started until it is restored on the server.",
     "store_unreadable": "The acquisitions database cannot be read (damaged file or inaccessible folder): nothing is read or started until it is repaired on the server."
   },
@@ -85,13 +88,17 @@
     "place_taken": "A folder of the same name already holds that place: nothing was moved.",
     "not_enqueueable": "This folder is not waiting to be identified: it cannot be sent to arbitration.",
     "in_tunnel": "A process carries this folder: wait for its end or abandon it before reclassifying it.",
-    "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in."
+    "quarantine_unreadable": "The quarantine could not be read: what it holds is not known. Check that the disk of the sorting area is plugged in.",
+    "folder_gone": "The folder is no longer in the sorting area: there is nothing left to remove from it.",
+    "unreadable": "The sorting area could not be read: nothing changed. Check that its disk is plugged in."
   },
   "provider": {
     "key_refused": "A metadata provider refuses the key it is given; correct it in the settings.",
     "unavailable": "A metadata provider did not answer; try again later."
   },
   "library": {
+    "correction_gone": "This correction no longer stands: it was undone, closed, or has left the list. Nothing changed.",
+    "file_not_waiting": "This file is no longer waiting: it was renamed, accepted, or has left the list. Nothing changed.",
     "correction_refused": "This file cannot be renamed so: nothing changed.",
     "folder_unreadable": "One of this medium's folders cannot be read whole: nothing was done.",
     "folders_changed": "The folders of this medium changed since they were shown: nothing was done. Read them again, then decide.",
@@ -160,6 +167,7 @@
     "not_pending": "This decision is already settled.",
     "not_settled": "This decision is not settled so: no operator resolved it, or it still waits.",
     "started": "The tunnel carrying this decision's medium has started its scrape.",
+    "filing": "The medium is being filed: it is corrected once it is in the library.",
     "folder_taken": "The medium's library folder is another decision's.",
     "medium_gone": "No tunnel and no staged folder carries this decision's medium."
   },

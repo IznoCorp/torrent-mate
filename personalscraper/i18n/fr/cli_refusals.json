@@ -53,6 +53,9 @@
     "release_unavailable": "Cette release ne peut pas être récupérée maintenant : sa recherche ou sa récupération est en cours, ou terminée.",
     "season_unknown": "La liste des épisodes de cette série n'est pas encore connue. Sa saison ne peut pas être demandée pour l'instant.",
     "nothing_sought": "Rien n'attend une recherche pour ce titre : aucune recherche n'a été lancée.",
+    "client_silent": "qBittorrent ne répond pas : impossible de savoir si son téléchargement est encore attendu. Rien n'a changé, réessayez dans un instant.",
+    "still_arriving": "Son téléchargement est encore attendu : rien n'a changé.",
+    "now_followed": "Ce titre est maintenant suivi : sa demande ne s'abandonne plus seule. Pour l'arrêter, retirez-le de vos suivis.",
     "store_quarantined": "La base des acquisitions a été mise de côté car elle est endommagée : rien n'est lu ni lancé tant qu'elle n'est pas restaurée sur le serveur.",
     "store_unreadable": "La base des acquisitions ne peut pas être lue (fichier endommagé ou dossier inaccessible) : rien n'est lu ni lancé tant qu'elle n'est pas réparée sur le serveur."
   },
@@ -85,13 +88,17 @@
     "place_taken": "Un dossier du même nom occupe déjà cette place : rien n'a été déplacé.",
     "not_enqueueable": "Ce dossier n'attend pas d'identification : il ne s'envoie pas à l'arbitrage.",
     "in_tunnel": "Un traitement porte ce dossier : attendez sa fin ou abandonnez-le avant de le reclasser.",
-    "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché."
+    "quarantine_unreadable": "La quarantaine n'a pas pu être lue : ce qu'elle contient n'est pas connu. Vérifiez que le disque de la zone de tri est branché.",
+    "folder_gone": "Le dossier n'est plus dans la zone de tri : il n'y a plus rien à en retirer.",
+    "unreadable": "La zone de tri n'a pas pu être lue : rien n'a changé. Vérifiez que son disque est branché."
   },
   "provider": {
     "key_refused": "Un fournisseur de métadonnées refuse la clé qui lui est donnée ; corrigez-la dans les réglages.",
     "unavailable": "Un fournisseur de métadonnées n'a pas répondu ; réessayez plus tard."
   },
   "library": {
+    "correction_gone": "Cette correction n'est plus en place : elle a été annulée, fermée, ou elle a quitté la liste. Rien n'a changé.",
+    "file_not_waiting": "Ce fichier n'est plus en attente : il a été renommé, accepté, ou il a quitté la liste. Rien n'a changé.",
     "correction_refused": "Ce fichier ne peut pas être renommé ainsi : rien n'a changé.",
     "folder_unreadable": "Un des dossiers de ce média ne peut pas être lu en entier : rien n'a été fait.",
     "folders_changed": "Les dossiers de ce média ont changé depuis leur affichage : rien n'a été fait. Relisez-les, puis décidez.",
@@ -160,6 +167,7 @@
     "not_pending": "Cette décision est déjà réglée.",
     "not_settled": "Cette décision n'est pas réglée ainsi : aucun opérateur ne l'a résolue, ou elle attend encore.",
     "started": "Le tunnel qui porte le média de cette décision a commencé son scrape.",
+    "filing": "Le média est en cours de rangement : il se corrige une fois dans la bibliothèque.",
     "folder_taken": "Le dossier du média dans la bibliothèque est celui d'une autre décision.",
     "medium_gone": "Aucun tunnel ni dossier du staging ne porte le média de cette décision."
   },

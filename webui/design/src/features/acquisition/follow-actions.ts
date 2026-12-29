@@ -15,6 +15,7 @@ import { STAGED_MEDIUM, carriedMedium } from "../../lib/queue";
 import { ACQUISITION_ID, FOLLOW_KEY, JOURNEY_ID, carriedId, idOffered } from "../../lib/act-ids";
 import type { Rights } from "../../lib/rights";
 import { actOffered } from "./act-rights";
+import { heldRights } from "../../lib/account";
 import { nothingSought } from "../../lib/follow-outcome";
 import { today } from "../../lib/clock";
 
@@ -101,6 +102,12 @@ function followAct(title: string, ids: Record<string, unknown> | null | undefine
 export function primaryAction(facts: FollowFacts, rights?: Rights): Action | null {
   const { follow } = facts;
   // PLEX FOUND NOTHING: the card's first foot, never a confirmation.
+  // NO SECTION OF PLEX COVERS IT: there is no item to correct, the check is run again.
+  if (facts.plexNoSection && idOffered(facts.journeyId))
+    return {
+      text: say("plexRecheck"), icone: icons.refresh, ton: "primary",
+      target: { "journey-requeue": follow.title, ...onJourney(facts) },
+    };
   if (facts.plexNotFound && idOffered(facts.journeyId))
     return {
       text: say("plexCorrect"), icone: icons.search, ton: "primary",
@@ -150,7 +157,7 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
   if (facts.toResolve && !facts.toProfile)
     return {
       text: say("resolve"), icone: icons.play, ton: "primary",
-      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium) },
+      target: { resolution: follow.title, [STAGED_MEDIUM]: carriedMedium(facts.resolveMedium), [JOURNEY_ID]: carriedId(facts.resolveJourney) },
     };
   if (facts.toTake && idOffered(facts.followKey) && idOffered(facts.takeAcquisitionId))
     return {
@@ -249,7 +256,7 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // NOT TWICE: an incomplete series nobody follows already leads with it.
     facts.followOffer && lead?.target?.follow === undefined ? followAct(follow.title, facts.followOffer) : null,
     // The second answer « À traiter » offers at the card's foot.
-    facts.plexNotFound && idOffered(facts.journeyId)
+    facts.plexNoSection ? null : facts.plexNotFound && idOffered(facts.journeyId)
       ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
       // NOT OVER THE RIGHT IDENTIFIER UNDER ANOTHER TITLE: there a correction changes nothing.
       : facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
@@ -260,6 +267,8 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // the same title reads.
     facts.plexNotFound && idOffered(facts.journeyId) && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "plex-abandon": follow.title, ...onJourney(facts) } }
+      : facts.folderLost && idOffered(facts.journeyId) && facts.closure === null
+      ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "lost-abandon": follow.title, ...onJourney(facts) } }
       // NOR IS IT OFFERED WITHOUT ONE FOLDER TO SET ASIDE: none, or several, which their own cards each offer.
       : facts.tunnelError && facts.errorMedium !== null && facts.closure === null
       ? { text: say("abandon"), icone: icons.trash, ton: "danger", target: { "journey-abandon": follow.title, [STAGED_MEDIUM]: carriedMedium(facts.errorMedium) } }
@@ -280,9 +289,11 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
     // action, which happens for a medium with no sheet that nothing is
     // chasing. Without this condition the panel drew the same words twice and
     // gave the reader two buttons he could not tell apart (B-313).
-    (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed)
+    // THE JOURNEY IS WHERE A YEAR TYPED WRONG IS CORRECTED: the door says so to whoever may, sheet or not.
+    (facts.hasSheet || facts.toResolve || facts.toTake || facts.incomplete || facts.isFollowed || facts.typedYear)
       && lead?.target?.journey === undefined && facts.journey !== null
-      ? { text: say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
+      ? { text: facts.typedYear && actOffered("journey-year", follow, heldRights())
+        ? i18next.t("panels.journey.yearCorrect") : say("seeJourney"), icone: icons.list, target: { journey: facts.journey } }
       : null,
     // Chasing a release only means something for a medium still being acquired.
     // Offered on a complete one it is a button that can only disappoint.

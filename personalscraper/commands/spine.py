@@ -50,16 +50,29 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 
-def _forced_id_for(row: ProvenanceRow) -> tuple[str, int] | None:
-    """Resolve ``(provider, provider_id)`` for the forced re-scrape from the grab seed.
+def _is_film(row: ProvenanceRow, folder: Path) -> bool:
+    """Whether a folder holds a film.
+
+    Args:
+        row: Its provenance.
+        folder: The folder.
+
+    Returns:
+        What its torrent was grabbed as; what its sheet says once a person said which medium it is.
+    """
+    return row.kind == "movie" if row.scraped_ref is None else not (folder / "tvshow.nfo").is_file()
+
+
+def _forced_id_for(row: ProvenanceRow, *, film: bool) -> tuple[str, int] | None:
+    """Resolve ``(provider, provider_id)`` for the forced re-scrape: the medium the folder holds, a correction included.
 
     Movies force TMDB; episodes/TV force TVDB, falling back to TMDB. ``None`` when the row
     carries no usable identity (a manual/direct item — direct it to the decision path).
     """
-    ref = row.media_ref
+    ref = row.folder_ref
     if ref is None:
         return None
-    if row.kind == "movie":
+    if film:
         return ("tmdb", ref.tmdb_id) if ref.tmdb_id is not None else None
     if ref.tvdb_id is not None:
         return ("tvdb", ref.tvdb_id)
@@ -80,7 +93,8 @@ def _rescrape_row(row: ProvenanceRow, config: Config, settings: Settings, run_ui
     path = Path(row.current_path)
     if not path.exists():
         return "skipped"
-    forced = _forced_id_for(row)
+    film = _is_film(row, path)
+    forced = _forced_id_for(row, film=film)
     if forced is None:
         return "skipped"
     provider, provider_id = forced
@@ -114,7 +128,7 @@ def _rescrape_row(row: ProvenanceRow, config: Config, settings: Settings, run_ui
                         journal=require_destruction(app_context.destruction),
                         run_uid=run_uid,
                     )
-                    if row.kind == "movie":
+                    if film:
                         result = scraper.scrape_movie_forced(path, provider_id)
                     else:
                         result = scraper.scrape_tvshow_forced(path, provider, provider_id)

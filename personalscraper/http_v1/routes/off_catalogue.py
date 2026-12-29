@@ -120,7 +120,7 @@ def preview_episode_correction(
         The preview.
 
     Raises:
-        AppNotFound: ``media.not_found`` when the file does not wait any more.
+        AppNotFound: ``library.file_not_waiting`` when the file does not wait any more.
         AppUnavailable: ``library.unavailable``.
     """
     target = EpisodeTarget(season, episode, last_episode)
@@ -152,7 +152,7 @@ def correct_episode(
         What was done, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when the file does not wait any more; nothing is touched.
+        AppNotFound: ``library.file_not_waiting`` when the file does not wait any more; nothing is touched.
         AppConflict: ``library.folders_changed`` or ``library.correction_refused``; everything is where it was.
         AppUnavailable: ``library.unavailable``.
     """
@@ -185,7 +185,7 @@ def undo_episode_correction(
         What was put back, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when no such correction stands.
+        AppNotFound: ``library.correction_gone`` when no such correction stands.
         AppConflict: ``library.correction_refused``; everything is as it was.
     """
     answer = app_services.acts.undo_correction(signed_in, correction_id, seen=body.seen)
@@ -217,7 +217,7 @@ def dismiss_episode_correction(
         What was closed, or that it waits its turn.
 
     Raises:
-        AppNotFound: ``media.not_found`` when no such correction stands.
+        AppNotFound: ``library.correction_gone`` when no such correction stands.
         AppConflict: ``library.folders_changed`` when it can be undone, or may be later;
             ``library.correction_refused`` when the seeding records could not follow; it stands then.
     """

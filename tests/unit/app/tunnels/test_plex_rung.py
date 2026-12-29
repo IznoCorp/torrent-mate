@@ -414,6 +414,13 @@ def test_a_right_guid_under_another_title_blocks(world: _World) -> None:
     )
 
 
+def test_a_right_guid_under_our_title_and_its_year_passes(world: _World) -> None:
+    """Plex adds the year to a title several media bear: the id settles it, no one is asked."""
+    world.plex.scan(world.folder, _HELD, title="Inception (2010)")
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
 def test_a_show_is_compared_on_its_tvdb_id(world: _World) -> None:
     """A show's identity is its ``tvshow.nfo``'s TVDB id; its Plex item is found by its folder."""
     (world.folder / "Inception.nfo").unlink()
@@ -424,6 +431,47 @@ def test_a_show_is_compared_on_its_tvdb_id(world: _World) -> None:
     )
     world.plex.scan(world.folder, _HELD, "tvdb://81189")
 
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_a_show_known_by_tmdb_only_is_compared_on_it(world: _World) -> None:
+    """No TVDB id to compare: the check read « no id » and failed a show rightly filed (replay of 2026-12-28, D3)."""
+    (world.folder / "Inception.nfo").unlink()
+    (world.folder / "tvshow.nfo").write_text(
+        '<tvshow><title>Inception</title><uniqueid type="tmdb">27205</uniqueid></tvshow>', encoding="utf-8"
+    )
+    world.plex.scan(world.folder, _HELD)
+
+    assert world.run() is TunnelRunOutcome.DONE
+
+
+def test_a_film_known_by_tvdb_only_is_compared_on_it(world: _World) -> None:
+    """The film's half of the same rule: another TVDB id is a disagreement, never a missing id."""
+    (world.folder / "Inception.nfo").write_text(
+        '<movie><title>Inception</title><uniqueid type="tvdb">113</uniqueid></movie>', encoding="utf-8"
+    )
+    world.plex.scan(world.folder, "tvdb://999")
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["held_key"] == "tvdb:113"
+
+
+def test_a_folder_no_plex_section_covers_says_so_at_once(world: _World) -> None:
+    """No scan will ever show it: the cause is the missing section, never a match still awaited."""
+    world.plex.root = world.folder.parent.parent / "elsewhere"
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+
+    tunnel = world.tunnel()
+    assert tunnel.block_reason is BlockReason.PLEX_MATCH
+    assert tunnel.block_details == {"cause": "no_section", "held_title": "Inception", "held_key": "tmdb:27205"}
+    with pytest.raises(NothingToConfirm):
+        world.service.resolve_plex(_ADMIN, _ID)
+    # A section made since covers it: the relaunch checks again.
+    world.plex.root = world.folder.parent
+    world.plex.scan(world.folder, _HELD)
+    world.service.requeue(_ADMIN, _ID)
+    world.clock.now += 60
     assert world.run() is TunnelRunOutcome.DONE
 
 

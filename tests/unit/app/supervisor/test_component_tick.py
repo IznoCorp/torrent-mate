@@ -128,6 +128,21 @@ def test_the_loop_ticks_the_to_handle_watch_under_the_lease_alone(store: AppStor
     assert ticks == [1000.0]
 
 
+def test_the_loop_ends_the_asks_of_removed_follows_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """What removed follows still ask is looked at once per watch cadence, before « À traiter » is read."""
+    ticks: list[str] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_left_asks(lambda: ticks.append("left"))
+    supervisor.attach_to_handle_watch(lambda _now: ticks.append("to handle"))
+
+    supervisor.tick_left_asks()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert ticks == ["left", "to handle"]
+
+
 class _Push:
     """Records each push's code."""
 
@@ -185,3 +200,17 @@ def test_an_engine_back_is_pushed_at_its_next_outage_though_the_web_never_saw_it
     lease.look()
 
     assert push.sent == ["system.supervisor_down"]
+
+
+def test_the_loop_tells_the_index_what_it_is_owed_under_the_lease_alone(store: AppStore, test_config: Config) -> None:
+    """The corrections a scan kept from the index are told once per watch cadence."""
+    ticks: list[str] = []
+    turns = iter((False, False, True))
+    supervisor = _supervisor(store, test_config, _Looks())
+    supervisor.attach_owed_index(lambda: ticks.append("told"))
+
+    supervisor.tick_owed_index()
+    assert ticks == []
+    supervisor.run(lambda: next(turns), sleep=lambda _s: None)
+
+    assert ticks == ["told"]

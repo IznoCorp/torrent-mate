@@ -137,7 +137,9 @@ def resolve_decision(
         AppBadRequest: ``request.invalid`` naming ``decisionId``.
     """
     with _named():
-        app_services.tunnels.decisions.resolve(signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via)
+        app_services.tunnels.decisions.resolve(
+            signed_in, decision_id, ask.provider, ask.provider_id, via=ask.via, title=ask.title
+        )
     return DecisionStateModel(state="resolved")
 
 
@@ -161,14 +163,14 @@ def dismiss_decision(
         app_services: The application services.
 
     Returns:
-        The decision's new state, ``dismissed``.
+        The decision's new state: ``dismissed``, or ``resolved`` for a filed medium that kept its choice.
 
     Raises:
         AppBadRequest: ``request.invalid`` naming ``decisionId``.
     """
     with _named():
-        app_services.tunnels.decisions.dismiss(signed_in, decision_id)
-    return DecisionStateModel(state="dismissed")
+        state = app_services.tunnels.decisions.dismiss(signed_in, decision_id)
+    return DecisionStateModel(state=state)
 
 
 @router.post(

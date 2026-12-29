@@ -30,15 +30,18 @@ from typing import TYPE_CHECKING, cast
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.written_files import sheets_aside
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from personalscraper.api.metadata._contracts import MovieDetailsProvider
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper._shared import ScrapeResult
     from personalscraper.scraper.artwork import ArtworkDownloader
+    from personalscraper.written_files import WrittenFiles
 
 log = get_logger("scraper")
 
@@ -66,6 +69,70 @@ def _coerce_id(raw: str | int | None) -> int | None:
         return int(raw)
     except (TypeError, ValueError):
         return None
+
+
+def names_no_other(nfo_path: Path, provider: str, provider_id: int) -> bool:
+    """Whether a sheet in place may speak for the medium matched: it is there and names no other one.
+
+    The category a person wrote in a sheet is kept through a re-scrape; the one of the medium a folder was first
+    taken for is not the new one's.
+
+    Args:
+        nfo_path: The sheet.
+        provider: The provider matched.
+        provider_id: Its id of the medium.
+
+    Returns:
+        ``False`` without a sheet, or when it names another id of that provider.
+    """
+    if not nfo_path.exists():
+        return False
+    named = _coerce_id(extract_nfo_metadata(nfo_path).get(f"{provider}_id"))
+    return named is None or named == provider_id
+
+
+def remove_former_medium(written: WrittenFiles, folder: Path, journal: DestructionPort, result: ScrapeResult) -> bool:
+    """Remove what the application wrote in a folder for the medium it was first taken for, its new sheet written.
+
+    Args:
+        written: The record of what the application wrote.
+        folder: The media folder.
+        journal: The destructive journal.
+        result: The scrape's result, whose error says a file that could not go: relaunched, the scrape tries again.
+
+    Returns:
+        Whether nothing of the former medium the application knows as its own is left.
+    """
+    try:
+        written.remove_former(folder, journal)
+    except OSError as exc:
+        result.error = f"The former medium's files could not be removed: {exc}"
+        result.code, result.error_class = StepReasonCode.SCRAPE_FAILED, type(exc).__name__
+        result.action = "error"
+        log.error("former_medium_not_removed", folder=str(folder), error=str(exc))
+        return False
+    return True
+
+
+#: What the destructive journal says of a sheet set aside while its show was searched again.
+_ASIDE_DETAIL = "the former sheet of a show, written again since"
+
+
+def remove_sheets_aside(written: WrittenFiles, show_dir: Path, journal: DestructionPort) -> None:
+    """Remove the application's own sheets set aside while the show was searched again, its new sheet written.
+
+    One a person wrote or edited stays beside the new one, and so does one that cannot be judged: nothing reads it.
+
+    Args:
+        written: The record of what the application wrote.
+        show_dir: The show's folder.
+        journal: The destructive journal.
+    """
+    for sheet in sheets_aside(show_dir):
+        try:
+            written.remove_own(sheet, journal, actor="scrape", detail=_ASIDE_DETAIL)
+        except OSError as exc:
+            log.warning("sheet_aside_kept", path=str(sheet), error=str(exc))
 
 
 def recover_artwork(

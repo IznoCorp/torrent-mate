@@ -607,7 +607,7 @@ class TestScrapeResolveExit0:
         # Spine: a tracked follow-driven item ingested at the PRE-rename folder.
         store = build_acquire_store(cfg.acquire)
         store.provenance.upsert_grab(
-            "hh", followed_id=None, media_ref=MediaRef(tmdb_id=550), kind="movie", grabbed_at=1
+            "hh", followed_id=None, media_ref=MediaRef(tmdb_id=551), kind="movie", grabbed_at=1
         )
         store.provenance.set_ingest("hh", ingest_path=str(staging), ingested_at=2)
         store.close()
@@ -643,10 +643,65 @@ class TestScrapeResolveExit0:
             prow = store.provenance.by_path(str(canonical))
             assert prow is not None, "current_path was not moved across the forced rename"
             assert prow.current_path == str(canonical)
+            # The medium chosen is the folder's from now on, whatever it was grabbed for: the next run reads it.
+            assert store.provenance.path_ref_index()[str(canonical)].tmdb_id == 550
+            assert prow.media_ref == MediaRef(tmdb_id=551)
             assert prow.resolution_state == "resolved"
             assert prow.decision_id == decision_id
             # The pre-rename row no longer exists under the old path.
             assert store.provenance.by_path(str(staging)) is None
+        finally:
+            store.close()
+
+    def test_a_choice_whose_scrape_fails_after_its_sheet_is_kept_by_the_folder(
+        self, tmp_path: Path, test_config: Any
+    ) -> None:
+        """The sheet says the medium chosen: read again from its grab, the next run would take the choice back."""
+        from personalscraper.acquire.store import build_acquire_store
+        from personalscraper.core.identity import MediaRef
+
+        staging = tmp_path / "staging" / "001-MOVIES" / "Drift"
+        staging.mkdir(parents=True)
+        test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
+        acquire = test_config.acquire.model_copy(update={"db_path": tmp_path / "acquire.db"})
+        cfg = test_config.model_copy(update={"acquire": acquire})
+        _create_db(cfg.app_db_path)
+        decision_id = _insert_decision(cfg.app_db_path, str(staging.resolve()))
+        store = build_acquire_store(cfg.acquire)
+        store.provenance.upsert_grab(
+            "hh", followed_id=None, media_ref=MediaRef(tmdb_id=551), kind="movie", grabbed_at=1
+        )
+        store.provenance.set_ingest("hh", ingest_path=str(staging), ingested_at=2)
+        store.close()
+
+        def _half_done(folder: Path, provider_id: int) -> Any:
+            """Write the sheet, then fail."""
+            result = _forced_movie_ok(folder, provider_id)
+            result.nfo_written, result.action, result.error = True, "error", "not removed"
+            return result
+
+        with (
+            patch(_PATCH_RESOLVE_PATH, return_value=Path("/fake/config.json5")),
+            patch(_PATCH_LOAD_CONFIG, return_value=cfg),
+            patch(
+                "personalscraper.commands.scrape_resolve.acquire_scrape_resolve_lock",
+                return_value=Path("/fake/scrape.lock"),
+            ),
+            patch("personalscraper.commands.scrape_resolve.release_scrape_resolve_lock"),
+            patch(
+                "personalscraper.commands.scrape_resolve.per_step_boundary",
+                _make_mock_per_step_boundary(MagicMock()),
+            ),
+            patch(_PATCH_SCRAPER_MOVIE_FORCED, side_effect=_half_done),
+        ):
+            result = runner.invoke(app, _setup_command_args(staging, "tmdb", 550))
+
+        assert result.exit_code == 1
+        row = _select_decision(cfg.app_db_path, decision_id)
+        assert row is not None and row["status"] == "pending"
+        store = build_acquire_store(cfg.acquire)
+        try:
+            assert store.provenance.path_ref_index()[str(staging)].tmdb_id == 550
         finally:
             store.close()
 

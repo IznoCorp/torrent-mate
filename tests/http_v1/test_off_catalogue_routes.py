@@ -273,7 +273,45 @@ def test_a_correction_that_cannot_be_undone_is_closed_where_it_stands(
 
     assert client.get(_QUEUE).json()["corrections"] == []
     assert orbit.names() == before
-    assert client.post(address, json=body).status_code == 404
+
+
+def test_a_correction_undone_elsewhere_is_said_gone_never_the_medium_unknown(
+    v1_client: Callable[..., TestClient], orbit: _Orbit
+) -> None:
+    """Another page undid it: the show is held still, and what is refused is the correction, under its own code."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    address, body = f"{_QUEUE}/corrections/{done}", _shown(client)
+    assert client.post(f"{address}/undo", json=body).status_code == 200
+    before = orbit.names()
+
+    for verb in ("undo", "dismiss"):
+        late = client.post(f"{address}/{verb}", json=body)
+        assert (late.status_code, late.json()["code"]) == (404, "library.correction_gone")
+    assert orbit.names() == before
+
+
+def test_a_queued_closing_or_undo_of_a_correction_gone_meanwhile_ends_truthfully(
+    v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
+) -> None:
+    """There is nothing left to close, which is done; an undo that did not take place is never said done."""
+    client = v1_client(rights=_RIGHTS)
+    done = _correct(client, orbit.file_id, _seen(client, orbit.file_id)).json()["correction"]
+    address, body = f"{_QUEUE}/corrections/{done}", _shown(client)
+    with orbit.held():
+        undoing = client.post(f"{address}/undo", json=body).json()["act"]
+    (orbit.season / "S01E12 - Wrong.mkv").write_bytes(b"came since")
+    with indexer_lock(Path(test_config.indexer.db_path)):
+        closing = client.post(f"{address}/dismiss", json=body).json()["act"]
+    assert client.post(f"{address}/dismiss", json=body).status_code == 200
+
+    assert (_run(client, test_config, closing), _run(client, test_config, undoing)) == (0, FAILED_EXIT)
+
+    ends = {act["uid"]: (act["outcome"], act["reason"]) for act in _acts(client)}
+    assert ends == {
+        closing: ("done", "library.correction_gone"),
+        undoing: ("refused", "library.correction_gone"),
+    }
 
 
 def test_closing_during_a_scan_waits_its_turn(
@@ -297,6 +335,23 @@ def test_closing_during_a_scan_waits_its_turn(
     assert orbit.names() == before
 
 
+def test_a_file_that_waits_no_more_is_said_so_never_an_unknown_medium(
+    v1_client: Callable[..., TestClient], orbit: _Orbit
+) -> None:
+    """A preview, then a rename, asked from a page read before the file was corrected elsewhere: both say it."""
+    client = v1_client(rights=_RIGHTS)
+    seen = _seen(client, orbit.file_id)
+    assert _correct(client, orbit.file_id, seen).status_code == 200
+    names = orbit.names()
+
+    preview = client.get(f"{_QUEUE}/{orbit.file_id}/correction", params=_TARGET)
+    rename = _correct(client, orbit.file_id, seen)
+
+    for late in (preview, rename):
+        assert (late.status_code, late.json()["code"]) == (404, "library.file_not_waiting")
+    assert orbit.names() == names
+
+
 def test_an_act_whose_file_is_gone_at_its_turn_is_refused_never_said_done(
     v1_client: Callable[..., TestClient], test_config: Config, orbit: _Orbit
 ) -> None:
@@ -310,7 +365,7 @@ def test_an_act_whose_file_is_gone_at_its_turn_is_refused_never_said_done(
     assert _run(client, test_config, queued["act"]) == FAILED_EXIT
 
     [act] = _acts(client)
-    assert (act["outcome"], act["reason"]) == ("refused", "media.not_found")
+    assert (act["outcome"], act["reason"]) == ("refused", "library.file_not_waiting")
     assert all(name.startswith("S01E12") for name in orbit.names())
 
 

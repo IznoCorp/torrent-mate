@@ -39,13 +39,16 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
+    RungFolderLost,
     RungOwned,
     RungRefused,
     RungVanished,
     deferral_block,
     volume_of,
 )
+from personalscraper.app.tunnels.corrected_index import refresh_corrected
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
+from personalscraper.app.tunnels.folder_mark import bears, find_marked, interrupted_marks
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -61,18 +64,37 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
-from personalscraper.app.tunnels.renames import Following, JourneysOnFolder, follow_part, follow_rename
-from personalscraper.app.tunnels.staged_contents import brought_to, left_by_filing
+from personalscraper.app.tunnels.renames import (
+    Following,
+    JourneysOnFolder,
+    follow_part,
+    follow_rename,
+    mark_before_rename,
+)
+from personalscraper.app.tunnels.staged_contents import (
+    brought_to,
+    journeys_on,
+    left_by_filing,
+    on_its_folder,
+    surely_filed,
+)
 from personalscraper.app.tunnels.steps import RungSuperseded, RungWaiting
-from personalscraper.app.tunnels.typed_year import MISSING_YEAR, PARAM_MISSING, last_year_typed, typed_year
+from personalscraper.app.tunnels.typed_year import (
+    MISSING_YEAR,
+    PARAM_MISSING,
+    former_years,
+    last_year_typed,
+    typed_year,
+)
 from personalscraper.conf.plex_scope import library_settings
-from personalscraper.core.folder_renames import following_renames
+from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
+from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
@@ -299,6 +321,10 @@ class EngineKernels:
         filed tunnel's library folder is checked the same way (K-9): « Corriger » on a disk that is
         not mounted would otherwise recreate the folder under the mount point.
 
+        A folder missing since a step was cut short is looked for beside its name first: the step may have renamed it
+        and been killed before any record followed. Proved by the disk to be the same one, its records are moved and
+        the rung runs on it; not found, the tunnel says so and is never closed on files it cannot say are gone.
+
         Args:
             tunnel: The tunnel.
             medium: Where the medium is, if known.
@@ -308,9 +334,13 @@ class EngineKernels:
 
         Raises:
             RungRefused: The tunnel has no medium in the staging yet.
+            RungFolderLost: The folder left its name when a step was cut short, and none there is proved to be it.
+            PlacementChanged: It was joined to another folder then: the journey stands on that one now.
             RungBlocked: ``content_missing``: the folder's volume is not mounted.
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+
         folder = _required(medium)
         if folder.exists():
             return folder
@@ -321,7 +351,33 @@ class EngineKernels:
                 {"path": str(folder), "volume": volume},
                 f"the medium's volume is not mounted: {volume}",
             )
-        raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
+        marks = [] if tunnel.filed else self._marks(tunnel, folder)
+        if not marks:
+            raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
+        found = find_marked(folder, marks)
+        if found is None:
+            raise RungFolderLost(folder)
+        log.info("tunnel.renamed_folder_found", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
+        self._renamed(tunnel, folder, found)
+        if not any(bears(found, mark) for mark in marks):
+            # JOINED TO ANOTHER FOLDER, whose lock this execution does not hold: the next one takes it first.
+            raise PlacementChanged(found)
+        return found
+
+    def _marks(self, tunnel: Tunnel, folder: Path) -> list[str]:
+        """What would prove a folder that left its name when a step was cut short, whichever of its journeys ran it.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder, by the last name known.
+
+        Returns:
+            The marks; none when every step over that folder ended.
+        """
+        sharing: list[Tunnel] = []
+        if isinstance(self.filings, FolderTunnels):
+            sharing = self.filings.on_staging_path(str(folder))
+        return interrupted_marks([tunnel, *sharing])
 
     def ingest(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Ingest the tunnel's own torrent into the staging.
@@ -644,7 +700,8 @@ class EngineKernels:
 
         The folder's decision rules the scrape (DESIGN § 2.10): resolved by an operator, the folder is
         scraped with the identity chosen (``scrape_item_forced``), never matched again; else it is
-        matched, and a match the scrape cannot settle alone files its decision and blocks the tunnel
+        matched, unless a person sent it to arbitration by hand (``identity_pending`` at once), and a match
+        the scrape cannot settle alone files its decision and blocks the tunnel
         ``identity_pending``, which the decision's resolve lifts. A clean match is recorded as a
         decision the engine settled (ruling O-3 A: on the tunnel path only). A filed medium's
         correction (ruling O-11 A) scrapes its library folder in place, with the identity chosen only,
@@ -663,6 +720,7 @@ class EngineKernels:
             The folder after the scrape renamed it.
 
         Raises:
+            PlacementChanged: Another journey works on the staged folder the medium joins; nothing moved.
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
@@ -674,11 +732,7 @@ class EngineKernels:
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
 
         folder = self._staged(tunnel, medium)
-        records = self._decisions()
-        chosen = records.operator_choice(folder) if records is not None else None
-        # Left as it is, a folder is climbed by no pass: a person took it up again, or a new release was sorted
-        # into it. The scrape then asks its question afresh, or its journey would wait on a decision no one sees.
-        left = records is not None and (row := records.of_folder(folder)) is not None and row.status == "dismissed"
+        chosen, left = self._answer(folder)
         if tunnel.filed and chosen is None:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
@@ -694,10 +748,15 @@ class EngineKernels:
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
                 params={"folder": result.folder_taken},
+                step_reason=StepReason(StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": result.folder_taken}),
             )
         if result.action == "error":
-            if not tunnel.filed:
-                self._follow(folder, result.media_path)
+            self._follow(folder, result.media_path)
+            if tunnel.filed and result.media_path != folder:
+                # RENAMED BEFORE IT FAILED: on the former path, a relaunch would find no folder and close the journey
+                # over a correction half made.
+                tunnel.filed_path = str(result.media_path)
+                refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
             unanswered = next(
                 (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
                 None,
@@ -724,6 +783,7 @@ class EngineKernels:
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.SCRAPE_FAILED,
                 params={"error": str(result.error)},
+                step_reason=result.refusal,
             )
         if is_enqueued(result):
             raise RungBlocked(
@@ -736,9 +796,49 @@ class EngineKernels:
         self._follow(folder, result.media_path)
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
-            self._refresh_index(folder, result.media_path, result.media_type)
+            refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
+        self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _answer(self, folder: Path) -> tuple[OperatorChoice | None, bool]:
+        """Read what a person said of a folder's identity.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            The identity they chose, if any; and whether they left the folder as it is. Left so, a folder is climbed
+            by no pass: a person took it up again, or a new release was sorted into it. The scrape then asks its
+            question afresh, or its journey would wait on a decision no one sees.
+
+        Raises:
+            RungBlocked: They sent it to arbitration and no one chose yet. A clean match would settle it with the
+                very identity they doubt.
+        """
+        records = self._decisions()
+        if records is None:
+            return None, False
+        row = records.of_folder(folder)
+        if row is not None and row.awaits_a_person:
+            raise RungBlocked(BlockReason.IDENTITY_PENDING, {"trigger": row.trigger}, "sent to arbitration by hand")
+        return records.operator_choice(folder), row is not None and row.status == "dismissed"
+
+    def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
+        """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+        Args:
+            tunnel: The tunnel; a filed medium's torrents keep what was recorded at its filing.
+            chosen: What a person chose, or ``None`` when no one did.
+            result: The scrape's result.
+        """
+        if chosen is None or tunnel.filed:
+            return
+        from personalscraper.dispatch import record_folder_medium  # noqa: PLC0415
+
+        provenance = self._provenance
+        if provenance is not None:
+            record_folder_medium(provenance, result.media_type, result.media_path, chosen.provider, chosen.provider_id)
 
     def _scraped(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice | None, left: bool) -> ScrapeResult:
         """Scrape the folder, what is recorded of it following each rename at once.
@@ -772,11 +872,57 @@ class EngineKernels:
                 decisions=self.decisions,
             ) as context,
         ):
-            context.scraper.typed_year = last_year_typed(tunnel)
+            context.scraper.typed_year = self._typed_on(tunnel, folder)
             if chosen is not None:
-                return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
+                with self._entering_staged(folder) as context.scraper.enter_staged:
+                    return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
             context.reopens = left
             return scrape_item(folder, context)
+
+    @contextmanager
+    def _entering_staged(self, scraped: Path) -> Iterator[Callable[[Path], None]]:
+        """Let a scrape join another staged folder, held as the rungs hold theirs until the scrape has ended.
+
+        Args:
+            scraped: The folder scraped, which this journey holds already.
+
+        Yields:
+            What takes a folder's lock, and raises :class:`PlacementChanged` when another journey works on it: nothing
+            moved, and the journey waits for that folder.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.lock import (  # noqa: PLC0415
+            acquire_tunnel_lock,
+            release_tunnel_lock,
+            tunnel_lock_file,
+            tunnel_locks_dir_for,
+        )
+
+        held: list[Path] = []
+
+        def enter(folder: Path) -> None:
+            """Hold a staged folder.
+
+            Args:
+                folder: It.
+
+            Raises:
+                PlacementChanged: Another journey works on it.
+            """
+            locks = tunnel_locks_dir_for(self.config.paths.data_dir)
+            if tunnel_lock_file(folder, locks) == tunnel_lock_file(scraped, locks):
+                return
+            # No writer to ask about: none starts while this journey runs.
+            lock = acquire_tunnel_lock(folder, lambda: False, locks)
+            if lock is None:
+                raise PlacementChanged(folder)
+            held.append(lock)
+
+        try:
+            yield enter
+        finally:
+            for lock in held:
+                release_tunnel_lock(lock)
 
     def _decisions(self) -> DecisionRecords | None:
         """The decisions of ``app.db``, which the scrape reads.
@@ -813,51 +959,19 @@ class EngineKernels:
         if self.decisions is not None and self._app_db() is not None:
             record_engine_decision(folder, result, self.decisions)
 
-    def _refresh_index(self, folder: Path, scraped: Path, media_type: str) -> None:
-        """Tell the index what a filed medium's in-place scrape changed: its identity, its folder, its files.
-
-        The dispatch's maintenance never runs for a correction (it climbs no rung of the staging), so
-        the scoped refresh of the dispatch's toolbox runs on the folder: the new path rescanned, the
-        old one retired. The refresh creates no row: the folder is given the one its new NFO names first,
-        and a row it leaves holding nothing goes. Fail-soft: the next scan of the disk catches up.
+    @staticmethod
+    def _typed_on(tunnel: Tunnel, folder: Path) -> int | None:
+        """The year a person typed that a folder's name may carry: no source gave it, so no search relies on it.
 
         Args:
-            folder: The library folder before the scrape.
-            scraped: The folder after it.
-            media_type: ``movie`` or ``tvshow``, as the scrape says it.
-        """
-        from personalscraper.dispatch.post_maintenance import run_scoped_refresh  # noqa: PLC0415 — idem
-        from personalscraper.indexer.reidentify import (  # noqa: PLC0415 — the indexer loads when a correction runs
-            retire_emptied,
-            stage_corrected_folder,
-        )
+            tunnel: The tunnel.
+            folder: The film's folder.
 
-        disk = next(
-            (
-                disk
-                for disk in self.config.disks
-                if scraped.is_relative_to(disk.path) or folder.is_relative_to(disk.path)
-            ),
-            None,
-        )
-        if disk is None:
-            log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
-            return
-        paths = list(dict.fromkeys((scraped, folder)))
-        db_path = self.config.indexer.db_path
-        assert db_path is not None  # resolved by the config loader
-        left: list[int] = []
-        try:
-            left = stage_corrected_folder(
-                self.config, disk, folder, scraped, "show" if media_type == "tvshow" else "movie"
-            )
-        except Exception:  # its files are refreshed all the same; the next scan gives the folder its row
-            log.warning("tunnel.correction_index_stage_failed", folder=str(scraped), exc_info=True)
-        try:
-            run_scoped_refresh(self.config, disk.id, paths)
-            retire_emptied(db_path, left)
-        except Exception:  # the disk's next scan catches the index up
-            log.warning("tunnel.correction_index_refresh_failed", folder=str(scraped), exc_info=True)
+        Returns:
+            The one its name carries, corrected since or not; else the last typed.
+        """
+        carried = (one for one in former_years(tunnel) if folder.name.endswith(f"({one})"))
+        return next(carried, last_year_typed(tunnel))
 
     def _following(self, tunnel: Tunnel, renamed: Callable[[Tunnel, Path, Path], None]) -> Following:
         """Listen to the renames of a rung.
@@ -880,7 +994,24 @@ class EngineKernels:
             if not tunnel.filed:
                 follow_part(old, new, provenance=self._provenance)
 
-        return Following(partial(renamed, tunnel), parted)
+        def renaming(old: Path) -> None:
+            """Keep what proves the folder, before it leaves its name.
+
+            Args:
+                old: The folder.
+            """
+            mark_before_rename(tunnel, old, journeys=self._journeys)
+
+        return Following(partial(renamed, tunnel), parted, renaming)
+
+    @property
+    def _journeys(self) -> JourneysOnFolder | None:
+        """Where the journeys on a staged folder are read and saved, when this kernel set has them.
+
+        Returns:
+            It, or ``None``.
+        """
+        return self.filings if isinstance(self.filings, JourneysOnFolder) else None
 
     def _records_renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take what is recorded of a staged folder along with its rename, at once: what fails later finds it.
@@ -901,10 +1032,10 @@ class EngineKernels:
         follow_rename(
             folder,
             renamed,
-            journeys=self.filings if isinstance(self.filings, JourneysOnFolder) else None,
+            journeys=self._journeys,
             provenance=self._provenance,
         )
-        tunnel.staging_path = str(renamed)
+        tunnel.staging_path, tunnel.folder_mark = str(renamed), None
 
     def _renamed(self, tunnel: Tunnel, folder: Path, renamed: Path) -> None:
         """Take a staged folder's records and its decision along with its rename.
@@ -968,7 +1099,10 @@ class EngineKernels:
         """
         from personalscraper.enforce.run import run_enforce  # noqa: PLC0415
 
-        report = run_enforce(self.settings, self.config, event_bus=self.event_bus, item=self._staged(tunnel, medium))
+        item = self._staged(tunnel, medium)
+        report = run_enforce(
+            self.settings, self.config, event_bus=self.event_bus, item=item, destruction=self.destruction
+        )
         if report.error_count:
             problems = _problems(report.reasons) or str(report.error_count)
             raise RungRefused(
@@ -993,13 +1127,10 @@ class EngineKernels:
         Raises:
             RungRefused: No medium, or it is blocked.
         """
-        from personalscraper.verify.film_year import date_film, lacks_only_its_year  # noqa: PLC0415
+        from personalscraper.verify.film_year import lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = self._staged(tunnel, medium)
-        year = typed_year(tunnel)
-        if year is not None:
-            date_film(folder, year)
+        folder = self._dated(tunnel, self._staged(tunnel, medium))
         with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
@@ -1022,6 +1153,45 @@ class EngineKernels:
                 step_reason=_verify_reason(result.media_path, (_UNPLACED,)),
             )
         return result.media_path
+
+    def _dated(self, tunnel: Tunnel, folder: Path) -> Path:
+        """Date a film by the year typed on its card, and rename a folder that carries one typed wrong.
+
+        The naming fix leaves alone a folder that carries a year, whichever it is. Done again, it changes nothing.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The film's folder.
+
+        Returns:
+            The folder, renamed when its year was corrected.
+
+        Raises:
+            RungRefused: Another folder bears the right name: the two are not merged.
+        """
+        from personalscraper.naming_patterns import PATTERNS  # noqa: PLC0415
+        from personalscraper.verify.checks.nfo import movie_nfo_of  # noqa: PLC0415
+        from personalscraper.verify.film_year import date_film, dated_name, film_year  # noqa: PLC0415
+
+        year, former = typed_year(tunnel), former_years(tunnel)
+        if year is None:
+            return folder
+        # STILL THE APPLICATION'S SHEET once dated, or corrected into another film the folder would keep it.
+        with WrittenFiles(self._app_db()).rewriting(movie_nfo_of(folder, PATTERNS)):
+            date_film(folder, year, instead_of=former)
+        named = folder.with_name(dated_name(folder, year, former))
+        if named == folder or film_year(folder) != str(year):
+            return folder
+        if named.exists():
+            raise RungRefused(
+                f"verify blocked: {_NAMING_CHECK}",
+                code=RunErrorCode.VERIFY_BLOCKED,
+                params={"status": "blocked", "checks": _NAMING_CHECK},
+                step_reason=_verify_reason(folder, (_NAMING_CHECK,)),
+            )
+        with following_renames(self._following(tunnel, self._renamed)):
+            rename_folder(folder, named)
+        return named
 
     def _own_left(self, tunnel: Tunnel, folder: Path) -> bool:
         """Whether the show verifies by another release's episodes, this tunnel's own being left unplaced.
@@ -1112,7 +1282,11 @@ class EngineKernels:
         from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance  # noqa: PLC0415
+        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
+            collect_touched_destinations,
+            maybe_run_post_dispatch_maintenance,
+            read_filed_files,
+        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1194,6 +1368,8 @@ class EngineKernels:
                 fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
                 if reconcile is not None:
                     reconcile.settle()
+                # Last: nothing waits on the quality of what was filed.
+                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
             except Exception:  # the batch's next maintenance and reconcile catch up
                 log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
@@ -1215,36 +1391,37 @@ class EngineKernels:
 
         authority = resolve_dispatch_authority(self)
         if "recorder" in authority:
-            told = FiledTorrentsRecorder(authority["recorder"], self._torrents_filed(tunnel, verified))
+            told = FiledTorrentsRecorder(authority["recorder"], *self._torrents_filed(tunnel, verified))
             return {**authority, "recorder": told}
         return authority
 
-    def _torrents_filed(self, tunnel: Tunnel, verified: VerifyResult) -> frozenset[str]:
+    def _torrents_filed(self, tunnel: Tunnel, verified: VerifyResult) -> tuple[frozenset[str], frozenset[str]]:
         """The torrents a filing takes into the library, as the journeys on the folder know them.
 
         A torrent added by hand has no provenance: its journey alone says which folder its files are in, and its
         seeding obligation would name no library folder. The releases the filing leaves in the staging are none of
-        them.
+        them, nor one it is not known to take: they are answered apart, by their hash.
 
         Args:
             tunnel: The tunnel that files; its own release is filed, or its rung is refused before.
             verified: Its medium, as verified for the filing.
 
         Returns:
-            Their lower-case info hashes.
+            The lower-case info hashes it takes, and those it leaves or is not known to take.
         """
         folder = verified.media_path
         on_folder: list[Tunnel] = []
         if isinstance(self.filings, FolderTunnels):
             on_folder = self.filings.on_staging_path(str(folder))
-        filed = [tunnel] + [
-            other
-            for other in on_folder
-            if other.id != tunnel.id
-            and (other.carries_staged_folder or other.holds_set_aside)
-            and not (verified.media_type == "tvshow" and left_by_filing(other, folder, on_folder))
+        others = [other for other in journeys_on(on_folder) if other.id != tunnel.id]
+        staying = [
+            other for other in others if verified.media_type == "tvshow" and not surely_filed(other, folder, on_folder)
         ]
-        return frozenset(one.info_hash.lower() for one in filed if one.info_hash is not None)
+        filed = [tunnel, *(other for other in others if on_its_folder(other) and other not in staying)]
+        taken, left = (
+            frozenset(one.info_hash.lower() for one in some if one.info_hash is not None) for some in (filed, staying)
+        )
+        return taken, left - taken
 
     def _precedence_for(self, tunnel: Tunnel, media_type: str) -> ReleasePrecedence | UnjudgedRelease | None:
         """The last chosen wins, bound to the tunnel's release, when it can be judged.
@@ -1548,6 +1725,9 @@ def _no_response_names() -> frozenset[str]:
         roots.extend(root.__subclasses__())
     return frozenset(names)
 
+
+#: The check a folder's name fails.
+_NAMING_CHECK: Final = "dir_naming"
 
 #: The check a film's sheet without its year fails.
 _SHEET_CHECK: Final = "nfo_valid"
