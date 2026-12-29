@@ -1863,7 +1863,7 @@ class _SeedSubStore:
             return cur.rowcount
 
     def adopt_rule(self, obligation_id: int, seed_rule: SeedRuleName, min_seed_time_s: int, min_ratio: float) -> bool:
-        """Write a tracker's rule and floors on an ``unknown`` row, once its rules are written (migration 042).
+        """Write a tracker's rule and floors on an ``unknown`` row, once its rules are written (migration 041).
 
         Guarded so only an open, unmet ``unknown`` row is rewritten: a row's rule and floors, once
         known, are never rewritten.

@@ -593,7 +593,7 @@ class WantedItem:
             raise ValueError(f'Invalid WantedItem.trigger={self.trigger!r}; must be "manual", "automatic" or None')
 
 
-#: The rule that meets a seed obligation (migration 042): seed time or ratio, seed time alone, or not known —
+#: The rule that meets a seed obligation (migration 041): seed time or ratio, seed time alone, or not known —
 #: a tracker whose rules are not written (operator ruling O-3 B), which nothing meets.
 SeedRuleName = Literal["time_or_ratio", "time_only", "unknown"]
 
