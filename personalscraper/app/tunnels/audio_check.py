@@ -20,7 +20,6 @@ import os
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -459,8 +458,9 @@ class AudioCheck:
             place.parent.mkdir(parents=True, exist_ok=True)
             # The actor and the words of « Abandonner »: the quarantine's page reads where an entry came from off them.
             detail = f"{DISCARD_DETAIL}{source.name} -> {place}"
-            act = partial(os.rename, source, place)
-            journaled(journal, op=OP_DELETE, path=source, actor="web", detail=detail, act=act)
+            journaled(
+                journal, op=OP_DELETE, path=source, actor="web", detail=detail, act=lambda: os.rename(source, place)
+            )
 
         alone = all(one.id == tunnel.id for one in journeys_on(on_folder))
         whole = alone and set(episode_videos(folder)) <= set(videos)

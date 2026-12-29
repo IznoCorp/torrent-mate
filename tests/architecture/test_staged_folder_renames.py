@@ -19,7 +19,7 @@ _STAGING = ("app/tunnels", "enforce", "ingest", "process", "scraper", "sorter", 
 
 #: ``path::function`` → what it moves, which is no staged medium's folder, or how its records follow.
 _OTHERS: dict[str, str] = {
-    "app/tunnels/audio_check.py::_set_aside": "to the quarantine, its records closed by _forget",
+    "app/tunnels/audio_check.py::put": "to the quarantine, its records closed by _forget",
     "app/tunnels/real_audio.py::_move_inside": "an episode and its files, within its show's folder",
     "app/tunnels/staging.py::_move": "to the quarantine, to another category and back: its callers move the records",
     "enforce/file_sanitizer.py::_sanitize_directory": "files; its folders go through rename_folder",

@@ -34,6 +34,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.system import reads
 from personalscraper.app.system.components import dependency_probes
 from personalscraper.app.system.reads import LockState, SystemReads
+from personalscraper.app.tunnels.staging import LibraryJournal
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
@@ -1249,6 +1250,18 @@ def test_a_purged_quarantine_entry_is_named_by_the_folder_it_was(
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [row.title for row in rows] == [None, "Paris (2020)", None]
+
+
+def test_a_quarantine_entry_made_file_by_file_is_named_by_the_medium_they_left(config: Config) -> None:
+    """A release parted from its show goes file by file, each with its line: the entry came from the show's folder."""
+    show, entry = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)", config.paths.staging_dir / "_quarantine/e1"
+    for name in ("Saison 01/S01E02.srt", "Saison 01/S01E02.mkv"):
+        detail = f"{DISCARD_DETAIL}{Path(name).name} -> {entry / name}"
+        record_destruction(config.app_db_path, op="delete", path=show / name, actor="web", detail=detail)
+
+    assert {put: aside.origin for put, aside in LibraryJournal(config.app_db_path).set_aside().items()} == {
+        str(entry): str(show)
+    }
 
 
 def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStore, clock: _Clock) -> None:

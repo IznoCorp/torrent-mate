@@ -15,7 +15,7 @@ from pathlib import Path
 
 from personalscraper.app.tunnels.model import Tunnel
 from personalscraper.app.tunnels.staged_contents import episodes_covered, left_by_filing
-from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_sample_path
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import release_key
 
@@ -47,14 +47,21 @@ def videos_brought(medium: Path) -> tuple[str, ...]:
         medium: The medium: a release's folder, or a lone file.
 
     Returns:
-        Them, sorted; none for a medium that holds no video yet (an archive) or cannot be read.
+        Them, sorted, no sample among them; none for a medium that holds an archive, whose videos are not all there yet,
+        or that cannot be read.
     """
     try:
         files = [medium] if medium.is_file() else [file for file in medium.rglob("*") if file.is_file()]
     except OSError as exc:
         log.warning("tunnel.videos_unidentified", medium=str(medium), error=str(exc))
         return ()
-    videos = [_identity(file) for file in files if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
+    if any(is_archive_filename(file.name) for file in files):
+        return ()
+    videos = [
+        _identity(file)
+        for file in files
+        if file.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_sample_path(file.relative_to(medium.parent))
+    ]
     return tuple(sorted(one for one in videos if one is not None))
 
 
