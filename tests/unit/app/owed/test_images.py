@@ -18,11 +18,16 @@ from personalscraper.app.owed.model import Outcome, OwedKind, OwedMedium
 from personalscraper.app.owed.trailer import TRAILER
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.core.image_file import ImageState, image_state
-from personalscraper.lock import is_library_folder_held, is_tunnel_lock_held, library_folder_lock, tunnel_locks_dir_for
+from personalscraper.lock import (
+    FolderBusy,
+    is_library_folder_held,
+    is_tunnel_lock_held,
+    library_folder_lock,
+    tunnel_locks_dir_for,
+)
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper import missing_images
-from personalscraper.scraper.artwork import FolderBusy
 from personalscraper.written_files import WrittenFiles
 from tests._images import jpeg, stand_in
 

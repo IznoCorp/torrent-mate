@@ -26,7 +26,7 @@ import stat
 import sysconfig
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -487,7 +487,7 @@ class YtdlpDownloader:
 
         return None
 
-    def download(self, url: str, output_path: Path) -> DownloadResult:
+    def download(self, url: str, output_path: Path, before_placing: Callable[[], None] | None = None) -> DownloadResult:
         """Download a video from url to output_path, through a work folder outside the library (row 650).
 
         yt-dlp writes its fragments, its ``.part`` files and the streams it merges beside its
@@ -498,11 +498,13 @@ class YtdlpDownloader:
         trailer is copied into the media folder, never over a file that is there; the work
         folder is removed on every way out, a raise included.
 
-        Never raises — returns DownloadResult.
+        Never raises by itself — returns DownloadResult.
 
         Args:
             url: YouTube (or other yt-dlp-supported) video URL.
             output_path: Destination file path for the downloaded video.
+            before_placing: Called once the trailer is whole, before anything is written in the media folder; what it
+                raises is let through, and nothing is written.
 
         Returns:
             DownloadResult with status and optional path or error message.
@@ -517,6 +519,8 @@ class YtdlpDownloader:
             result = self._download_staged(url, staged)
             if result.status is not DownloadStatus.SUCCESS or result.output_path is None:
                 return result
+            if before_placing is not None:
+                before_placing()
             return self._place(result.output_path, output_path)
         finally:
             try:

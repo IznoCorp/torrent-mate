@@ -74,6 +74,10 @@ _FOLDER_RETRY_S = 0.25
 _CLAIM_GUARD = ".claim.guard"
 
 
+class FolderBusy(Exception):
+    """A medium's folder could not be taken for a write: nothing was written, and the whole try waits."""
+
+
 @dataclass(frozen=True)
 class _Holder:
     """Who a pid file names.
