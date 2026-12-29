@@ -68,7 +68,9 @@ _SUBTITLE_DIRS: Final[frozenset[str]] = frozenset(
     | {"sous titre", "sous titres"}
 )
 #: An episode said without its season: « E04 », « Ep 4 », « Episode 4 ».
-_EPISODE_ALONE: Final = re.compile(r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,3})(?![^\W_])", re.IGNORECASE)
+_EPISODE_ALONE: Final = re.compile(
+    r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,3})(?![^\W_])", re.IGNORECASE
+)  # french-ok: a release's folder name
 _SEASON_AND_EPISODE: Final = re.compile(
     r"s\d{1,4}[ ._-]?e\d{1,4}(?:-?e?\d{1,4})*(?![^\W_])|(?<!\d)\d{1,2}x\d{1,3}(?!\d)", re.IGNORECASE
 )

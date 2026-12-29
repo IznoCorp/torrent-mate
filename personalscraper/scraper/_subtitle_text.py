@@ -7,6 +7,7 @@ too short, or as near to a second language as to the first, tells none. Images (
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
@@ -25,25 +26,26 @@ _INDEX_LANGUAGE: Final = re.compile(r"^id:\s*([A-Za-z]{2,3})\b", re.MULTILINE)
 _MARKUP: Final = re.compile(r"<[^>]*>|\{[^}]*\}|^Dialogue:(?:[^,\n]*,){9}", re.MULTILINE)
 _WORD: Final = re.compile(r"[^\W\d_]+")
 
-#: The small words of each language. Those of a language that cannot be answered stop it being taken for another.
+#: The small words of each language, without their accents, which a text often lacks. Those of a language that cannot be
+#: answered stop it being taken for another.
 _SMALL_WORDS: Final[dict[str, frozenset[str]]] = {
     code: frozenset(words.split())
     for code, words in {
         "en": "the and you that this what not is are was have with they your for of to it he she we do don my",
-        "fr": "le la les des est que qui pas je tu vous nous il elle ne une un dans pour avec ce mais et ça qu",  # french-ok: the words a French text is known by  # noqa: E501
-        "es": "el la los las que no es una un por para con pero lo está qué yo tú me te se de en y mi",
-        "de": "der die das ist nicht ich du sie wir und ein eine mit was für auf es haben war sind den dem",
-        "it": "il la che non è un una per con sono ma di lo gli mi ti si ho hai questo cosa della sei e",
-        "pt": "o a os as que não é um uma para com mas de eu você está isso me do da em por ele ela",
+        "fr": "le la les des est que qui pas je tu vous nous il elle ne une un dans pour avec ce mais et ca qu",  # french-ok: word list
+        "es": "el la los las que no es una un por para con pero lo esta yo tu me te se de en y mi",
+        "de": "der die das ist nicht ich du sie wir und ein eine mit was fur auf es haben war sind den dem",
+        "it": "il la che non e un una per con sono ma di lo gli mi ti si ho hai questo cosa della sei",  # french-ok: word list
+        "pt": "o a os as que nao e um uma para com mas de eu voce esta isso me do da em por ele ela",
         "nl": "de het een en is niet ik je dat van wat we zijn hij met voor heb maar er op ze aan",
-        "da": "og det er ikke jeg du en et på til med af den har hvad vi for der skal mig",
-        "no": "og det er ikke jeg du en et på til med av den har hva vi for som skal meg",
-        "sv": "och det är inte jag du en ett på till med av den har vad vi för som ska mig att",
-        "fi": "on ei ja se että minä sinä hän mitä en ole mutta oli me tämä niin kun nyt olen",
-        "pl": "nie to się na jest że co jak w z do tak ja ale mnie ty czy tego jestem i",
-        "tr": "bir bu ne ve için ben sen mi değil çok var o da de evet hayır ama beni",
-        "ro": "nu să și este că ce o un în de la cu pe eu te mă am ai mai pentru",
-        "ca": "el la els les que no és una un per amb però de en i això jo què aquest",
+        "da": "og det er ikke jeg du en et pa til med af den har hvad vi for der skal mig",  # french-ok: word list
+        "no": "og det er ikke jeg du en et pa til med av den har hva vi for som skal meg",  # french-ok: word list
+        "sv": "och det ar inte jag du en ett pa till med av den har vad vi for som ska mig att",
+        "fi": "on ei ja se etta mina sina han mita en ole mutta oli me tama niin kun nyt olen",
+        "pl": "nie to sie na jest ze co jak w z do tak ja ale mnie ty czy tego jestem i",
+        "tr": "bir bu ne ve icin ben sen mi degil cok var o da de evet hayır ama beni",
+        "ro": "nu sa si este ca ce o un in de la cu pe eu te ma am ai mai pentru",  # french-ok: word list
+        "ca": "el la els les que no es una un per amb pero de en i aixo jo aquest",  # french-ok: word list
     }.items()
 }
 #: The languages above that are there to tell the others apart, and have no code Plex is given here.
@@ -105,7 +107,8 @@ def _language_of(text: str) -> str | None:
     for code, script in _SCRIPTS:
         if len(script.findall(text)) >= _LETTERS:
             return code
-    words = [word.casefold() for word in _WORD.findall(text)]
+    bare = "".join(one for one in unicodedata.normalize("NFKD", text) if not unicodedata.combining(one))
+    words = [word.casefold() for word in _WORD.findall(bare)]
     if len(words) < _WORDS:
         return None
     counts = sorted(
