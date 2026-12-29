@@ -201,7 +201,7 @@ _REFUSAL_OUTCOMES = _CONCLUDED_OUTCOMES | {"no_seeders"}
 
 #: The verdict of a search that kept a release, and the statuses of a row whose release is offered or taken and
 #: not yet filed: what such a search refused beside its release is said while the release is on its way.
-_KEPT_OUTCOME = "available"
+_KEPT_OUTCOMES = frozenset({"available", "grabbed"})
 _RELEASE_KEPT = frozenset({"available", "grabbed", "fallback_episodes"})
 
 #: The episode states the card counts as « in motion » (an absorbed episode's season carries it).
@@ -2365,7 +2365,7 @@ class FollowService:
 
         A search that takes the one release under the size ceiling leaves the others unsaid: the row no longer
         waits, so :meth:`_search_refusals` is silent. Only a row whose release is offered or taken speaks, and
-        only when a filter named a cause; of several, the one searched last.
+        only when a filter named a cause or a tracker did not answer; of several, the one searched last.
 
         Args:
             store: The open acquire store.
@@ -2379,9 +2379,9 @@ class FollowService:
             for kind in _ROW_KINDS
             for item in self._rows(store, row, kind)
             if item.status in _RELEASE_KEPT
-            and item.last_search_outcome == _KEPT_OUTCOME
+            and item.last_search_outcome in _KEPT_OUTCOMES
             and item.last_search_refusals is not None
-            and item.last_search_refusals.causes
+            and (item.last_search_refusals.causes or item.last_search_refusals.unanswered_trackers)
         ]
         latest = max(stored, key=lambda item: (item.last_search_at or 0, item.id or 0), default=None)
         if latest is None or latest.last_search_refusals is None:

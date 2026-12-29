@@ -32,6 +32,7 @@ from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TracksRead, TunnelKind
 from personalscraper.app.tunnels.plex_wait import PlexCheck
 from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage, was_stopped
+from personalscraper.app.tunnels.real_audio import search_asked
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
@@ -110,6 +111,18 @@ _DETAIL_NAMES = {
 _NUMERIC_DETAILS: Final = frozenset({"minimum_ratio", "ratio", "size"})
 
 
+class SearchAskedModel(ContractModel):
+    """The contract's ``SearchAsked``: what the search a person's « look for another » asked was answered.
+
+    Attributes:
+        run_uid: The search's run, ``None`` when it was refused.
+        refused: The refusal's code, ``None`` when it was asked.
+    """
+
+    run_uid: str | None
+    refused: str | None
+
+
 class LiftedBlockModel(ContractModel):
     """The contract's ``LiftedBlock``: a block the engine lifted.
 
@@ -118,12 +131,14 @@ class LiftedBlockModel(ContractModel):
         since: When it was blocked, epoch seconds.
         resumed_at: When it was resumed, epoch seconds.
         stopped: Whether it was stopped on purpose: nothing had failed. Left out of any other block.
+        search: What the search its answer asked was answered. Left out of a block whose answer asked none.
     """
 
     reason: _BlockReason
     since: float
     resumed_at: float
     stopped: bool | None = None
+    search: SearchAskedModel | None = None
 
     @classmethod
     def from_block(cls, block: LiftedBlock) -> LiftedBlockModel:
@@ -137,7 +152,10 @@ class LiftedBlockModel(ContractModel):
         """
         served = cls(reason=block.reason.value, since=block.blocked_at, resumed_at=block.resumed_at)
         # Set only when it was: a field never set is left out of the answer, as the cards' other optional facts are.
-        return served.model_copy(update={"stopped": True}) if was_stopped(block.details) else served
+        told: dict[str, object] = {"stopped": True} if was_stopped(block.details) else {}
+        if (asked := search_asked(block.details)) is not None:
+            told["search"] = SearchAskedModel(run_uid=asked.run_uid, refused=asked.refused)
+        return served.model_copy(update=told)
 
 
 #: The contract's ``ReplacementWithheld.reason``: the codes of a pass that holds the replacement of a dead download
@@ -212,6 +230,8 @@ class JourneyStageModel(ContractModel):
         blocked_since: When it stopped.
         blocks: The blocks the engine lifted on it, oldest first.
         kept_newer: On « rangé », the episodes a pack's filing left to a later choice (``S03E07``).
+        unanswered_trackers: On « searched », or on « grabbed » once its release is taken, the trackers that did
+            not answer the search that chose it.
         steps: The steps it carries, in order.
         replacement_withheld: On « downloading » while it runs: why the replacement of this dead download is held
             back, and since when (row 954); ``None`` otherwise.
@@ -245,6 +265,7 @@ class JourneyStageModel(ContractModel):
     blocked_since: float | None = None
     blocks: list[LiftedBlockModel] | None = None
     kept_newer: list[str] | None = None
+    unanswered_trackers: list[str] | None = None
     steps: list[JourneyStageModel] | None = None
     replacement_withheld: ReplacementWithheldModel | None = None
     filing: FilingProgressModel | None = None
@@ -270,6 +291,8 @@ class JourneyStageModel(ContractModel):
             values["blocks"] = [LiftedBlockModel.from_block(block) for block in stage.blocks]
         if stage.kept_newer:
             values["kept_newer"] = [_episode_label(unit) for unit in stage.kept_newer]
+        if stage.unanswered_trackers:
+            values["unanswered_trackers"] = list(stage.unanswered_trackers)
         if stage.steps:
             values["steps"] = [cls.from_stage(step) for step in stage.steps]
         if stage.replacement_withheld is not None:

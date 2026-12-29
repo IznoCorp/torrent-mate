@@ -3743,6 +3743,57 @@ def test_a_card_says_what_its_own_search_refused(reads: CardReads, acquisitions:
     assert cards[2].search_refusals is None, "a row no longer waiting on a search says nothing of an old one"
 
 
+@pytest.mark.parametrize(
+    ("outcome", "status", "tunnelled", "rung"),
+    [
+        ("available", "available", False, LadderRung.SEARCHED),
+        ("grabbed", "grabbed", False, LadderRung.GRABBED),
+        ("grabbed", "grabbed", True, LadderRung.GRABBED),
+    ],
+)
+def test_the_ladder_names_the_tracker_silent_at_the_choice(
+    reads: CardReads,
+    acquisitions: FakeAcquisitions,
+    repository: TunnelRepository,
+    outcome: str,
+    status: str,
+    tunnelled: bool,
+    rung: LadderRung,
+) -> None:
+    """The rung of the choice names it: « cherché » before the grab, « attrapé » after, a tunnel open or not.
+
+    Args:
+        reads: The reads.
+        acquisitions: K3's acquisitions.
+        repository: The tunnels.
+        outcome: The verdict of the last search.
+        status: The row's status.
+        tunnelled: Whether its tunnel is open.
+        rung: The rung that must name the tracker.
+    """
+    taken: dict[str, object] = {} if status == "grabbed" else {"grabbed_hash": None, "grabbed_at": None}
+    acquisitions.add(
+        _acquisition(
+            1,
+            ALICE,
+            status=status,
+            last_search_outcome=outcome,
+            last_search_refusals=SearchRefusals(raw=1, accepted_audio=("VF",), unanswered_trackers=("v3x",)),
+            **taken,
+        )
+    )
+    if tunnelled:
+        repository.save(_tunnel("t-1"))
+
+    if tunnelled:
+        ladder = reads.journey(_actor(ALICE), TunnelId("t-1"))
+    else:
+        ladder = _every_card(reads.queue(_actor(ALICE)))[0].ladder
+
+    assert ladder is not None
+    assert {stage.rung: stage.unanswered_trackers for stage in ladder if stage.unanswered_trackers} == {rung: ("v3x",)}
+
+
 def test_a_card_keeps_the_way_to_the_releases_kept_for_a_pick(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
     """A search that concluded nothing leaves the releases listed, so the card goes on saying why they wait.
 

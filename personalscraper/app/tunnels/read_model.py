@@ -550,6 +550,8 @@ class Stage:
         replacement_withheld: On « téléchargement » while it runs: why the reswitch holds back the replacement of
             this download judged dead, and since when (row 954); ``None`` on every other rung and download.
         filing: On « rangé » while the dispatch runs: where the copy stands; ``None`` otherwise.
+        unanswered_trackers: On « cherché », or on « attrapé » once the release is taken, the trackers that did not
+            answer the search that chose it (:func:`_choice_stages`).
     """
 
     rung: LadderRung
@@ -564,6 +566,7 @@ class Stage:
     steps: tuple[Stage, ...] = ()
     replacement_withheld: ReplacementWithheld | None = None
     filing: FilingProgress | None = None
+    unanswered_trackers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1430,6 +1433,9 @@ _FILTERED_OUTCOME: Final = "all_filtered"
 _REFUSAL_OUTCOMES: Final = frozenset(
     {_FILTERED_OUTCOME, "no_candidates", "no_matching_episode", "no_matching_season", "no_seeders"}
 )
+#: The verdicts of a search that chose a release: the search pass's, and the grab's own.
+_CHOSEN_OUTCOMES: Final = frozenset({"available", _GRABBED})
+
 #: The verdict of a search every tracker refused for the identifier it gave: no wait repairs it, the
 #: trackers' settings do. Its row is blocked, and its card says why ([888]).
 _KEY_REFUSED_OUTCOME: Final = "tracker_auth"
@@ -1484,6 +1490,30 @@ def _requesters_of(acquisitions: Sequence[Acquisition]) -> tuple[CardRequester, 
         for requester in acquisition.requesters:
             named.setdefault(requester.account_id, requester)
     return tuple(named.values())
+
+
+def _choice_stages(searched: Stage, grabbed: Stage, acquisitions: Sequence[Acquisition]) -> tuple[Stage, Stage]:
+    """Name, on the rung of the choice, the trackers that did not answer the search that made it.
+
+    The search pass's choice stands on « cherché »; the grab searches again, so its own choice stands on
+    « attrapé ».
+
+    Args:
+        searched: The rung « cherché ».
+        grabbed: The rung « attrapé ».
+        acquisitions: What the ladder is of: one acquisition, or those one folder carries.
+
+    Returns:
+        Both rungs, the names on each; as given while every tracker answered.
+    """
+    names: dict[bool, set[str]] = {True: set(), False: set()}
+    for one in acquisitions:
+        if one.last_search_refusals is not None and one.last_search_outcome in _CHOSEN_OUTCOMES:
+            names[one.last_search_outcome == _GRABBED].update(one.last_search_refusals.unanswered_trackers)
+    return (
+        replace(searched, unanswered_trackers=tuple(sorted(names[False]))),
+        replace(grabbed, unanswered_trackers=tuple(sorted(names[True]))),
+    )
 
 
 def _held_by(acquisition: Acquisition, down: Sequence[TrackerDown]) -> tuple[TrackerDown, ...]:
@@ -2522,8 +2552,11 @@ class CardReads:
             # Asked when the first was, searched and grabbed when the last was; downloaded, as staged.
             before = (
                 Stage(LadderRung.REQUESTED, StageState.DONE, at=min(one.enqueued_at for one in carried)),
-                _dated(LadderRung.SEARCHED, _latest(one.last_search_at for one in carried)),
-                _dated(LadderRung.GRABBED, _latest(one.grabbed_at for one in carried)),
+                *_choice_stages(
+                    _dated(LadderRung.SEARCHED, _latest(one.last_search_at for one in carried)),
+                    _dated(LadderRung.GRABBED, _latest(one.grabbed_at for one in carried)),
+                    carried,
+                ),
                 _dated(LadderRung.DOWNLOADING, _latest(one.grabbed_at for one in carried)),
             )
         elif tunnel.wanted_id is None:
@@ -2534,8 +2567,11 @@ class CardReads:
                 grabbed_at = acquisition.grabbed_at
             before = (
                 Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at if acquisition else None),
-                _dated(LadderRung.SEARCHED, acquisition.last_search_at if acquisition else None),
-                _dated(LadderRung.GRABBED, grabbed_at),
+                *_choice_stages(
+                    _dated(LadderRung.SEARCHED, acquisition.last_search_at if acquisition else None),
+                    _dated(LadderRung.GRABBED, grabbed_at),
+                    () if acquisition is None else (acquisition,),
+                ),
                 # A tunnel opens on its torrent's completion: the download is behind a grab that is known.
                 _dated(LadderRung.DOWNLOADING, grabbed_at),
             )
@@ -2801,10 +2837,13 @@ class CardReads:
                     )
         return (
             Stage(LadderRung.REQUESTED, StageState.DONE, at=acquisition.enqueued_at),
-            searched,
-            Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at)
-            if grabbed
-            else Stage(LadderRung.GRABBED, StageState.PENDING),
+            *_choice_stages(
+                searched,
+                Stage(LadderRung.GRABBED, StageState.DONE, at=acquisition.grabbed_at)
+                if grabbed
+                else Stage(LadderRung.GRABBED, StageState.PENDING),
+                (acquisition,),
+            ),
             downloading,
             arrived,
             Stage(LadderRung.IDENTIFIED, StageState.PENDING),

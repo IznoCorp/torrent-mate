@@ -522,7 +522,7 @@ class TunnelService:
         """Keep a person's answer about files without the audio asked, and send the journey on.
 
         Its verification does what is answered, under the medium's lock: the files go on, or they are set aside and the
-        request goes back to the search without this release.
+        request goes back to the search without this release, a search of it asked at once in the actor's name.
 
         Args:
             actor: Who asks; as for :meth:`requeue`.
@@ -546,7 +546,7 @@ class TunnelService:
             if not awaits_audio(tunnel) or (answer is AudioAnswer.REPLACE and not may_look_again(tunnel)):
                 raise AudioNotAwaited(f"audio of tunnel {tunnel_id} refused: it waits on no such answer")
             # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
-            tunnel.block_details = {**tunnel.block_details, **answer_details(answer)}
+            tunnel.block_details = {**tunnel.block_details, **answer_details(answer, str(actor.account_id))}
             tunnel.resume(int(self._clock()))
             self._store.tunnels.save(tunnel)
             asked = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)

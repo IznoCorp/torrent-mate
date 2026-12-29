@@ -81,10 +81,23 @@ def _result(
             RefusalCause.STEREO_3D,
         ),
         (_result(_FRENCH.format(res="1080p"), category="3010"), QualityProfile(), RefusalCause.NOT_VIDEO),
+        (_result("Quiet.Harbour.2021.MULTi.COMPLETE.UHD.BLURAY-NOGRP"), QualityProfile(), RefusalCause.DISC),
+        (_result("Quiet.Harbour.2021.BONUS.VOSTFR.1080p.WEB-NOGRP"), QualityProfile(), RefusalCause.EXTRAS),
+        (_result("Quiet.Harbour.2021.BONUS.VOSTFR.BluRay.ISO-NOGRP"), QualityProfile(), RefusalCause.EXTRAS),
         (_result(_FRENCH.format(res="1080p"), category="6010"), QualityProfile(), RefusalCause.ADULT),
         (_result(_FRENCH.format(res="1080p"), tmdb_id=42), QualityProfile(), RefusalCause.IDENTITY),
     ],
-    ids=["below_floor", "unreadable_resolution", "stereo_3d", "not_video", "adult", "identity"],
+    ids=[
+        "below_floor",
+        "unreadable_resolution",
+        "stereo_3d",
+        "not_video",
+        "disc",
+        "extras",
+        "disc_of_extras",
+        "adult",
+        "identity",
+    ],
 )
 def test_each_hard_filter_names_its_cause(result: TrackerResult, profile: QualityProfile, cause: RefusalCause) -> None:
     """A release a hard filter refuses is counted under that filter's cause."""
