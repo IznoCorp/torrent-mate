@@ -12,6 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from personalscraper.core.event_bus import EventBus
+from personalscraper.trailers.discovery.upload_judge import Upload
 from personalscraper.trailers.discovery.youtube_search import YoutubeSearch
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "youtube"
@@ -85,39 +86,50 @@ class TestYoutubeSearch:
             breaker=CircuitBreaker(name="youtube-test", failure_threshold=5, cooldown_seconds=60, event_bus=EventBus()),
         )
 
-    def test_returns_first_video_url(self, searcher: YoutubeSearch) -> None:
-        """search() returns a YouTube URL for the first result."""
+    def test_returns_the_uploads(self, searcher: YoutubeSearch) -> None:
+        """search() returns the uploads found, best first."""
         with patch("requests.Session.get", return_value=_fixture_response("search_fight_club.json")):
-            url = searcher.search("Fight Club", 1999)
-        assert url == "https://www.youtube.com/watch?v=6JnN1DmbqoU"
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads[0].id == "6JnN1DmbqoU"
 
-    def test_returns_none_on_empty_results(self, searcher: YoutubeSearch) -> None:
-        """search() returns None when YouTube returns no items and fallback finds nothing."""
+    def test_the_api_uploads_carry_their_lengths(self, searcher: YoutubeSearch) -> None:
+        """The API's search says no length: it is read apart, and a title's entities are decoded."""
+        found, lengths = MagicMock(ok=True, status_code=200), MagicMock(ok=True, status_code=200)
+        found.json.return_value = {
+            "items": [{"id": {"videoId": key}, "snippet": {"title": f"{key} &#39;s"}} for key in ("A", "B")]
+        }
+        lengths.json.return_value = {"items": [{"id": "A", "contentDetails": {"duration": "PT2M13S"}}]}
+        with patch("requests.Session.get", side_effect=[found, lengths]):
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == [Upload("A", "A 's", 133), Upload("B", "B 's", None)]
+
+    def test_returns_nothing_on_empty_results(self, searcher: YoutubeSearch) -> None:
+        """search() returns nothing when YouTube returns no items and fallback finds nothing."""
         empty = MagicMock()
         empty.ok = True
         empty.status_code = 200
         empty.json.return_value = {"items": []}
         with _patch_yt_dlp_no_result(), patch("requests.Session.get", return_value=empty):
-            url = searcher.search("Unknown Movie", 2099)
-        assert url is None
+            uploads = searcher.search("Unknown Movie", 2099)
+        assert uploads == []
 
-    def test_returns_none_on_http_error(self, searcher: YoutubeSearch) -> None:
-        """search() returns None on HTTP 5xx and fallback finds nothing."""
+    def test_returns_nothing_on_http_error(self, searcher: YoutubeSearch) -> None:
+        """search() returns nothing on HTTP 5xx and fallback finds nothing."""
         error_resp = MagicMock()
         error_resp.ok = False
         error_resp.status_code = 500
         with _patch_yt_dlp_no_result(), patch("requests.Session.get", return_value=error_resp):
-            url = searcher.search("Fight Club", 1999)
-        assert url is None
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == []
 
-    def test_returns_none_on_403(self, searcher: YoutubeSearch) -> None:
-        """search() returns None on HTTP 403 (quota exhausted or bad key) AND marks the quota."""
+    def test_returns_nothing_on_403(self, searcher: YoutubeSearch) -> None:
+        """search() returns nothing on HTTP 403 (quota exhausted or bad key) AND marks the quota."""
         error_resp = MagicMock()
         error_resp.ok = False
         error_resp.status_code = 403
         with _patch_yt_dlp_no_result(), patch("requests.Session.get", return_value=error_resp):
-            url = searcher.search("Fight Club", 1999)
-        assert url is None
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == []
         # The 403 path must mark the quota exhausted so subsequent calls bypass HTTP entirely.
         # Without this, a quota-exceeded YouTube account keeps wasting HTTP calls all day.
         assert not searcher._has_quota_left()
@@ -129,8 +141,8 @@ class TestYoutubeSearch:
         bad.status_code = 200
         bad.json.side_effect = ValueError("not json")
         with _patch_yt_dlp_no_result(), patch("requests.Session.get", return_value=bad):
-            url = searcher.search("Fight Club", 1999)
-        assert url is None
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == []
         # Schema drift / HTML-from-proxy must register against the breaker so a
         # sustained outage opens the circuit instead of retrying forever.
         assert searcher._breaker._failure_count >= 1
@@ -142,20 +154,20 @@ class TestYoutubeSearch:
         weird.status_code = 200
         weird.json.return_value = {"items": [{"id": "scalar_not_dict"}]}  # malformed
         with _patch_yt_dlp_no_result(), patch("requests.Session.get", return_value=weird):
-            url = searcher.search("Fight Club", 1999)
-        assert url is None
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == []
         assert searcher._breaker._failure_count >= 1
 
     def test_query_format_substitution(self, searcher: YoutubeSearch) -> None:
         """search() sends a query with title and year substituted."""
         with patch("requests.Session.get", return_value=_fixture_response("search_fight_club.json")) as mock_get:
             searcher.search("Fight Club", 1999)
-        call_url: str = mock_get.call_args[0][0]
+        call_url: str = mock_get.call_args_list[0][0][0]
         assert "Fight+Club" in call_url or "Fight Club" in call_url
         assert "1999" in call_url
 
-    def test_returns_none_on_connection_error(self, searcher: YoutubeSearch) -> None:
-        """search() returns None on connection failure and fallback finds nothing."""
+    def test_returns_nothing_on_connection_error(self, searcher: YoutubeSearch) -> None:
+        """search() returns nothing on connection failure and fallback finds nothing."""
         import requests as _requests
 
         with (
@@ -165,8 +177,8 @@ class TestYoutubeSearch:
                 side_effect=_requests.exceptions.ConnectionError("no network"),
             ),
         ):
-            url = searcher.search("Fight Club", 1999)
-        assert url is None
+            uploads = searcher.search("Fight Club", 1999)
+        assert uploads == []
 
     def test_custom_query_format(self, tmp_path: Path) -> None:
         """YoutubeSearch respects a custom query format string."""
@@ -181,7 +193,7 @@ class TestYoutubeSearch:
         )
         with patch("requests.Session.get", return_value=_fixture_response("search_fight_club.json")) as mock_get:
             s.search("Fight Club", 1999)
-        call_url: str = mock_get.call_args[0][0]
+        call_url: str = mock_get.call_args_list[0][0][0]
         assert "trailer" in call_url
 
     def test_skips_primary_when_no_api_key(self, tmp_path: Path) -> None:
@@ -244,7 +256,7 @@ class TestYoutubeSearch:
             s.search("Fight Club", 1999)
         mock_get.assert_not_called()
 
-    def test_yt_dlp_fallback_returns_url(self, tmp_path: Path) -> None:
+    def test_yt_dlp_fallback_returns_the_uploads(self, tmp_path: Path) -> None:
         """search() uses yt-dlp fallback when api_key is empty and yt_dlp is available."""
         from personalscraper.core.circuit import CircuitBreaker
         from personalscraper.core.json_ttl_cache import JsonTTLCache
@@ -259,7 +271,7 @@ class TestYoutubeSearch:
         fake_ydl = MagicMock()
         fake_ydl.__enter__ = MagicMock(return_value=fake_ydl)
         fake_ydl.__exit__ = MagicMock(return_value=False)
-        fake_ydl.extract_info.return_value = {"entries": [{"id": "YTDLP_ID"}]}
+        fake_ydl.extract_info.return_value = {"entries": [{"id": "A", "title": "One", "duration": 90.0}, {"id": "B"}]}
         fake_yt_dlp = MagicMock()
         fake_yt_dlp.YoutubeDL.return_value = fake_ydl
 
@@ -273,12 +285,12 @@ class TestYoutubeSearch:
             return real_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=mock_import):
-            url = s.search("Fight Club", 1999)
+            uploads = s.search("Fight Club", 1999)
 
-        assert url == "https://www.youtube.com/watch?v=YTDLP_ID"
+        assert uploads == [Upload("A", "One", 90.0), Upload("B", "", None)]
 
-    def test_yt_dlp_fallback_returns_none_on_empty_entries(self, tmp_path: Path) -> None:
-        """search() returns None when yt-dlp finds no entries."""
+    def test_yt_dlp_fallback_returns_nothing_on_empty_entries(self, tmp_path: Path) -> None:
+        """search() returns nothing when yt-dlp finds no entries."""
         from personalscraper.core.circuit import CircuitBreaker
         from personalscraper.core.json_ttl_cache import JsonTTLCache
 
@@ -300,9 +312,9 @@ class TestYoutubeSearch:
             return real_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=mock_import):
-            url = s.search("Unknown Title", 2099)
+            uploads = s.search("Unknown Title", 2099)
 
-        assert url is None
+        assert uploads == []
 
 
 # ── Sub-phase 10.4 new tests ──────────────────────────────────────────────────
@@ -534,9 +546,9 @@ class TestPrimarySearchRetry:
         # returns the URL.  We patch Session.get directly to simulate the post-retry
         # response the application would receive.
         with patch("requests.Session.get", return_value=_fixture_response("search_fight_club.json")):
-            url = searcher.search("Fight Club", 1999)
+            uploads = searcher.search("Fight Club", 1999)
 
-        assert url == "https://www.youtube.com/watch?v=6JnN1DmbqoU"
+        assert uploads[0].id == "6JnN1DmbqoU"
 
     def test_primary_search_pushes_breaker_after_terminal_transport_failure(self, searcher: YoutubeSearch) -> None:
         """After a fatal ConnectionError _primary_search pushes the circuit breaker.
@@ -557,8 +569,8 @@ class TestPrimarySearchRetry:
             patch.object(searcher._session, "send", side_effect=_requests.exceptions.ConnectionError("DNS hiccup")),
             _patch_yt_dlp_no_result(),
         ):
-            url = searcher.search("Fight Club", 1999)
+            uploads = searcher.search("Fight Club", 1999)
 
-        assert url is None
+        assert uploads == []
         # Circuit breaker must have recorded the failure.
         assert searcher._breaker._failure_count >= 1

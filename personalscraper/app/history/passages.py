@@ -39,6 +39,7 @@ from personalscraper.app.tunnels.blocks import (
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
+    Rung,
     RungEntry,
     RungState,
     Tunnel,
@@ -253,6 +254,9 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
                 if code and step_reason_kept(details) is not None:
                     params[PARAM_STEP_REASON] = str(details[DETAIL_STEP_REASON])
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
+        elif last.rung is Rung.TRAILERS and last.left_at is not None:
+            # Left without the trailer, the journey climbing on: nothing was done, and nothing failed.
+            step.update(status="skipped", skip_count=1)
         else:
             step.update(status=_UNFINISHED)
         steps.append(step)

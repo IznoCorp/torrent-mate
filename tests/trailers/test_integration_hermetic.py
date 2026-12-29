@@ -137,7 +137,7 @@ class TestHermeticMovieTrailer:
         # Act: patch scanner + finder + downloader for a hermetic run.
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orch._finder, "find", return_value=_FAKE_YT_URL),
+            patch.object(orch._finder, "candidates", return_value=[_FAKE_YT_URL]),
             patch.object(orch._downloader, "download", side_effect=_copy_fixture_on_download),
         ):
             counts = orch.run()
@@ -193,7 +193,7 @@ class TestHermeticMovieTrailer:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orch._finder, "find", return_value=_FAKE_YT_URL),
+            patch.object(orch._finder, "candidates", return_value=[_FAKE_YT_URL]),
             patch.object(orch._downloader, "download", side_effect=_copy_fixture_on_download),
         ):
             orch.run()
@@ -296,13 +296,14 @@ class TestHermeticSeasonTrailer:
             title: str,
             year: int | None,
             season_number: int | None = None,
-        ) -> str | None:
+            **_ids: object,
+        ) -> list[str]:
             """Return URL only for season-level queries."""
-            return _FAKE_YT_URL if season_number == 1 else None
+            return [_FAKE_YT_URL] if season_number == 1 else []
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[show_item, season_item]),
-            patch.object(orch._finder, "find", side_effect=_find_side_effect),
+            patch.object(orch._finder, "candidates", side_effect=_find_side_effect),
             patch.object(orch._downloader, "download", side_effect=_copy_fixture_on_download),
         ):
             counts = orch.run()
@@ -378,7 +379,7 @@ class TestHermeticLibraryAwareIdempotence:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[staging_item]),
-            patch.object(orch._finder, "find") as mock_find,
+            patch.object(orch._finder, "candidates") as mock_find,
             patch.object(orch._downloader, "download") as mock_download,
             patch.object(orch, "_build_library_index", return_value=fake_index),
         ):
@@ -425,7 +426,7 @@ class TestHermeticLibraryAwareIdempotence:
         # Library has no match for this show.
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[staging_item]),
-            patch.object(orch._finder, "find", return_value=_FAKE_YT_URL),
+            patch.object(orch._finder, "candidates", return_value=[_FAKE_YT_URL]),
             patch.object(orch._downloader, "download", side_effect=_copy_fixture_on_download),
             patch.object(orch, "_build_library_index", return_value={}),
         ):
@@ -474,7 +475,7 @@ class TestHermeticLegacyLayoutIsNotDownloadedFor:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orchestrator._finder, "find", return_value=_FAKE_YT_URL) as mock_find,
+            patch.object(orchestrator._finder, "candidates", return_value=[_FAKE_YT_URL]) as mock_find,
             patch.object(orchestrator._downloader, "download") as mock_download,
         ):
             orchestrator.run()
@@ -498,7 +499,7 @@ class TestHermeticLegacyLayoutIsNotDownloadedFor:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orchestrator._finder, "find", return_value=_FAKE_YT_URL),
+            patch.object(orchestrator._finder, "candidates", return_value=[_FAKE_YT_URL]),
             patch.object(orchestrator._downloader, "download", side_effect=_copy_fixture_on_download),
         ):
             orchestrator.run()
@@ -529,7 +530,7 @@ class TestHermeticLegacyLayoutIsNotDownloadedFor:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orchestrator._finder, "find", return_value=_FAKE_YT_URL) as mock_find,
+            patch.object(orchestrator._finder, "candidates", return_value=[_FAKE_YT_URL]) as mock_find,
             patch.object(orchestrator._downloader, "download", side_effect=_copy_fixture_on_download),
         ):
             orchestrator.run()

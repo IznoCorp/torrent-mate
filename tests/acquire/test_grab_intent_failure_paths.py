@@ -40,6 +40,7 @@ from personalscraper.acquire.reconcile import reconcile_wanted
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from tests._follows import follow_of
@@ -62,6 +63,7 @@ def _config() -> MagicMock:
     """Config whose ``acquire`` section carries the canonical Hot/Warm/Cold/30d cadence."""
     config = MagicMock()
     config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig()
     return config
 
 
@@ -108,7 +110,7 @@ def _orchestrator_writing_intent_then(outcome: GrabOutcome) -> MagicMock:
         exclude_hashes: object = frozenset(),
     ) -> GrabOutcome:
         if on_intent is not None:
-            on_intent(_HASH)  # type: ignore[operator]
+            on_intent(_HASH, "c411")  # type: ignore[operator]
         return outcome
 
     orchestrator.grab.side_effect = _grab

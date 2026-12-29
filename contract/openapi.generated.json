@@ -2236,7 +2236,7 @@
       },
       "DependencyFact": {
         "additionalProperties": false,
-        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.\n    key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata\n        provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.",
+        "description": "One thing the engine depends on (the contract's ``DependencyFact``).\n\nAttributes:\n    id: Which one; the interface names it.\n    state: Whether it answers.\n    since: Since when, epoch seconds; ``None`` when never established.\n    checked_at: When it was last looked at; ``None`` before the first look.\n    restriction: ``\"sign_in_only\"`` for Plex where it serves the sign-in alone (``web.plex_sign_in_only``),\n        ``\"disabled\"`` for the torrent client the configuration switches off: the interface says so instead of\n        a state; absent otherwise.\n    key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata\n        provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.\n    without_section: For a Plex that answers, the folders none of its sections covers: a medium filed there\n        never shows; absent when there is none.",
         "properties": {
           "checkedAt": {
             "anyOf": [
@@ -2299,6 +2299,20 @@
           },
           "state": {
             "$ref": "#/components/schemas/ServiceState"
+          },
+          "withoutSection": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/FolderWithoutSection"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withoutsection"
           }
         },
         "required": [
@@ -3571,6 +3585,26 @@
         ],
         "title": "FolderBlock",
         "type": "string"
+      },
+      "FolderWithoutSection": {
+        "additionalProperties": false,
+        "description": "A folder the engine files into that no section of Plex covers (the contract's ``FolderWithoutSection``).\n\nAttributes:\n    category: The category filed there; the interface names it.\n    folder: The folder to add to a section, as the disk spells it.",
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "folder"
+        ],
+        "title": "FolderWithoutSection",
+        "type": "object"
       },
       "FollowCompletenessModel": {
         "additionalProperties": false,

@@ -287,6 +287,7 @@ def _finish_app_context(
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
     from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
+    from personalscraper.acquire.known_titles import ProviderKnownTitles  # noqa: PLC0415 — same
     from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
     from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
@@ -295,6 +296,7 @@ def _finish_app_context(
         fail_open,
     )
 
+    films = ProviderOtherFilm(provider_registry)
     acquire_store = build_acquire_store(config.acquire)
     tracker_health = build_tracker_health(config, acquire_store, event_bus)
     acquire = build_acquire_context(
@@ -312,7 +314,11 @@ def _finish_app_context(
         # A release titled as another series the provider knows is not the followed show's (row 798).
         other_series=ProviderOtherSeries(provider_registry),
         # A release that states no year is not taken for a film whose title another film bears.
-        other_film=ProviderOtherFilm(provider_registry),
+        other_film=films,
+        # A release whose longer title is another film's own is not the followed one's.
+        other_film_named=films.names_another,
+        # A release named by the medium's English title or an alias is the followed medium's.
+        known_titles=ProviderKnownTitles(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module

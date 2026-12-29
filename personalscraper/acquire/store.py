@@ -1941,6 +1941,28 @@ class _SeedSubStore:
             )
             return cur.rowcount
 
+    def withdraw_unadded(self, info_hash: str) -> int:
+        """Delete the open rows of a torrent that never entered the client.
+
+        :func:`personalscraper.acquire.grab_obligation.withdraw` alone calls this, on a row it marked. The
+        clauses are the last guard: a row a sweep read figures of (a met one always was), one filed, broken or
+        of a cross-seed stays whatever the caller believes.
+
+        Args:
+            info_hash: The torrent's info-hash, in any letter case.
+
+        Returns:
+            The number of rows deleted.
+        """
+        with _write_tx(self._conn):
+            cur = self._conn.execute(
+                "DELETE FROM seed_obligation WHERE lower(info_hash) = lower(?) AND released_at IS NULL "
+                "AND breached_at IS NULL AND observed_at IS NULL "
+                "AND dispatched_path IS NULL AND cross_seed_of IS NULL",
+                (info_hash,),
+            )
+            return cur.rowcount
+
     def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
         """Mark a broken obligation as seen by the operator; the row stays, only the badge leaves.
 

@@ -465,6 +465,65 @@ class TestCrossKindComparability:
         assert show.score > city.score
 
 
+class TestAnExactTitleComesFirst:
+    """What is called exactly what was typed comes first, then the most known (the operator's screen, 2026-12-29)."""
+
+    @staticmethod
+    def _one(
+        title: str, year: int, popularity: float, original: str = "", aliases: tuple[str, ...] = ()
+    ) -> SearchResult:
+        """One candidate, its popularity as TMDB gave it that day."""
+        return SearchResult(
+            provider="tmdb",
+            provider_id=f"{title}-{year}",
+            title=title,
+            original_title=original,
+            year=year,
+            media_type="movie",
+            popularity=popularity,
+            aliases=aliases,
+        )
+
+    def _order(self, query: str, *lot: SearchResult) -> list[str]:
+        """The ids, best first."""
+        return [one.result.provider_id for one in rank_search_results(query, list(lot), kind="all", now_year=NOW_YEAR)]
+
+    def test_a_film_of_that_name_beats_a_show_an_alias_names(self) -> None:
+        """« El embarcadero » is « La jetée » in France only by an alias, and was first."""
+        order = self._order(
+            "La Jetée",
+            self._one("El embarcadero", 2019, 9.74, "The Pier", ("La jetée",)),
+            self._one("La Jetée", 1962, 4.02),
+            self._one("La Jetée 2", 2023, 0.12),
+        )
+        assert order[0] == "La Jetée-1962"
+
+    def test_the_film_of_that_name_beats_its_sequel(self) -> None:
+        """« dune » listed the third part, not released yet, before the film of 2021."""
+        order = self._order(
+            "dune",
+            self._one("Dune : Troisième partie", 2026, 305.4, "Dune: Part Three"),
+            self._one("Dune : Deuxième partie", 2024, 137.6, "Dune: Part Two"),
+            self._one("Dune", 2021, 117.8),
+        )
+        assert order[0] == "Dune-2021"
+
+    def test_among_exact_titles_the_known_one_is_first_whatever_tells_them_apart(self) -> None:
+        """« The Office (US) » is called « The Office » as the British one is."""
+        order = self._order(
+            "the office",
+            self._one("The Office", 2001, 14.9),
+            self._one("The Office (US)", 2005, 140.9),
+            self._one("Office Worker", 2026, 60.0),
+        )
+        assert order[0] == "The Office (US)-2005"
+
+    def test_an_obscure_namesake_does_not_lead(self) -> None:
+        """A film nobody knows does not pass before the one meant for being called by the word typed."""
+        order = self._order("monarch", self._one("Monarch", 2022, 7.1), self._one("Monarch: Legacy", 2023, 28.3))
+        assert order[0] == "Monarch: Legacy-2023"
+
+
 class TestDisplayTitleLeavesMatchingAlone:
     """``display_title`` is for the add screen only: scoring, ranking and correlation never read it."""
 

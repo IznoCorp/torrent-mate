@@ -420,6 +420,10 @@ class WantedSubStore(Protocol):
         """Return ``wanted`` rows stuck in 'searching' older than the threshold."""
         ...
 
+    def list_for_episode(self, followed_id: int, *, season: int, episode: int) -> list[WantedItem]:
+        """Return every ``wanted`` row of one episode, any status, ordered by id."""
+        ...
+
     def list_for_followed(self, followed_id: int, *, kind: WantedKind) -> list[WantedItem]:
         """Return EVERY ``wanted`` row of one follow (any status), ordered by id.
 
@@ -587,6 +591,10 @@ class SeedSubStore(Protocol):
 
     def release(self, obligation_id: int, released_at: int, by: ReleasedBy) -> int:
         """Set ``released_at`` and why (``removedHere`` / ``goneFromClient``); return the row count."""
+        ...
+
+    def withdraw_unadded(self, info_hash: str) -> int:
+        """Delete the open, never observed, unfiled rows of a torrent that never entered the client."""
         ...
 
     def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:

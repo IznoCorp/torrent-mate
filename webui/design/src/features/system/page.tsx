@@ -35,7 +35,7 @@ import { guidance } from "../../ui/variants/layout";
 import { FactRows, type FactRow } from "../../ui/fact-rows";
 import { QueuedActs } from "../../ui/queued-acts";
 import { TopicRow } from "../../ui/topic-row";
-import { dependencyRow, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow } from "./compose";
+import { dependencyRows, diskRow, errorRows, indexRow, schedulerRow, serviceRow, sourceRow } from "./compose";
 import { useRecommendationSources } from "../../lib/recommendation-sources";
 
 /**
@@ -100,7 +100,7 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
     ),
     disks: useLines(disks, (facts) => facts.map(diskRow), t),
     index: useLines(index, (facts) => facts.map(indexRow), t),
-    dependencies: useLines(dependencies, (facts) => facts.map(dependencyRow), t),
+    dependencies: useLines(dependencies, (facts) => facts.flatMap(dependencyRows), t),
     sources: useLines(sources, (facts) => facts.map(sourceRow), t),
     errors: useLines(errors, errorRows, t),
   };

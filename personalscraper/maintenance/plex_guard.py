@@ -176,6 +176,7 @@ class PlexGuardFinding:
             an episode Plex shows from one it has not scanned.
         plex_updated_at: When Plex last changed the item, epoch seconds; ``None`` when it was not read or gives none.
         plex_year: The year Plex displays for the item, on the same terms.
+        plex_added_at: When the item entered Plex's library, on the same terms.
     """
 
     item_id: int
@@ -192,6 +193,7 @@ class PlexGuardFinding:
     plex_files: tuple[str, ...] = field(default=(), repr=False)
     plex_updated_at: int | None = field(default=None, repr=False)
     plex_year: int | None = field(default=None, repr=False)
+    plex_added_at: int | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -586,6 +588,7 @@ def _check_target(
     base.plex_title = full_item.title or None
     base.plex_updated_at = full_item.updated_at
     base.plex_year = full_item.year
+    base.plex_added_at = full_item.added_at
 
     expected_guid = f"{provider}://{canonical_id}"
     guid_aligned = any(guid == expected_guid for guid in full_item.guids)

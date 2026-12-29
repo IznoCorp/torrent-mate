@@ -10,6 +10,7 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,17 +29,20 @@ from personalscraper.trailers._run_support import (
     _clear_state_for_item,
     _set_state_for_item,
     build_retry_state,
-    youtube_search_fallback,
 )
+from personalscraper.trailers.discovery.download_tally import DownloadTally
+from personalscraper.trailers.discovery.youtube_pause import YoutubePause
 from personalscraper.trailers.discovery.ytdlp_downloader import (
     CookieConfig,
     CookieError,
+    DownloadResult,
     DownloadStatus,
     YtdlpDownloader,
+    is_machine_refusal,
 )
 from personalscraper.trailers.events import TrailerDownloaded
 from personalscraper.trailers.placement import (
-    find_show_trailer,
+    trailer_already_on_disk,
     trailer_exists,
     trailer_path_for,
     trailer_path_for_season,
@@ -62,6 +66,13 @@ log = get_logger(__name__)
 
 _DEFAULT_EXT: str = "mp4"
 
+#: How many addresses are tried for one medium in one run.
+_MAX_TRIES: int = 6
+
+#: No further address is tried for a medium after this long: the filing waits behind it. One address
+#: takes ``YtdlpDownloader``'s own limit at most.
+_MEDIUM_BUDGET_SEC: float = 180.0
+
 
 @dataclass(frozen=True)
 class _LibraryEntry:
@@ -77,44 +88,6 @@ class _LibraryEntry:
     """
 
     path: str
-
-
-def _trailer_already_on_disk(
-    media_dir: Path,
-    expected_path: Path,
-    *,
-    media_type: str,
-    season_number: int | None,
-    min_size_bytes: int,
-) -> bool:
-    """Report whether this item already has its trailer, in any layout.
-
-    The canonical placement answers first. When it does not, a show-level TV
-    item asks again through :func:`find_show_trailer`, which reads the trailer
-    folder rather than one exact file name — a show whose trailer was placed
-    by an earlier release keeps it under a lowercase ``trailers/`` that the
-    canonical path never names, and calling such a show trailer-less
-    re-downloads a trailer it already owns, beside the one it has.
-
-    Movies keep the exact check: their placement is flat, has never changed,
-    and there is no folder to read. Season items keep it too — their layout is
-    opt-in and was never written any other way.
-
-    Args:
-        media_dir: The media directory on disk (the show root for TV items).
-        expected_path: The canonical placement path for this item.
-        media_type: ``"movie"`` or ``"tvshow"``.
-        season_number: Season for a per-season item, ``None`` at show level.
-        min_size_bytes: Minimum size for a file to count as a trailer.
-
-    Returns:
-        True when a trailer is already on disk for this item.
-    """
-    if trailer_exists(expected_path, min_size_bytes):
-        return True
-    if media_type == "tvshow" and season_number is None:
-        return find_show_trailer(media_dir, min_size_bytes) is not None
-    return False
 
 
 class TrailersOrchestrator:
@@ -200,6 +173,8 @@ class TrailersOrchestrator:
 
         state_file = Path(str(config.trailers.state_file))
         self._state_store = TrailerStateStore(state_file=state_file)
+        self._pause = YoutubePause(state_file.with_name("youtube_pause.json"))
+        self._tally = DownloadTally(state_file.with_name("trailers_tally.json"))
 
         self._library_index: dict[tuple[str, str], _LibraryEntry] | None = None
 
@@ -221,7 +196,7 @@ class TrailersOrchestrator:
 
         Returns:
             Counts dict with keys: downloaded, already_present,
-            already_present_on_disk, no_trailer, bot_detected, http_error,
+            already_present_on_disk, no_trailer, bot_detected, deferred, http_error,
             ytdlp_error, skipped_by_state, skipped_by_filter, circuit_open,
             error.
         """
@@ -242,6 +217,7 @@ class TrailersOrchestrator:
             "already_present_on_disk": 0,
             "no_trailer": 0,
             "bot_detected": 0,
+            "deferred": 0,
             "http_error": 0,
             "ytdlp_error": 0,
             "skipped_by_state": 0,
@@ -322,10 +298,44 @@ class TrailersOrchestrator:
             )
             return True
 
-        url = self._resolve(item, key, ctx, counts)
-        if url is not None:
-            self._download_and_record(item, key, expected_path, url, ctx, counts)
+        if (paused_until := self._pause.until()) is not None:
+            self._defer(item, key, paused_until, counts)
+            return False
+        self._fetch(item, key, expected_path, ctx, counts)
         return False
+
+    def _defer(self, item: Any, key: str, until: datetime, counts: dict[str, int]) -> None:
+        """Leave a medium's trailer for later: YouTube refuses the machine, the medium was not tried.
+
+        Its ledger entry is made when it has none, with no attempt spent, and is left as it is otherwise.
+
+        Args:
+            item: The ScanItem left.
+            key: Composite state key for the item.
+            until: When YouTube may be asked again.
+            counts: Running counters dict, mutated in place.
+        """
+        log.info("trailers_deferred", key=key, title=item.title, until=until.isoformat())
+        known = self._state_store.get(key) is not None
+        self._record_outcome(
+            item,
+            key,
+            TrailerOutcome(
+                counts_key="deferred",
+                item_result=("deferred", "youtube_paused"),
+                failed_item=(key, "youtube_paused", until.isoformat()),
+                state=None
+                if known
+                else TrailerState(
+                    last_attempt=datetime.now(UTC).isoformat(),
+                    attempts=0,
+                    status=TrailerStatus.BOT_DETECTED,
+                    media_path=str(item.path),
+                    season_number=item.season_number,
+                ),
+            ),
+            counts,
+        )
 
     def _compute_state_key(self, item: Any, counts: dict[str, int]) -> str | None:
         """Build the composite state key, recording a key-error outcome on failure.
@@ -393,7 +403,7 @@ class TrailersOrchestrator:
                     lib_trailer = trailer_path_for(
                         lib_path, lib_path.name, media_type=item.media_type, ext=_DEFAULT_EXT
                     )
-                if _trailer_already_on_disk(
+                if trailer_already_on_disk(
                     lib_path,
                     lib_trailer,
                     media_type=item.media_type,
@@ -428,7 +438,7 @@ class TrailersOrchestrator:
             expected_path = trailer_path_for_season(item.path, item.season_number, _DEFAULT_EXT)
         else:
             expected_path = trailer_path_for(item.path, item.path.name, media_type=item.media_type, ext=_DEFAULT_EXT)
-        if _trailer_already_on_disk(
+        if trailer_already_on_disk(
             item.path,
             expected_path,
             media_type=item.media_type,
@@ -487,76 +497,159 @@ class TrailersOrchestrator:
 
         return expected_path
 
-    def _resolve(self, item: Any, key: str, ctx: RunContext, counts: dict[str, int]) -> str | None:
-        """Resolve the trailer URL, recording a terminal outcome on failure/miss.
+    def _candidates(self, item: Any, ctx: RunContext) -> Iterator[str]:
+        """The addresses the item's trailer may come from, best first.
 
         Args:
             item: The ScanItem to resolve a trailer for.
-            key: Composite state key for the item.
             ctx: The per-run configuration snapshot.
-            counts: Running counters dict, mutated in place.
 
         Returns:
-            The resolved video URL to download, or ``None`` when the item was
-            already fully handled (finder error, circuit-open, or no trailer
-            found) and the loop should advance to the next item.
+            Them, each asked for when it is needed.
         """
         assert self._finder is not None  # run() raises before the loop when None
-        try:
-            tmdb_id_int: int | None = int(item.tmdb_id) if item.tmdb_id else None
-            url = self._finder.find(
-                tmdb_id_int,  # type: ignore[arg-type]
+        return iter(
+            self._finder.candidates(
+                int(item.tmdb_id) if item.tmdb_id else None,
                 MediaType.from_legacy(item.media_type),
                 title=item.title,
                 year=item.year,
                 season_number=item.season_number,
+                imdb_id=item.imdb_id,
+                tvdb_id=item.tvdb_id,
+                search_after_providers=ctx.fallback_yt_search,
             )
-        except Exception as exc:
-            # I2: circuit-breaker open is a distinct failure mode from a generic
-            # finder error — its own counter lets operators distinguish a tripped
-            # TMDB/YouTube circuit from a real error. Both persist an HTTP_ERROR
-            # state with a retry cooldown; only circuit-open appends an
-            # item_results entry (the generic-error branch appends none).
-            is_circuit_open = isinstance(exc, CircuitOpenError)
-            if is_circuit_open:
-                log.warning(
-                    "trailers_finder_circuit_open",
-                    key=key,
-                    title=item.title,
-                    error=str(exc),
-                    error_type=type(exc).__name__,
-                )
-            else:
-                log.error(
-                    "trailers_finder_error",
-                    key=key,
-                    title=item.title,
-                    error=str(exc),
-                    error_type=type(exc).__name__,
-                    exc_info=True,
-                )
-            self._record_outcome(
-                item,
-                key,
-                TrailerOutcome(
-                    counts_key="circuit_open" if is_circuit_open else "error",
-                    item_result=("error", "circuit_open") if is_circuit_open else None,
-                    failed_item=(key, "circuit_open" if is_circuit_open else "error", str(exc)),
-                    state=build_retry_state(
-                        TrailerStatus.HTTP_ERROR,
-                        media_path=str(item.path),
-                        season_number=item.season_number,
-                        retry_policy=ctx.retry_policy,
-                        notes=str(exc),
-                    ),
+        )
+
+    def _fetch(self, item: Any, key: str, expected_path: Path, ctx: RunContext, counts: dict[str, int]) -> None:
+        """Try the item's addresses one after the other until one gives its trailer, then record the outcome.
+
+        One refused, private or removed goes to the next. A refusal of the machine stops there, and
+        pauses every trailer (:class:`YoutubePause`). At most :data:`_MAX_TRIES` addresses, and none
+        started after :data:`_MEDIUM_BUDGET_SEC`: a trailer never holds the filing long.
+
+        Args:
+            item: The ScanItem.
+            key: Composite state key for the item.
+            expected_path: The Plex-conformant trailer placement path.
+            ctx: The per-run configuration snapshot.
+            counts: Running counters dict, mutated in place.
+        """
+        started = time.monotonic()
+        tried: dict[str, DownloadResult] = {}
+        try:
+            for url in self._candidates(item, ctx):
+                if url in tried:
+                    continue
+                if len(tried) >= _MAX_TRIES or (tried and time.monotonic() - started >= _MEDIUM_BUDGET_SEC):
+                    log.info("trailers_medium_budget_spent", key=key, title=item.title, tried=len(tried))
+                    break
+                # SOT recheck immediately before download (race guard): the trailer may have
+                # appeared while the address was looked for (another process placed it).
+                if trailer_exists(expected_path, ctx.min_size):
+                    log.debug("trailers_already_present", key=key, title=item.title)
+                    self._record_outcome(
+                        item,
+                        key,
+                        TrailerOutcome("already_present", item_result=("already_present", "already_present")),
+                        counts,
+                    )
+                    return
+                # Sandbox guard (a no-op in prod): a trailer is written inside the sandbox's own roots.
+                try:
+                    assert_within_sandbox(self._config, expected_path)
+                except SandboxGuardError as exc:
+                    log.error("preprod_trailer_refused", key=key, path=str(expected_path), error=str(exc))
+                    counts["error"] += 1
+                    return
+                result = tried[url] = self._downloader.download(url, expected_path)
+                if result.status == DownloadStatus.SUCCESS:
+                    self._pause.answered()
+                    self._tally.came()
+                    self._record_success(item, key, url, result, counts)
+                    return
+                if result.status == DownloadStatus.BOT_DETECTED:
+                    self._pause.refused()
+                    break
+        except Exception as exc:  # noqa: BLE001 — whatever a source raised, the medium's outcome is recorded
+            # The addresses that remained could not be read. Those tried before it say more.
+            if is_machine_refusal(str(exc)) and (paused_until := self._pause.refused()) and not tried:
+                self._defer(item, key, paused_until, counts)
+                return
+            if not tried:
+                self._record_unresolved(item, key, exc, ctx, counts)
+                return
+            log.warning("trailers_next_address_unread", key=key, error=str(exc), error_type=type(exc).__name__)
+        if not tried:
+            self._record_none_found(item, key, ctx, counts)
+            return
+        url, result = next(reversed(tried.items()))
+        log.info("trailers_every_address_failed", key=key, title=item.title, tried=len(tried))
+        self._tally.refused(result.status.value)
+        self._record_failure(item, key, url, result, ctx, counts)
+
+    def _record_unresolved(self, item: Any, key: str, exc: Exception, ctx: RunContext, counts: dict[str, int]) -> None:
+        """Record that no address could be asked for: a provider refused or failed.
+
+        A tripped circuit has its own counter, and alone an ``item_results`` entry.
+
+        Args:
+            item: The ScanItem.
+            key: Composite state key for the item.
+            exc: What was raised.
+            ctx: The per-run configuration snapshot.
+            counts: Running counters dict, mutated in place.
+        """
+        # I2: circuit-breaker open is a distinct failure mode from a generic
+        # finder error — its own counter lets operators distinguish a tripped
+        # TMDB/YouTube circuit from a real error. Both persist an HTTP_ERROR
+        # state with a retry cooldown; only circuit-open appends an
+        # item_results entry (the generic-error branch appends none).
+        is_circuit_open = isinstance(exc, CircuitOpenError)
+        if is_circuit_open:
+            log.warning(
+                "trailers_finder_circuit_open",
+                key=key,
+                title=item.title,
+                error=str(exc),
+                error_type=type(exc).__name__,
+            )
+        else:
+            log.error(
+                "trailers_finder_error",
+                key=key,
+                title=item.title,
+                error=str(exc),
+                error_type=type(exc).__name__,
+                exc_info=exc,
+            )
+        self._record_outcome(
+            item,
+            key,
+            TrailerOutcome(
+                counts_key="circuit_open" if is_circuit_open else "error",
+                item_result=("error", "circuit_open") if is_circuit_open else None,
+                failed_item=(key, "circuit_open" if is_circuit_open else "error", str(exc)),
+                state=build_retry_state(
+                    TrailerStatus.HTTP_ERROR,
+                    media_path=str(item.path),
+                    season_number=item.season_number,
+                    retry_policy=ctx.retry_policy,
+                    notes=str(exc),
                 ),
-                counts,
-            )
-            return None
+            ),
+            counts,
+        )
 
-        if url is not None:
-            return url
+    def _record_none_found(self, item: Any, key: str, ctx: RunContext, counts: dict[str, int]) -> None:
+        """Record that no address exists for the item.
 
+        Args:
+            item: The ScanItem.
+            key: Composite state key for the item.
+            ctx: The per-run configuration snapshot.
+            counts: Running counters dict, mutated in place.
+        """
         log.info("trailers_no_trailer_found", key=key, title=item.title)
         self._record_outcome(
             item,
@@ -574,57 +667,22 @@ class TrailersOrchestrator:
             ),
             counts,
         )
-        return None
 
-    def _download_and_record(
-        self, item: Any, key: str, expected_path: Path, url: str, ctx: RunContext, counts: dict[str, int]
+    def _record_failure(
+        self, item: Any, key: str, url: str, result: DownloadResult, ctx: RunContext, counts: dict[str, int]
     ) -> None:
-        """Race-recheck, download (with same-run fallback), then record the result.
+        """Record the last address's failure as the item's.
 
         Args:
-            item: The ScanItem being downloaded.
+            item: The ScanItem.
             key: Composite state key for the item.
-            expected_path: The Plex-conformant trailer placement path.
-            url: The resolved video URL to download.
+            url: The last address tried.
+            result: What came of it.
             ctx: The per-run configuration snapshot.
             counts: Running counters dict, mutated in place.
         """
-        # SOT recheck immediately before download (race guard): the trailer may
-        # have appeared between _select and now (e.g. another process placed it
-        # while find() was running).
-        if trailer_exists(expected_path, ctx.min_size):
-            log.debug("trailers_already_present", key=key, title=item.title)
-            self._record_outcome(
-                item, key, TrailerOutcome("already_present", item_result=("already_present", "already_present")), counts
-            )
-            return
-
-        # Sandbox guard (a no-op in prod): a trailer is written inside the sandbox's own roots.
-        try:
-            assert_within_sandbox(self._config, expected_path)
-        except SandboxGuardError as exc:
-            log.error("preprod_trailer_refused", key=key, path=str(expected_path), error=str(exc))
-            counts["error"] += 1
-            return
-
-        tried: set[str] = {url}
-        result = self._downloader.download(url, expected_path)
-
-        # Same-run YouTube-search fallback (feat/trailer-fallback). Fires when the
-        # first download fails AND the fallback is enabled. Re-downloads at most
-        # once. A tripped YouTube breaker degrades to no-fallback inside the helper
-        # (it returns None). BOT_DETECTED is excluded: re-downloading immediately
-        # would reset bot_detected_consecutive_attempts incorrectly.
-        if result.status not in (DownloadStatus.SUCCESS, DownloadStatus.BOT_DETECTED) and ctx.fallback_yt_search:
-            alt = youtube_search_fallback(self._finder, item)
-            if alt and alt not in tried:
-                tried.add(alt)
-                url = alt  # state/NFO/events record the URL actually used
-                result = self._downloader.download(url, expected_path)
-
-        if result.status == DownloadStatus.SUCCESS:
-            self._record_success(item, key, url, result, counts)
-        elif result.status == DownloadStatus.BOT_DETECTED:
+        if result.status == DownloadStatus.BOT_DETECTED:
+            known = self._state_store.get(key)
             log.warning("trailers_bot_detected", key=key, title=item.title, url=url)
             self._record_outcome(
                 item,
@@ -634,11 +692,11 @@ class TrailersOrchestrator:
                     item_result=("bot_detected", "bot_detected"),
                     failed_item=(key, "bot_detected", result.error_message or ""),
                     # BOT_DETECTED writes no next_retry_at cooldown (always retried)
-                    # but carries the consecutive-attempt counter, so it is built
-                    # inline rather than via build_retry_state.
+                    # and spends no attempt: the machine was refused, not this medium.
+                    # Built inline rather than via build_retry_state.
                     state=TrailerState(
                         last_attempt=datetime.now(UTC).isoformat(),
-                        attempts=1,
+                        attempts=known.attempts if known is not None else 0,
                         status=TrailerStatus.BOT_DETECTED,
                         media_path=str(item.path),
                         youtube_url=url,
@@ -649,46 +707,28 @@ class TrailersOrchestrator:
                 ),
                 counts,
             )
-        elif result.status == DownloadStatus.HTTP_ERROR:
-            log.warning("trailers_http_error", key=key, title=item.title, url=url)
-            self._record_outcome(
-                item,
-                key,
-                TrailerOutcome(
-                    counts_key="http_error",
-                    item_result=("error", "http_error"),
-                    failed_item=(key, "http_error", result.error_message or ""),
-                    state=build_retry_state(
-                        TrailerStatus.HTTP_ERROR,
-                        media_path=str(item.path),
-                        season_number=item.season_number,
-                        retry_policy=ctx.retry_policy,
-                        youtube_url=url,
-                        notes=result.error_message,
-                    ),
+            return
+        refused = result.status == DownloadStatus.HTTP_ERROR
+        cause = "http_error" if refused else "ytdlp_error"
+        log.warning(f"trailers_{cause}", key=key, title=item.title, url=url)
+        self._record_outcome(
+            item,
+            key,
+            TrailerOutcome(
+                counts_key=cause,
+                item_result=("error", cause),
+                failed_item=(key, cause, result.error_message or ""),
+                state=build_retry_state(
+                    TrailerStatus.HTTP_ERROR if refused else TrailerStatus.YTDLP_ERROR,
+                    media_path=str(item.path),
+                    season_number=item.season_number,
+                    retry_policy=ctx.retry_policy,
+                    youtube_url=url,
+                    notes=result.error_message,
                 ),
-                counts,
-            )
-        else:
-            log.warning("trailers_ytdlp_error", key=key, title=item.title, url=url)
-            self._record_outcome(
-                item,
-                key,
-                TrailerOutcome(
-                    counts_key="ytdlp_error",
-                    item_result=("error", "ytdlp_error"),
-                    failed_item=(key, "ytdlp_error", result.error_message or ""),
-                    state=build_retry_state(
-                        TrailerStatus.YTDLP_ERROR,
-                        media_path=str(item.path),
-                        season_number=item.season_number,
-                        retry_policy=ctx.retry_policy,
-                        youtube_url=url,
-                        notes=result.error_message,
-                    ),
-                ),
-                counts,
-            )
+            ),
+            counts,
+        )
 
     def _record_success(self, item: Any, key: str, url: str, result: Any, counts: dict[str, int]) -> None:
         """Record a successful download: counts, ledger clear, outbox, NFO, bus emit.
@@ -844,12 +884,6 @@ class TrailersOrchestrator:
             # Settings auto-loads .env via pydantic-settings; fall back to bare env var
             # for callers who export YOUTUBE_API_KEY explicitly (CI, monkeypatched tests).
             yt_api_key = settings.youtube_api_key or youtube_api_key_from_env()
-            if not yt_api_key:
-                log.warning(
-                    "trailers_youtube_api_key_missing",
-                    hint="set YOUTUBE_API_KEY in .env to enable the primary tier",
-                )
-
             youtube_search = YoutubeSearch(
                 query_format=str(self._config.trailers.search_query_format),
                 api_key=yt_api_key,

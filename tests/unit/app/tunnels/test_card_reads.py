@@ -433,6 +433,38 @@ def test_a_tunnel_blocked_library_full_blocks_the_shelving(
     assert _rung(card.ladder, LadderRung.VERIFIED).state is StageState.PENDING
 
 
+@pytest.mark.parametrize("state", [TunnelState.RUNNING, TunnelState.DONE])
+def test_a_filing_without_its_trailer_says_the_trailer_waits(
+    reads: CardReads, repository: TunnelRepository, state: TunnelState
+) -> None:
+    """The trailer did not come: its own line waits, and neither « enrichi » nor « rangé » stands on it.
+
+    It read « bande-annonce récupérée » for a film with none.
+
+    Design: docs/reference/trailers.md#what-the-journey-says
+    Contract: The journey says the trailer waits.
+    """
+    climbed = (Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE, Rung.CLEANUP, Rung.ENFORCE, Rung.VERIFY)
+    tunnel = _tunnel(
+        "t-without",
+        rung=Rung.PLEX,
+        state=state,
+        filed_path="/library/Film (2024)",
+        rungs=[
+            *_passed(*climbed),
+            RungEntry(Rung.TRAILERS, RungState.RUNNING, 170, 180),
+            RungEntry(Rung.DISPATCH, RungState.DONE, 180, 190),
+            RungEntry(Rung.PLEX, RungState.DONE, 190, 200),
+        ],
+    )
+
+    shelved = _rung(reads._tunnel_ladder(tunnel, None), LadderRung.SHELVED)
+    enriched = _rung(shelved.steps, LadderRung.ENRICHED)
+
+    assert _rung(enriched.steps, LadderRung.TRAILER).state is StageState.WAITING
+    assert (enriched.state, shelved.state) == (StageState.DONE, StageState.DONE)
+
+
 def test_a_tunnel_refused_at_its_medium_s_lock_waits_on_its_sibling(
     repository: TunnelRepository, acquisitions: FakeAcquisitions, downloads: FakeDownloads, folders: FakeFolders
 ) -> None:

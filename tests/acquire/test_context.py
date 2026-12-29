@@ -43,6 +43,8 @@ def test_acquire_context_fields() -> None:
         "film_year",
         "other_series",
         "other_film",
+        "other_film_named",
+        "known_titles",
     }
 
 

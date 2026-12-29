@@ -35,11 +35,12 @@ Used by the sorter matcher and dispatch media_index.
 
 ## yt-dlp (trailer downloads)
 
-- Version pin: >=2026.1.1,<2027 (YouTube changes format fingerprints frequently; pin to avoid breakage)
+- Version: a floor and no ceiling, the lock pinning the one installed; its weekly update is its own pull request
+  (`docs/reference/trailers.md`)
 - ffmpeg dependency: checked at startup via shutil.which("ffmpeg"). If absent, yt-dlp cannot merge
   separate video and audio streams into a single mp4. Install with: brew install ffmpeg
 - Cookie file mode: yt-dlp rejects cookie files with permissions wider than 600 (security check)
-- Default search prefix: "ytsearch1:" -- used when no YouTube API key is configured
+- Default search prefix: "ytsearch6:" -- used when no YouTube API key is configured
 - Format selector: "bestvideo[height<=1080]+bestaudio/best[height<=1080]" -- capped at 1080p
 
 ## guessit (filename parsing)

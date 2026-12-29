@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from personalscraper.api.metadata._base import Video
-from personalscraper.trailers.discovery.trailers_cache import TrailersCache
+from personalscraper.trailers.discovery.trailers_cache import TrailersCache, _yt_key
+from personalscraper.trailers.discovery.upload_judge import Upload
 
 
 @pytest.fixture()
@@ -53,115 +54,60 @@ class TestTmdbVideosCache:
         assert cache.get_tmdb_videos(550, "tv", "en-US") is None
 
 
+_UPLOADS = [Upload(id="AAA", title="Fight Club - Trailer", duration_s=120.0), Upload("BBB", "Other", None)]
+
+
 class TestYoutubeSearchCache:
-    """Tests for YouTube search result caching behaviour."""
+    """What a search answered is kept a week."""
 
     def test_miss_returns_none(self, cache: TrailersCache) -> None:
-        """get_youtube_search() returns None when the key is absent."""
-        assert cache.get_youtube_search("Fight Club", 1999) is None
+        """A search never asked is a miss."""
+        assert cache.get_search("Fight Club", 1999) is None
 
-    def test_set_then_get_returns_url(self, cache: TrailersCache) -> None:
-        """get_youtube_search() returns the stored URL after set_youtube_search()."""
-        url = "https://www.youtube.com/watch?v=test123"
-        cache.set_youtube_search("Fight Club", 1999, url)
-        assert cache.get_youtube_search("Fight Club", 1999) == url
+    def test_the_uploads_come_back(self, cache: TrailersCache) -> None:
+        """The uploads are read back whole, an unknown length included."""
+        cache.set_search("Fight Club", 1999, _UPLOADS)
+        assert cache.get_search("Fight Club", 1999) == _UPLOADS
 
-    def test_none_url_is_stored(self, cache: TrailersCache) -> None:
-        """A None result (no trailer found) should also be cacheable."""
-        # Miss before set
-        assert cache.contains_search("Obscure Movie", 2020) is False
-        # Store a None result (the implementation records a sentinel internally)
-        cache.set_youtube_search("Obscure Movie", 2020, None)
-        # Hit after set, even though the cached "value" is None
-        assert cache.contains_search("Obscure Movie", 2020) is True
-        # get_youtube_search returns the sentinel marker (implementation-defined;
-        # see TrailersCache docstring for the exact sentinel value).
-        result = cache.get_youtube_search("Obscure Movie", 2020)
-        assert result is not None  # sentinel, not a miss
+    def test_an_empty_answer_is_not_a_miss(self, cache: TrailersCache) -> None:
+        """A search that found nothing is not asked again."""
+        cache.set_search("Obscure Movie", 2020, [])
+        assert cache.get_search("Obscure Movie", 2020) == []
+
+    def test_an_expired_entry_is_a_miss(self, tmp_path: Path) -> None:
+        """An entry older than a week is asked again."""
+        path = tmp_path / "trailers_cache.json"
+        entry = {"value": [], "cached_at": "2020-01-01T00:00:00+00:00", "ttl_seconds": 7 * 24 * 3600}
+        path.write_text(json.dumps({_yt_key("Stale Movie", 2010): entry}), encoding="utf-8")
+        assert TrailersCache(path).get_search("Stale Movie", 2010) is None
+
+    def test_an_unreadable_entry_is_a_miss(self, tmp_path: Path) -> None:
+        """An entry of another shape is asked again, never raised."""
+        path = tmp_path / "trailers_cache.json"
+        entry = {"value": [{"odd": 1}], "cached_at": "2126-01-01T00:00:00+00:00", "ttl_seconds": 7 * 24 * 3600}
+        path.write_text(json.dumps({_yt_key("Odd", 2010): entry}), encoding="utf-8")
+        assert TrailersCache(path).get_search("Odd", 2010) is None
+
+    def test_concurrent_writes_are_all_kept(self, tmp_path: Path) -> None:
+        """Two writers of the same file lose nothing of each other."""
+        path = tmp_path / "concurrent.json"
+        writers = [
+            threading.Thread(target=TrailersCache(path).set_search, args=(title, 2000, _UPLOADS)) for title in "AB"
+        ]
+        for writer in writers:
+            writer.start()
+        for writer in writers:
+            writer.join()
+        assert [TrailersCache(path).get_search(title, 2000) for title in "AB"] == [_UPLOADS, _UPLOADS]
 
 
-class TestContainsSearch:
-    """Tests for TrailersCache.contains_search — TTL-aware hit detection."""
+class TestOriginalCache:
+    """The original language and title of a medium."""
 
-    def test_contains_search_returns_false_on_miss(self, cache: TrailersCache) -> None:
-        """contains_search() returns False when no entry has been written."""
-        assert cache.contains_search("Unknown Movie", 2020) is False
-
-    def test_contains_search_returns_true_when_fresh(self, cache: TrailersCache) -> None:
-        """contains_search() returns True for a freshly written entry."""
-        cache.set_youtube_search("Fight Club", 1999, "https://www.youtube.com/watch?v=abc")
-        assert cache.contains_search("Fight Club", 1999) is True
-
-    def test_contains_search_returns_false_after_ttl_expiry(self, tmp_path: Path) -> None:
-        """contains_search() returns False for an entry whose TTL has elapsed.
-
-        Writes a raw JSON entry with a ``cached_at`` timestamp far in the past
-        (older than the 7-day YouTube TTL) and asserts that ``contains_search``
-        treats it as a miss even though the key is present on disk.
-        """
-        cache_path = tmp_path / "trailers_cache.json"
-        trailers_cache = TrailersCache(cache_path)
-
-        # Import the internal key builder to inject the expired entry directly.
-        from personalscraper.trailers.discovery.trailers_cache import _yt_key
-
-        key = _yt_key("Stale Movie", 2010)
-        # Write an entry dated 8 days ago (past the 7-day TTL).
-        eight_days_ago = "2020-01-01T00:00:00+00:00"
-        raw = {
-            key: {
-                "value": "https://www.youtube.com/watch?v=stale",
-                "cached_at": eight_days_ago,
-                "ttl_seconds": 7 * 24 * 3600,
-            }
-        }
-        cache_path.write_text(json.dumps(raw), encoding="utf-8")
-
-        # TTL-aware check: the key is present but expired → False.
-        assert trailers_cache.contains_search("Stale Movie", 2010) is False
-        # The underlying get() also returns None for an expired entry.
-        assert trailers_cache.get_youtube_search("Stale Movie", 2010) is None
-
-    def test_set_does_not_drop_concurrent_writes(self, tmp_path: Path) -> None:
-        """Two threads setting distinct keys concurrently both survive.
-
-        Exercises the fcntl advisory lock in JsonTTLCache: two threads race to
-        call ``set_youtube_search`` for different titles.  After both threads
-        finish, both keys must be readable from the same backing file.
-        """
-        cache_path = tmp_path / "concurrent.json"
-        # Create separate TrailersCache instances backed by the same file so
-        # both threads go through the same locking path.
-        cache_a = TrailersCache(cache_path)
-        cache_b = TrailersCache(cache_path)
-
-        url_a = "https://www.youtube.com/watch?v=AAA"
-        url_b = "https://www.youtube.com/watch?v=BBB"
-
-        errors: list[Exception] = []
-
-        def write_a() -> None:
-            try:
-                cache_a.set_youtube_search("Movie A", 2001, url_a)
-            except Exception as exc:  # noqa: BLE001
-                errors.append(exc)
-
-        def write_b() -> None:
-            try:
-                cache_b.set_youtube_search("Movie B", 2002, url_b)
-            except Exception as exc:  # noqa: BLE001
-                errors.append(exc)
-
-        t1 = threading.Thread(target=write_a)
-        t2 = threading.Thread(target=write_b)
-        t1.start()
-        t2.start()
-        t1.join(timeout=5)
-        t2.join(timeout=5)
-
-        assert not errors, f"Thread errors: {errors}"
-
-        # Both entries must survive — no concurrent write dropped an entry.
-        reader = TrailersCache(cache_path)
-        assert reader.get_youtube_search("Movie A", 2001) == url_a, "Entry A was dropped by concurrent write"
-        assert reader.get_youtube_search("Movie B", 2002) == url_b, "Entry B was dropped by concurrent write"
+    def test_unknown_is_kept_apart_from_a_miss(self, cache: TrailersCache) -> None:
+        """TMDB naming neither is an answer; nothing asked is a miss."""
+        assert cache.get_original(550, "movie") is None
+        cache.set_original(550, "movie", None, None)
+        assert cache.get_original(550, "movie") == (None, None)
+        cache.set_original(551, "movie", "ko", "Title")
+        assert cache.get_original(551, "movie") == ("ko", "Title")

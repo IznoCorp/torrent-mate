@@ -1014,9 +1014,9 @@ class DetectService:
         )
         if own is not None:
             return own
-        for row in wanted.list_for_followed(followed_id, kind="episode"):
-            if row.season != season or row.episode != episode:
-                continue
+        # The rows of THIS episode, never the show's whole list: read once per episode, a daily show of 1600
+        # episodes read four million rows a pass, a minute of processor for a queue that had nothing to open.
+        for row in wanted.list_for_episode(followed_id, season=season, episode=episode):
             if row.carried and row.status in _CARRIED_STANDING_STATUSES:
                 return row
             if row.status != "absorbed":

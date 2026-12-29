@@ -43,6 +43,7 @@ from personalscraper.app.tunnels.blocks import (
     RungOwned,
     RungRefused,
     RungVanished,
+    RungWithout,
     deferral_block,
     volume_of,
 )
@@ -307,7 +308,9 @@ class EngineKernels:
             from personalscraper.api.plex import PlexClient  # noqa: PLC0415
             from personalscraper.app.tunnels.plex import PlexMatchRung  # noqa: PLC0415
 
-            kernels[Rung.PLEX] = PlexMatchRung(PlexClient(plex.plex_url, plex.plex_token))
+            kernels[Rung.PLEX] = PlexMatchRung(
+                PlexClient(plex.plex_url, plex.plex_token), filed_into=getattr(self.filings, "filed_into", None)
+            )
         return kernels
 
     def _staged(self, tunnel: Tunnel, medium: Path | None) -> Path:
@@ -1295,22 +1298,30 @@ class EngineKernels:
     def trailers(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Fetch the medium's trailer, the trailers step restricted to it; never blocks.
 
+        An existing trailer is one obtained; a step the settings turn off fetches nothing and misses nothing.
+
         Args:
             tunnel: The tunnel.
             medium: Where the medium is.
 
         Returns:
             ``None``: the folder stays where it is.
+
+        Raises:
+            RungWithout: No trailer came: the tunnel climbs on, and its journey says so.
         """
         from personalscraper.trailers.step import run_trailers  # noqa: PLC0415
 
-        run_trailers(
+        report = run_trailers(
             self.config,
             self.config.paths.staging_dir,
             [_TrailerCandidate(self._staged(tunnel, medium))],
             event_bus=self.event_bus,
             registry=self.registry,
         )
+        obtained = sum(report.counts.get(name, 0) for name in ("downloaded", "already_present"))
+        if report.status == "error" or (any(report.counts.values()) and not obtained):
+            raise RungWithout("no trailer came")
         return None
 
     def dispatch(self, tunnel: Tunnel, medium: Path | None) -> Path | None:

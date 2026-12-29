@@ -433,8 +433,10 @@ filters → dedup → rank → persist the verdict (`available`, `pending` or `a
 client.
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
-→ claim → search again → resolve the best candidate's source (fetch the `.torrent`) → `torrent_client.add` (idempotent)
-→ `mark_grabbed(id, info_hash)` → `GrabSucceeded`.
+→ claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding
+obligation in one transaction (`grab_obligation.py`; not written, the release is not added) → `torrent_client.add`
+(idempotent) → `mark_grabbed(id, info_hash)` → `GrabSucceeded`. An add the client refused, or one whose torrent two
+readings apart do not list, has its obligation withdrawn; one it holds after a failed answer is a grab.
 
 | Module | Role |
 | --- | --- |
@@ -557,8 +559,12 @@ with a token-set normalisation and the size within about 2 %; the `VF`, `VOSTFR`
 tokens; within a group the copy kept is chosen by eligibility, freeleech, silverleech, the tracker's ratio standing, then seeders. It is best effort: cross-tracker duplicates
 whose cores and sizes do not align stay apart.
 
-**Seed obligations are written at dispatch**, never at grab time: `record_dispatch` writes the `seed_obligation` row
-with its `dispatched_path`, and the grab orchestrator has no path to the obligation store (a dedicated test pins it).
+**A grab's seed obligation is written before its torrent is added** (`acquire/grab_obligation.py`), with the intent on
+the request, in one transaction: a row that cannot be written stops the grab. Both are keyed on the payload's own hash,
+the one the client reports; a payload with none is not added. Until the client is known to hold the torrent, the row
+carries a mark (`unconfirmed_add:<hash>` in `watch_state`), and only a marked row is ever withdrawn. The orchestrator
+has no path to the obligation store: it calls the service's hook. The dispatch then names the filed folder on the row
+(`record_dispatch`), and writes it for a torrent no grab wrote one for.
 
 ## Anti-decisions (out of scope for 1.0)
 

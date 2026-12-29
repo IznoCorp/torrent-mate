@@ -185,6 +185,33 @@ def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
     )
 
 
+def parse_titles(raw: dict[str, Any]) -> tuple[str, ...]:
+    """Read every title of a TMDB details answer carrying its translations and alternative titles.
+
+    A translation TMDB holds without a title of its own (an empty string) names nothing. A film's alternative
+    titles are under ``titles``, a show's under ``results``.
+
+    Args:
+        raw: The details answer.
+
+    Returns:
+        The titles, each once, the English translation's first when there is one.
+    """
+    translations = (raw.get("translations") or {}).get("translations") or []
+    translated = [
+        (one.get("iso_639_1"), (one.get("data") or {}).get("title") or (one.get("data") or {}).get("name"))
+        for one in translations
+    ]
+    alternative = raw.get("alternative_titles") or {}
+    named = [
+        *(title for language, title in translated if language == "en"),
+        *(raw.get(key) for key in ("title", "name", "original_title", "original_name")),
+        *(title for _language, title in translated),
+        *(one.get("title") for one in alternative.get("titles") or alternative.get("results") or []),
+    ]
+    return tuple(dict.fromkeys(title for title in named if isinstance(title, str) and title.strip()))
+
+
 def parse_artwork(images_raw: dict[str, Any], *, season: int | None = None) -> list[ArtworkItem]:
     """Merge TMDB backdrops + posters + logos → list[ArtworkItem].
 
@@ -500,22 +527,22 @@ def parse_title_card(raw: dict[str, Any], media_type: MediaType) -> TitleCard:
     )
 
 
-def parse_video(raw: dict[str, Any]) -> Video:
+def parse_video(raw: dict[str, Any]) -> Video | None:
     """Map a single TMDB video object → Video.
 
     Args:
         raw: A single item from ``videos.results[]``.
 
     Returns:
-        Populated Video.
+        Populated Video, or ``None`` on a site whose key makes no address here.
     """
     site = raw.get("site", "").lower()
     if site not in ("youtube", "vimeo"):
-        site = "youtube"
+        return None
 
     vtype = raw.get("type", "").lower()
     if vtype not in ("trailer", "teaser", "clip"):
-        vtype = "trailer"
+        vtype = "other"
 
     return Video(
         id=str(raw.get("id", "")),
