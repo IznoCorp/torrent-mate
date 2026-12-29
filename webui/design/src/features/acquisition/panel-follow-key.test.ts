@@ -30,7 +30,9 @@ vi.mock("../../lib/account", async (importOriginal) => ({
 /** The facts of a followed series, with the key its card serves (or none). */
 function followed(followKey: string | null): FollowFacts {
   return {
-    follow: { title: "Kyma", kind: "movie", status: "pending", year: 2026, requesters: undefined, ids: { tmdb: 1 }, poster: null } as never,
+    follow: { title: "Kyma", kind: "movie", status: "pending", year: 2026,
+      // SOMEONE ELSE ASKED FOR IT TOO: the pause of one's own is another act than the generic one.
+      requesters: [{ id: "a", name: "Ada" }, { id: "b", name: "Bea" }], ids: { tmdb: 1 }, poster: null } as never,
     seasons: [], seasonsPending: false, catalogue: null, isFilm: true, incomplete: false, isFollowed: true, inLibrary: false,
     stage: null, toTake: false, toResolve: false, plexMatch: false, tunnelError: false, failures: [], closure: null,
     setAside: false, hasSheet: true, journeyId: null, closureJourneyId: null, followKey, takeAcquisitionId: null,
