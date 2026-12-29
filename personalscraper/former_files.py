@@ -50,7 +50,7 @@ from personalscraper.core.media_types import (
     VIDEO_EXTENSIONS,
     is_trailer_filename,
 )
-from personalscraper.core.path_forms import fold_text
+from personalscraper.core.path_forms import fold_text, one_spelling
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
 from personalscraper.io_utils import atomic_write_text
 from personalscraper.lock import library_folder_lock
@@ -257,6 +257,8 @@ def _film_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> Fo
     if is_trailer_filename(name) and Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
         return FormerPart.TRAILER if fold_text(Path(name).stem)[: -len("-trailer")] in stems else None
     folded = fold_text(name)
+    if folded == fold_text(patterns.accented_movie_poster) and not all(one_spelling(stem) for stem in stems):
+        return FormerPart.POSTER
     for pattern, part in (
         (patterns.movie_nfo, FormerPart.SHEET),
         (patterns.movie_poster, FormerPart.POSTER),
@@ -1027,12 +1029,14 @@ def _name_today(name: str, kind: str, folder: Path) -> str:
     if kind == "movie":
         if len(path.parts) > 1 or path.name == _PLEX_HINT:
             return name
-        title = sanitize_filename(parse_title_year(folder.name)[0])
+        title = parse_title_year(folder.name)[0]
         if is_trailer_filename(path.name):
             return f"{folder.name}-trailer{path.suffix}"
-        for ending in (".nfo", "-poster.jpg", "-landscape.jpg"):
-            if path.name.lower().endswith(ending):
-                return f"{title}{ending}"
+        for pattern in ("movie_nfo", "movie_poster", "movie_landscape"):
+            if path.name.lower().endswith(getattr(PATTERNS, pattern).removeprefix("{Title}")):
+                return PATTERNS.format(pattern, Title=title)
+        if path.name.lower() == PATTERNS.accented_movie_poster:
+            return PATTERNS.format("movie_poster", Title=title)
         return name
     if len(path.parts) > 1 and _is_trailers(path.parts[-2]):
         season = "" if len(path.parts) == 2 else f" - {path.parts[0]}"

@@ -1,5 +1,8 @@
 """One pass over what the library's media miss: find it, try what is due, keep the dates.
 
+It also gives a filed film whose poster Plex cannot find by its name one it can
+(:mod:`~personalscraper.scraper.found_poster`).
+
 A pass never works beside a filing, a correction or a deletion of the same folder: it holds the folder's tunnel lock
 and its library lock during a try, and makes none while a writer of the library runs. A source that refuses this
 machine closes its lane for every medium and no try is spent.
@@ -12,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -30,6 +34,8 @@ from personalscraper.app.owed.model import (
     medium_keys,
 )
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
+from personalscraper.core.image_file import PlaceKept
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH, IndexItem, LibraryIndex, LibraryReader
 from personalscraper.lock import (
@@ -40,6 +46,7 @@ from personalscraper.lock import (
     tunnel_locks_dir_for,
 )
 from personalscraper.logger import get_logger
+from personalscraper.scraper.found_poster import give_found_poster
 from personalscraper.written_files import media_named_by
 
 __all__ = ["OwedWork"]
@@ -54,6 +61,11 @@ _FILED_WITHIN_S: Final = 7 * DAY_S
 _LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
 #: No try starts later in a pass, so that a pass ends before the next one's time.
 _PASS_S: Final = 30 * 60.0
+#: The name the daily look at the films' posters is remembered under, beside those of the kinds.
+_POSTER_NAMES: Final = "poster_names"
+#: How many posters a pass names for Plex, and the wait after each: Plex reads the film again, and asks its own sources.
+_POSTERS_A_PASS: Final = 20
+_POSTER_PAUSE_S: Final = 5.0
 
 _Media = Mapping[str, IndexItem]
 
@@ -126,7 +138,8 @@ class OwedWork:
         """Make one pass.
 
         Returns:
-            How many things were found missing, tried, obtained, and are still owed.
+            How many things were found missing, tried, obtained, and are still owed; how many posters were named for
+            Plex, when some were.
 
         Raises:
             IndexUnavailable: The library's index cannot be read.
@@ -139,6 +152,8 @@ class OwedWork:
                 for key in medium_keys(item.kind, dict(item.ids)):
                     media.setdefault(key, item)
             self._drop_the_gone(media)
+            if named := self._name_posters(reader, media):
+                tally["posters_for_plex"] = named
             for kind in self._kinds:
                 tally["found"] += self._look(kind, reader, media)
             for kind in self._kinds:
@@ -204,6 +219,50 @@ class OwedWork:
         if whole:
             self._owed.looked(kind.id, now)
         return found
+
+    def _name_posters(self, reader: LibraryReader, media: _Media) -> int:
+        """Give the films whose poster Plex cannot find one it can, a few a pass, and tell Plex.
+
+        Every film is looked at once a day, one just filed by every pass; a look cut short goes on at the next one.
+
+        Args:
+            reader: The open index.
+            media: The library's media.
+
+        Returns:
+            How many were given one.
+        """
+        now = self._clock()
+        looked = self._owed.looked_at(_POSTER_NAMES)
+        whole = looked is None or now - looked >= _LOOK_EVERY_S
+        named, ended = 0, True
+        for item in {item.item_id: item for item in media.values()}.values():
+            if item.kind == "show" or (not whole and item.date_created < now - _LOOK_EVERY_S):
+                continue
+            medium = self._filed(reader, item)
+            if medium is None:
+                continue
+            if named >= _POSTERS_A_PASS:
+                ended = False
+                break
+            try:
+                assert_all_within_sandbox(self._config, medium.folder)
+                given = give_found_poster(medium.folder, holding=partial(self._held_for, medium))
+            except FolderBusy:
+                # One corrected since into another film waits for the index, not for this pass.
+                ended = ended and _names_another(medium)
+                continue
+            except (OSError, PlaceKept, SandboxGuardError) as exc:
+                log.warning("owed.poster_not_named", folder=medium.folder.name, error=str(exc))
+                continue
+            if given is None:
+                continue
+            named += 1
+            self._told_plex(medium.folder)
+            self._sleep(_POSTER_PAUSE_S)
+        if whole and ended:
+            self._owed.looked(_POSTER_NAMES, now)
+        return named
 
     def _filed(self, reader: LibraryReader, item: IndexItem) -> OwedMedium | None:
         """Where a medium is filed.

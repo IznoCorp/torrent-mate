@@ -124,6 +124,7 @@ class _Unrecorded:
             decisions=self.decisions,
             mounted=lambda _disk: self.mounted,
         )
+        self.plex: list[Path] = []
         self.quarantine = Quarantine(
             config=self.config,
             store=medium.store,
@@ -132,6 +133,7 @@ class _Unrecorded:
             bus=EventBus(),
             folder_now=self.decisions.folder_now,
             mounted=lambda _disk: self.mounted,
+            told_plex=self.plex.append,
         )
 
     def index(self, folder: Path) -> None:
@@ -653,6 +655,42 @@ class TestTheWayBack:
         assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == poster
         assert _ids_said(medium.now) == {str(_CHOSEN)}
         assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}, "the images fetched were the application's"
+        assert medium.plex == [medium.now], "Plex keeps the poster it read until it is told"
+
+    def test_the_poster_of_an_accented_film_goes_and_returns_too(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """It is named ``poster.jpg``: left there, the former film's would be shown for the new one.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Quarry-poster.jpg").unlink()
+        (medium.folder / "Autumn Quarry.mkv").rename(medium.folder / "Autumn Qu\u00e9ry.mkv")
+        (medium.folder / "poster.jpg").write_bytes(mine)
+        medium.correct()
+        medium.run()
+        assert medium.kept()["poster.jpg"] == mine
+        assert not (medium.now / "poster.jpg").exists()
+
+        medium.give_back()
+
+        assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == mine
+
+    def test_plex_is_told_nothing_when_nothing_went_back(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """A sheet that stays kept changes no image.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        for one in ("Autumn Quarry-poster.jpg", "Autumn Quarry-landscape.jpg", "Autumn Quarry (2018)-trailer.mp4"):
+            (medium.folder / one).unlink()
+        medium.correct()
+        medium.run()
+
+        assert medium.give_back().back == ()
+        assert medium.plex == []
 
     @pytest.mark.parametrize("kind", ["movie", "tvshow"])
     def test_corrected_back_the_folder_has_everything_again(

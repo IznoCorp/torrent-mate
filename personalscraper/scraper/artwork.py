@@ -56,6 +56,7 @@ from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, seaso
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
+from personalscraper.scraper.found_poster import give_found_poster
 from personalscraper.scraper.held_images import best_of, images_showing
 from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
 from personalscraper.scraper.video_frame import frame_of
@@ -659,6 +660,12 @@ class ArtworkDownloader:
         images = self._images_of(movie_data, MediaType.MOVIE)
         poster = movie_dir / patterns.format("movie_poster", Title=title)
         landscape = movie_dir / patterns.format("movie_landscape", Title=title)
+        if not self.dry_run and only in (None, MissingPart.POSTER) and poster.name == patterns.accented_movie_poster:
+            # One a person or an earlier version named by the title is kept, not asked for anew.
+            try:
+                give_found_poster(movie_dir, holding=self._holding)
+            except (OSError, PlaceKept) as exc:
+                log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
         places = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
             (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
