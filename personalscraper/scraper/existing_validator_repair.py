@@ -44,6 +44,8 @@ def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
         "still_path": "",
         # Not in the client's language: never a name to rename an already filed episode to.
         "title_fallback": ep.title_fallback or not ep.title,
+        # The client's language did not answer: the show is owed its titles.
+        "title_unread": ep.title_unread,
     }
     for provider, value in ep.external_ids.items():
         if not value:

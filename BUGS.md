@@ -47,6 +47,9 @@ Nothing known.
 - Subtitles in a `Subs/` folder of a film's release keep their name, so Plex does not attach them: only those beside the
   video are renamed (`scraper/_film_subtitles.py`).
 
+- A trailer filed before 2026-12-27 was never recorded as the application's own: when its medium is corrected into another,
+  it stays in the folder and passes for the new medium's, which is then owed none (`written_files.py`, `remove_former`).
+
 ## 5. Not defects: not built
 
 Listed in `IMPLEMENTATION.md` § 5, with what the operator asked and is still owed.

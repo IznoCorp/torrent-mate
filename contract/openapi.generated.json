@@ -646,6 +646,16 @@
         "title": "CatalogueSeasonModel",
         "type": "object"
       },
+      "Cause": {
+        "description": "Why the last try gave nothing.",
+        "enum": [
+          "none_found",
+          "failed",
+          "asked"
+        ],
+        "title": "Cause",
+        "type": "string"
+      },
       "ChangeOwnPasswordBody": {
         "additionalProperties": false,
         "description": "``changeOwnPassword``'s body.\n\nAttributes:\n    current_password: The password the account holds now.\n    new_password: The password that replaces it.",
@@ -6013,7 +6023,7 @@
       },
       "MediaSheet": {
         "additionalProperties": false,
-        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.",
+        "description": "The contract's ``MediaSheet``: one medium's sheet, film or show.\n\nAttributes:\n    title: The title the sheet is filed under.\n    kind: ``movie`` or ``show``.\n    year: The year, or ``None``.\n    rating: The provider's average, or ``None``.\n    genres: The genre tokens, in the provider's order.\n    runtime: Minutes, or ``None``.\n    overview: The synopsis, or ``None``.\n    director: The director, or ``None``.\n    creator: A show's creator, or ``None``.\n    cast: The cast, in the provider's order.\n    cast_portraits: The cast's portrait URLs, keyed by name.\n    trailer: The trailer's title (the provider's first trailer), or ``None``.\n    trailer_video: The trailer's key and name, or ``None`` unless all three are known.\n    ids: Every provider id known.\n    status: Where the medium stands at its provider, or ``None``.\n    owned: Whether the library holds it.\n    episodes: A show's catalogue by season number; unassigned on a film.\n    seasons: A show's seasons as the provider knows them; unassigned on a film.\n    tmdb_television_id: A show's TMDB id; unassigned on a film and on a show without one.\n    poster: The poster's provider URL, or ``None``.\n    poster_high_definition: The poster at gallery definition, or ``None``.\n    hero: The wide visual's URL, or ``None``.\n    metadata_refreshed_at: The date the library last read the provider data, or ``None``.\n    trailer_filed: Whether the library folder holds a trailer while no provider trailer\n        is served; unassigned when it holds none.\n    owed: What the filed medium still misses; unassigned when nothing.",
         "properties": {
           "cast": {
             "items": {
@@ -6126,6 +6136,20 @@
               }
             ],
             "title": "Overview"
+          },
+          "owed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OwedThingModel"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owed"
           },
           "owned": {
             "title": "Owned",
@@ -6392,6 +6416,7 @@
               "system.service_down.log_unreadable",
               "system.service_down.disk_unmounted",
               "system.service_down.disks_unmounted",
+              "system.service_down.media_owed",
               "system.supervisor_down"
             ],
             "title": "Code",
@@ -7030,6 +7055,126 @@
           "catalogueReadAt"
         ],
         "title": "OffCatalogueShowModel",
+        "type": "object"
+      },
+      "OwedKindId": {
+        "description": "What a filed medium may miss, by the name the store and the contract give it.\n\n``EPISODE_TITLES`` is a show whose episodes were filed under another language's titles because the list in the\nclient's language did not answer.",
+        "enum": [
+          "trailer",
+          "episode_titles",
+          "poster",
+          "landscape",
+          "season_poster",
+          "episode_image",
+          "episode_nfo"
+        ],
+        "title": "OwedKindId",
+        "type": "string"
+      },
+      "OwedMediaModel": {
+        "additionalProperties": false,
+        "description": "``readOwedMedia``'s answer.\n\nAttributes:\n    media: The media, by title.",
+        "properties": {
+          "media": {
+            "items": {
+              "$ref": "#/components/schemas/OwedMediumModel"
+            },
+            "title": "Media",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media"
+        ],
+        "title": "OwedMediaModel",
+        "type": "object"
+      },
+      "OwedMediumModel": {
+        "additionalProperties": false,
+        "description": "A medium of the library that misses something.\n\nAttributes:\n    ref: Its provider identity.\n    kind: A film or a show.\n    title: Its title.\n    year: Its year.\n    things: What it misses, one at least.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          },
+          "things": {
+            "items": {
+              "$ref": "#/components/schemas/OwedThingModel"
+            },
+            "title": "Things",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "ref",
+          "kind",
+          "title",
+          "year",
+          "things"
+        ],
+        "title": "OwedMediumModel",
+        "type": "object"
+      },
+      "OwedThingModel": {
+        "additionalProperties": false,
+        "description": "One thing a filed medium misses.\n\nAttributes:\n    kind: What.\n    cause: Why the last try gave nothing: it exists nowhere today, it did not come, or another act was asked to\n        do it; null before the first try.\n    next_try_at: When it is tried again; null when it is tried no more.",
+        "properties": {
+          "cause": {
+            "enum": [
+              "none_found",
+              "failed",
+              "asked",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwedKindId"
+          },
+          "nextTryAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "epoch seconds",
+            "title": "Nexttryat"
+          }
+        },
+        "required": [
+          "kind",
+          "cause",
+          "nextTryAt"
+        ],
+        "title": "OwedThingModel",
         "type": "object"
       },
       "OwnSessionModel": {
@@ -11093,7 +11238,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``FOLDER_LOST`` (``folder``: a step was cut short and the staged folder is\nno longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``FOLDER_LOST`` (``folder``: a step was cut short and the staged folder is\nno longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -11601,7 +11746,8 @@
               "seed-sweep",
               "seed-purge",
               "library-catalogue-refresh",
-              "cross-seed-sweep"
+              "cross-seed-sweep",
+              "owed-retry"
             ],
             "title": "Id",
             "type": "string"
@@ -26140,6 +26286,85 @@
           }
         },
         "summary": "Read Locks"
+      }
+    },
+    "/maintenance/owed": {
+      "get": {
+        "description": "The filed media that miss something (a trailer, their episode titles), and when each is tried again.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The list.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "operationId": "readOwedMedia",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwedMediaModel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Owed Media"
       }
     },
     "/maintenance/schedulers": {

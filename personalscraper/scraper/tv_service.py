@@ -14,6 +14,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, i
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
+from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._match import run_chain
@@ -690,6 +691,8 @@ class TvServiceMixin:
         api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
         for s_num in season_nums:
             api_episodes.update(self._fetch_season_with_fallback(s_num, providers))
+        if tvdb_id is not None and self.config is not None and not self.dry_run:
+            note_unread_titles(self.config.app_db_path, tvdb_id, api_episodes)
         return api_episodes
 
     def _xref_enrichment(

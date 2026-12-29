@@ -1,6 +1,6 @@
 // What Maintenance asks the server for.
 //
-// THREE READS. What the quarantine holds (`quarantine.tsx`), the actions it offers, and the journal of what has been deleted,
+// FOUR READS. What the filed media miss (`owed.tsx`), what the quarantine holds (`quarantine.tsx`), the actions it offers, and the journal of what has been deleted,
 // overwritten, rewritten or moved. The rubrics (`page.tsx`) and `RISQUES` are not read here: the register
 // classifies them `interface` — a rubric's name and the sentence warning what a
 // rubric DELETES are the interface's own words, and routing them through a mock
@@ -39,6 +39,14 @@ export const quarantineQuery = {
 /** What the staging's quarantine holds. */
 export function useQuarantine() {
   return useQuery(quarantineQuery);
+}
+
+/** What the filed media still miss. */
+export function useOwedMedia() {
+  return useQuery({
+    queryKey: ["/api/v1/maintenance/owed"],
+    queryFn: async () => read<{ media: Schemas["OwedMedium"][] }>("/api/v1/maintenance/owed"),
+  });
 }
 
 /** The rows one page of the journal asks for: the server's own default. */

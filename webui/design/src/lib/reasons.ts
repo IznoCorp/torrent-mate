@@ -317,7 +317,7 @@ const HEALTH_ANOMALIES = "health_anomalies";
 const HEALTH_UNRECORDED = "unrecorded";
 
 /** What a health check can find, in the order it is said: each a fact of the run, absent when not found. */
-const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable"] as const;
+const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed"] as const;
 
 /**
  * What a failed health check found, in sentences.

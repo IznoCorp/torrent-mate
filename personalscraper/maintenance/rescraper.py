@@ -54,6 +54,7 @@ from personalscraper.nfo_utils import (
     is_nfo_complete,
     parse_title_year,
 )
+from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
@@ -66,6 +67,7 @@ from personalscraper.scraper.confidence import (
     match_movie,
     match_tvshow,
 )
+from personalscraper.written_files import media_named_by
 
 log = get_logger("library.rescraper")
 
@@ -620,6 +622,7 @@ def _rescrape_item(
     run_uid: str | None = None,
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
+    app_db: Path | None = None,
 ) -> RescrapeAction | None:
     """Rescrape a single media item.
 
@@ -650,6 +653,7 @@ def _rescrape_item(
         run_uid: The ``pipeline_run`` uid the journal rows are tied to, ``None`` outside a run.
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives the show or seasons whose catalogue did not answer.
+        app_db: ``app.db``, which says whether the show is owed its episode titles, and takes that it is.
 
     Returns:
         RescrapeAction, or None if the item is already OK and was not forced.
@@ -663,6 +667,9 @@ def _rescrape_item(
     # to skip it, or the one item the caller named would vanish from the counts.
     if force and only in (None, "nfo"):
         needs_nfo = True
+    # Filed while the list in the client's language did not answer: every name looks right, and none is.
+    if media_type == "tvshow" and only in (None, "episodes"):
+        needs_episodes = needs_episodes or is_owed(app_db, media_named_by(media_dir), OwedKindId.EPISODE_TITLES)
 
     if not any([needs_nfo, needs_artwork, needs_episodes, episode_nfo_videos]):
         if not force:
@@ -851,6 +858,7 @@ def _rescrape_item(
                 kept=episodes_kept,
                 renamed=episodes_renamed,
                 errors=errors,
+                app_db=app_db,
             )
             actions.append(ACTION_EPISODES_RENAMED)
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
@@ -1182,6 +1190,7 @@ def _rescrape_episodes(
     kept: list[Path] | None = None,
     renamed: list[Path] | None = None,
     errors: list[str] | None = None,
+    app_db: Path | None = None,
 ) -> None:
     """Rescrape TV show episodes from the MATCHED provider, then rename.
 
@@ -1210,6 +1219,7 @@ def _rescrape_episodes(
             under its new name, from what the old one held.
         errors: When given, receives one message per episode left under its name because its NFO or its
             thumbnail could not be copied under the new one.
+        app_db: ``app.db``, which takes that the show is owed the titles its own list did not answer.
     """
     from personalscraper.naming_patterns import SEASON_DIR_RE
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -1239,6 +1249,8 @@ def _rescrape_episodes(
 
     if not all_episodes:
         return
+    if source == "tvdb" and not dry_run:
+        note_unread_titles(app_db, api_id, all_episodes)
 
     # A trailer or a sample named with an episode marker is not an episode to file: matched, it would be
     # renamed into its season as the episode it advertises.
@@ -1698,6 +1710,7 @@ def rescrape_library(
                 run_uid=run_uid,
                 doomed=doomed,
                 unread=unread,
+                app_db=config.app_db_path,
             )
         except Exception as exc:
             log.exception("library_rescrape_item_error", media_dir=str(media_dir), error=str(exc))

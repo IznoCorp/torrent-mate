@@ -106,6 +106,12 @@ Step **8** of 9. The step blocks the run only on a catastrophic failure (status 
 
 The time budget is `trailers.step.max_duration_sec`.
 
+## After the filing
+
+A medium filed without its trailer is asked for again, in its library folder, by the hourly `owed-retry` job: the dates, the
+ladder and the locks are in [`maintenance.md`](maintenance.md) « What the filed media still miss ». The state file below only
+paces the pipeline's own tries: the job clears a medium's entry before each of its own.
+
 ## CLI Commands
 
 All of them are under `personalscraper trailers`.

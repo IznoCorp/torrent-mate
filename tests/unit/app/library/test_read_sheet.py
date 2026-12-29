@@ -15,11 +15,14 @@ from personalscraper.app.composition import LazyProviders, build_app_services
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.facts import CastFact, GenreId, MediaStatus
 from personalscraper.app.library.sheets import MediaSheets
+from personalscraper.app.owed.model import Cause
+from personalscraper.app.owed.reads import OwedThing
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.owed import OwedKindId
 from tests.unit.app.library.world import World, catalogued
 
 
@@ -506,6 +509,29 @@ def test_a_held_show_says_the_trailer_its_folder_holds(world: World, tmp_path: P
     sheet = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101))
 
     assert (sheet.trailer_key, sheet.trailer_filed) == (None, True)
+
+
+def test_a_sheet_says_what_the_medium_misses_until_its_trailer_is_there(world: World, tmp_path: Path) -> None:
+    """The retry's row outlives by up to an hour a trailer that came by another way: the disk is right."""
+    world.index.mount(1, tmp_path / "disk1")
+    film = world.index.item("Solaris", tmdb="593")
+    world.index.movie_file(film, "films/Solaris")
+    folder = tmp_path / "disk1" / "films" / "Solaris"
+    folder.mkdir(parents=True)
+    trailer = OwedThing(OwedKindId.TRAILER, Cause.FAILED, 1_798_974_000.0)
+    asked: list[tuple[str, ...]] = []
+    world.tmdb.movies["593"] = MediaDetails(**{**_show_details().__dict__, "external_ids": {}})
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
+        owed=lambda keys: (asked.append(keys), (trailer,))[1],  # type: ignore[func-returns-value]
+    )
+
+    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (trailer,)
+    assert asked == [("movie:tmdb:593",)]
+    (folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
+    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == ()
 
 
 def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: World) -> None:

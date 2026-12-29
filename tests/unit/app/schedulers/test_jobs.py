@@ -115,6 +115,7 @@ def test_the_heavy_and_the_quiet_jobs() -> None:
         JobId.SEED_SWEEP,
         JobId.HEALTH_CHECK,
         JobId.CROSS_SEED_SWEEP,
+        JobId.OWED_RETRY,
     }
 
 
