@@ -126,7 +126,7 @@ number is refused with its path and the two numbers; a store newer than the code
 
 The engine never imports `app/`. What it writes to `app.db` goes through three ports declared in `core/`
 (`run_history_port.py`, `decision_port.py`, `destruction_port.py`), given by the composition root; the engine's
-writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them. `written_files.py` keeps `written_file` itself, through `core/app_store.py`.
+writers (`pipeline_history.py`, `scraper/decision_writer.py`, `indexer/destructive_journal.py`) call them. `written_files.py` and `brought_files.py` keep `written_file` and `brought_file` themselves, through `core/app_store.py`.
 
 **Processes.** One PM2 app per role, in each environment:
 

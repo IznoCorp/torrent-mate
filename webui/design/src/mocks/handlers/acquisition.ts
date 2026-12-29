@@ -17,6 +17,7 @@ import type { components } from "../../contract/types";
 import { stagesOf } from "./acquisition-verbs";
 import { chooseProfile, withAcquisitionFacts, withRequesters } from "./requesters";
 import { recoveringSeason, whileQueued } from "./season-recovery";
+import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
 import { servedLostSeeds } from "../trackers-state";
 import { newFollow } from "./new-follow";
@@ -37,7 +38,6 @@ const SOURCE_ANSWERED: components["schemas"]["RecommendationSource"] = {
 const BATCH_SIZE = 30;
 
 // What the queued search's uid starts with: the layer holds no runner, so it names the run itself.
-const SEARCH_RUN_PREFIX = "search-run-";
 // The status read a queued search is settled at: the one before it reads the run « running ».
 const SETTLED_AT_READ = 2;
 // THE CURSOR THE DECK ISSUES (K3-G13). Opaque to the interface, which sends it back as it came;
@@ -410,10 +410,7 @@ export function acquisitionRoutes(): MockRoute[] {
         // `readAcquisitionStatus` answers its run settled. THE LAYER HOLDS NO
         // RUNNER, so the follow counts the search as soon as it is asked.
         found.searches += 1;
-        const runs = mockState().searchRuns;
-        const runUid = SEARCH_RUN_PREFIX + String(Object.keys(runs).length + 1);
-        runs[runUid] = 0;
-        return { queued: true, runUid };
+        return { queued: true, runUid: openSearchRun() };
       },
     ),
     route(

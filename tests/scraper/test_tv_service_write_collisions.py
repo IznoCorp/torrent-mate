@@ -125,3 +125,32 @@ def test_no_collision_adds_no_warning(scraper: Scraper, tmp_path: Path) -> None:
 
     assert result.warnings == []
     assert result.episodes_renamed == 2
+
+
+def test_the_subtitles_of_a_season_pack_go_with_their_episodes(scraper: Scraper, tmp_path: Path) -> None:
+    """The scrape brings each beside its episode, and what the release left in their folder does not keep it."""
+    show = tmp_path / "Fallout.S01.1080p.WEB.H264-GROUP"
+    for number in (1, 2):
+        release = f"Fallout.S01E0{number}.1080p.WEB.H264-GROUP"
+        (show / "Subs" / release).mkdir(parents=True)
+        (show / f"{release}.mkv").write_text("video")
+        (show / "Subs" / release / "2_English.srt").write_text(f"lines {number}")
+    result = _scrape(scraper, show)
+    assert result.media_path is not None
+    season = result.media_path / "Saison 01"
+    assert (season / "S01E01 - The End.en.srt").read_text() == "lines 1"
+    assert (season / "S01E02 - The Target.en.srt").read_text() == "lines 2"
+    assert not (result.media_path / "Subs").exists()
+    assert result.reasons == []
+
+
+def test_a_subtitle_brought_later_goes_with_an_episode_placed_already(scraper: Scraper, tmp_path: Path) -> None:
+    """With no video left to place, the scrape attaches what a second release put in a folder all the same."""
+    show = tmp_path / "Fallout.S01.1080p.WEB.H264-GROUP"
+    (show / "Subs").mkdir(parents=True)
+    (show / "Saison 01").mkdir()
+    (show / "Saison 01" / "S01E01 - The End.mkv").write_text("video")
+    (show / "Subs" / "Fallout.S01E01.French.srt").write_text("lines")
+    result = _scrape(scraper, show)
+    assert result.media_path is not None
+    assert (result.media_path / "Saison 01" / "S01E01 - The End.fr.srt").read_text() == "lines"

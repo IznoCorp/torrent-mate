@@ -551,6 +551,16 @@ class _ProvenanceSubStore:
         for row, _info_hash in self._parts_under(path):
             self._safe_write("DELETE FROM loose_filing WHERE rowid = ?", (row,))
 
+    def close_release(self, info_hash: str) -> None:
+        """Take one release out of the folder it shares with others, its files gone from there.
+
+        Its row keeps its journey, as :meth:`close_path` leaves one: the others of the folder are not touched.
+
+        Args:
+            info_hash: The release's torrent.
+        """
+        self._write_by_hashes("current_path = NULL", (), [info_hash])
+
     def record_dispatch_by_path(
         self,
         staging_path: str,

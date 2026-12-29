@@ -959,6 +959,7 @@ _JOURNEY_OPERATIONS: Final = (
     "readJourney",
     "requeueJourney",
     "setJourneyYear",
+    "answerJourneyAudio",
     "rescrapeJourney",
     "resolvePlexMatch",
     "abandonJourney",

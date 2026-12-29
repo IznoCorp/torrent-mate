@@ -20,6 +20,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
 from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtitles
+from personalscraper.scraper._loose_subtitles import attach_film_subtitles
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
@@ -298,9 +299,9 @@ class MovieServiceMixin:
         video = _find_video_file(movie_dir) if self._is_staged(movie_dir) else None
         if video is None or video.parent != movie_dir:
             return False
-        return name_film_subtitles(
-            movie_dir, video, result, former=video, titles=(title,), years=(year,), dry_run=self.dry_run
-        )
+        known: dict[str, Any] = {"former": video, "titles": (title,), "years": (year,), "dry_run": self.dry_run}
+        named = name_film_subtitles(movie_dir, video, result, **known)
+        return attach_film_subtitles(movie_dir, video, result, **known) or named
 
     def scrape_movie(self, movie_dir: Path) -> ScrapeResult:
         """Scrape a single movie: match -> NFO -> artwork.
@@ -621,17 +622,16 @@ class MovieServiceMixin:
             )
             new_video = movie_dir / clean_video_name
             renames = single_root_video and video_file.name != clean_video_name
-            naming = partial(
-                name_film_subtitles,
-                movie_dir,
-                result=result,
-                former=video_file,
-                titles=(old_title, title, resolved_title, match.api_title, _original_title(movie_data)),
-                years=(year, match.api_year),
-                dry_run=self.dry_run,
-            )
+            known: dict[str, Any] = {
+                "result": result,
+                "former": video_file,
+                "titles": (old_title, title, resolved_title, match.api_title, _original_title(movie_data)),
+                "years": (year, match.api_year),
+                "dry_run": self.dry_run,
+            }
+            naming = partial(name_film_subtitles, movie_dir, **known)
             if renames and not staged:
-                naming(new_video, filed=given)
+                naming(video=new_video, filed=given)
             if renames and self.dry_run:
                 log.info("movie_video_would_rename", source=video_file.name, dest=clean_video_name)
             elif renames:
@@ -641,7 +641,9 @@ class MovieServiceMixin:
                 elif not staged:
                     given.note(found, video_file)
             if single_root_video and staged:
-                naming(new_video if self.dry_run else video_file)
+                naming(video=new_video if self.dry_run else video_file)
+            if staged:
+                attach_film_subtitles(movie_dir, new_video if self.dry_run else video_file, **known)
 
             from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
 

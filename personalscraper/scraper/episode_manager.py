@@ -17,13 +17,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
+from personalscraper.scraper._subtitle_episodes import same_episodes
 
 log = get_logger("episode_manager")
-
-# Subtitle extensions to rename alongside video files
-SUBTITLE_EXTENSIONS = frozenset({"srt", "sub", "vtt", "ass", "ssa", "idx"})
 
 # Spelled out, French or English, accented or not: "Saison 1 Épisode 4", "Season.01.Episode.04".
 # Some web releases name episodes this way only. It names the first episode alone: a double spelled
@@ -370,7 +369,7 @@ def create_season_dirs(
 
     Scans the episode list for unique season numbers and creates
     the corresponding directories using NamingPatterns.season_dir.
-    Skips existing directories. Season 0 (specials) is skipped.
+    Skips existing directories. Season 0 (specials) has its own, ``Saison 00/``.
 
     Args:
         show_dir: Path to the TV show root directory.
@@ -385,8 +384,6 @@ def create_season_dirs(
 
     created: list[Path] = []
     for season_num in season_nums:
-        if season_num == 0:
-            continue
         dir_name = patterns.format("season_dir", Season=season_num)
         season_dir = show_dir / dir_name
         if season_dir.exists():
@@ -487,7 +484,8 @@ def match_episode_files(
     # A season the provider lists but that was not fetched is a real season, not
     # a phantom one: only a season the provider does not know may be remapped.
     known_seasons = available_seasons | (provider_seasons or set())
-    max_season = max(available_seasons) if available_seasons else None
+    # Never the specials: an episode of a season nobody lists is no special of the show.
+    max_season = max(available_seasons - {0}, default=None)
 
     for video_path in video_files:
         # Idempotence: a file already named as a range (S02E01-E151 - Title) is
@@ -554,7 +552,8 @@ def match_episode_files(
             }
             continue
 
-        is_phantom_season = bool(available_seasons) and season not in known_seasons
+        # Specials are never a phantom season: every show may have some, whatever its catalogue lists.
+        is_phantom_season = bool(available_seasons) and season != 0 and season not in known_seasons
 
         # Pass 2: phantom-season remap via (max_season, episode). The remap is an invented name (the
         # file's own label says another season) and gives the file another episode's ids: it runs only
@@ -982,9 +981,12 @@ def _rename_subtitles(
             continue
 
         # Check if this subtitle belongs to the video file
-        # Handles: video.srt, video.en.srt, video.fra.srt
+        # Handles: video.srt, video.en.srt, video.fra.srt. « Show.1x10.en » is no subtitle of « Show.1x1 ».
         sub_stem = sub_file.stem
-        if not sub_stem.startswith(video_stem):
+        if not sub_stem.startswith(video_stem) or sub_stem[len(video_stem) :][:1].isalnum():
+            continue
+        # « Show.S01E01 & E02.fr » is no subtitle of « Show.S01E01 »: the scrape says it (``_loose_subtitles``).
+        if not same_episodes(sub_stem, video_stem):
             continue
 
         # Preserve language suffix if present (e.g. ".en", ".fra")

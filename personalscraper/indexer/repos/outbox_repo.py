@@ -133,12 +133,13 @@ def insert(conn: sqlite3.Connection, source: str, op: str, payload_json: str) ->
     return rowid
 
 
-def fetch_pending(conn: sqlite3.Connection, limit: int = 100) -> list[IndexOutboxRow]:
+def fetch_pending(conn: sqlite3.Connection, limit: int = 100, *, after_id: int = 0) -> list[IndexOutboxRow]:
     """Fetch up to *limit* pending outbox rows in FIFO (``id ASC``) order.
 
     Args:
         conn: Open SQLite connection.
         limit: Maximum number of rows to return (default 100).
+        after_id: Only the rows written after this one.
 
     Returns:
         List of :class:`IndexOutboxRow` instances with ``status='pending'``,
@@ -146,8 +147,8 @@ def fetch_pending(conn: sqlite3.Connection, limit: int = 100) -> list[IndexOutbo
     """
     _set_row_factory(conn)
     rows = conn.execute(
-        "SELECT * FROM index_outbox WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
-        (limit,),
+        "SELECT * FROM index_outbox WHERE status = 'pending' AND id > ? ORDER BY id ASC LIMIT ?",
+        (after_id, limit),
     ).fetchall()
     return [_row_to_outbox(r) for r in rows]
 

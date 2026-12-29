@@ -51,6 +51,48 @@ _LANG_MAP: dict[str, str] = {
 }
 
 
+# -- Country mapping (TVDB's ISO 3166-1 alpha-3 → the pipeline's alpha-2) -------
+
+# The countries that actually appear in TVDB releases: a full mapping is excessive.
+_COUNTRY_MAP: dict[str, str] = {
+    "usa": "US",
+    "fra": "FR",
+    "gbr": "GB",
+    "deu": "DE",
+    "ita": "IT",
+    "esp": "ES",
+    "jpn": "JP",
+    "kor": "KR",
+    "chn": "CN",
+    "rus": "RU",
+    "can": "CA",
+    "aus": "AU",
+    "bel": "BE",
+    "nld": "NL",
+    "swe": "SE",
+    "nor": "NO",
+    "dnk": "DK",
+    "fin": "FI",
+    "pol": "PL",
+    "tur": "TR",
+}
+
+
+def parse_origin_countries(raw: dict[str, Any]) -> list[str]:
+    """Read the country a TVDB record comes from.
+
+    Args:
+        raw: The unwrapped extended record; its ``originalCountry`` is a single 3-letter code.
+
+    Returns:
+        Its 2-letter code, alone in the list; empty when TVDB names none.
+    """
+    origin = raw.get("originalCountry") or raw.get("country")
+    if not isinstance(origin, str) or not origin:
+        return []
+    return [_COUNTRY_MAP.get(origin.lower(), origin.upper()[:2])]
+
+
 def map_language(pipeline_code: str) -> str:
     """Map a pipeline language code to a 3-char TVDB code.
 
@@ -164,24 +206,25 @@ def _localized_overview(raw: dict[str, Any], language: str | None) -> str:
 
 
 def _display_title(raw: dict[str, Any], language: str | None) -> str:
-    """Pick the translation of a search item's title in the client's language, for display only.
+    """Pick the title a search item is shown by: the client's language, else English.
 
     The matching title stays ``name`` (it feeds the scraper's scoring and its dedup keys): this
-    one is what the add screen shows.
+    one is what the screens offer, TVDB's ``name`` being in the show's own language and script.
 
     Args:
         raw: A single item from the search ``data[]`` array.
         language: The client's 3-letter TVDB language (``"fra"``), or ``None`` for no display title.
 
     Returns:
-        ``translations[language]`` when the item's ``translations`` is a dict holding non-blank
-        text for it, else ``""``.
+        The first of ``translations[language]`` and ``translations["eng"]`` that holds text;
+        ``""`` when neither does, or when ``translations`` is no dict.
     """
     translations = raw.get("translations")
     if language and isinstance(translations, dict):
-        translated = translations.get(language)
-        if isinstance(translated, str) and translated.strip():
-            return translated
+        for one in (language, "eng"):
+            translated = translations.get(one)
+            if isinstance(translated, str) and translated.strip():
+                return translated
     return ""
 
 
@@ -447,43 +490,9 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
             primary_backdrop_url = a.url
             break
 
-    # Country lists. TVDB ``originalCountry`` is a single 3-char code;
-    # normalise to a list of 2-char ISO codes when possible. ``companies``
-    # may carry production-country hints but is too noisy to rely on, so
-    # production_countries stays empty for TVDB unless the parser is
-    # extended in a follow-up.
-    origin_countries: list[str] = []
-    raw_origin = raw.get("originalCountry") or raw.get("country")
-    if isinstance(raw_origin, str) and raw_origin:
-        # 3-char codes (e.g. "usa") → 2-char "US"; anything else passes
-        # through. Normalisation map kept tiny on purpose — full ISO
-        # 3166-1 alpha-3 → alpha-2 mapping is excessive for the few
-        # countries that actually appear in TVDB releases.
-        origin_3to2 = {
-            "usa": "US",
-            "fra": "FR",
-            "gbr": "GB",
-            "deu": "DE",
-            "ita": "IT",
-            "esp": "ES",
-            "jpn": "JP",
-            "kor": "KR",
-            "chn": "CN",
-            "rus": "RU",
-            "can": "CA",
-            "aus": "AU",
-            "bel": "BE",
-            "nld": "NL",
-            "swe": "SE",
-            "nor": "NO",
-            "dnk": "DK",
-            "fin": "FI",
-            "pol": "PL",
-            "tur": "TR",
-        }
-        normalised = origin_3to2.get(raw_origin.lower(), raw_origin.upper()[:2])
-        if normalised:
-            origin_countries.append(normalised)
+    # ``companies`` may carry production-country hints but is too noisy to rely on, so
+    # production_countries stays empty for TVDB.
+    origin_countries = parse_origin_countries(raw)
 
     # Seasons summary (TVDB extended series response has ``seasons[*]``
     # with ``number`` and ``image``, but NO ``episodeCount`` — the
@@ -636,7 +645,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
 # -- Episode parser ----------------------------------------------------------
 
 
-def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> EpisodeInfo:
+def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False, title_unread: bool = False) -> EpisodeInfo:
     """Map a TVDB episode object → EpisodeInfo.
 
     Populates :attr:`EpisodeInfo.external_ids` with whatever per-episode
@@ -650,6 +659,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> Episo
         raw: A single episode from ``episodes[]``.
         title_fallback: ``True`` when the caller filled ``name`` from the default language;
             an episode with no name at all is a fallback too.
+        title_unread: ``True`` when the client's language did not answer: its name is unknown, not absent.
 
     Returns:
         Populated EpisodeInfo.
@@ -680,6 +690,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> Episo
         still_url=raw.get("image") or "",
         external_ids=external_ids,
         title_fallback=title_fallback or not title.strip(),
+        title_unread=title_unread,
     )
 
 
@@ -692,6 +703,7 @@ def parse_season_details(
     tv_id: str,
     season_number: int,
     fallback_ids: Collection[object] = (),
+    titles_unread: bool = False,
 ) -> SeasonDetails:
     """Map TVDB episodes response → SeasonDetails.
 
@@ -702,12 +714,16 @@ def parse_season_details(
         season_number: Season number.
         fallback_ids: TVDB episode ids whose name is not in the client's language (filled
             from the default language, or absent).
+        titles_unread: ``True`` when the list in the client's language did not answer.
 
     Returns:
         Populated SeasonDetails.
     """
     episodes_raw = raw.get("episodes", []) or []
-    episodes = [parse_episode(ep, title_fallback=ep.get("id") in fallback_ids) for ep in episodes_raw]
+    episodes = [
+        parse_episode(ep, title_fallback=ep.get("id") in fallback_ids, title_unread=titles_unread)
+        for ep in episodes_raw
+    ]
     return SeasonDetails(
         provider=provider,
         tv_id=tv_id,

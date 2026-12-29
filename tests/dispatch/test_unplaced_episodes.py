@@ -15,9 +15,10 @@ import pytest
 from personalscraper.app.tunnels.model import FilingUnit
 from personalscraper.conf import ids as CID
 from personalscraper.conf.models.config import Config
-from personalscraper.core.event_bus import Event
+from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.dispatch import _transfer
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.dispatch.media_index import MediaIndex
 from tests.dispatch.test_filing_precedence import _dispatch, _folder, _in_place, _on_disk, _precedence, config, disk
 
 __all__ = ["config", "disk"]
@@ -220,3 +221,24 @@ def test_a_dry_run_names_what_it_would_file_and_touches_nothing(config: Config, 
 
     assert result.episodes_filed == ((1, 1),)
     assert _files(source).keys() >= before.keys()
+
+
+@pytest.mark.parametrize("today", [CID.ANIME, CID.TV_SHOWS_DOCUMENTARY, CID.TV_SHOWS])
+def test_a_show_held_in_another_category_is_not_split(config: Config, disk: Path, tmp_path: Path, today: str) -> None:
+    """New episodes join the folder the library holds, and the index keeps saying where that folder is."""
+    held = _on_disk(config, disk, CID.TV_SHOWS, _SHOW, {f"{_SEASON}/S01E02 - Two.mkv": b"library-e2"})
+    events: list[Event] = []
+
+    result = _dispatch(config, _staged(tmp_path, {}), today, None, events=events)
+
+    assert (result.action, result.destination) == ("merged", held)
+    assert {_PLACED, f"{_SEASON}/S01E02 - Two.mkv"} <= set(_files(held))
+    assert [one for one in disk.rglob(_SHOW) if one.is_dir()] == [held]
+    assert [one.category_id for one in events if isinstance(one, ItemDispatched)] == [CID.TV_SHOWS]
+    assert config.indexer.db_path is not None
+    index = MediaIndex(config.indexer.db_path, event_bus=EventBus())
+    try:
+        entry = index.find(_SHOW, "tvshow")
+    finally:
+        index.close()
+    assert entry is not None and (entry.category, Path(entry.path)) == (CID.TV_SHOWS, held)

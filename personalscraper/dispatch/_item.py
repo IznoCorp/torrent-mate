@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
@@ -63,7 +64,7 @@ from personalscraper.dispatch._types import (
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
-from personalscraper.dispatch.filing_signal import announce_filing_complete, stop_if_asked
+from personalscraper.dispatch.filing_signal import announce_filing_begins, announce_filing_complete, stop_if_asked
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import (
@@ -1179,6 +1180,27 @@ def _dispatch_item(
         return result
 
 
+def _category_held(dispatcher: Dispatcher, dest: Path, category_id: str) -> str:
+    """The category a medium already in the library is filed in, told by the folder that holds it.
+
+    Args:
+        dispatcher: Dispatcher providing the config, which names each category's folder.
+        dest: The medium's library folder.
+        category_id: The category the medium takes today, kept when its folder is the one, or when no category's is.
+
+    Returns:
+        The id of the category whose folder holds *dest*.
+    """
+    held = unicodedata.normalize("NFC", dest.parent.name).casefold()
+    config = dispatcher.config
+    for one in (category_id, *sorted(config.all_category_ids)):
+        if unicodedata.normalize("NFC", config.category(one).folder_name).casefold() == held:
+            if one != category_id:
+                log.info("dispatch.category_held", item=dest.name, held=one, today=category_id)
+            return one
+    return category_id
+
+
 def _dispatch_item_holding(
     dispatcher: Dispatcher,
     src: Path,
@@ -1277,6 +1299,8 @@ def _dispatch_item_holding(
 
     if existing:
         dest = Path(existing.path)
+        # A medium held joins its folder, whatever category it would take today: it is recorded where it is.
+        category_id = _category_held(dispatcher, dest, category_id)
         result.disk = existing.disk
         result.destination = dest
         if _refused_by_sandbox_guard(dispatcher, result, dest):
@@ -1409,6 +1433,7 @@ def _dispatch_item_holding(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        announce_filing_begins(existing.disk, dest)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
         adds_media = gone or _adds_media(spec, src, dest, kept_newer, leave)
@@ -1521,6 +1546,7 @@ def _dispatch_item_holding(
         # seed, so record its obligation BEFORE the FS move. No permit consult
         # here — there is no pre-existing library content to delete.
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        announce_filing_begins(target_disk.id, dest)
         success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:

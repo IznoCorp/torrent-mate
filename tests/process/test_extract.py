@@ -23,12 +23,14 @@ from pathlib import Path
 
 import pytest
 
+from personalscraper.models import StepReport
 from personalscraper.process.extract import (
     _find_rar_entrypoints,
     _is_first_volume,
     extract_release_archives,
     strip_sample_artifacts,
 )
+from personalscraper.reports.reasons import StepReasonCode
 from tests._destruction_journal import RecordingJournal
 
 _RAR = shutil.which("rar")
@@ -410,3 +412,106 @@ class TestExtractNeverOverwrites:
         assert sorted(entry.name for entry in rel.iterdir()) == ["movie.2020.mkv"]
         assert (rel / "movie.2020.mkv").read_bytes() != b"half"
         assert report.success_count == 1
+
+
+class _Set:
+    """A RAR set that holds what a test says, in place of ``rarfile``'s reader."""
+
+    #: What each set holds, by its name.
+    held: dict[str, dict[str, bytes]] = {}
+
+    def __init__(self, path: str) -> None:
+        """Open a set.
+
+        Args:
+            path: Its first volume.
+        """
+        self._path = Path(path)
+
+    def __enter__(self) -> _Set:
+        """Open it.
+
+        Returns:
+            Itself.
+        """
+        return self
+
+    def __exit__(self, *_raised: object) -> None:
+        """Hold nothing open."""
+
+    def infolist(self) -> list[object]:
+        """No member is a link.
+
+        Returns:
+            Nothing.
+        """
+        return []
+
+    def volumelist(self) -> list[str]:
+        """The set's one volume.
+
+        Returns:
+            It.
+        """
+        return [str(self._path)]
+
+    def extractall(self, path: str) -> None:
+        """Write the members.
+
+        Args:
+            path: Where.
+        """
+        for name, content in self.held[self._path.name].items():
+            (Path(path) / name).write_bytes(content)
+
+
+class TestExtractSubtitles:
+    """A scene release packs its subtitles in ``Subs/``, often an archive in another."""
+
+    def _extract(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: dict[str, dict[str, bytes]]
+    ) -> tuple[Path, StepReport]:
+        """Extract the ``Subs/`` of a film.
+
+        Args:
+            monkeypatch: What puts the reader in place.
+            tmp_path: Where.
+            held: What each set holds.
+
+        Returns:
+            The folder, and the report.
+        """
+        import rarfile
+
+        monkeypatch.setattr(rarfile, "RarFile", _Set)
+        monkeypatch.setattr(_Set, "held", held)
+        subs = tmp_path / "Movie (2020)" / "Subs"
+        _write(subs.parent / "movie.mkv", b"video")
+        _write(subs / "movie.subs.rar", b"set")
+        return subs, extract_release_archives(tmp_path, journal=RecordingJournal())
+
+    def test_subtitles_alone_are_a_success(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        """An index and the archive of its images come out, and no archive keeps the film from being filed."""
+        held = {"movie.subs.rar": {"movie.idx": b"id: en", "movie.rar": b"set"}, "movie.rar": {"movie.sub": b"images"}}
+        subs, report = self._extract(monkeypatch, tmp_path, held)
+        assert {one.name: one.read_bytes() for one in subs.iterdir()} == {
+            "movie.idx": b"id: en",
+            "movie.sub": b"images",
+        }
+        assert (report.success_count, report.error_count) == (2, 0)
+
+    def test_a_video_that_is_no_feature_is_no_set_of_subtitles(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A sample beside a subtitle: the set held a video, and the one expected did not come out."""
+        subs, report = self._extract(monkeypatch, tmp_path, {"movie.subs.rar": {"sample.mkv": b"v", "a.srt": b"s"}})
+        assert (subs / "movie.subs.rar").exists()
+        assert report.error_count == 1
+
+    def test_neither_video_nor_subtitle_keeps_the_archive(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """An archive that gave something else is not consumed: what it is for is unknown."""
+        subs, report = self._extract(monkeypatch, tmp_path, {"movie.subs.rar": {"readme.txt": b"x"}})
+        assert (subs / "movie.subs.rar").exists()
+        assert [one.code for one in report.reasons] == [StepReasonCode.CLEAN_EXTRACT_NO_VIDEO]

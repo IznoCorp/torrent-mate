@@ -1,4 +1,4 @@
-"""The ``health-check`` job: daemon liveness, recent log errors, a stuck lock and the full disks.
+"""The ``health-check`` job: daemon liveness, recent log errors, a stuck lock, the disks and what media miss.
 
 Every check is fail-soft: one that itself errors is reported, never crashes. The push says one
 thing a run: the services that do not answer, named together, else what was found in the log
@@ -58,6 +58,7 @@ _LOG_ERRORS: Final = "system.service_down.log_errors"
 _LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
 _DISK_UNMOUNTED: Final = "system.service_down.disk_unmounted"
 _DISKS_UNMOUNTED: Final = "system.service_down.disks_unmounted"
+_MEDIA_OWED: Final = "system.service_down.media_owed"
 
 
 class _Anomaly(str):
@@ -66,10 +67,12 @@ class _Anomaly(str):
     Attributes:
         code: The push code.
         params: Its parameters.
+        owed: How many things the filed media miss, for that anomaly alone.
     """
 
     code: str
     params: dict[str, str | float]
+    owed: int = 0
 
     def __new__(cls, line: str, code: str, **params: str | float) -> _Anomaly:
         """Build the line with its push.
@@ -219,6 +222,41 @@ def check_unmounted_disks(config: Config) -> list[str]:
     return [_Anomaly(f"library disk not mounted: {', '.join(gone)}", code, disk=", ".join(gone))]
 
 
+def check_media_owed(config: Config) -> list[str]:
+    """Report what the filed media miss and has been failing to come for more than a day.
+
+    What exists nowhere is not an anomaly (:meth:`~personalscraper.app.owed.reads.OwedReads.overdue`): the medium's
+    sheet and the maintenance page say it. The push carries no number: it would be sent again at each change of it.
+
+    Args:
+        config: Loaded configuration.
+
+    Returns:
+        A one-element anomaly list, else empty.
+    """
+    from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415
+    from personalscraper.app.owed.reads import OwedReads  # noqa: PLC0415
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415
+
+    if config.indexer.db_path is None or not config.app_db_path.exists():
+        return []
+    store = build_app_store(config)
+    try:
+        index = LibraryIndex(config.indexer.db_path)
+        count = OwedReads(store=store, index=index, config=config, kinds=KINDS).overdue()
+    except Exception as exc:  # an unreadable store must cost this check alone
+        log.warning("health_check.owed_unreadable", exc_info=True)
+        return [_Anomaly(f"cannot read what the filed media miss ({exc})", _SERVICE_DOWN, service="app.db")]
+    finally:
+        store.close()
+    if not count:
+        return []
+    line = f"{count} thing(s) the filed media miss have been failing to come for more than a day"
+    anomaly = _Anomaly(line, _MEDIA_OWED)
+    anomaly.owed = count
+    return [anomaly]
+
+
 def revoke_stale_devices(config: Config) -> int:
     """Revoke the push subscriptions not refreshed for :data:`STALE_AFTER_SECONDS`: their tokens expired.
 
@@ -317,6 +355,7 @@ def run(
         anomalies += check_recent_errors(lookback_minutes, LOGS_DIR)
         anomalies += check_stuck_lock(config, max_run_minutes)
         anomalies += check_unmounted_disks(config)
+        anomalies += check_media_owed(config)
     else:
         anomalies = detect()
     # --no-alert signals nothing, and so leaves the next pass its crossing to signal.
@@ -368,8 +407,8 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
 
     Returns:
         ``count`` (the findings), and whichever of ``services`` (those that do not answer, joined by a
-        comma), ``disks`` (those not mounted), ``log_errors`` (the error lines of the log) and
-        ``log_unreadable`` (``1``) the check found.
+        comma), ``disks`` (those not mounted), ``log_errors`` (the error lines of the log),
+        ``log_unreadable`` (``1``) and ``media_owed`` (what the filed media miss) the check found.
     """
     found = [line for line in anomalies if isinstance(line, _Anomaly)]
     facts: dict[str, str | int] = {"count": len(found)}
@@ -384,4 +423,6 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
         facts["log_errors"] = log_errors
     if any(line.code == _LOG_UNREADABLE for line in found):
         facts["log_unreadable"] = 1
+    if owed := sum(line.owed for line in found):
+        facts["media_owed"] = owed
     return facts

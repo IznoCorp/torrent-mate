@@ -35,6 +35,8 @@ from types import TracebackType
 from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.languages import language_code
+from personalscraper.core.media_types import is_extras_path, is_sample_path, is_trailer_filename
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -44,6 +46,7 @@ from personalscraper.indexer.repos import item_repo
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
+    "audio_language",
     "MEDIA_FOLDER_DEPTH",
     "IndexFigures",
     "IndexItem",
@@ -72,6 +75,11 @@ LIBRARY_PAGE_SIZE: Final[int] = 24
 
 # How long a read waits on a writer's checkpoint before failing (the canonical set's value).
 _BUSY_TIMEOUT_MS: Final[int] = 5000
+
+#: The language MediaInfo gives a track of these containers that names none, as it writes it: read as written, it is
+#: three letters long.
+_DEFAULTED_LANGUAGE: Final = "en"
+_DEFAULTING_CONTAINERS: Final[frozenset[str]] = frozenset({".mkv", ".webm"})
 
 # Placeholder ids historical scrapes leaked into NFOs; they name no medium.
 _PLACEHOLDER_IDS: Final[frozenset[str]] = frozenset({"", "0", "none"})
@@ -286,6 +294,18 @@ class ScanRecord:
     frozen: Mapping[str, int] | None = None
 
 
+def _marks(values: Sequence[str]) -> str:
+    """The placeholders of an ``IN`` list.
+
+    Args:
+        values: What it holds.
+
+    Returns:
+        One mark per value; an empty text for none, which SQLite takes as an empty list.
+    """
+    return ", ".join("?" for _ in values)
+
+
 @dataclass(frozen=True)
 class IndexFigures:
     """The figures of the index's health, as counts.
@@ -303,6 +323,8 @@ class IndexFigures:
             none waits.
         soft_deleted: Tombstoned files.
         unidentified: Items with no canonical provider.
+        without_french: Live files whose every audio track names its language, none of them French.
+        audio_unnamed: Live files with no French track either, one of whose tracks names no language.
     """
 
     items: int
@@ -315,6 +337,8 @@ class IndexFigures:
     outbox_pending: int
     soft_deleted: int
     unidentified: int
+    without_french: int
+    audio_unnamed: int
     outbox_oldest_at: int | None = None
 
 
@@ -380,6 +404,24 @@ def parse_ids(external_ids_json: str | None) -> dict[str, int | str]:
         elif text.isdigit():
             ids[provider] = int(text)
     return ids
+
+
+def audio_language(filename: str, lang: str | None) -> str | None:
+    """The language an audio track names, as its file writes it.
+
+    AN ENGLISH NOBODY WROTE IS NO ENGLISH: MediaInfo gives ``en`` to a Matroska track that names no language, where a
+    written English is ``eng``.
+
+    Args:
+        filename: The video's name.
+        lang: The track's language, as the index holds it.
+
+    Returns:
+        Its code; ``None`` when the file names none.
+    """
+    if lang == _DEFAULTED_LANGUAGE and Path(filename).suffix.lower() in _DEFAULTING_CONTAINERS:
+        return None
+    return language_code(lang)
 
 
 def _has_poster(artwork_json: str | None) -> bool:
@@ -1102,7 +1144,45 @@ class LibraryReader:
         # Every figure is a count, save the oldest pending write's moment, absent when none waits.
         oldest = row["outbox_oldest_at"]
         counts = {name: int(row[name]) for name in row.keys() if name != "outbox_oldest_at"}
-        return IndexFigures(**counts, outbox_oldest_at=None if oldest is None else int(oldest))
+        without_french, unnamed = self._files_without_french()
+        return IndexFigures(
+            **counts,
+            without_french=without_french,
+            audio_unnamed=unnamed,
+            outbox_oldest_at=None if oldest is None else int(oldest),
+        )
+
+    def _files_without_french(self) -> tuple[int, int]:
+        """Count the live episodes and films that hold no French audio track, as the index read them.
+
+        THE LANGUAGES ARE FOLDED ONCE, over the few the index holds (``fre``, ``fr-CA``…), and the database's engine
+        keeps the files without a French one: a library's tracks never all come up here.
+
+        What a track names is :func:`audio_language`'s to say, as the sheet reads it: an English nobody wrote is none.
+
+        Returns:
+            How many hold none for certain, and of how many it cannot be said, a track naming no language. A trailer, a
+            sample and an extra are no medium asked for: neither counts them.
+        """
+        named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
+        french = [lang for lang in named if language_code(lang) == "fr"]
+        rows = self._conn.execute(
+            "SELECT p.rel_path, f.filename, GROUP_CONCAT(COALESCE(s.lang, ''), char(10)) AS langs"
+            " FROM media_stream s JOIN media_file f ON f.id = s.file_id JOIN path p ON p.id = f.path_id"
+            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id"
+            f" HAVING SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) = 0",
+            french,
+        )
+        without = unsaid = 0
+        for folder, filename, langs in rows:
+            below = Path(*Path(folder).parts[MEDIA_FOLDER_DEPTH:], filename)  # a series may be named « Extras »
+            if is_trailer_filename(filename) or is_sample_path(below) or is_extras_path(below):
+                continue
+            if any(audio_language(filename, lang or None) is None for lang in langs.split("\n")):
+                unsaid += 1
+            else:
+                without += 1
+        return without, unsaid
 
     def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
         """Name the one item whose media folder holds each path, on the disks the index says are mounted.

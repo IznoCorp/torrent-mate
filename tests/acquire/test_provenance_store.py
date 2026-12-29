@@ -140,6 +140,20 @@ class TestProvenanceCrud:
         assert (closed.status, closed.grabbed_at, closed.ingest_path) == ("ingested", 1, paths["nested"])
         assert store.provenance.hashes_under("/002-TVSHOWS/Show") == []
 
+    def test_close_release_takes_one_release_out_of_the_folder_it_shares(self, store: ConcreteAcquireStore) -> None:
+        """Its journey is kept, in no folder; the others of the folder stay in it."""
+        for name in ("one", "two"):
+            store.provenance.upsert_grab(
+                name, followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="episode", grabbed_at=1
+            )
+            store.provenance.set_ingest(name, ingest_path="/002-TVSHOWS/Show", ingested_at=2)
+
+        store.provenance.close_release("one")
+
+        rows = [store.provenance.by_hash(name) for name in ("one", "two")]
+        assert [row and row.current_path for row in rows] == [None, "/002-TVSHOWS/Show"]
+        assert rows[0] is not None and (rows[0].status, rows[0].ingest_path) == ("ingested", "/002-TVSHOWS/Show")
+
     def test_record_dispatch_by_path(self, store: ConcreteAcquireStore) -> None:
         """record_dispatch_by_path (path-keyed, for dispatch) records the destination."""
         store.provenance.upsert_grab("dp", followed_id=None, media_ref=MediaRef(tvdb_id=1), kind="movie", grabbed_at=1)

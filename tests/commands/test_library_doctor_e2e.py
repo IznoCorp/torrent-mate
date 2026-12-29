@@ -80,6 +80,7 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         "repair_queue_backlog",
         "index_outbox_lag",
         "index_outbox_failed",
+        "filings_unindexed",
         "merkle_drift",
         "canonical_provider_populated",
         "phantom_paths",
@@ -336,10 +337,10 @@ def test_doctor_json_schema_valid(tmp_path, test_config) -> None:
     assert result.exit_code == 0
     data = assert_json_schema(result, required_keys=["overall_status", "checks", "elapsed_s"])
     assert isinstance(data["checks"], list)
-    # 13 checks: the 11 core health checks (index_outbox_failed included) + the
+    # 14 checks: the 11 core health checks (index_outbox_failed included) + the
     # proactive nfo_missing check (lib-fold Phase 5, DESIGN decision #3) + the
-    # acquire store's quarantine (row 696).
-    assert len(data["checks"]) == 13
+    # acquire store's quarantine (row 696) + the filings the library was not told of.
+    assert len(data["checks"]) == 14
 
 
 def test_doctor_error_exits_nonzero(test_config) -> None:

@@ -580,8 +580,8 @@ class TestClassifyGenreMapping:
         assert cid == "tv_shows_animation"
 
     def test_tv_tvdb_documentary_id(self, test_config: Config) -> None:
-        """TVDB genre_id 3 (Documentary) → tv_shows_documentary."""
-        cid, _ = classify(test_config, media_type="tv", tvdb_genre_ids=[3])
+        """TVDB genre_id 13 (Documentary) → tv_shows_documentary."""
+        cid, _ = classify(test_config, media_type="tv", tvdb_genre_ids=[13])
         assert cid == "tv_shows_documentary"
 
     def test_tv_tvdb_beats_tmdb(self, test_config: Config) -> None:

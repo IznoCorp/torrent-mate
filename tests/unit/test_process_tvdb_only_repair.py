@@ -287,17 +287,27 @@ class TestFetchSeasonEpisodesTvdb:
         assert result[(1, 1)]["still_path"] == ""
         tvdb.get_series_episodes.assert_called_once_with(355567, 1)
 
-    def test_skips_season_zero(self) -> None:
-        """Season 0 (specials) is excluded — matches TMDB fetcher behavior."""
+    def test_season_zero_is_asked_when_a_special_is_there(self) -> None:
+        """Asked for as any season when a file is one, never for a show without; a 404 for it is an answer."""
         from unittest.mock import MagicMock
 
-        from personalscraper.scraper.existing_validator import _fetch_season_episodes_tvdb
+        from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
+        from personalscraper.core._contracts import ApiError
+        from personalscraper.scraper.existing_validator import _fetch_season_episodes_tvdb, _seasons_to_request
+
+        assert _seasons_to_request({1}, {0, 1}, {0, 1}) == [0, 1]
+        assert _seasons_to_request({1}, {1, 2}, {0, 1, 2}) == [1, 2]
 
         tvdb = MagicMock()
-        result = _fetch_season_episodes_tvdb(tvdb, 355567, [0])
+        tvdb.get_series_episodes.return_value = SeasonDetails(
+            "tvdb", "355567", 0, [EpisodeInfo(1, "Pilot", season_number=0)]
+        )
+        assert _fetch_season_episodes_tvdb(tvdb, 355567, [0])[(0, 1)]["title"] == "Pilot"
 
-        assert result == {}
-        tvdb.get_series_episodes.assert_not_called()
+        tvdb.get_series_episodes.side_effect = ApiError(provider="tvdb", http_status=404)
+        failed: list[int] = []
+        assert _fetch_season_episodes_tvdb(tvdb, 355567, [0], failed) == {}
+        assert failed == []
 
     def test_falls_through_on_fetch_error(self) -> None:
         """Per-season errors are logged and skipped, not propagated."""

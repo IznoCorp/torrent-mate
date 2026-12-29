@@ -440,6 +440,7 @@ def dispatch(
     bundle: CommandContext,
 ) -> None:
     """Move media to storage disks."""
+    from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing
     from personalscraper.conf.plex_scope import library_settings
     from personalscraper.dispatch.run import run_dispatch
     from personalscraper.pipeline_steps import resolve_dispatch_authority
@@ -468,51 +469,39 @@ def dispatch(
     confirmed = ConfirmedMatches(config.app_db_path)
     plex_subscriber = build_plex_subscriber(app_context.event_bus, library_settings(config, bundle.settings), confirmed)
     try:
-        # F2 parity: resolve the SAME permit/recorder the full-run
-        # DispatchStep injects, via the shared single owner.
-        report, results = run_dispatch(
-            bundle.settings,
-            config=config,
-            dry_run=dry_run,
-            event_bus=app_context.event_bus,
-            destruction=app_context.destruction,
-            **resolve_dispatch_authority(app_context),
-        )
+        with owing_filings(config, no_post_maintenance=no_post_maintenance):
+            # F2 parity: resolve the SAME permit/recorder the full-run
+            # DispatchStep injects, via the shared single owner.
+            report, results = run_dispatch(
+                bundle.settings,
+                config=config,
+                dry_run=dry_run,
+                event_bus=app_context.event_bus,
+                destruction=app_context.destruction,
+                **resolve_dispatch_authority(app_context),
+            )
 
-        # Post-dispatch index maintenance runs through the single owner
-        # shared with the full-run DispatchStep (PIPELINE-CORE-01): the
-        # enablement resolution, touched-disk collection, and dry-run guard
-        # live in one place so both entry points behave identically.
-        #
-        # D4 — INSIDE the try on purpose: this call's incremental scan is what
-        # indexes the freshly dispatched files, so its LibraryScanCompleted is the
-        # one the reconcile subscriber must hear. Running it after the ``finally``
-        # closed that subscriber is half of why owned wanted rows stayed 'grabbed'.
-        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
-
-        maybe_run_post_dispatch_maintenance(
-            config,
-            results,
-            dry_run=dry_run,
-            # D4 — the process bus: a fresh EventBus() reaches nobody.
-            event_bus=app_context.event_bus,
-            no_post_maintenance=no_post_maintenance,
-        )
-
-        # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch
-
-        fill_after_dispatch(config, app_context.provider_registry, results, dry_run=dry_run)
-
-        # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
-        # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
-        # peut donc tomber pendant que la médiathèque est encore réécrite (un dispatch
-        # qui FUSIONNE une série renomme tous les épisodes en conflit, et la réponse de
-        # possession d'une saison est tout-ou-rien). Ce second passage est
-        # DÉTERMINISTE : toute la maintenance post-dispatch a rendu la main, la
-        # médiathèque est stable par construction et non par chance.
-        if reconcile_sub is not None:
-            reconcile_sub.settle()
+            # Post-dispatch index maintenance runs through the single owner
+            # shared with the full-run DispatchStep (PIPELINE-CORE-01): the
+            # enablement resolution, touched-disk collection, and dry-run guard
+            # live in one place so both entry points behave identically.
+            #
+            # D4 — INSIDE the try on purpose: this call's incremental scan is what
+            # indexes the freshly dispatched files, so its LibraryScanCompleted is the
+            # one the reconcile subscriber must hear. Running it after the ``finally``
+            # closed that subscriber is half of why owned wanted rows stayed 'grabbed'.
+            # The catalogue, the reconcile (§14.3: once the whole maintenance has returned, the library is
+            # settled by construction) and the read of the files' quality follow. What fails is owed.
+            settle_filing(
+                config,
+                results,
+                # D4 — the process bus: a fresh EventBus() reaches nobody.
+                event_bus=app_context.event_bus,
+                registry=app_context.provider_registry,
+                reconcile=reconcile_sub.settle if reconcile_sub is not None else None,
+                dry_run=dry_run,
+                no_post_maintenance=no_post_maintenance,
+            )
     finally:
         if reconcile_sub is not None:
             reconcile_sub.close()

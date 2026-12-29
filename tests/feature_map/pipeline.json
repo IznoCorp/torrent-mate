@@ -49,9 +49,25 @@
         "tests/dispatch/test_filing_progress.py::test_a_copy_says_its_bytes_while_it_runs"
       ]
     },
+    "the-tracks-a-release-really-holds": {
+      "tests": [
+        "tests/unit/app/tunnels/test_real_audio.py::test_a_file_that_says_no_language_is_filed_and_said",
+        "tests/unit/app/tunnels/test_real_audio.py::test_a_medium_added_by_hand_is_said_and_never_held_back",
+        "tests/unit/app/tunnels/test_real_audio.py::test_a_release_without_the_audio_asked_stops_and_asks",
+        "tests/unit/app/tunnels/test_real_audio.py::test_another_release_asked_for_is_searched_at_once",
+        "tests/unit/app/tunnels/test_real_audio.py::test_another_release_asked_for_sets_the_files_aside_and_keeps_what_is_owed",
+        "tests/unit/app/tunnels/test_real_audio.py::test_only_the_wrong_episode_of_a_season_is_asked_again"
+      ]
+    },
     "verify": {
       "tests": [
         "tests/verify/test_verifier.py::TestVerifyCheckFixCycle::test_verify_check_fix_recheck_cycle"
+      ]
+    },
+    "what-a-release-carries-beside-its-video": {
+      "tests": [
+        "tests/process/test_release_files.py::test_a_persons_files_stay_and_are_said",
+        "tests/process/test_release_files.py::test_what_is_filed_is_the_medium_and_nothing_else"
       ]
     }
   },

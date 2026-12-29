@@ -125,7 +125,7 @@ def is_nfo_complete(nfo_path: Path) -> bool:
             if uid.text and uid.text.strip().lower() not in INVALID_UNIQUEID_VALUES and uid.text.strip():
                 return True
         return False
-    except ET.ParseError:
+    except (ET.ParseError, ValueError, LookupError):  # the last two: an encoding the parser does not read
         log.debug("nfo_not_parsable", file=nfo_path.name)
         return False
     except OSError as exc:
@@ -305,6 +305,39 @@ def read_nfo_roots(nfo_path: Path) -> list[ET.Element]:
     return list(ET.fromstring(f"<nfo>{body}</nfo>"))
 
 
+#: Anything that names a provider or one of its ids, in whatever form a sheet or a release's text writes it.
+_PROVIDER_RE = re.compile(
+    r"(?<![a-z0-9])tt\d{5,}|uniqueid|<\s*id\b"
+    r"|imdb|tmdb|tvdb|moviedb|tvmaze|anidb|anilist|omdb|trakt|allocine|senscritique|simkl|wikidata|myanimelist",
+    re.IGNORECASE,
+)
+_SHEET_ROOT_RE = re.compile(r"<\s*(?:movie|tvshow|episodedetails|season|video)\b", re.IGNORECASE)
+
+
+def may_name_a_provider(nfo_path: Path) -> bool:
+    """Whether an NFO names its medium at a provider, or cannot be cleared of it.
+
+    Wider than every reader of ids: a sheet a parser refuses (an address after its end, a bare « & », an unknown
+    encoding), an old ``<id>tt…</id>`` and a plain text giving an address all identify a medium for someone.
+
+    Args:
+        nfo_path: Path to the ``.nfo``.
+
+    Returns:
+        ``False`` only when it was read whole and holds nothing of the sort.
+    """
+    try:
+        text = _decode_nfo_bytes(nfo_path.read_bytes())
+        if _PROVIDER_RE.search(text):
+            return True
+        if _SHEET_ROOT_RE.search(text):
+            read_nfo_roots(nfo_path)
+    except Exception as exc:  # noqa: BLE001 — a doubt is a yes: the file is kept
+        log.info("nfo_not_cleared", path=str(nfo_path), error=str(exc))
+        return True
+    return False
+
+
 def episode_nfo_usable_or_unreadable(nfo_path: Path) -> bool:
     """Tell whether an existing episode NFO can be kept, raising when it cannot be read (K-7).
 
@@ -400,7 +433,7 @@ def extract_nfo_metadata(nfo_path: Path) -> dict[str, Any]:
     }
     try:
         root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
-    except (ET.ParseError, OSError) as exc:
+    except (ET.ParseError, OSError, ValueError, LookupError) as exc:
         log.debug("library_scan_nfo_ids_parse_error", nfo=str(nfo_path), exc_info=True, error=str(exc))
         return blank
     return nfo_metadata_from_root(root)

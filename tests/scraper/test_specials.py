@@ -1,0 +1,349 @@
+"""A special is placed in the folder Plex reads for season 0, with its title and its image, and passes the checks."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo, MediaDetails, SeasonDetails, SeasonInfo
+from personalscraper.api.metadata._contracts import EpisodeFetcher
+from personalscraper.conf.models.config import Config
+from personalscraper.core._contracts import ApiError
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.filing_port import NoFiledRecords
+from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper._match_tv import _candidate_has_any_season
+from personalscraper.scraper.confidence import MatchResult
+from personalscraper.scraper.episode_manager import match_episode_files
+from personalscraper.scraper.orchestrator import Scraper
+from personalscraper.scraper.scraper import ScrapeResult
+from personalscraper.verify.verifier import Verifier
+from tests._destruction_journal import RecordingJournal
+
+_TITLES = {0: {1: "Unaired Pilot", 2: "The Bride"}, 1: {1: "A Study in Pink", 2: "The Blind Banker"}}
+
+
+def _show(specials_poster: str = "https://images.example/s0.jpg") -> MediaDetails:
+    """The show, as TVDB describes it.
+
+    Args:
+        specials_poster: The poster of its specials.
+
+    Returns:
+        The details.
+    """
+    return MediaDetails(
+        provider="tvdb",
+        provider_id="176941",
+        title="Sherlock",
+        original_title="Sherlock",
+        year=2010,
+        genres=["Crime", "Drama"],
+        genre_ids=[1, 12],
+        external_ids={"imdb": "tt1475582"},
+        origin_countries=["GB"],
+        seasons=[
+            SeasonInfo(season_number=0, poster_url=specials_poster),
+            SeasonInfo(season_number=1, poster_url="https://images.example/s1.jpg"),
+        ],
+    )
+
+
+@pytest.fixture
+def scraper(test_config: Config, mock_registry: MagicMock) -> Scraper:
+    """A scraper whose TVDB knows the show, its specials and its first season.
+
+    Args:
+        test_config: The synthetic configuration.
+        mock_registry: The clients.
+
+    Returns:
+        The scraper.
+    """
+    tvdb = mock_registry.get("tvdb")
+    tvdb.get_series.return_value = _show()
+    tvdb.get_artwork_urls.return_value = [
+        ArtworkItem("poster", "https://images.example/show.jpg"),
+        ArtworkItem("backdrop", "https://images.example/wide.jpg"),
+    ]
+    tvdb.get_series_episodes.side_effect = lambda series, season, *_, **__: SeasonDetails(
+        "tvdb",
+        str(series),
+        season,
+        [
+            EpisodeInfo(number, title, season_number=season, external_ids={"tvdb": f"{season}{number}"})
+            for number, title in _TITLES.get(season, {}).items()
+        ],
+    )
+    named = mock_registry.chain.side_effect
+    mock_registry.chain.side_effect = lambda wanted: [tvdb] if wanted is EpisodeFetcher else named(wanted)
+    return Scraper(
+        MagicMock(),
+        NamingPatterns(),
+        event_bus=EventBus(),
+        registry=mock_registry,
+        config=test_config,
+        journal=RecordingJournal(),
+        filings=NoFiledRecords(),
+    )
+
+
+def _scrape(scraper: Scraper, folder: Path, *, by_hand: bool) -> tuple[ScrapeResult, dict[str, str]]:
+    """Scrape the folder, its images written instead of downloaded.
+
+    Args:
+        scraper: The scraper.
+        folder: The show's folder.
+        by_hand: A person chose the show.
+
+    Returns:
+        The result, and the address each image came from, by its name.
+    """
+    images: dict[str, str] = {}
+
+    def download(url: str, dest: Path) -> bool:
+        """Write an image, and keep where it came from.
+
+        Args:
+            url: The image's address.
+            dest: Its file.
+
+        Returns:
+            Whether it was written.
+        """
+        images[dest.name] = url
+        dest.write_bytes(b"\xff\xd8")
+        return True
+
+    match = MatchResult(api_id=176941, api_title="Sherlock", api_year=2010, confidence=1.0, source="tvdb")
+    with (
+        patch.object(scraper._artwork, "download_image", side_effect=download),
+        patch("personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])),
+    ):
+        if by_hand:
+            result = scraper.scrape_tvshow_forced(folder, "tvdb", 176941)
+        else:
+            result = scraper.scrape_tvshow(folder)
+    assert result.action in ("scraped", "repaired", "artwork_recovered"), result.error
+    return result, images
+
+
+def _videos(folder: Path) -> set[str]:
+    """List a folder's videos.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Their paths below it.
+    """
+    return {str(one.relative_to(folder)) for one in folder.rglob("*.mkv")}
+
+
+def _verified(config: Config, folder: Path) -> tuple[str, list[str]]:
+    """Verify a show as the pipeline does.
+
+    Args:
+        config: The configuration.
+        folder: Its folder.
+
+    Returns:
+        The verdict, and the checks it failed.
+    """
+    result = Verifier(MagicMock(), NamingPatterns(), config).verify_tvshow(folder)
+    return result.status, [*result.errors, *result.warnings]
+
+
+@pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])
+def test_a_special_alone_is_placed_named_and_verified(
+    scraper: Scraper, test_config: Config, tmp_path: Path, by_hand: bool
+) -> None:
+    """``S00E01`` goes to ``Saison 00`` under its title, its season's poster beside, and may be filed."""
+    folder = tmp_path / "Sherlock (2010)"
+    folder.mkdir()
+    (folder / "Sherlock.S00E01.1080p.BluRay.x264-GRP.mkv").write_bytes(b"video")
+
+    result, images = _scrape(scraper, folder, by_hand=by_hand)
+
+    assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
+    assert (result.media_path / "Saison 00" / "S00E01 - Unaired Pilot.nfo").exists()
+    assert images["season00-poster.jpg"] == "https://images.example/s0.jpg"
+    status, failed = _verified(test_config, result.media_path)
+    assert status in ("valid", "fixed"), failed
+    assert not [one for one in failed if "season" in one.lower() or "saison" in one.lower()]
+
+
+@pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])
+def test_a_special_left_by_an_earlier_scrape_is_placed_by_the_next(
+    scraper: Scraper, test_config: Config, tmp_path: Path, by_hand: bool
+) -> None:
+    """A folder whose sheet is already written, its special left loose, is whole after a relaunch."""
+    folder = tmp_path / "Sherlock (2010)"
+    folder.mkdir()
+    (folder / "Sherlock.S01E01.mkv").write_bytes(b"video")
+    first, _ = _scrape(scraper, folder, by_hand=True)
+    (first.media_path / "Sherlock.S00E01.mkv").write_bytes(b"video")
+
+    again, _ = _scrape(scraper, first.media_path, by_hand=by_hand)
+
+    assert _videos(again.media_path) == {
+        "Saison 00/S00E01 - Unaired Pilot.mkv",
+        "Saison 01/S01E01 - A Study in Pink.mkv",
+    }
+    status, failed = _verified(test_config, again.media_path)
+    assert status in ("valid", "fixed"), failed
+
+
+@pytest.mark.parametrize(
+    "special",
+    ["Sherlock.S00E02.1080p.mkv", "Specials/Sherlock.S00E02.1080p.mkv", "Season 0/Sherlock.S00E02.1080p.mkv"],
+)
+def test_a_pack_places_its_specials_beside_its_season(
+    scraper: Scraper, test_config: Config, tmp_path: Path, special: str
+) -> None:
+    """A pack that holds specials, loose or in a folder of their own, has each file placed in its season."""
+    folder = tmp_path / "Sherlock (2010)"
+    for name in ("Sherlock.S01E01.1080p.mkv", "Sherlock.S01E02.1080p.mkv", special):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"video")
+
+    result, images = _scrape(scraper, folder, by_hand=True)
+
+    assert _videos(result.media_path) == {
+        "Saison 00/S00E02 - The Bride.mkv",
+        "Saison 01/S01E01 - A Study in Pink.mkv",
+        "Saison 01/S01E02 - The Blind Banker.mkv",
+    }
+    assert {"season00-poster.jpg", "season01-poster.jpg"} <= set(images)
+    status, failed = _verified(test_config, result.media_path)
+    assert status in ("valid", "fixed"), failed
+
+
+@pytest.mark.parametrize(
+    ("name", "listed", "placed"),
+    [
+        ("Show.S00E01.mkv", (1, 1), (0, 1)),
+        ("Show.S17E01.mkv", (0, 1), (17, 1)),
+    ],
+    ids=["a-special-is-no-episode-of-a-season", "an-episode-is-no-special"],
+)
+def test_no_file_crosses_between_the_specials_and_the_seasons(
+    tmp_path: Path, name: str, listed: tuple[int, int], placed: tuple[int, int]
+) -> None:
+    """Where the setting renames what no provider lists, a file keeps the season its name says."""
+    video = tmp_path / name
+    video.touch()
+
+    matched = match_episode_files([video], {listed: {"title": "Another"}}, allow_synthetic_rename=True)
+
+    assert (matched[video]["season"], matched[video]["episode"], matched[video]["fallback"]) == (*placed, True)
+
+
+def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
+    scraper: Scraper, test_config: Config, tmp_path: Path
+) -> None:
+    """``season-specials-poster.jpg`` is read by Plex too: no second one is fetched nor asked for."""
+    folder = tmp_path / "Sherlock (2010)"
+    folder.mkdir()
+    (folder / "Sherlock.S00E01.mkv").write_bytes(b"video")
+    (folder / "season-specials-poster.jpg").write_bytes(b"\xff\xd8")
+
+    result, images = _scrape(scraper, folder, by_hand=True)
+
+    assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
+    assert "season00-poster.jpg" not in images
+    assert not [one for one in _verified(test_config, result.media_path)[1] if "season" in one]
+    assert scraper._check_missing_tvshow_artwork(result.media_path) == []
+
+
+def test_a_specials_folder_stops_no_check(scraper: Scraper, test_config: Config, tmp_path: Path) -> None:
+    """A folder named « Specials » holds season 0: its number is not read out of its name."""
+    folder = tmp_path / "Sherlock (2010)"
+    (folder / "Specials").mkdir(parents=True)
+
+    assert "season00-poster.jpg" in scraper._check_missing_tvshow_artwork(folder)
+    _verified(test_config, folder)
+
+
+def test_specials_rule_no_candidate_out(mock_registry: MagicMock) -> None:
+    """A folder of specials alone says nothing of which show it is."""
+    tvdb = mock_registry.get("tvdb")
+    tvdb.get_series.return_value = _show()
+
+    assert _candidate_has_any_season(tvdb, 176941, {0})
+    assert not _candidate_has_any_season(tvdb, 176941, {0, 9})
+
+
+@pytest.mark.parametrize("provider", ["tvdb", "tmdb"])
+@pytest.mark.parametrize("nested", [False, True], ids=["at-the-root", "in-its-release"])
+@pytest.mark.parametrize("status", [404, 503], ids=["no-such-season", "an-outage"])
+def test_a_season_that_does_not_answer_costs_itself_alone(
+    scraper: Scraper, tmp_path: Path, provider: str, nested: bool, status: int
+) -> None:
+    """The repair of a show goes on without its specials: no such season is an answer, an outage is said."""
+    assert scraper.config is not None
+    scraper.config.metadata.episode_scraping_policy.allow_synthetic_rename_on_unmatched = status == 503
+    folder = tmp_path / "Sherlock (2010)"
+    where = folder / "Sherlock.PACK-GRP" if nested else folder
+    where.mkdir(parents=True)
+    for name in ("Sherlock.S00E01.mkv", "Sherlock.S01E01.mkv"):
+        (where / name).write_bytes(b"video")
+    (folder / "tvshow.nfo").write_text(
+        f'<tvshow><title>Sherlock</title><uniqueid type="{provider}">1</uniqueid></tvshow>'
+    )
+    client = scraper._registry.get(provider)
+
+    def season(_show: int, number: int) -> SeasonDetails:
+        """Answer the first season, and refuse the specials.
+
+        Args:
+            _show: The show.
+            number: The season asked.
+
+        Returns:
+            The first season.
+
+        Raises:
+            ApiError: The specials are asked.
+        """
+        if number == 0:
+            raise ApiError(provider=provider, http_status=status, message="refused")
+        return SeasonDetails(provider, "1", 1, [EpisodeInfo(1, "A Study in Pink", season_number=1)])
+
+    if provider == "tvdb":
+        client.get_series_episodes.side_effect = season
+    else:
+        client.get_tv.return_value = replace(_show(), provider="tmdb")
+        client.get_tv_season.side_effect = season
+    result = ScrapeResult(media_path=folder, media_type="tvshow")
+
+    assert scraper._repair_tvshow_dir(folder, result)
+
+    left = "Sherlock.PACK-GRP/Sherlock.S00E01.mkv" if nested else "Sherlock.S00E01.mkv"
+    assert _videos(folder) == {"Saison 01/S01E01 - A Study in Pink.mkv", left}
+    said = [(str(one.code), one.params["season"]) for one in result.reasons]
+    assert said == ([] if status == 404 else [("step.scrape.season_unread", 0)])
+
+
+@pytest.mark.parametrize("nested", [None, False, True], ids=["scraped", "repaired-root", "repaired-release"])
+def test_the_specials_are_not_asked_of_a_show_that_has_none(
+    scraper: Scraper, tmp_path: Path, nested: bool | None
+) -> None:
+    """A show without a special costs no call for season 0, though its provider lists one."""
+    folder = tmp_path / "Sherlock (2010)"
+    where = folder / "Sherlock.S01-GRP" if nested else folder
+    where.mkdir(parents=True)
+    (where / "Sherlock.S01E01.mkv").write_bytes(b"video")
+    client = scraper._registry.get("tvdb")
+    if nested is None:
+        _scrape(scraper, folder, by_hand=True)
+    else:
+        named = '<uniqueid type="tvdb">1</uniqueid>'
+        (folder / "tvshow.nfo").write_text(f"<tvshow><title>Sherlock</title>{named}</tvshow>")
+        assert scraper._repair_tvshow_dir(folder)
+
+    asked = {call.args[1] for call in client.get_series_episodes.call_args_list}
+    assert asked == {1}

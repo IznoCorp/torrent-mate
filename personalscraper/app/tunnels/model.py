@@ -22,6 +22,7 @@ from enum import StrEnum
 from typing import NewType, Protocol
 
 __all__ = [
+    "AudioVerdict",
     "BlockDetails",
     "BlockReason",
     "ClosureReason",
@@ -38,6 +39,7 @@ __all__ = [
     "ReleasePrecedence",
     "UnjudgedRelease",
     "ReplacedRelease",
+    "TracksRead",
     "Resumes",
     "Rung",
     "RungEntry",
@@ -190,6 +192,44 @@ class LiftedBlock:
     resumed_at: int
 
 
+class AudioVerdict(StrEnum):
+    """Whether a release's files hold the audio their request accepts, read from the files themselves."""
+
+    PRESENT = "present"
+    ABSENT = "absent"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class TracksRead:
+    """What the files of a release really hold, as they were read before the filing.
+
+    Attributes:
+        audio: The verdict on the audio asked; the worst of its videos'.
+        accepted: The audio its request accepts (``VF``, ``VOSTFR``, ``VO``).
+        found: The languages the videos of that verdict name.
+        episodes: Those videos' episodes; empty for a film, and where the audio is present.
+        announced_resolution: The resolution the release's name says, when the real one is lower; ``None`` else.
+        real_resolution: That real one.
+    """
+
+    audio: AudioVerdict
+    accepted: tuple[str, ...] = ()
+    found: tuple[str, ...] = ()
+    episodes: tuple[str, ...] = ()
+    announced_resolution: str | None = None
+    real_resolution: str | None = None
+
+    @property
+    def worth_saying(self) -> bool:
+        """Whether the files differ from what was asked or announced, or do not say.
+
+        Returns:
+            Whether they do.
+        """
+        return self.audio is not AudioVerdict.PRESENT or self.real_resolution is not None
+
+
 class IllegalMove(Exception):
     """A tunnel was asked a move its state does not allow: a programming error."""
 
@@ -262,6 +302,9 @@ class Tunnel:
             ``None`` while the folder is at its name.
         folder_mark: What proves its staged folder on the disk while a step renames it
             (:mod:`~personalscraper.app.tunnels.folder_mark`); left behind by a step cut short.
+        tracks_read: What its files really hold, read at its verification; ``None`` before.
+        brought_files: What the disk knows its own videos by, read as it was sorted
+            (:mod:`~personalscraper.app.tunnels.video_owners`); empty for one sorted before that was kept.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -294,6 +337,8 @@ class Tunnel:
     folder_left_at: int | None = None
     folder_taken_by: str | None = None
     folder_mark: str | None = None
+    tracks_read: TracksRead | None = None
+    brought_files: tuple[str, ...] = ()
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 

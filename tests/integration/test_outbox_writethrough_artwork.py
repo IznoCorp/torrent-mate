@@ -5,7 +5,7 @@ Verifies the full write-through path introduced in sub-phase 5.3d:
      via disk_id_for_path (both hooked into the real outbox module).
   2. Exactly one ``index_outbox`` row is inserted with op='artwork_write'.
   3. The payload contains the correct ``kind`` derived from the filename stem.
-  4. drain_if_present drains the row (best-effort — status != 'pending').
+  4. drain_if_present drains the row and marks it 'done'.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from personalscraper.indexer.outbox._drain import drain_if_present
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.scraper.artwork import ArtworkDownloader
+from tests.commands._e2e_helpers import seed_owned_folder
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -103,7 +104,7 @@ def test_download_image_publishes_artwork_write_and_drains(tmp_path: Path) -> No
     - Call download_image("http://fake/poster.jpg", dest).
     - Assert exactly one index_outbox row with op='artwork_write' and kind='poster'.
     - Drain the outbox.
-    - Assert the outbox row status != 'pending' (best-effort contract).
+    - Assert the outbox row is marked 'done'.
     """
     db_path = tmp_path / "library.db"
     conn = _open_db(db_path)
@@ -138,15 +139,16 @@ def test_download_image_publishes_artwork_write_and_drains(tmp_path: Path) -> No
     )
 
     # Drain the outbox.
+    seed_owned_folder(conn, target_dir)
     drain_if_present(conn)
 
-    # Assert the row is no longer pending (best-effort: 'done' or 'failed' are both acceptable).
+    # Assert the row is applied: the folder's medium is known.
     conn.row_factory = sqlite3.Row
     row_after = conn.execute(
         "SELECT status FROM index_outbox WHERE op = 'artwork_write'",
     ).fetchone()
     assert row_after is not None
-    assert row_after["status"] != "pending", "Expected outbox row to be drained, but status is still 'pending'"
+    assert row_after["status"] == "done"
 
     conn.close()
 

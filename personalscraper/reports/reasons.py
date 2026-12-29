@@ -70,6 +70,10 @@ class StepReasonCode(StrEnum):
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
     CLEAN_SAMPLE_DIR_KEPT = "step.clean.sample_dir_kept"  # path: holds a video above the clip size
+    CLEAN_LEFT_OUT = "step.clean.left_out"  # name, count: the release's files that are no part of the medium
+    CLEAN_WOULD_LEAVE_OUT = "step.clean.would_leave_out"  # name, count
+    CLEAN_LEAVE_OUT_FAILED = "step.clean.leave_out_failed"  # path, errorClass: it stays
+    CLEAN_UNKNOWN_KEPT = "step.clean.unknown_kept"  # path: of no kind media are made of, filed all the same
     CLEAN_RENAMED = "step.clean.renamed"  # name, newName
     CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
     CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
@@ -88,6 +92,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_QUEUED_FOR_DECISION = "step.scrape.queued_for_decision"  # name
     SCRAPE_ALREADY_DONE = "step.scrape.already_done"  # name
     SCRAPE_NO_CATEGORY = "step.scrape.no_category"  # name
+    SCRAPE_CATEGORY_DEFAULTED = "step.scrape.category_defaulted"  # name, folder: no provider names a genre
+    SCRAPE_SEASON_UNREAD = "step.scrape.season_unread"  # name, season: its provider did not answer, its files wait
     SCRAPE_SKIPPED = "step.scrape.skipped"  # name, action
     SCRAPE_MATCH_FAILED = "step.scrape.match_failed"  # name, errorClass
     SCRAPE_DETAILS_FAILED = "step.scrape.details_failed"  # name, errorClass
@@ -98,6 +104,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_FAILED = "step.scrape.failed"  # name, errorClass
     SCRAPE_MERGE_INCOMPLETE = "step.scrape.merge_incomplete"  # name, count
     SCRAPE_VIDEO_RENAME_FAILED = "step.scrape.video_rename_failed"  # name, file, errorClass
+    SCRAPE_SUBTITLE_LEFT = "step.scrape.subtitle_left"  # name, files: list, whose they are unknown, kept in place
+    SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN = "step.scrape.subtitle_language_unknown"  # name, files: list, beside the video
     SCRAPE_ORPHAN_VIDEO_KEPT = "step.scrape.orphan_video_kept"  # name, file, errorClass
     SCRAPE_ROOT_VIDEOS_KEPT = "step.scrape.root_videos_kept"  # name, count: no proven merge, none removed
     SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
@@ -139,6 +147,9 @@ class StepReasonCode(StrEnum):
     VERIFY_VALID = "step.verify.valid"  # name, category
     VERIFY_FIXED = "step.verify.fixed"  # name, category, checks: list of check names
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
+    # name, release, accepted: the audio tiers asked, found: the languages held, episodes: those concerned (none for a
+    # film), request: why no other release can be looked for
+    VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
     TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
@@ -204,6 +215,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_SAMPLE_DIR_KEPT,
+        StepReasonCode.CLEAN_LEAVE_OUT_FAILED,
+        StepReasonCode.CLEAN_UNKNOWN_KEPT,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
         StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.CLEAN_RENAME_FAILED,
@@ -211,6 +224,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_UNMATCHED,
         StepReasonCode.SCRAPE_QUEUED_FOR_DECISION,
         StepReasonCode.SCRAPE_NO_CATEGORY,
+        StepReasonCode.SCRAPE_CATEGORY_DEFAULTED,
+        StepReasonCode.SCRAPE_SEASON_UNREAD,
         StepReasonCode.SCRAPE_MATCH_FAILED,
         StepReasonCode.SCRAPE_DETAILS_FAILED,
         StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
@@ -220,6 +235,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_FAILED,
         StepReasonCode.SCRAPE_MERGE_INCOMPLETE,
         StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+        StepReasonCode.SCRAPE_SUBTITLE_LEFT,
+        StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN,
         StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
         StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT,
         StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,
@@ -244,6 +261,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_COLLISION_KEPT,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,
+        StepReasonCode.VERIFY_AUDIO_MISSING,
         StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
         StepReasonCode.DISPATCH_NO_CATEGORY,

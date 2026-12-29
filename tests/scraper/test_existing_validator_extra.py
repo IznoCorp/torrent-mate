@@ -261,12 +261,12 @@ class TestVerifyDriftBranches:
 class TestFetchSeasonEpisodes:
     """Cover branches in the TMDB and TVDB season-fetcher helpers."""
 
-    def test_tmdb_season_zero_is_skipped(self) -> None:
-        """Season 0 is filtered out before any API call."""
+    def test_tmdb_season_zero_is_asked(self) -> None:
+        """The specials are fetched as any season: without them a special has no title."""
         tmdb = MagicMock()
-        result = _fetch_season_episodes(tmdb, 1, [0])
-        assert result == {}
-        tmdb.get_tv_season.assert_not_called()
+        tmdb.get_tv_season.return_value.episodes = []
+        assert _fetch_season_episodes(tmdb, 1, [0]) == {}
+        tmdb.get_tv_season.assert_called_once_with(1, 0)
 
     def test_tmdb_connection_error_swallowed(self) -> None:
         """A ConnectionError is logged and that season is skipped, not propagated."""

@@ -155,6 +155,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   resumeSeason: PILOT,
   requeueJourney: PILOT,
   setJourneyYear: PILOT,
+  answerJourneyAudio: PILOT,
   // THE ACCOUNT'S OWN SEEN MARK on a closed tunnel (BK5): a write on the
   // account's own state, so a session act like the notification writes (the
   // operator, 2026-10-03) — the read-only instance's server refuses it.
@@ -199,6 +200,7 @@ export const OPERATION_RIGHTS: Readonly<Record<string, Asked>> = {
   readIndexHealth: "system.view",
   readMaintenanceActions: "system.view",
   readQuarantine: "system.view",
+  readOwedMedia: "system.view",
   readDeletionJournal: "system.view",
   readLocks: "system.view",
 
@@ -260,6 +262,7 @@ export const OWN_SCOPED: ReadonlySet<string> = new Set([
   "resumeSeason",
   "requeueJourney",
   "setJourneyYear",
+  "answerJourneyAudio",
   "rescrapeJourney",
   "updateFollow",
   "deleteFollow",

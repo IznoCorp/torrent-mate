@@ -111,6 +111,22 @@ def seed_media_item_with_release(
     return cursor2.lastrowid  # type: ignore[return-value]
 
 
+def seed_owned_folder(conn: sqlite3.Connection, folder: Path) -> int:
+    """Insert a medium whose own folder is *folder*, as a dispatch leaves it, and return its id."""
+    now = int(time.time())
+    cursor = conn.execute(
+        "INSERT INTO media_item (kind, title, title_sort, category_id, date_created, date_modified, nfo_status)"
+        " VALUES ('movie', ?, ?, 'movies', ?, ?, 'missing')",
+        (folder.name, folder.name, now, now),
+    )
+    item_id = cursor.lastrowid
+    assert item_id is not None
+    conn.execute(
+        "INSERT INTO item_attribute (item_id, key, value) VALUES (?, 'dispatch_path', ?)", (item_id, str(folder))
+    )
+    return item_id
+
+
 def seed_scan_run(
     conn: sqlite3.Connection,
     status: str = "ok",

@@ -59,7 +59,7 @@ def _to_candidate(ranked: RankedResult) -> DecisionCandidate:
     return DecisionCandidate(
         provider=result.provider,  # type: ignore[arg-type]  # "tmdb"|"tvdb" in practice
         provider_id=provider_id,
-        title=result.title,
+        title=result.display_title or result.title,
         year=result.year,
         score=ranked.score,
         poster_url=result.poster_url or None,

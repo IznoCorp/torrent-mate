@@ -4,8 +4,11 @@ Plex reads ``<video>[.sdh].<language>[.forced].<ext>`` beside the video (:meth:`
 subtitle after itself, and the scrape renames the video: left as it was, the subtitle is attached to nothing. It
 follows the video here, its language and its marks kept. A filed film's follow too, when its video is renamed.
 
-A NAME THAT DOES NOT SAY IT IS THIS FILM'S IS LEFT: another cut's lines come at the wrong moment, and a sample's or
-another film's are not this one's. Nothing is ever written over, and nothing is removed.
+A NAME THAT DOES NOT SAY IT IS THIS FILM'S IS LEFT, AND SAID: another cut's lines come at the wrong moment, and a
+sample's or another film's are not this one's. Nothing is ever written over, and nothing is removed. A staged film's
+subtitle whose name says no language has it read in the file (:mod:`._subtitle_text`).
+
+What a release puts in a folder of its own (``Subs/``) is :mod:`._loose_subtitles`'.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -22,6 +25,7 @@ from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._root_videos import PART_RE, root_feature_videos
+from personalscraper.scraper._subtitle_text import languages_said
 
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
@@ -35,6 +39,8 @@ _CODES: Final[frozenset[str]] = frozenset(LANGUAGE_ALIASES) | frozenset(
     {"ar", "ara", "bg", "bul", "cs", "cze", "ces", "el", "gre", "ell", "fi", "fin", "he", "heb", "hr", "hrv", "hu"}
     | {"hun", "id", "ind", "no", "nor", "nob", "pl", "pol", "ro", "rum", "ron", "sk", "slo", "slk", "sl", "slv"}
     | {"sr", "srp", "sv", "swe", "th", "tha", "tr", "tur", "uk", "ukr", "vi", "vie", "hin"}
+    | {"ca", "cat", "gl", "glg", "eu", "baq", "eus", "et", "lt", "lit", "lv", "lav", "isl", "mk", "mkd", "bs", "bos"}
+    | {"fa", "fas", "msa", "sq", "sqi"}
 )
 
 #: A language written in full, or as a release tag, and the code Plex reads.
@@ -47,8 +53,8 @@ _NAMED: Final[dict[str, str]] = {
     "japanese": "ja",
     "korean": "ko",
     "chinese": "zh",
-    "portuguese": "pt",
-    "dutch": "nl",
+    **dict.fromkeys(("portuguese", "portugues", "brazilian"), "pt"),
+    **dict.fromkeys(("dutch", "flemish", "nederlands"), "nl"),
     "russian": "ru",
     "danish": "da",
     "swedish": "sv",
@@ -60,6 +66,37 @@ _NAMED: Final[dict[str, str]] = {
     "greek": "el",
     "hebrew": "he",
     "hindi": "hi",
+    **dict.fromkeys(("czech", "cesky", "cestina"), "cs"),
+    **dict.fromkeys(("slovak", "slovensky", "slovencina"), "sk"),
+    **dict.fromkeys(("slovenian", "slovene", "slovenscina"), "sl"),
+    **dict.fromkeys(("hungarian", "magyar"), "hu"),
+    **dict.fromkeys(("croatian", "hrvatski"), "hr"),
+    **dict.fromkeys(("serbian", "srpski"), "sr"),
+    "bosnian": "bs",
+    "macedonian": "mk",
+    "albanian": "sq",
+    **dict.fromkeys(("romanian", "romana"), "ro"),
+    "bulgarian": "bg",
+    "ukrainian": "uk",
+    **dict.fromkeys(("catalan", "catala"), "ca"),
+    "galician": "gl",
+    "basque": "eu",
+    "estonian": "et",
+    "latvian": "lv",
+    "lithuanian": "lt",
+    "icelandic": "isl",
+    "indonesian": "id",
+    "malay": "msa",
+    "vietnamese": "vi",
+    "thai": "th",
+    **dict.fromkeys(("persian", "farsi"), "fa"),
+    **dict.fromkeys(("castilian", "castellano"), "es"),
+    **dict.fromkeys(("mandarin", "cantonese"), "zh"),
+    "polski": "pl",
+    "svenska": "sv",
+    "dansk": "da",
+    "norsk": "no",
+    "suomi": "fi",
 }
 
 #: Release tags that say French subtitles wherever they stand in the name.
@@ -68,6 +105,12 @@ _FRENCH_TAGS: Final[frozenset[str]] = frozenset({"vostfr", "subfrench"})
 #: What a subtitle is beside its language. ``hi`` is one only beside a language: alone, it is Hindi's code.
 _FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "default", "full"})
 _HEARING: Final = "hi"
+#: The same said in full, or in French.
+_FLAGS_NAMED: Final[dict[str, str]] = {
+    **dict.fromkeys(("force", "forces"), "forced"),  # french-ok: a French release's own words
+    **dict.fromkeys(("complet", "complets"), "full"),  # french-ok: idem
+    **dict.fromkeys(("malentendant", "malentendants", "sme"), "sdh"),  # french-ok: idem
+}
 #: The marks Plex takes off the end of a name before it reads the language, one of them at most.
 _AFTER_LANGUAGE: Final = ("forced", "default")
 
@@ -107,8 +150,13 @@ _TECHNICAL: Final = re.compile(
     r"\d{3,4}[pi]|4k|bluray|bdrip|brrip|remux|webrip|webdl|hdtv|dvdrip|hdrip|x26[45]|h26[45]|hevc|avc|av1|xvid"
 )
 
-#: A language with its region is one word (``pt-BR``); every other separator splits.
-_WORD: Final = re.compile(r"(?<![^\W_])[a-z]{2}-(?:[A-Z]{2}|Hans|Hant|419)(?![^\W_])|[^\W_]+")
+#: A language with its region is one word (``pt-BR``); every other separator splits. In small letters, « en-fr » is two
+#: languages: only the regions releases write so are one, and « pt.br » whatever parts it, ``br`` alone being Breton.
+_WORD: Final = re.compile(
+    r"(?<![^\W_])(?:[a-z]{2}-(?:[A-Z]{2}|Hans|Hant|419)|(?i:pt[-_. ]br|pt-pt|es-(?:419|mx|es|ar)|en-(?:us|gb|au)"
+    r"|fr-(?:ca|fr|be|ch)|zh-(?:cn|tw|hk|hans|hant)|de-(?:at|ch|de)|nl-(?:be|nl)))(?![^\W_])|[^\W_]+"
+)
+_REGION: Final = re.compile(r"([a-z]{2})[-_. ]([a-z]{2}|hans|hant|419)", re.IGNORECASE)
 _YEAR: Final = re.compile(r"(?:19|20)\d{2}")
 
 
@@ -270,6 +318,25 @@ class _Film:
     years: frozenset[str]
 
 
+def _film_of(former: Path, titles: Iterable[str | None], years: Iterable[int | None]) -> _Film:
+    """What the names of a film's subtitles are compared to.
+
+    Args:
+        former: The video as it was found.
+        titles: The titles the film is, or was, known by.
+        years: Its years, those known.
+
+    Returns:
+        It.
+    """
+    known = {_folded(title) for title in titles if title}
+    return _Film(
+        former=unicodedata.normalize("NFC", former.stem),
+        titles=tuple(sorted(known - {()}, key=len, reverse=True)),
+        years=frozenset(str(near) for year in years if year for near in (year - 1, year, year + 1)),
+    )
+
+
 def _fold(word: str) -> str:
     """A word without its case nor its accents.
 
@@ -290,9 +357,24 @@ def _words(text: str) -> list[str]:
         text: The name.
 
     Returns:
-        Them.
+        Them; a language with its region as Plex reads it (« pt_br » is ``pt-BR``).
     """
-    return _WORD.findall(unicodedata.normalize("NFC", text))
+    return [_with_region(word) for word in _WORD.findall(unicodedata.normalize("NFC", text))]
+
+
+def _with_region(word: str) -> str:
+    """A word, or a language and its region in their usual letters.
+
+    Args:
+        word: The word.
+
+    Returns:
+        It.
+    """
+    if (said := _REGION.fullmatch(word)) is None:
+        return word
+    region = said.group(2)
+    return f"{said.group(1).lower()}-{region.upper() if len(region) == 2 else region.capitalize()}"
 
 
 def _folded(text: str) -> tuple[str, ...]:
@@ -338,7 +420,7 @@ def _read_marks(words: list[str]) -> tuple[list[str], _Marks]:
     flags: list[str] = []
     while rest:
         word = rest[-1]
-        folded = _fold(word)
+        folded = _FLAGS_NAMED.get(_fold(word), _fold(word))
         if folded in _FLAGS or folded == _HEARING:
             flags.insert(0, folded)
         elif (language := _language(word)) is not None:
@@ -597,6 +679,52 @@ def _name_after(stem: str, video: str, marks: _Marks, film: _Film, taken: set[st
     return marks.stem(video, number)
 
 
+def with_language(marks: _Marks, files: list[Path]) -> tuple[_Marks, bool]:
+    """What a subtitle's name says, its language read in the file when the name says none.
+
+    Args:
+        marks: What the name says.
+        files: The subtitle's files.
+
+    Returns:
+        The marks, and whether its language is known. An index that holds several is given none in its name: Plex reads
+        each in the index itself.
+    """
+    if marks.languages:
+        return marks, True
+    said = languages_said(files)
+    return (replace(marks, languages=said) if len(said) == 1 else marks), bool(said)
+
+
+def say_subtitles(result: ScrapeResult, *, left: list[str], unknown: list[str]) -> None:
+    """Say the subtitles Plex will not attach, and those attached without their language.
+
+    Args:
+        result: The scrape's result, given the reasons.
+        left: The files kept where they were, whose they are being unknown.
+        unknown: The files beside their video whose language could not be told.
+    """
+    if left:
+        log.warning("subtitles_left", files=sorted(left))
+        result.reasons.append(StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": sorted(left)}))
+    if unknown:
+        log.warning("subtitles_of_unknown_language", files=sorted(unknown))
+        result.reasons.append(StepReason(StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN, {"files": sorted(unknown)}))
+
+
+def say_not_renamed(result: ScrapeResult, name: str, exc: OSError) -> None:
+    """Say that a subtitle could not be renamed. The words of this reason name the file: « … not renamed ».
+
+    Args:
+        result: The scrape's result, given the reason.
+        name: The file.
+        exc: Why.
+    """
+    result.reasons.append(
+        StepReason(StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED, {"file": name, "errorClass": type(exc).__name__})
+    )
+
+
 def name_film_subtitles(
     movie_dir: Path,
     video: Path,
@@ -640,24 +768,32 @@ def name_film_subtitles(
         return False
     if others or not groups:
         return False
-    known = {_folded(title) for title in titles if title}
-    film = _Film(
-        former=unicodedata.normalize("NFC", former.stem),
-        titles=tuple(sorted(known - {()}, key=len, reverse=True)),
-        years=frozenset(str(near) for year in years if year for near in (year - 1, year, year + 1)),
-    )
+    film = _film_of(former, titles, years)
     taken = {_key(stem) for stem in there}
     renamed = False
+    left: list[str] = []
+    unknown: list[str] = []
     # THE SHORTEST NAME FIRST: « Film.fr » stays before « Film.2.fr » when an identity is corrected.
     for stem, files in sorted(groups.items(), key=lambda one: (len(one[0]), one[0])):
-        if folder == movie_dir and _is_named(stem, video.stem):
+        named = folder == movie_dir and _is_named(stem, video.stem)
+        marks = _read_marks(_words(stem[len(video.stem) :]))[1] if named else _marks_of(stem, film)
+        if named and (filed is not None or marks is None or marks.languages):
             continue
-        marks = _marks_of(stem, film)
         if marks is None:
             log.info("film_subtitle_left", filename=files[0].name, directory=folder.name)
+            # Bearing the video's name with words of its own, it is one Plex attaches: nothing to say.
+            attached = folder == movie_dir and _key(stem).startswith(_key(video.stem) + ".")
+            left.extend([] if attached else [files[0].name])
             continue
         # A NAME GIVEN HERE IS KEPT: counted again, it is taken by itself.
-        if folder == movie_dir and _is_given(stem, video.stem, marks):
+        given = folder == movie_dir and _is_given(stem, video.stem, marks)
+        known = True
+        if filed is None:
+            silent = not marks.languages
+            marks, known = with_language(marks, files)
+            given = given and not (silent and marks.languages)
+        if given:
+            unknown.extend([] if known else [files[0].name])
             continue
         name = _name_after(stem, video.stem, marks, film, taken, to_the_letter=filed is not None)
         taken.add(_key(name))
@@ -668,17 +804,13 @@ def name_film_subtitles(
             moved = _move_together(files, movie_dir, name)
         except OSError as exc:
             log.warning("film_subtitle_rename_failed", source=stem, dest=name, error=str(exc))
-            # The words of this reason name the file, whatever it is: « … not renamed ».
-            result.reasons.append(
-                StepReason(
-                    StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
-                    {"file": files[0].name, "errorClass": type(exc).__name__},
-                )
-            )
+            say_not_renamed(result, files[0].name, exc)
             continue
         if filed is not None:
             for source, dest in moved:
                 filed.note(source, dest)
         renamed = True
+        unknown.extend([] if known else [moved[0][1].name])
         log.info("film_subtitle_renamed", source=stem, dest=name)
+    say_subtitles(result, left=left, unknown=unknown)
     return renamed

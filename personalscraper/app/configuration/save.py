@@ -58,6 +58,7 @@ from personalscraper.app.trackers.activation import TrackerActivation
 from personalscraper.app.trackers.cross_seed import KeptSeeding
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo, first_committed_text
+from personalscraper.conf.genre_table import renumbered
 from personalscraper.conf.isolation import EnvironmentIsolationError
 from personalscraper.conf.json5_edit import Json5EditRefused, edit_json5, holds
 from personalscraper.conf.loader import (
@@ -578,7 +579,8 @@ class ConfigurationSave:
                 current, values = held.digest, held.values
             if digest != current:
                 return SaveOutcome(conflict=True, restart_required=self._restart_owed())
-            applied = self._apply(target, values, edits)
+            # A page opened before the genre table was renumbered may send the former one back whole.
+            applied, _ = renumbered(self._apply(target, values, edits))
             candidate_values, removed = self._without_defaults(target, values, applied, edits)
             changed = candidate_values != values
             named = _trackers_named(edits, applied)

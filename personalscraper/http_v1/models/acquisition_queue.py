@@ -151,6 +151,16 @@ class JourneyYear(ContractModel):
     year: int
 
 
+class JourneyAudio(ContractModel):
+    """``answerJourneyAudio``'s body.
+
+    Attributes:
+        answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release.
+    """
+
+    answer: Literal["keep", "replace"]
+
+
 class PlexMatchAsk(ContractModel):
     """``resolvePlexMatch``'s body.
 

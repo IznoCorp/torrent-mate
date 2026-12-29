@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.i18n import t
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
 from personalscraper.verify.checks.registry import register_check
 
@@ -216,15 +216,14 @@ class SeasonPosters:
         )
         results: list[CheckResult] = []
         for sd in season_dirs:
-            season_num = int(sd.name.split()[-1])
-            poster_name = ctx.patterns.format("season_poster", Season=season_num)
-            if not (show_dir / poster_name).exists():
+            names = ctx.patterns.season_poster_names(season_number_from_dir(sd.name) or 0)
+            if not any((show_dir / name).exists() for name in names):
                 results.append(
                     CheckResult(
                         name="season_posters",
                         passed=False,
                         severity=Severity.WARNING,
-                        message=t("cli_verify.season_posters.missing", name=poster_name),
+                        message=t("cli_verify.season_posters.missing", name=names[0]),
                     )
                 )
         if not results:

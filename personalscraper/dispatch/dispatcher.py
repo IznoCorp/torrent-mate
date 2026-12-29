@@ -28,7 +28,8 @@ from personalscraper.config import Settings
 from personalscraper.core.delete_permit import AllowAllPermit, DeletePermit, SeedObligationRecorder
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.dispatch import _movie, _transfer, _tv
-from personalscraper.dispatch._types import DispatchError, DispatchResult, ExistingCopyUnknown, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchError, ExistingCopyUnknown, FilingPrecedencePort
+from personalscraper.dispatch._types import DispatchResult as DispatchResult
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import dispatch_tmp_dir
 from personalscraper.dispatch.disk_scanner import get_disk_configs

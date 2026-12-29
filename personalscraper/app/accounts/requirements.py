@@ -153,6 +153,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "resumeSeason": _PILOT,
         "requeueJourney": _PILOT,
         "setJourneyYear": _PILOT,
+        "answerJourneyAudio": _PILOT,
         # The account's own seen mark on a closed tunnel: a session act, as the contract states;
         # a write, refused on a read-only instance (the account's own writes, ruling of 2026-10-03).
         "dismissClosure": SignedIn(write=True),
@@ -192,6 +193,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readIndexHealth": holds(Right.SYSTEM_VIEW),
         "readMaintenanceActions": holds(Right.SYSTEM_VIEW),
         "readQuarantine": holds(Right.SYSTEM_VIEW),
+        "readOwedMedia": holds(Right.SYSTEM_VIEW),
         "readDeletionJournal": holds(Right.SYSTEM_VIEW),
         "readLocks": holds(Right.SYSTEM_VIEW),
         "readTrackers": holds(Right.TRACKERS_VIEW),
@@ -238,6 +240,7 @@ OWN_SCOPED: Final[frozenset[str]] = frozenset(
         "resumeSeason",
         "requeueJourney",
         "setJourneyYear",
+        "answerJourneyAudio",
         "rescrapeJourney",
         "updateFollow",
         "deleteFollow",

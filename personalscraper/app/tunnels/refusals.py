@@ -23,6 +23,7 @@ from personalscraper.app.errors import (
 from personalscraper.app.tunnels.model import IllegalMove, MediumFiled
 from personalscraper.app.tunnels.quarantine import QuarantineUnreadable
 from personalscraper.app.tunnels.service import (
+    AudioNotAwaited,
     ClosureNotDue,
     JourneyEnded,
     JourneyFiled,
@@ -177,6 +178,10 @@ _JOURNEY_REFUSALS: Final[tuple[tuple[type[Exception], Callable[[], AppRefusal]],
         YearNotAwaited,
         lambda: AppConflict("This journey waits on no year.", code=RefusalCode.JOURNEY_YEAR_NOT_AWAITED),
     ),
+    (
+        AudioNotAwaited,
+        lambda: AppConflict("This journey asks nothing about its audio.", code=RefusalCode.JOURNEY_AUDIO_NOT_AWAITED),
+    ),
     (JourneyNotFiled, lambda: AppConflict("This journey's medium is not filed.", code=RefusalCode.JOURNEY_NOT_FILED)),
 )
 
@@ -192,7 +197,8 @@ def journey_answers() -> Iterator[None]:
         AppBadRequest: ``request.invalid`` naming ``journeyId``, no tunnel has it.
         AppConflict: ``journey.ended``, ``journey.filed``, ``journey.not_at_plex``,
             ``journey.nothing_to_confirm``, ``journey.not_closed``, ``journey.running``,
-            ``journey.not_filed`` or ``journey.year_not_awaited``.
+            ``journey.not_filed``, ``journey.year_not_awaited`` or
+            ``journey.audio_not_awaited``.
     """
     try:
         yield

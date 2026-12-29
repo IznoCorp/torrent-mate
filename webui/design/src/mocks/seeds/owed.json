@@ -1,0 +1,26 @@
+[
+  {
+    "ref": { "provider": "tmdb", "providerId": "1368010" },
+    "kind": "movie",
+    "title": "Chouette, un jeu d'enfants",
+    "year": 2024,
+    "things": [{ "kind": "trailer", "cause": "none_found", "nextTryAt": null }]
+  },
+  {
+    "ref": { "provider": "tvdb", "providerId": "317920" },
+    "kind": "show",
+    "title": "Dead Landes",
+    "year": 2016,
+    "things": [
+      { "kind": "episode_titles", "cause": "failed", "nextTryAt": 1786344300 },
+      { "kind": "trailer", "cause": "none_found", "nextTryAt": 1798974000 }
+    ]
+  },
+  {
+    "ref": { "provider": "tmdb", "providerId": "241001" },
+    "kind": "movie",
+    "title": "Le Temple du Soleil",
+    "year": 1992,
+    "things": [{ "kind": "trailer", "cause": "failed", "nextTryAt": 1798974000 }]
+  }
+]

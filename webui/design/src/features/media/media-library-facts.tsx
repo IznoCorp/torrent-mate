@@ -15,6 +15,7 @@ import type { CatalogSeason, MediaSheetFields } from "./sheet-fields";
 import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
 import { type FollowStanding } from "./follow-of";
+import { trackLines } from "./video-tracks";
 import { wholly, type MediaFiles } from "../../lib/media-files";
 import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
@@ -37,6 +38,25 @@ function fileNames(
       : t("screens.media.unread");
   }
   return files.isError ? t("screens.media.unread") : null;
+}
+
+/**
+ * What the files hold, in three rows: the image, the audio and the subtitles.
+ *
+ * @param props.files The files read.
+ * @returns The rows; a wait while the read is out, « non lu » once it failed, nothing where there is no video, every folder read.
+ */
+function TrackRows({ files }: { files: { isError: boolean; data: MediaFiles | undefined } | undefined }): ReactNode {
+  const { t } = useTranslation();
+  if (files === undefined) return null;
+  const lines = files.data === undefined ? undefined : trackLines(files.data, t);
+  if (lines === null) return null;
+  return (["image", "audio", "subtitles"] as const).map((line) => (
+    <div className={keyValueRow()} data-part="key-value" data-line={line} key={line}>
+      <span>{t(`screens.media.tracks.${line}`)}</span>
+      <span>{lines?.[line] ?? (files.isError ? t("screens.media.unread") : <SkeletonLine width="short" />)}</span>
+    </div>
+  ));
 }
 
 export function MediaLibraryFacts({
@@ -75,7 +95,7 @@ export function MediaLibraryFacts({
   /** A followed show whose completeness answer is still out — handed to the season list. */
   servedPending?: boolean;
   /**
-   * The files the library holds of this film, as the server measured them. The « Fichier »
+   * The files the library holds of this medium, as the server measured them. The « Fichier »
    * row states their names: a name composed from the title (`Titre.2026.MULTi.1080p.mkv`)
    * is a name nobody has read.
    */
@@ -235,6 +255,7 @@ export function MediaLibraryFacts({
                 {fileNames(files, t) ?? <SkeletonLine width="short" />}
               </span>
             </div>
+            <TrackRows files={files} />
             {releaseFreeleech == null ? null : (
               <div className={keyValueRow()} data-part="key-value" data-line="release-freeleech">
                 <span>{t("screens.media.releaseFreeleech")}</span>
@@ -303,6 +324,7 @@ export function MediaLibraryFacts({
                 <span>{apart}</span>
               </div>
             ) : null}
+            <TrackRows files={files} />
           </>
         )
       )}

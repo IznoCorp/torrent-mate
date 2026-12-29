@@ -2,7 +2,7 @@
 
 The supervisor's JOBS lane reads which jobs are heavy; its scheduler (``scheduler.py``) reads
 the cadences while ``schedules.enabled``: it alone fires the jobs, in every environment. The
-preprod's seven are at the times its retired PM2 apps ran them, the five others half an hour after
+preprod's seven are at the times its retired PM2 apps ran them, the others half an hour after
 prod's. Dev runs like the preprod, at its times (operator, 2026-12-12: every environment at 100%).
 """
 
@@ -81,6 +81,8 @@ _SPECS: Final = (
     JobSpec(JobId.CATALOGUE_REFRESH, "0 6 * * *", "30 6 * * *"),
     # Hourly: each pass asks a 24th of the day's cross-seed searches (K6 DESIGN § 2.6).
     JobSpec(JobId.CROSS_SEED_SWEEP, "25 * * * *", "55 * * * *", quiet=True),
+    # Hourly: a few tries a pass, each thing at its own dates (app/owed).
+    JobSpec(JobId.OWED_RETRY, "35 * * * *", "55 * * * *", quiet=True),
 )
 
 #: Every scheduled job, by id.

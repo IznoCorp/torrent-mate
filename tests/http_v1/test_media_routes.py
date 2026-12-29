@@ -24,6 +24,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.catalogue import Completeness
+from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -39,8 +40,11 @@ from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import LibraryReads, SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import LibraryRescrape, RescrapeAccepted
 from personalscraper.app.library.sheets import LocalPoster, MediaSheets
+from personalscraper.app.owed.model import Cause
+from personalscraper.app.owed.reads import OwedThing
 from personalscraper.conf.models.config import Config
 from personalscraper.core.identity import MediaRef
+from personalscraper.owed import OwedKindId
 from tests.unit.app.library.world import FixtureIndex
 
 _FILM = MediaSheetFacts(
@@ -112,12 +116,25 @@ _SEASONS = SeasonsFacts(
 )
 
 _FILES = MediumFiles(
-    videos=(VideoFile(name="Nosferatu.mkv", size_bytes=9_523_537_062),),
+    videos=(
+        VideoFile(
+            name="Nosferatu.mkv",
+            size_bytes=9_523_537_062,
+            tracks=VideoTracks(
+                resolution="1080p",
+                codec="HEVC",
+                audio=(AudioTrack(language="fr", codec="EAC3", channels=6, atmos=False),),
+                subtitles=(SubtitleTrack(language="fr", forced=True, external=True),),
+            ),
+        ),
+        VideoFile(name="Vampyr.mkv", size_bytes=1),
+    ),
     trailer_files=1,
     trailer_bytes=165_000_000,
     side_files=4,
     side_bytes=1_024,
     unread=0,
+    unplaced_subtitles=(SubtitleTrack(language=None, forced=False, external=True),),
 )
 
 _READ = frozenset({Right.LIBRARY_READ})
@@ -235,6 +252,17 @@ class TestReadMediaSheet:
             "metadataRefreshedAt": "2026-10-01",
         }
         assert asked == [("read_sheet", MediaRef(tmdb_id=949))]
+
+    def test_a_sheet_says_what_the_filed_medium_still_misses(
+        self, v1_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Said only when something is missing: a complete film's sheet carries no such property."""
+        missing = dataclasses.replace(_FILM, owed=(OwedThing(OwedKindId.TRAILER, Cause.FAILED, 1_798_974_000.0),))
+        monkeypatch.setattr(MediaSheets, "read_sheet", lambda *_args, **_kwargs: missing)
+
+        body = v1_client(rights=_READ).get("/media/tmdb/949").json()
+
+        assert body["owed"] == [{"kind": "trailer", "cause": "failed", "nextTryAt": 1_798_974_000.0}]
 
     def test_a_show_sheet_carries_its_episodes_and_seasons(
         self, v1_client: Callable[..., TestClient], asked: list[tuple[str, MediaRef]]
@@ -687,12 +715,25 @@ class TestReadMediaFiles:
 
         assert response.status_code == 200
         assert response.json() == {
-            "videos": [{"name": "Nosferatu.mkv", "sizeBytes": 9_523_537_062}],
+            "videos": [
+                {
+                    "name": "Nosferatu.mkv",
+                    "sizeBytes": 9_523_537_062,
+                    "tracks": {
+                        "resolution": "1080p",
+                        "codec": "HEVC",
+                        "audio": [{"language": "fr", "codec": "EAC3", "channels": 6, "atmos": False}],
+                        "subtitles": [{"language": "fr", "forced": True, "external": True}],
+                    },
+                },
+                {"name": "Vampyr.mkv", "sizeBytes": 1, "tracks": None},
+            ],
             "trailerFiles": 1,
             "trailerBytes": 165_000_000,
             "sideFiles": 4,
             "sideBytes": 1_024,
             "unread": 0,
+            "unplacedSubtitles": [{"language": None, "forced": False, "external": True}],
         }
         assert asked == [("read_files", MediaRef(tmdb_id=653))]
 

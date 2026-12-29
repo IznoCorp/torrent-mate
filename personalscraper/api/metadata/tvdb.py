@@ -781,7 +781,8 @@ class TVDBClient(
         only names them, matched by TVDB episode id (both lists carry the same ids); an episode it
         does not name (``null``, or absent from it) keeps its default name, marked
         ``title_fallback``. When the client's language fails (any transport failure) or answers no
-        episode of the season, every title is marked ``title_fallback``.
+        episode of the season, every title is marked ``title_fallback``; a failure, the transport's own retries
+        spent, marks them ``title_unread`` too: the language is not known to have no name, it was not read.
 
         Args:
             series_id: TVDB series ID.
@@ -794,9 +795,11 @@ class TVDBClient(
             ApiError: When the default-language list does not answer: the season fails, as before
                 this method asked the client's language, and no title is made up for it.
         """
-        raw, episodes, fallback_ids = self._titled_episodes(series_id, season)
+        raw, episodes, fallback_ids, unread = self._titled_episodes(series_id, season)
         raw["episodes"] = episodes
-        return parse_season_details(raw, "tvdb", str(series_id), season, fallback_ids=fallback_ids)
+        return parse_season_details(
+            raw, "tvdb", str(series_id), season, fallback_ids=fallback_ids, titles_unread=unread
+        )
 
     def get_every_episode(self, series_id: str | int, seasons: Sequence[int]) -> list[EpisodeInfo]:
         """Fetch every episode of a show at once, titled as :meth:`get_series_episodes` titles one season.
@@ -813,7 +816,7 @@ class TVDBClient(
         Raises:
             ApiError: When the default-language list does not answer, or runs past the pages read of one show.
         """
-        raw, episodes, fallback_ids = self._titled_episodes(int(series_id), None)
+        raw, episodes, fallback_ids, _ = self._titled_episodes(int(series_id), None)
         by_season: dict[int, list[dict[str, Any]]] = {}
         for episode in episodes:
             by_season.setdefault(int(episode["seasonNumber"]), []).append(episode)
@@ -851,7 +854,7 @@ class TVDBClient(
 
     def _titled_episodes(
         self, series_id: int, season: int | None
-    ) -> tuple[dict[str, Any], list[dict[str, Any]], set[object]]:
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], set[object], bool]:
         """Read a show's default-language episodes and name them in the client's language.
 
         Args:
@@ -859,19 +862,23 @@ class TVDBClient(
             season: The season, or ``None`` for every one of them.
 
         Returns:
-            ``(last page's data, the episodes, the ids of those not named in the client's language)``.
+            ``(last page's data, the episodes, the ids of those not named in the client's language, whether that
+            language's list did not answer)``.
 
         Raises:
             ApiError: When the default-language list does not answer.
         """
         translated: list[dict[str, Any]] = []
         unavailable: str | None = None
+        unread = False
         try:
             translated = [
                 ep for ep in self._translated_episodes(series_id) if season is None or ep["seasonNumber"] == season
             ]
         except (ApiError, CircuitOpenError, requests.RequestException) as exc:
-            unavailable = str(exc)
+            unavailable = str(exc) or type(exc).__name__
+            # « Not found » is an answer: this language has no list. Any other failure read nothing.
+            unread = not (isinstance(exc, ApiError) and exc.http_status == 404)
         else:
             if not translated:
                 # An answer holding no episode of this season (none at all, or none placed in a
@@ -915,7 +922,7 @@ class TVDBClient(
             ep["name"] = translation["name"]
             if translation.get("overview"):
                 ep["overview"] = translation["overview"]
-        return raw, episodes, fallback_ids
+        return raw, episodes, fallback_ids, unread
 
     def _season_episode_pages(self, path: str, season: int | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """Read every page of one season's episode list, keeping that season's episodes only — or of the whole show.

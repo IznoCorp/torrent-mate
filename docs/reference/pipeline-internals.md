@@ -49,6 +49,27 @@ artwork (the poster and the landscape) and no repair is due, the step returns an
 `scrape_fast_skip`. A folder with a valid NFO but missing artwork is not skipped: only its artwork is downloaded again,
 with no new match. An `OSError` while checking repairs counts as « repair needed », so a doubt never skips.
 
+### What a release carries beside its video
+
+The clean leaves out of a staged medium what its release carried beside the video, after the archives are extracted and
+before the scrape (`process/release_files.py`): a release's `cover.jpg` was the poster Plex showed. What may go is a
+short closed list (`brought_files.LEFT_OUT_EXTENSIONS`): texts and links, images, and an NFO that was read whole and
+names no provider in any form (`nfo_utils.may_name_a_provider`). Every other kind stays, an unknown one first of all.
+
+Of the list itself, a file stays when it lies in a disc's structure (`VIDEO_TS`, `BDMV`, or any folder holding `.ifo`,
+`.bup`, `.vob`, `.m2ts` or `.mpls`), when it is empty or of 32 MiB or more, when it is a text of timed lines (a
+subtitle), and when a file that stays names it.
+
+Neither a name nor a content tells a release's image from a person's. The ingest records each such file as it lands in
+the staging (`brought_file` in `app.db`), and so does the extraction of an archive: its release, its place in it, its
+content, its identity on the disk, which a rename of the folder keeps and a copy never has. Only that very file, at that
+place, is removed, from the staged copy alone, journaled first. What stays and is of no kind media are made of is said
+(`step.clean.unknown_kept`): a person's file, or one staged before the record existed. A file that cannot be judged or
+removed, whatever went wrong, stays and is said (`step.clean.leave_out_failed`): neither its folder nor the batch stops.
+
+A source a move left behind counts as filed without the files left out, once each of its other files is found in the
+library (`ingest._uncovered_by`).
+
 ### Clean fast-skip
 
 `process/run.py` calls `_has_polluted_folders()` on the movie and show category folders of the staging area
@@ -197,6 +218,46 @@ post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, 
 - The other checks cover the files present, the naming, the NFOs and their ids, the artwork, the season structure, the
   episode naming and NFOs, empty folders, the category, duplicate videos and NTFS-safe names; `personalscraper verify
   --list-checks` prints the catalogue, and `--check <name>` runs one.
+
+### The tracks a release really holds
+
+A release is chosen on its name, so a journey reads its files before they are filed (`app/tunnels/real_audio.py`, called
+by the « verify » rung and again just before the dispatch). Each video is judged against the audio its request accepts
+(the follow's profile, else `acquire.accepted_audio`):
+
+| Verdict | When | What follows |
+| --- | --- | --- |
+| present | a French track, or the original version is accepted | nothing |
+| absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
+| unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
+
+Only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
+lower than the one the name announces is said too, and never stops anything (a crop reduces one direction only, a smaller
+frame both).
+
+`answerJourneyAudio` answers the question. « Keep » files the medium as it is. « Replace » puts the request back to
+pending with the release among its tried ones, in one transaction, then moves the files into the staging's `_quarantine`,
+a journal line before and after each move, and leaves the torrent and its seeding obligation alone. The files gone, it
+asks the search of `searchForFollow`, by the same service and in the name of the account that answered: an equal search
+waiting is joined, and what refuses that button refuses this one. The journey's lifted block serves the run, or the code
+of the refusal (`LiftedBlock.search`); the interface follows the run as that button's. Nothing is searched by itself.
+Cut short, it is done again: a release grabbed since is left as it is. Of a season held in one release, only the episodes
+named are set aside, and each is asked again by itself, the season's request closing as `fallback_episodes`; the season
+waits whole for the answer. The question says why no other release can be looked for, and offers « keep » alone, when the
+request is closed, when one of the wrong episodes is no longer awaited, or when a wrong file's name says no episode.
+
+Whose file a video is, is read in one place (`app/tunnels/video_owners.py`), for this check and for what the filing
+records: the identity of the file on the disk (inode, size, date), kept on the journey as it is sorted, then the
+release's name, then the episodes covered, a copy of its own still unplaced ruling a journey out. A video several
+journeys may have brought is neither moved nor filed: the question says so. Where several releases share a show's
+folder, the filing of one first moves a wrong one apart, into `<show>/<release name>/`, and its own answer moves it back.
+Two films in one folder are told apart the same way.
+
+The languages are read as the container writes them: Matroska's default (« no language element means English ») is not
+applied, since most files without one are no such thing. Maintenance counts the library's files that hold no French
+track, from the index (`without_french` of the index's health), and apart those that name no language, among them a
+Matroska track read as `en`: MediaInfo gives it to one that names none, the container's own reader writing `eng`. Trailers,
+samples and extras are not counted.
 
 ## Event Bus
 
