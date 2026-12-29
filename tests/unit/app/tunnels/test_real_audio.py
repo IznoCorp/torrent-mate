@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from personalscraper.acquire.desired import QualityProfile, quality_profile_to_json
 from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedKind
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.store.store import AppStore
@@ -338,12 +337,10 @@ def test_a_medium_added_by_hand_is_said_and_never_held_back(
 def test_the_profile_of_the_follow_says_what_is_accepted(
     store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path
 ) -> None:
-    """A follow that takes the original version is not asked about it."""
+    """A follow that takes French subtitles is not stopped: they may be burned in the image."""
     wanted = acquire.wanted.get(_read(store, "a").wanted_id or 0)
     assert wanted is not None
-    acquire.follow.set_quality_profile(
-        wanted.followed_id, quality_profile_to_json(QualityProfile(required_audio=frozenset({"VF", "VO"})))
-    )
+    assert acquire.follow.set_subtitles_accepted(wanted.followed_id, True)
 
     assert run("a", SimpleNamespace(store=acquire, delete_authority=None)) is TunnelRunOutcome.DONE
 

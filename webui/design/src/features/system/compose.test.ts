@@ -433,6 +433,14 @@ describe("what the review asked of the system page's lines", () => {
     expect(row.secondaryLine).toBe(i18next.t("screens.system.filesGoneKept"));
   });
 
+  it("says the files with no French track as a figure, and apart how many cannot be said", () => {
+    const row = indexRow({ id: "without_french", count: 2, state: null, parts: { unnamed: 1 }, at: null, mode: null });
+    expect([row.value, row.tone]).toEqual([i18next.t("screens.system.indexSome.without_french", { count: 2, figure: "2" }), "info"]);
+    expect(row.secondaryLine).toContain(i18next.t("screens.system.indexPart.unnamed", { count: 1, figure: "1" }));
+    const none = indexRow({ id: "without_french", count: 0, state: "none", parts: { unnamed: 0 }, at: null, mode: null });
+    expect([none.value, none.secondaryLine]).toEqual(["aucun", i18next.t("screens.system.indexNothing.without_french")]); // french-ok: the rendered words
+  });
+
   it("agrees « aucun » with the two masculine figures, and keeps « aucune » for the others", () => {
     const none = (id: Schemas["IndexFact"]["id"]) =>
       indexRow({ id, count: 0, state: "none", parts: null, at: null, mode: null }).value;

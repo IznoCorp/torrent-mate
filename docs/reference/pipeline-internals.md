@@ -196,6 +196,33 @@ post-sort, pre-scrape, read-only) and `DISPATCH` (the verify step, post-scrape, 
   episode naming and NFOs, empty folders, the category, duplicate videos and NTFS-safe names; `personalscraper verify
   --list-checks` prints the catalogue, and `--check <name>` runs one.
 
+### The tracks a release really holds
+
+A release is chosen on its name, so a journey reads its files before they are filed (`app/tunnels/real_audio.py`, called
+by the « verify » rung and again just before the dispatch). Each video is judged against the audio its request accepts
+(the follow's profile, else `acquire.accepted_audio`):
+
+| Verdict | When | What follows |
+| --- | --- | --- |
+| present | a French track, or the original version is accepted | nothing |
+| absent | every audio track names its language, none is French, and `VF` alone is accepted | the journey stops, `step.verify.audio_missing` |
+| unknown | a track names no language, or a title contradicts its tag; the file is unreadable; French subtitles are accepted and none is found (they may be burned in) | nothing is held back, the card says it |
+
+Only a journey a request asked for stops: a medium added by hand is filed, and its card says what it holds. A resolution
+lower than the one the name announces is said too, and never stops anything (a crop reduces one direction only, a smaller
+frame both).
+
+`answerJourneyAudio` answers the question. « Keep » files the medium as it is. « Replace » puts the request back to
+pending with the release among its tried ones, then moves the files into the staging's `_quarantine` (journaled); it starts
+no search, and leaves the torrent and its seeding obligation alone. Of a season held in one release, only the episodes
+named are set aside, and each is asked again by itself (`fallback_episodes`); the season waits whole for the answer.
+Where several releases share a show's folder, the filing of one first moves a wrong one apart, into
+`<show>/<release name>/`, and its own answer moves it back.
+
+The languages are read as the container writes them: Matroska's default (« no language element means English ») is not
+applied, since most files without one are no such thing. Maintenance counts the library's files that hold no French
+track, from the index (`without_french` of the index's health), and apart those that name no language.
+
 ## Event Bus
 
 The pipeline broadcasts its lifecycle and each item's progress through an in-process typed bus
