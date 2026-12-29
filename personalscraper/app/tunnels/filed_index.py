@@ -130,12 +130,7 @@ def settle_filing(
 
     def _quality() -> bool:
         # Last: nothing waits on the quality of what was filed.
-        return (
-            dry_run
-            or not refreshes
-            or not destinations
-            or post_maintenance.read_filed_files(config, destinations, event_bus=event_bus)
-        )
+        return dry_run or not refreshes or post_maintenance.read_filed_files(config, destinations, event_bus=event_bus)
 
     steps = {INDEX: _index, CATALOGUE: _catalogue, ACQUISITION: reconcile, QUALITY: _quality}
     left = [part for part in PARTS if not _done(part, steps[part], destinations)]
@@ -268,7 +263,7 @@ def _try_again(
     """
     from personalscraper.app.jobs import catalogue  # noqa: PLC0415 — the engine loads here
     from personalscraper.dispatch import post_maintenance  # noqa: PLC0415 — idem
-    from personalscraper.dispatch._types import DispatchResult  # noqa: PLC0415 — idem
+    from personalscraper.dispatch.dispatcher import DispatchResult  # noqa: PLC0415 — idem
 
     folder = Path(owed.folder)
     destinations = {owed.disk: {folder}}

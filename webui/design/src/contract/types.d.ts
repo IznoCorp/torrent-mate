@@ -3470,7 +3470,7 @@ export interface components {
         AudioTrack: {
             /** @description its language's ISO 639 code; null when the file names none */
             language: string | null;
-            /** @description its codec (`EAC3`, `DTS`…), the file's own id when it is unknown */
+            /** @description its codec (`DDP`, `DTS`…), the file's own id when it is unknown */
             codec: string | null;
             /** @description how many channels it has */
             channels: number | null;

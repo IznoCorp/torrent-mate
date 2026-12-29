@@ -543,6 +543,19 @@ def _audio_spellings(codec: str | None) -> tuple[str, ...] | None:
     return _AUDIO_CODECS.get(raw) or next((found for start, found in _AUDIO_PREFIXES if raw.startswith(start)), None)
 
 
+def _shown_audio(codec: str | None) -> str | None:
+    """Name an audio codec for a person: its release token, read without the id's profile too (``FF-2`` is AAC).
+
+    Args:
+        codec: The container's codec id.
+
+    Returns:
+        The token; the id itself when it is unknown.
+    """
+    known = _audio_spellings(codec) or _audio_spellings((codec or "").split("-")[0])
+    return known[0] if known else codec
+
+
 def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str]]:
     """The file's resolution token, its video codec's spellings and what could not be read."""
     video = next((one for one in file.streams if one.kind == "video"), None)
@@ -777,7 +790,7 @@ def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, V
             audio=tuple(
                 AudioTrack(
                     language=language_code(one.lang),
-                    codec=(_audio_spellings(one.codec) or (one.codec,))[0],
+                    codec=_shown_audio(one.codec),
                     channels=one.channels,
                     atmos=one.is_atmos,
                 )

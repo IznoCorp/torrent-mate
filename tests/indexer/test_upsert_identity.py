@@ -373,7 +373,7 @@ def test_a_corrected_folder_that_gets_a_new_row_is_no_second_folder(
     ids = {"external_ids_json": _ids_json(tvdb="362696"), "canonical_provider": "tvdb"}
     stored = item_repo.upsert(conn, _make_item("The Virtues", year=2019, **ids))
     old = new if became == "the folder written" else films / "The Virtues (2019)"
-    item_repo.upsert_attr(conn, ItemAttributeRow(stored, item_repo._ATTR_DISPATCH_PATH, str(old)))
+    item_repo.upsert_attr(conn, ItemAttributeRow(item_id=stored, key="dispatch_path", value=str(old)))
 
     with patch.object(item_repo, "is_mounted", return_value=True), caplog.at_level(logging.INFO):
         item_repo.upsert(conn, _make_item("Maid", year=2021, **ids), dispatch_path=str(new))

@@ -112,10 +112,9 @@ def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_
     assert read.tracks == VideoTracks(
         resolution="1080p",
         codec="HEVC",
-        audio=(AudioTrack("fr", "EAC3", 6, True), AudioTrack(None, read.tracks.audio[1].codec, 2, False)),
+        audio=(AudioTrack("fr", "DDP", 6, True), AudioTrack(None, "AAC", 2, False)),
         subtitles=(SubtitleTrack("en", False, external=False), SubtitleTrack("fr", True, external=True)),
     )
-    assert read.tracks.audio[1].codec is not None
 
     conn.execute("UPDATE media_file SET enriched_at = NULL")
     conn.commit()

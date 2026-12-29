@@ -102,18 +102,19 @@ def _records(config: Config) -> list[dict[str, object]]:
 
 
 def _titles(config: Config) -> list[tuple[str, int]]:
-    """The media of the library page, with how many live files each holds.
+    """The media of the library page, with how many live videos each holds.
 
     Args:
         config: The configuration.
 
     Returns:
-        ``(title, files)``.
+        ``(title, videos)``.
     """
     with closing(sqlite3.connect(str(config.indexer.db_path))) as conn:
         return conn.execute(
             "SELECT m.title, COUNT(f.id) FROM media_item m LEFT JOIN media_release r ON r.item_id = m.id"
-            " LEFT JOIN media_file f ON f.release_id = r.id AND f.deleted_at IS NULL GROUP BY m.id"
+            " LEFT JOIN media_file f ON f.release_id = r.id AND f.deleted_at IS NULL"
+            " AND f.filename LIKE '%.mkv' GROUP BY m.id"
         ).fetchall()
 
 

@@ -12,7 +12,7 @@
       "audio": [
         {
           "language": "fr",
-          "codec": "EAC3",
+          "codec": "DDP",
           "channels": 6,
           "atmos": false
         },

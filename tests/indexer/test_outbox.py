@@ -2103,8 +2103,8 @@ def test_two_drains_holding_one_fetched_batch_apply_each_row_once_and_never_an_o
     real_fetch = outbox_repo.fetch_pending
     held: list[object] = []
 
-    def fetch_then_lose_the_race(conn: sqlite3.Connection, limit: int = 100) -> list[Any]:
-        rows = real_fetch(conn, limit=limit)
+    def fetch_then_lose_the_race(conn: sqlite3.Connection, limit: int = 100, *, after_id: int = 0) -> list[Any]:
+        rows = real_fetch(conn, limit=limit, after_id=after_id)
         if conn is first and not held:
             held.append(rows)
             publish(2)

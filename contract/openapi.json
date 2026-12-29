@@ -14102,7 +14102,7 @@
               "string",
               "null"
             ],
-            "description": "its codec (`EAC3`, `DTS`…), the file's own id when it is unknown"
+            "description": "its codec (`DDP`, `DTS`…), the file's own id when it is unknown"
           },
           "channels": {
             "type": [

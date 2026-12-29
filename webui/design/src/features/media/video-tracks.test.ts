@@ -7,7 +7,7 @@ import { trackLines } from "./video-tracks";
 type Video = MediaFiles["videos"][number];
 type Tracks = NonNullable<Video["tracks"]>;
 
-const FRENCH = { language: "fr", codec: "EAC3", channels: 6, atmos: true };
+const FRENCH = { language: "fr", codec: "DDP", channels: 6, atmos: true };
 const video = (tracks: Partial<Tracks> | null): Video => ({
   name: "x.mkv", sizeBytes: 1,
   tracks: tracks === null ? null : { resolution: "1080p", codec: "HEVC", audio: [FRENCH], subtitles: [], ...tracks },
@@ -25,7 +25,7 @@ describe("what a medium's files hold", () => {
       ],
     })], i18next.t)).toEqual({
       image: "1080p · HEVC",
-      audio: "français (EAC3 Atmos 5.1), anglais (DTS 2.0)",
+      audio: "français (DDP Atmos 5.1), anglais (DTS 2.0)",
       subtitles: "français (forcés), anglais (fichier à part), langue non précisée",
     });
   });
@@ -44,7 +44,7 @@ describe("what a medium's files hold", () => {
 
   it("tells a file with no subtitle from one nobody read, and a tag that is no code as it stands", () => {
     expect(trackLines([video({ audio: [{ ...FRENCH, language: "!" }] })], i18next.t))
-      .toMatchObject({ audio: "! (EAC3 Atmos 5.1)", subtitles: "aucun" });
+      .toMatchObject({ audio: "! (DDP Atmos 5.1)", subtitles: "aucun" });
     expect(trackLines([video(null)], i18next.t)).toEqual({ image: "non lu", audio: "non lu", subtitles: "non lu" });
     expect(trackLines([], i18next.t)).toBeNull();
   });
