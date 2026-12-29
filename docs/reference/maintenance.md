@@ -306,8 +306,9 @@ comes or its tries end.
 - **Found**: the whole library is looked at once a day, what was just filed at each pass. A medium filed more than two days
   before it is found is of the backlog.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
-  folder is held as a filing holds it (tunnel lock, then library lock); nothing is tried while a writer runs or the folder is
-  in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
+  folder is held as a filing holds it (tunnel lock, then library lock), for the writes alone when the kind downloads (trailer,
+  images): a filing never waits behind a download, and what is missing is looked at again once the folder is held. Nothing is
+  tried while a writer runs or the folder is in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
 - **Refused by its disk** (`BLOCKED`: no room, no right, folder or disk away): the medium waits an hour, no try is spent and its
   place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
   that went away during a try is never taken for one that lacks nothing.
@@ -322,7 +323,7 @@ comes or its tries end.
 A trailer that comes also closes its line of the journeys that filed the medium without it, read on their folders after a
 pass that obtained something, and once a day for one a person put there.
 The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, the same days and 8 at least, the finder
-remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
+remembering its answer for 7. One downloaded while a filing took the folder is not placed: the next pass asks again. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
 asked; it renames the episodes of a show owed its titles, which no other rescrape does.
 
 **Before the first pass** the sheet reads the folder itself: what it lacks is said to come, at the date the retry will keep.

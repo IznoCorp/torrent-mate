@@ -10,7 +10,8 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,7 @@ from personalscraper.indexer.db import open_db as _open_indexer_db
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.indexer.repos import item_repo as _indexer_item_repo
+from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.trailers._run_support import (
     RunContext,
@@ -95,6 +97,10 @@ def _refusals(tried: dict[str, DownloadResult]) -> list[tuple[str, DownloadResul
     return [(url, result) for url, result in tried.items() if result.status is not DownloadStatus.NOT_A_TRAILER]
 
 
+class _CameMeanwhile(Exception):
+    """The medium got a trailer while its own was downloaded."""
+
+
 class TrailersOrchestrator:
     """Full trailer acquisition pipeline: scan -> find -> download -> state.
 
@@ -122,6 +128,7 @@ class TrailersOrchestrator:
         *,
         event_bus: EventBus,
         registry: ProviderRegistry,
+        holding: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> None:
         """Wire up Scanner, TrailerFinder, YtdlpDownloader, TrailerStateStore.
 
@@ -140,11 +147,14 @@ class TrailersOrchestrator:
                 :class:`~personalscraper.core.app_context.AppContext` —
                 feat/registry §5.2 (sub-phase 3.1 made this required and
                 removed the transitional inline-construction fallback).
+            holding: Takes the medium's folder for the writes alone, the search and the download done without it. It
+                raises ``FolderBusy``, which :meth:`run` lets through, when it cannot: the trailer is not placed.
         """
         self._config = config
         self._staging_dir = staging_dir
         self._event_bus = event_bus
         self._registry = registry
+        self._holding = holding
         self._failed_items: list[tuple[str, str, str]] = []
         self._item_results: list[tuple[str, str, str | None]] = []
 
@@ -568,15 +578,23 @@ class TrailersOrchestrator:
                     log.error("preprod_trailer_refused", key=key, path=str(expected_path), error=str(exc))
                     counts["error"] += 1
                     return
-                result = tried[url] = self._downloader.download(url, expected_path)
+                result = tried[url] = self._download(item, key, url, expected_path, ctx, counts)
                 if result.status == DownloadStatus.SUCCESS:
-                    self._pause.answered()
-                    self._tally.came()
-                    self._record_success(item, key, url, result, counts)
                     return
                 if result.status == DownloadStatus.BOT_DETECTED:
                     self._pause.refused()
                     break
+        except FolderBusy:
+            raise
+        except _CameMeanwhile:
+            log.info("trailers_came_during_download", key=key, title=item.title)
+            self._record_outcome(
+                item,
+                key,
+                TrailerOutcome("already_present", item_result=("already_present", "already_present"), clear_state=True),
+                counts,
+            )
+            return
         except Exception as exc:  # noqa: BLE001 — whatever a source raised, the medium's outcome is recorded
             refusals = _refusals(tried)
             # The addresses that remained could not be read. Those tried before it say more.
@@ -595,6 +613,48 @@ class TrailersOrchestrator:
         log.info("trailers_every_address_failed", key=key, title=item.title, tried=len(tried))
         self._tally.refused(result.status.value)
         self._record_failure(item, key, url, result, ctx, counts)
+
+    def _download(
+        self, item: Any, key: str, url: str, expected_path: Path, ctx: RunContext, counts: dict[str, int]
+    ) -> DownloadResult:
+        """Download one address, then place the trailer and record it, the folder held for that alone.
+
+        Args:
+            item: The ScanItem.
+            key: Composite state key for the item.
+            url: The address.
+            expected_path: The Plex-conformant trailer placement path.
+            ctx: The per-run configuration snapshot.
+            counts: Running counters dict, mutated in place.
+
+        Returns:
+            What came of it; a success is recorded.
+
+        Raises:
+            FolderBusy: The folder could not be taken: nothing was written.
+            _CameMeanwhile: The medium has a trailer since: nothing was written.
+        """
+        with ExitStack() as held:
+
+            def take() -> None:
+                # The download took minutes: what was looked at before it may have changed.
+                self._pause.answered()
+                held.enter_context(self._holding())
+                if trailer_already_on_disk(
+                    item.path,
+                    expected_path,
+                    media_type=item.media_type,
+                    season_number=item.season_number,
+                    min_size_bytes=ctx.min_size,
+                ):
+                    raise _CameMeanwhile
+
+            result = self._downloader.download(url, expected_path, before_placing=take)
+            if result.status == DownloadStatus.SUCCESS:
+                self._pause.answered()
+                self._tally.came()
+                self._record_success(item, key, url, result, counts)
+            return result
 
     def _record_unresolved(self, item: Any, key: str, exc: Exception, ctx: RunContext, counts: dict[str, int]) -> None:
         """Record that no address could be asked for: a provider refused or failed.

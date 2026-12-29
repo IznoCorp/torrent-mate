@@ -32,9 +32,14 @@ from personalscraper.app.owed.model import (
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH, IndexItem, LibraryIndex, LibraryReader
-from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.lock import (
+    FolderBusy,
+    acquire_tunnel_lock,
+    library_folder_lock,
+    release_tunnel_lock,
+    tunnel_locks_dir_for,
+)
 from personalscraper.logger import get_logger
-from personalscraper.scraper.artwork import FolderBusy
 from personalscraper.written_files import media_named_by
 
 __all__ = ["OwedWork"]
@@ -349,11 +354,14 @@ class OwedWork:
             Nothing: the folder is held, and still the medium's.
 
         Raises:
-            FolderBusy: Another work holds it, or it names another medium now.
+            FolderBusy: Another work holds it, it went away, or it names another medium now.
         """
         with self._holding(medium.folder) as held:
             if not held:
                 raise FolderBusy("the folder is in use")
+            if not medium.folder.is_dir():
+                # Deleted since: a write would make it again.
+                raise FolderBusy("the folder is not there")
             if _names_another(medium):
                 raise FolderBusy("the folder names another medium")
             yield

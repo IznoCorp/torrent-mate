@@ -24,6 +24,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.core import image_file
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
+from personalscraper.lock import FolderBusy
 from personalscraper.maintenance.rescraper import _detect_needs, rescrape_library
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
@@ -31,7 +32,7 @@ from personalscraper.scraper import artwork as artwork_module
 from personalscraper.scraper import missing_images
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper._writeback import canonical_details, recover_artwork
-from personalscraper.scraper.artwork import ArtworkDownloader, FolderBusy
+from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.episode_manager import match_episode_files
 from personalscraper.scraper.nfo_generator import NFOGenerator
 from personalscraper.scraper.orchestrator import Scraper
