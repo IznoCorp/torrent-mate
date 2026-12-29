@@ -14,7 +14,7 @@ Functions:
   (future or pre-1970) before storing or comparing them.
 - :func:`apply_soft_deletes` — promote files that exceeded the strike threshold
   to soft-deleted state by setting ``deleted_at`` and inserting a tombstone.
-- :func:`retire_dispatch_marks` — soft-delete at once the rows an earlier scan
+- :func:`retire_dispatch_marks` — take out at once the rows an earlier scan
   wrote for what a dispatch keeps on a disk while it copies.
 - :func:`should_apply_drift_for_disk` — guard: returns ``False`` for any mount
   state that should freeze drift processing.
@@ -357,10 +357,8 @@ def _soft_delete_file_row(conn: sqlite3.Connection, row: sqlite3.Row, now_second
         conn: Open SQLite connection.
         row: A row carrying ``id, path_id, filename, oshash, size_bytes, mtime_ns, miss_strikes``.
         now_seconds: Epoch seconds stamped on ``deleted_at`` and the tombstone.
-        reason: Why the file is retired (``'n_strikes'`` from the scanner, ``'dispatch_mark'`` for what a
-            dispatch keeps on a disk while it copies, ``'root_marker'`` for a sandbox's root marker,
-            ``'refresh_path'`` from a targeted refresh of a deleted folder, ``'dispatch_replaced'`` for a file a
-            filing took the place of).
+        reason: Why the file is retired (``'n_strikes'`` from the scanner, ``'refresh_path'`` from a targeted
+            refresh of a deleted folder, ``'dispatch_replaced'`` for a file a filing took the place of).
     """
     file_id: int = row["id"]
 
@@ -491,12 +489,14 @@ def soft_delete_live_files_under(
 
 
 def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> int:
-    """Soft-delete the files a scan indexed inside what a dispatch keeps on a disk while it copies.
+    """Take out of the index the files a scan indexed inside what a dispatch keeps on a disk while it copies.
 
     A scan running beside a copy indexed the stage, its record or a merge's backup
     (:mod:`personalscraper.core.dispatch_marks`), and the row then outlived the copy: looked for, not found, still
     counted as owned until enough full scans missed it. No walk visits those names now, and none is ever a
-    medium's: nothing is waited for. The marker that declares a disk root a sandbox's own
+    medium's: nothing is waited for, and nothing is kept of the row. Soft-deleted, it stood in System as a lost
+    file for ever, so a row an earlier version soft-deleted goes too, with its streams and with the release no other
+    file is of. The marker that declares a disk root a sandbox's own
     (``conf/sandbox_guard.py``) leaves with them: indexed, it was counted among the library's files and listed
     as one no medium owns. Only index rows change; no file on a disk is read nor touched.
 
@@ -505,9 +505,8 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
         disk_ids: PKs of the ``disk`` rows whose files are read.
 
     Returns:
-        Number of rows soft-deleted.
+        Number of rows taken out.
     """
-    now_seconds = int(time.time())
     markers = frozenset(ROOT_MARKERS.values())
     names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME, *sorted(markers))
     # The candidates by SQL, wide; the names decide below, path by path.
@@ -519,26 +518,49 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
         try:
             rows = conn.execute(
                 f"""
-                SELECT mf.id, mf.path_id, mf.filename, mf.oshash, mf.size_bytes, mf.mtime_ns, mf.miss_strikes,
-                       p.rel_path
+                SELECT mf.id, mf.release_id, mf.filename, p.rel_path
                   FROM media_file mf
                   JOIN path p ON p.id = mf.path_id
-                 WHERE p.disk_id = ? AND mf.deleted_at IS NULL AND ({wide})
+                 WHERE p.disk_id = ? AND ({wide})
                 """,  # noqa: S608 — only placeholders are interpolated
                 (disk_id, *params),
             ).fetchall()
         finally:
             conn.row_factory = None
         for row in rows:
-            if inside_dispatch_mark(f"{row['rel_path']}/{row['filename']}"):
-                _soft_delete_file_row(conn, row, now_seconds, "dispatch_mark")
-                retired += 1
-            elif row["filename"] in markers:
-                _soft_delete_file_row(conn, row, now_seconds, "root_marker")
+            if row["filename"] in markers or inside_dispatch_mark(f"{row['rel_path']}/{row['filename']}"):
+                _forget_file_row(conn, row["id"], row["release_id"])
                 retired += 1
     if retired:
         log.info("indexer.drift.dispatch_marks_retired", files=retired)
     return retired
+
+
+def _forget_file_row(conn: sqlite3.Connection, file_id: int, release_id: int | None) -> None:
+    """Delete the row of what is no medium, and its release when no other file is of it.
+
+    Its streams go by their foreign key, asked here too for a connection that does not enforce it; the scan's
+    events that named it stay, unnamed.
+
+    Args:
+        conn: Open SQLite connection.
+        file_id: The row.
+        release_id: The release it was linked to.
+    """
+    conn.execute("SAVEPOINT forget_file_row")
+    try:
+        conn.execute("DELETE FROM media_stream WHERE file_id = ?", (file_id,))
+        conn.execute("UPDATE scan_event SET file_id = NULL WHERE file_id = ?", (file_id,))
+        conn.execute("DELETE FROM media_file WHERE id = ?", (file_id,))
+        conn.execute(
+            "DELETE FROM media_release WHERE id = ? AND NOT EXISTS (SELECT 1 FROM media_file WHERE release_id = ?)",
+            (release_id, release_id),
+        )
+    except sqlite3.Error:
+        conn.execute("ROLLBACK TO forget_file_row")
+        conn.execute("RELEASE forget_file_row")
+        raise
+    conn.execute("RELEASE forget_file_row")
 
 
 # ---------------------------------------------------------------------------

@@ -1593,6 +1593,7 @@
       "schedulerFailed": "last pass failed",
       "schedulerIncomplete": "last pass incomplete",
       "schedulerWarned": "last pass with warnings",
+      "filesGoneKept": "Nothing to do: the index remembers them, to know a file that comes back.",
       "outboxWaiting": "waiting",
       "outboxOldest": "the oldest has waited since {{moment}}",
       "outboxPropagatedBy": "propagated by the next filing, identification, index scan or deletion",

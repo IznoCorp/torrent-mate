@@ -1151,6 +1151,18 @@ def test_an_ask_ended_with_its_follow_is_no_abandoned_missing(tmp_path: Path) ->
     assert "ABANDONED_MISSING" not in _rules(acquire, indexer)
 
 
+def test_an_abandoned_episode_its_season_is_asked_for_is_no_abandoned_missing(tmp_path: Path) -> None:
+    """A show left, then its season asked again: the old rows stay closed, and the season brings the episodes."""
+    acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)
+    _insert_follow(acquire, 1)
+    _insert_aired(acquire, 1, 2, 1)
+    _insert_wanted(acquire, 1, followed_id=1, season=2, episode=1, status="abandoned")
+    _insert_wanted(acquire, 2, followed_id=1, kind="season", season=2, status="pending")
+    assert "ABANDONED_MISSING" not in _rules(acquire, indexer)
+    acquire.execute("UPDATE wanted SET status = 'abandoned' WHERE id = 2")
+    assert "ABANDONED_MISSING" in _rules(acquire, indexer)
+
+
 def test_a_torrent_gone_from_the_client_is_said_under_a_removed_follow(tmp_path: Path) -> None:
     """The card of a download that will never end; its ask is to be closed, not queued again."""
     acquire, indexer = _acquire_db(tmp_path), _indexer_db(tmp_path)

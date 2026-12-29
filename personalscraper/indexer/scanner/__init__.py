@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from personalscraper.indexer.scanner._modes.backfill_ids import run_backfill_ids as run_backfill_ids
 from personalscraper.indexer.merkle import (
     DiskBulkChangeDetected,
+    DiskMountStatus,
     guard_disk_mounted,
     verify_disk_mounted,
 )
@@ -451,7 +452,8 @@ def scan_with(request: ScanRequest) -> ScanRunResult:
 
     # Before any walk compares, renames or counts: the rows an earlier scan wrote for a copy under way.
     if mode in (ScanMode.full, ScanMode.incremental, ScanMode.quick):
-        retire_dispatch_marks(conn, [d.id for d in disks])
+        away = (DiskMountStatus.UNMOUNTED, DiskMountStatus.MOUNTED_WRONG_DISK)
+        retire_dispatch_marks(conn, [d.id for d in disks if verify_disk_mounted(d) not in away])
         if conn.in_transaction and db_path is not None:
             conn.commit()  # each worker walks on a connection of its own
 
