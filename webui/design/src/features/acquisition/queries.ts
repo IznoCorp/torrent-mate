@@ -6,6 +6,7 @@
 import i18next from "i18next";
 import { heldRights, useRights } from "../../lib/account";
 import { followKeyOf, followSegment } from "../../lib/follow-key";
+import { isSameMedium } from "../../lib/adds-out";
 import { isOwn } from "../../lib/rights";
 import { hashKey, useQuery, type QueryClient } from "@tanstack/react-query";
 import { HELD, isRequestFailure, read, send, sharedQueryClient } from "../../lib/query-client";
@@ -383,6 +384,8 @@ export function useFollows() {
 
 // The status a refusal by the account's rights answers with (§ 17).
 const FORBIDDEN = 403;
+/** The status an act on a follow that is gone answers with: it was removed from another tab, or by someone else. */
+export const NOT_FOUND = 404;
 
 /**
  * Installs the follows' verbs — the one place a follow is written.
@@ -440,7 +443,9 @@ export function installFollowActions(queryClient: QueryClient): void {
   // ONE ANSWER FOR THE PAUSE AND THE REMOVAL: a refusal puts back what was
   // there and says which refusal it was, and every answer but a held one
   // re-reads the list against the server.
-  const settle = (asked: Promise<unknown>, before: Follow[]): Promise<ActOutcome> =>
+  // A FOLLOW THAT IS GONE IS NOT PUT BACK (`on`, the follow acted on): its row and its sheet's pause came back over a
+  // removal made in another tab, and the next tap was refused again.
+  const settle = (asked: Promise<unknown>, before: Follow[], on?: string): Promise<ActOutcome> =>
     asked.then(
       (outcome) => {
         if (outcome === HELD) return "held" as const;
@@ -448,8 +453,10 @@ export function installFollowActions(queryClient: QueryClient): void {
         return "done" as const;
       },
       (refusal: unknown) => {
-        write(before);
+        const gone = on !== undefined && isRequestFailure(refusal) && refusal.status === NOT_FOUND;
+        write(gone ? before.filter((follow) => !isFollowOf(on)(follow)) : before);
         refresh();
+        if (gone) return "gone" as const;
         return isRequestFailure(refusal) && refusal.status === FORBIDDEN ? "forbidden" as const : "refused" as const;
       });
 
@@ -460,19 +467,19 @@ export function installFollowActions(queryClient: QueryClient): void {
     // said (the reader's L18 round, a 403 behind « retiré »).
     setStatus: (key, status) => {
       const before = held();
-      if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
+      if (!before.some(isFollowOf(key))) return Promise.resolve("gone" as const);
       // A RESUMED FOLLOW IS BEING CHECKED UNTIL THE SERVER SAYS WHERE IT STANDS: the status sent only asks for the
       // resumption, and « À jour » drawn from it was a verdict nobody had given.
       const drawn: Follow["status"] = status === "disabled" ? "disabled" : "verifying";
       write(before.map((follow) => isFollowOf(key)(follow) ? { ...follow, status: drawn } : follow));
       return settle(send("PATCH", `/api/v1/acquisition/followed/${followSegment(key)}`,
-                         { status }), before);
+                         { status }), before, key);
     },
     remove: (key) => {
       const before = held();
-      if (!before.some(isFollowOf(key))) return Promise.resolve("refused" as const);
+      if (!before.some(isFollowOf(key))) return Promise.resolve("gone" as const);
       write(before.filter((follow) => !isFollowOf(key)(follow)));
-      return settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before);
+      return settle(send("DELETE", `/api/v1/acquisition/followed/${followSegment(key)}`), before, key);
     },
     // PUTTING A REMOVED FOLLOW BACK IS NOT ADDING ONE. `add` posts a title and
     // a kind, which is all a NEW follow has; a restored one has a year, a date
@@ -516,7 +523,12 @@ export function installFollowActions(queryClient: QueryClient): void {
         title: follow.title, kind: follow.kind, ...sentIdentity(follow.ids), ...(profile === undefined ? {} : { profile }),
       })
         .then((outcome) => {
-          if (outcome !== HELD) refresh();
+          if (outcome !== HELD) {
+            // THE FOLLOW AS THE SERVER HOLDS IT TAKES THE PLACE OF THE ONE DRAWN AT THE TAP, before the add is over: that
+            // one says nobody asked for it, and its sheet offered two pauses to its only requester until the next read.
+            write(held().map((one) => isSameMedium(one, follow) ? { ...one, ...(outcome as Partial<Follow> | undefined) } : one));
+            refresh();
+          }
           return outcome === HELD ? { came: "held" as const } : { came: "added" as const, follow: outcome as Partial<Follow> };
         },
               // AND ON A REFUSAL. The `.finally` this replaced ran on both paths;

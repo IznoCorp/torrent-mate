@@ -9,7 +9,8 @@
 // caller's: a press is either the caller's handler or a `data-*` attribute the
 // caller's delegated listener reads, and the part a rule reads is written by
 // the caller under the attribute's own name.
-import type { ReactElement } from "react";
+import { useEffect, useRef, type ReactElement } from "react";
+import { TURNS, turnedNow } from "../lib/one-gesture";
 import { toggleSwitch } from "./variants";
 
 /**
@@ -36,6 +37,16 @@ export function Switch({ checked, label, onClick, disabled, ...attributes }: {
   /** The name a rule reads the switch by — the caller's, as every part is. */
   "data-part"?: string;
 } & { [attribute: `data-${string}`]: string | undefined }): ReactElement {
+  const drawn = useRef(checked);
+  // WHAT IT TURNS, the same on and off: its accessible name says nothing of which.
+  const subject = `${attributes["data-part"] ?? "switch"}|${label}`;
+  // IT TURNED UNDER THE FINGER, at the tap, at its answer or from elsewhere: a tap already on its way meant the state
+  // before (`lib/one-gesture.ts`).
+  useEffect(() => {
+    if (drawn.current === checked) return;
+    drawn.current = checked;
+    turnedNow(subject);
+  }, [checked, subject]);
   return (
     <button
       // A BUTTON, NEVER A SUBMIT: a switch inside a form turns one thing, and
@@ -47,6 +58,7 @@ export function Switch({ checked, label, onClick, disabled, ...attributes }: {
       aria-label={label}
       onClick={onClick}
       disabled={disabled}
+      {...{ [TURNS]: subject }}
       {...attributes}
     />
   );

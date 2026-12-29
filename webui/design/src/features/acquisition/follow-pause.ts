@@ -16,6 +16,17 @@ import { actOffered, offeredActs } from "./act-rights";
 // The status of a follow its requesters paused, as the contract names it.
 export const PAUSED = "disabled";
 
+/**
+ * What a follow's acts turn, for « one gesture is one act » (`lib/one-gesture.ts`): « Suivre » leaves its place to the
+ * pause, and the pause to the resumption, so a second tap of one gesture never does the next act.
+ *
+ * @param key The follow's key, or null when the control carries none.
+ * @returns The subject, the same for the three acts; null without a key.
+ */
+export function followTurned(key: string | null): string | null {
+  return key === null ? null : `follow:${key}`;
+}
+
 /** The suffix of the generic pause's words when the follow has more than one requester. */
 const FOR_ALL = "ForAll";
 
@@ -77,14 +88,15 @@ export function pauseAct(
  *
  * Offered under `acquisition.pause.own`, on a follow the account asked for (round 10 Q6) — and NOT BESIDE THE GENERIC
  * PAUSE on a follow the account alone asked for (row 836, L4): there the generic pause IS its own pause (the server
- * writes the same setting), and « Reprendre » beside « Reprendre pour moi » was one fact said by two acts.
+ * writes the same setting), and « Reprendre » beside « Reprendre pour moi » was one fact said by two acts. NOR WHERE
+ * THE REQUESTERS ARE NOT SERVED YET: nothing says that anyone else asked for it.
  *
  * @param follow The follow.
  * @param rights What the account may do.
  * @returns The act, or none.
  */
 export function ownPauses(follow: PausableFollow, rights: Rights): Action[] {
-  if (soleRequester(follow, rights) && actOffered("pause", follow, rights)) return [];
+  if ((follow.requesters === undefined || soleRequester(follow, rights)) && actOffered("pause", follow, rights)) return [];
   return offeredActs([pauseOffer(follow, rights).act], follow, rights);
 }
 

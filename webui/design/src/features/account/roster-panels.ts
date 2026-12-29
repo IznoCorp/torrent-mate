@@ -459,9 +459,9 @@ export function installRosterVerbs(client: QueryClient): void {
   registerVerb("role-right", (value) => {
     const [id, right, on] = value.split(PART);
     // READ ONLY ONCE NOTHING IS OUT: the list sent is the whole one, and one read under a write is the old one.
-    if (flightOf(ROSTER_CHANGE) !== undefined) return;
+    if (flightOf(ROSTER_CHANGE) !== undefined) return undefined;
     const address = `/api/v1/roles/${encodeURIComponent(id)}`;
-    void change(client, variantOf("role-right", value), async () => {
+    return change(client, variantOf("role-right", value), async () => {
       // OVER THE LIST THAT WAITS, when one does: the list is written whole, and one made over the served rights would
       // take back the right changed just before.
       const waiting = (await heldBody<{ rights?: Right[] }>("PATCH", address))?.rights;
@@ -469,7 +469,8 @@ export function installRosterVerbs(client: QueryClient): void {
       const current = waiting ?? roster?.roles.find((one) => one.id === id)?.rights ?? [];
       return send("PATCH", address, { rights: rightsAfter(current, right as Right, on === "true") });
     });
-  });
+    // THE ROLE, NOT THE RIGHT: a right given moves up among those held, and another stands under the finger.
+  }, (value) => `role-rights:${value.split(PART)[0]}`);
   registerVerb("role-rename", (id) => {
     const name = typedRoleName(id);
     // A ROLE IS NEVER NAMELESS: said before anything is asked.
