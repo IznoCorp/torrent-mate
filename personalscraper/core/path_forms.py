@@ -43,21 +43,6 @@ def fold_text(text: str) -> str:
     return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
 
 
-def one_spelling(name: str) -> bool:
-    """Say whether a name has one Unicode spelling: composed and decomposed, it is the same bytes.
-
-    A program that compares the bytes of a name it keeps composed with those an HFS+ disk lists, decomposed whatever
-    was written, finds only the names this holds for.
-
-    Args:
-        name: A file's name, or a title.
-
-    Returns:
-        ``False`` for one with an accent, whichever form it is in.
-    """
-    return unicodedata.normalize("NFC", name) == unicodedata.normalize("NFD", name)
-
-
 def path_key(path: str | PurePath) -> str:
     """Return *path* in the one spelling the guards compare: absolute, collapsed and folded.
 

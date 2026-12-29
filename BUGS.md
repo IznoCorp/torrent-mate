@@ -40,12 +40,9 @@ What is done, read or attached less than the person was given to expect, however
 - A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
   or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
   asks the index and Plex to follow.
-- Plex drops the SDH mark of a subtitle when the film's title has an accent; the subtitle and its language are read. The
-  name the application gives is right. Plex keeps the video's name composed and the library's disks list every name
-  decomposed (`docs/reference/plex-api.md`, « A name with an accent »): that this is the cause here too is not proved.
-- Plex reads no image beside an episode whose file name has an accent, for the same reason: it shows its own agent's, or
-  a frame of the video. No other name is read for an episode, so the image would have to be sent to Plex itself, whose
-  effect on a later image is not measured. Read on the real server, 2026-12-29.
+- Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
+  the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
+  decomposed whatever form is written, so a video and its subtitle never differ there.
 
 ## 5. Late or cosmetic — fixed in groups by module, after the journeys
 

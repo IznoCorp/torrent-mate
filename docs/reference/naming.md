@@ -43,10 +43,6 @@ Title (Year)/
   .actors/           # Actor thumbnail images
 ```
 
-**A title with an accent: the poster is `poster.jpg`**, not `Title-poster.jpg` (`NamingPatterns.accented_movie_poster`).
-Plex finds the second by the bytes of the video's name, and they never match on an HFS+ disk:
-`plex-api.md`, « A name with an accent ». Every other file keeps its name.
-
 ## TV Show Folders
 
 ```

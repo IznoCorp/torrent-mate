@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import time
-import unicodedata
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from personalscraper.app.owed import work
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.store import AppStore
@@ -18,7 +15,6 @@ from personalscraper.core.identity import ItemId
 from personalscraper.indexer.deletion import remove_items
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId, note_owed
-from tests._images import jpeg
 
 from .conftest import DAY, HOUR, Library
 
@@ -319,154 +315,6 @@ def test_a_kind_the_configuration_does_not_want_does_nothing(library: Library) -
 
     assert library.asked == []
     assert library.store.owed.rows() == []
-
-
-def _accented(library: Library, number: int, *, age: float = 30 * DAY) -> Path:
-    """File a film whose poster Plex cannot find: its name has an accent."""
-    title = unicodedata.normalize("NFD", f"Caf\u00e9 {number}")
-    _, folder = library.movie(title, str(number), age=age)
-    (folder / f"{title}-poster.jpg").write_bytes(jpeg(40 + number))
-    (folder / f"{title}-trailer.mp4").write_bytes(b"trailer")
-    return folder
-
-
-def test_the_filed_films_whose_poster_plex_cannot_find_are_given_one_it_can(library: Library) -> None:
-    """Every film with an accent filed until now showed Plex's own poster, and nothing repaired it."""
-    folders = [_accented(library, number) for number in range(1, 26)]
-
-    counts = [library.work().run().get("posters_for_plex", 0) for _ in range(3)]
-
-    assert counts == [20, 5, 0], "a few a pass, the look going on at the next one"
-    assert [(one / "poster.jpg").read_bytes() for one in folders] == [jpeg(40 + number) for number in range(1, 26)]
-    assert sorted(library.plex) == sorted(one.name for one in folders)
-    assert len(library.slept) == 25
-
-
-def test_the_whole_library_s_posters_are_looked_at_once_a_day(library: Library) -> None:
-    """The look costs a listing a film: a poster that comes back is seen the day after, one just filed at once."""
-    library.work().run()
-    old = _accented(library, 1)
-    new = _accented(library, 2, age=0.0)
-
-    library.now += HOUR
-    library.work().run()
-    assert [(one / "poster.jpg").exists() for one in (old, new)] == [False, True]
-
-    library.now += DAY
-    library.work().run()
-    assert (old / "poster.jpg").exists()
-
-
-def test_a_film_at_work_or_corrected_since_keeps_its_folder(library: Library) -> None:
-    """Nothing is written beside a filing, and the pass comes back for it; nor in a folder that names another film."""
-    held, other = _accented(library, 1), _accented(library, 2)
-    library.name(other, "99")
-
-    with library_folder_lock(held, library.config.paths.data_dir, timeout=0):
-        library.work().run()
-    assert not list(library.root.glob("films/*/poster.jpg"))
-
-    library.now += HOUR
-    library.work().run()
-    assert [(one / "poster.jpg").exists() for one in (held, other)] == [True, False]
-
-
-def test_a_poster_the_disk_refuses_stops_no_other(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A full disk, or a poster that came meanwhile, is the matter of one film."""
-    refused, given = _accented(library, 1), _accented(library, 2)
-    write = work.give_found_poster
-
-    def refuse(folder: Path, **holding: Any) -> Path | None:
-        """Refuse one folder."""
-        if folder == refused:
-            raise OSError(28, "No space left on device")
-        return write(folder, **holding)
-
-    monkeypatch.setattr(work, "give_found_poster", refuse)
-
-    assert library.work().run()["posters_for_plex"] == 1
-    assert (given / "poster.jpg").exists()
-
-
-def test_no_poster_is_named_while_plex_does_not_answer(library: Library) -> None:
-    """Named then, it would never be told: the folder shows nothing missing any more."""
-    folder = _accented(library, 1)
-    library.plex_answers = False
-    assert "posters_for_plex" not in library.work().run()
-    assert not (folder / "poster.jpg").exists()
-
-    library.now += HOUR
-    library.plex_answers = True
-    assert library.work().run()["posters_for_plex"] == 1
-    assert library.plex == [folder.name]
-
-
-def test_a_film_plex_went_away_from_is_told_later_and_counted_then(library: Library) -> None:
-    """Plex answered as the pass began, then no more: the poster was written, counted, and never told again."""
-    folder = _accented(library, 1)
-    library.plex_takes = False
-    assert "posters_for_plex" not in library.work().run()
-    assert (folder / "poster.jpg").exists()
-
-    library.now += HOUR
-    library.plex_takes = True
-    assert library.work().run()["posters_for_plex"] == 1
-    assert library.plex == [folder.name]
-
-    library.now += DAY
-    assert "posters_for_plex" not in library.work().run()
-    assert library.plex == [folder.name]
-
-
-def test_a_pass_killed_once_the_poster_is_written_leaves_plex_to_be_told(
-    library: Library, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The folder shows nothing missing any more: only what was kept before the write says Plex is to be told."""
-    folder, write = _accented(library, 1), work.give_found_poster
-
-    class Killed(BaseException):
-        """The process dies."""
-
-    def die(folder: Path, **holding: Any) -> Path | None:
-        """Write, then die."""
-        write(folder, **holding)
-        raise Killed
-
-    monkeypatch.setattr(work, "give_found_poster", die)
-    with pytest.raises(Killed):
-        library.work().run()
-    assert ((folder / "poster.jpg").exists(), library.plex) == (True, [])
-
-    monkeypatch.setattr(work, "give_found_poster", write)
-    assert library.work().run()["posters_for_plex"] == 1
-    assert library.plex == [folder.name]
-
-
-def test_a_film_plex_never_takes_is_asked_less_and_less_and_a_poster_refused_is_not_told(
-    library: Library, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """One in no section of Plex must not take the place of the others; one the disk refused shows nothing new."""
-    folder = _accented(library, 1)
-    library.plex_takes = False
-    waits = []
-    for _ in range(5):
-        library.work().run()
-        row = library.row("movie:tmdb:1")
-        assert row is not None and row.next_try is not None
-        waits.append(row.next_try - library.now)
-        library.now = row.next_try
-    assert waits == [HOUR, 3 * HOUR, 12 * HOUR, DAY, DAY]
-
-    (folder / "poster.jpg").unlink()
-    library.plex_takes = True
-
-    def full(*_args: Any, **_kept: Any) -> None:
-        """Refuse the image."""
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr("personalscraper.scraper.found_poster.place_image", full)
-    assert "posters_for_plex" not in library.work().run()
-    assert (library.plex, library.row("movie:tmdb:1")) == ([], None)
 
 
 def test_what_a_deleted_medium_was_owed_goes_with_it(library: Library) -> None:
