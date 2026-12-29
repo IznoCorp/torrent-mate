@@ -73,6 +73,8 @@ _AFTER_LANGUAGE: Final = ("forced", "default")
 
 #: Words that say which of a film's subtitles this is, and never another film.
 _KINDS: Final[frozenset[str]] = frozenset({"commentary", "signs", "songs"})
+#: Words that stand beside one of them (« Director's Commentary », « Commentary 3 Track »), and mean nothing alone.
+_WITH_KINDS: Final[frozenset[str]] = frozenset({"director", "s", "cast", "crew", "audio", "track", "and", "by", "with"})
 
 #: Words that name another cut of a film, and what is no feature at all.
 _CUTS: Final[frozenset[str]] = frozenset(
@@ -371,6 +373,26 @@ def _is_release_of(rest: list[str], film: _Film) -> bool:
     return False
 
 
+def _kind_at_end(words: list[str]) -> list[str]:
+    """The words ending a name that say which of the film's subtitles it is.
+
+    Args:
+        words: The words, as written, the marks at the end taken off.
+
+    Returns:
+        Them, « Director », « s », « Commentary » together; none when no word of :data:`_KINDS` is among them.
+    """
+    start = len(words)
+    while start and (
+        _fold(words[start - 1]) in _KINDS | _WITH_KINDS or (words[start - 1].isdigit() and len(words[start - 1]) <= 2)
+    ):
+        start -= 1
+    # A number opening them is the release's (« 5.1.Commentary »).
+    while start < len(words) and words[start].isdigit():
+        start += 1
+    return words[start:] if any(_fold(word) in _KINDS for word in words[start:]) else []
+
+
 def _marks_of(stem: str, film: _Film) -> _Marks | None:
     """What a subtitle's name says of it, when it says that it goes with the film's video.
 
@@ -396,21 +418,28 @@ def _marks_of(stem: str, film: _Film) -> _Marks | None:
         rest, marks = _read_marks(named)
         if not rest:
             return marks
-        if _KINDS.issuperset(map(_fold, rest)):
-            return _Marks(tuple(rest), marks.languages, marks.flags)
+        if (kind := _kind_at_end(rest)) == rest:
+            return _Marks(tuple(kind), marks.languages, marks.flags)
         if not _is_release_of(rest, film) or _cuts(named) != _cuts(release or ()):
             return None
         if any(_fold(word) in _NOT_THE_FEATURE for word in rest):
             return None
-        if not marks.languages and any(_fold(word) in _FRENCH_TAGS for word in rest):
-            return _Marks(languages=("fr",), flags=marks.flags)
-        return marks
+        # « ….Commentary.en » is never the plain subtitle: what tells it apart is kept, wherever the release says it.
+        if kind:
+            _release, before = _read_marks(rest[: -len(kind)])
+            marks = _Marks((), marks.languages or before.languages, tuple(dict.fromkeys(before.flags + marks.flags)))
+        kind = kind or [word for word in rest if _fold(word) in _KINDS]
+        french = ("fr",) if any(_fold(word) in _FRENCH_TAGS for word in rest) else ()
+        return _Marks(tuple(kind), marks.languages or french, marks.flags)
     rest, marks = _read_marks(words)
     return marks if not rest and (marks.languages or marks.flags) else None
 
 
 def _groups(folder: Path) -> dict[str, list[Path]]:
     """The subtitles of a folder, those of one name together: an ``idx`` is nothing without its ``sub``.
+
+    One name whatever its case, as Plex and the disks here read it. Where the disk holds two files that differ by it
+    alone, the second stays apart: one name cannot hold both.
 
     Args:
         folder: The folder.
@@ -425,8 +454,12 @@ def _groups(folder: Path) -> dict[str, list[Path]]:
     for entry in sorted(folder.iterdir()):
         if entry.name.startswith(".") or entry.suffix.lstrip(".").lower() not in SUBTITLE_EXTENSIONS:
             continue
-        if entry.is_file():
-            groups.setdefault(entry.stem, []).append(entry)
+        if not entry.is_file():
+            continue
+        named = next((one for one in groups if _key(one) == _key(entry.stem)), entry.stem)
+        if entry.suffix.lower() in {one.suffix.lower() for one in groups.get(named, [])}:
+            named = entry.stem
+        groups.setdefault(named, []).append(entry)
     return groups
 
 
@@ -494,6 +527,8 @@ def _move_together(files: list[Path], folder: Path, stem: str) -> list[tuple[Pat
         OSError: One could not be renamed, or its place is taken: each is where it was.
     """
     pairs = [(one, folder / f"{stem}{one.suffix.lower()}") for one in files]
+    if len({dest for _source, dest in pairs}) < len(pairs):
+        raise FileExistsError(f"two files would take one subtitle name: {stem}")
     for source, dest in pairs:
         if (dest.exists() or dest.is_symlink()) and not dest.samefile(source):
             raise FileExistsError(f"subtitle name already taken: {dest.name}")

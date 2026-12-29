@@ -18,7 +18,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.reports.reasons import StepReasonCode
-from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtitles
+from personalscraper.scraper._film_subtitles import NamesGiven, _move_together, name_film_subtitles
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.orchestrator import Scraper
 from tests._destruction_journal import RecordingJournal
@@ -149,6 +149,14 @@ def _subtitles(folder: Path) -> dict[str, str]:
         ("Copper.Meridian.FRENCH.1080p.WEB.x264-SBH.french.srt", ".fr.srt"),
         ("Copper.Meridian.FRENCH.fr.srt", ".fr.srt"),
         ("Copper.Meridian.MULTi.WEB-DL.1080p.fr.srt", ".fr.srt"),
+        # Another release's commentary is never the plain subtitle.
+        ("Copper.Meridian.FRENCH.1080p.WEB.x264-SBH.Commentary.en.srt", ".Commentary.en.srt"),
+        ("Copper.Meridian.FRENCH.1080p.WEB.x264-SBH.Signs.srt", ".Signs.srt"),
+        ("Copper.Meridian.1950.WEB-OTHER.Signs.Songs.en.forced.srt", ".Signs.Songs.en.forced.srt"),
+        ("Copper.Meridian.1950.WEB-OTHER.Director's.Commentary.2.en.srt", ".Director.s.Commentary.en.srt"),
+        ("Copper.Meridian.1950.WEB-OTHER.en.Commentary.srt", ".Commentary.en.srt"),
+        ("Copper.Meridian.1950.Commentary.1080p.WEB-OTHER.en.srt", ".Commentary.en.srt"),
+        ("Copper.Meridian.1950.VOSTFR.WEB-OTHER.Commentary.srt", ".Commentary.fr.srt"),
         ("fr.forced.ass", ".fr.forced.ass"),
     ],
 )
@@ -235,6 +243,7 @@ def test_a_pair_half_renamed_is_put_back(scrape: Scrape) -> None:
         "Copper.Meridian.1987.fr.srt",
         "Copper.Meridian.Returns.fr.srt",
         "Copper.Meridian.Returns.1080p.fr.srt",
+        "Copper Meridian.Returns.Commentary.en.srt",
         "Copper.Meridian.French.Kiss.1080p.WEB.fr.srt",
         "Copper.Meridian.1080p.Extended.fr.srt",
         "Copper.Meridian.FRENCH.1080p.1987.fr.srt",
@@ -307,6 +316,36 @@ def test_a_library_films_subtitles_follow_its_corrected_video(scrape: Scrape, tm
     assert result.action == "scraped", result.error
     assert (folder / f"{_NAME}.mkv").read_bytes() == b"Wrong Film.mkv"
     assert _subtitles(folder) == _FOLLOWED
+
+
+def test_a_name_given_with_its_words_follows_a_correction(scrape: Scrape, tmp_path: Path) -> None:
+    """« Wrong.Director.s.Commentary.en » was given here, off « Director's.Commentary »: it follows the video."""
+    tails = [".Director.s.Commentary.en.srt", ".Commentary.3.Track.pt-BR.srt", ".Audio.Commentary.2.en.srt"]
+    folder, _result = scrape(
+        ["Wrong.mkv", *(f"Wrong{tail}" for tail in tails)], folder="Wrong (1987)", root=tmp_path / "library"
+    )
+
+    assert _subtitles(folder) == {f"{_NAME}{tail}": f"Wrong{tail}" for tail in tails}
+
+
+def test_an_index_and_its_images_of_another_case_go_together(scrape: Scrape, tmp_path: Path) -> None:
+    """« Wrong.fr.idx » and « Wrong.FR.sub » are one subtitle: apart, neither reads."""
+    folder, _result = scrape(
+        ["Wrong.mkv", "Wrong.fr.idx", "Wrong.FR.sub"], folder="Wrong (1987)", root=tmp_path / "library"
+    )
+
+    names = _subtitles(folder)
+    assert sorted(names.values()) == ["Wrong.FR.sub", "Wrong.fr.idx"]
+    assert len({Path(name).stem for name in names}) == 1
+    assert {name.casefold() for name in names} == {f"{_NAME}.fr.{one}".casefold() for one in ("idx", "sub")}
+
+
+def test_two_files_that_would_take_one_name_are_not_renamed(tmp_path: Path) -> None:
+    """A disk that tells the case apart holds both: the second rename would write over the first."""
+    files = [tmp_path / "Wrong.fr.SRT", tmp_path / "Wrong.fr.srt"]
+
+    with pytest.raises(FileExistsError):
+        _move_together(files, tmp_path, "Right.fr")
 
 
 def test_correcting_back_gives_every_name_back(scrape: Scrape, tmp_path: Path) -> None:
