@@ -17,9 +17,10 @@ Mapping notes (from docs/reference/tvdb-api.md):
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -53,13 +54,15 @@ from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.owed import POSTER_UNTOLD, note_owed
 from personalscraper.process._journal import JournalUnreachable, journaled
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import _find_video_file, unwritten_cause
+from personalscraper.scraper.found_poster import give_found_poster
 from personalscraper.scraper.held_images import best_of, images_showing
 from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
 from personalscraper.scraper.video_frame import frame_of
-from personalscraper.written_files import WrittenFiles
+from personalscraper.written_files import WrittenFiles, media_named_by
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -653,17 +656,47 @@ class ArtworkDownloader:
             only: The one part asked; ``None`` for both.
 
         Returns:
-            The images downloaded.
+            The images put in place: those downloaded, and the poster written again under the name Plex finds.
         """
         title = movie_data.get("title", "")
         images = self._images_of(movie_data, MediaType.MOVIE)
         poster = movie_dir / patterns.format("movie_poster", Title=title)
         landscape = movie_dir / patterns.format("movie_landscape", Title=title)
+        found: Path | None = None
+        if not self.dry_run and only in (None, MissingPart.POSTER) and poster.name == patterns.accented_movie_poster:
+            # One a person or an earlier version named by the title is kept, not asked for anew.
+            try:
+                found = give_found_poster(movie_dir, holding=partial(self._owing_plex_the_word, movie_dir))
+            except (OSError, PlaceKept) as exc:
+                log.warning("poster_not_named_for_plex", folder=movie_dir.name, error=str(exc))
         places = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
             (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
         ]
-        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        came = self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        return came if found is None or found in came else [found, *came]
+
+    @contextmanager
+    def _owing_plex_the_word(self, movie_dir: Path) -> Iterator[None]:
+        """Take a film's folder for the poster Plex finds, the word of it being owed to Plex before it is written.
+
+        The folder shows nothing missing after it: were the caller to stop, or Plex to be away, nobody would tell it.
+
+        Args:
+            movie_dir: The film's folder.
+
+        Yields:
+            Nothing.
+
+        Raises:
+            FolderBusy: The folder is in use.
+        """
+        with self._holding():
+            # One word, under the name the library remembers a film by.
+            named = sorted(media_named_by(movie_dir), key=lambda one: ("tmdb", "tvdb", "imdb").index(one.split(":")[1]))
+            for medium in named[:1]:
+                note_owed(self._written.app_db, medium, POSTER_UNTOLD, "poster.jpg written")
+            yield
 
     def download_tvshow_artwork(
         self,
