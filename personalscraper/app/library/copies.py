@@ -34,6 +34,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
+from personalscraper.indexer.library_view import audio_language
 from personalscraper.indexer.release_linker import parse_episode_span
 
 __all__ = [
@@ -789,7 +790,7 @@ def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, V
             codec=codecs[0] if codecs else (video.codec if video is not None else None),
             audio=tuple(
                 AudioTrack(
-                    language=language_code(one.lang),
+                    language=audio_language(file.name, one.lang),
                     codec=_shown_audio(one.codec),
                     channels=one.channels,
                     atmos=one.is_atmos,

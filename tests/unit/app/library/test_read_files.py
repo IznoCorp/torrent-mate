@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.errors import AppNotFound, RefusalCode
-from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
+from personalscraper.app.library.copies import AudioTrack, FolderContent, SubtitleTrack, VideoTracks, tracks_of
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from tests.unit.app.library.world import World
 
 
@@ -120,6 +121,22 @@ def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_
     conn.commit()
     (unread,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
     assert unread.tracks is None
+
+
+@pytest.mark.parametrize(
+    ("name", "lang", "said"),
+    [("Film.mkv", "en", None), ("Film.mkv", "eng", "en"), ("Film.WEBM", "en", None), ("Film.mp4", "en", "en")],
+)
+def test_an_english_nobody_wrote_is_no_english(name: str, lang: str, said: str | None) -> None:
+    """MediaInfo gives « en » to a Matroska track that names no language: the sheet does not call it English."""
+    streams = (IndexStream("audio", "A_AC3", lang, None, None, False, False, None, 2),)
+    file = IndexFile(1, name, 1, None, None, streams, mtime_ns=0, stale=False)
+    copy = IndexCopy(1, "d1", "/d1", True, "films/Film", ("films/Film",), (file,))
+    content = FolderContent(videos={name: 1}, subtitles=(), modified={name: 0}, others=())
+
+    (track,) = tracks_of(copy, content, "movie")[name].audio
+
+    assert track.language == said
 
 
 def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Path) -> None:

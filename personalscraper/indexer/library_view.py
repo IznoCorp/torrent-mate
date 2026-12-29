@@ -35,6 +35,7 @@ from types import TracebackType
 from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.languages import language_code
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -44,6 +45,7 @@ from personalscraper.indexer.repos import item_repo
 
 __all__ = [
     "LIBRARY_PAGE_SIZE",
+    "audio_language",
     "MEDIA_FOLDER_DEPTH",
     "IndexFigures",
     "IndexItem",
@@ -72,6 +74,11 @@ LIBRARY_PAGE_SIZE: Final[int] = 24
 
 # How long a read waits on a writer's checkpoint before failing (the canonical set's value).
 _BUSY_TIMEOUT_MS: Final[int] = 5000
+
+#: The language MediaInfo gives a track of these containers that names none, as it writes it: read as written, it is
+#: three letters long.
+_DEFAULTED_LANGUAGE: Final = "en"
+_DEFAULTING_CONTAINERS: Final[frozenset[str]] = frozenset({".mkv", ".webm"})
 
 # Placeholder ids historical scrapes leaked into NFOs; they name no medium.
 _PLACEHOLDER_IDS: Final[frozenset[str]] = frozenset({"", "0", "none"})
@@ -380,6 +387,24 @@ def parse_ids(external_ids_json: str | None) -> dict[str, int | str]:
         elif text.isdigit():
             ids[provider] = int(text)
     return ids
+
+
+def audio_language(filename: str, lang: str | None) -> str | None:
+    """The language an audio track names, as its file writes it.
+
+    AN ENGLISH NOBODY WROTE IS NO ENGLISH: MediaInfo gives ``en`` to a Matroska track that names no language, where a
+    written English is ``eng``.
+
+    Args:
+        filename: The video's name.
+        lang: The track's language, as the index holds it.
+
+    Returns:
+        Its code; ``None`` when the file names none.
+    """
+    if lang == _DEFAULTED_LANGUAGE and Path(filename).suffix.lower() in _DEFAULTING_CONTAINERS:
+        return None
+    return language_code(lang)
 
 
 def _has_poster(artwork_json: str | None) -> bool:
