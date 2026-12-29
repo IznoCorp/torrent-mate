@@ -170,7 +170,7 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     if said == "skipped_by_filter":
         return Attempt(Outcome.BLOCKED, "the disk has no room for a trailer", disk_full=True)
     # A search that failed says nothing of the trailer.
-    if said is None and "error" in failures:
+    if said is None and "unanswered" in failures:
         return Attempt(Outcome.UNANSWERED, detail)
     return Attempt(Outcome.FAILED, detail or "the download said nothing")
 

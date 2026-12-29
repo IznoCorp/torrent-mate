@@ -25,7 +25,8 @@ It is off by default (`trailers.enabled = false`).
 
 A YouTube Short or a video taller than wide is never a trailer, whoever names it: it is read, not downloaded, and a
 medium that has only those has none. One refused, private or removed goes to the next; six at most, and none is started once a medium has taken 180 seconds.
-A source that could not be read is an error, tried again later, never « no trailer ».
+A source that did not answer (the network, a timeout, a status, an open circuit) is a trailer to come, tried again later,
+never « no trailer », and no item in error. Anything else raised is a crash of the application: an item in error.
 
 Vimeo entries of TMDB are followed. TVDB's trailers add nothing: measured on 30 media, every one was on YouTube and
 already held by TMDB.

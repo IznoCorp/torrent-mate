@@ -12,8 +12,10 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
+import yt_dlp
 
-from personalscraper.api._contracts import CircuitOpenError
+from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
 from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
@@ -286,7 +288,7 @@ class TestEveryAddressIsTried:
         def addresses() -> Any:
             """One Short, then the search fails."""
             yield "a"
-            raise RuntimeError("down")
+            raise ConnectionError("down")
 
         counts, _ = self._run(orchestrator, addresses(), [_refused(DownloadStatus.NOT_A_TRAILER, "a Short")])
         assert (counts["unanswered"], counts["error"], counts["no_trailer"]) == (1, 0, 0)
@@ -362,7 +364,7 @@ class TestEveryAddressIsTried:
         """The search is refused like a download: the medium is deferred, not « without a trailer »."""
 
         def addresses() -> Any:
-            raise OSError("ERROR: Sign in to confirm you're not a bot")
+            raise yt_dlp.utils.DownloadError("ERROR: Sign in to confirm you're not a bot")
             yield
 
         counts, _download = self._run(orchestrator, addresses(), [])
@@ -869,13 +871,60 @@ class TestTrailersOrchestratorEdgeCases:
             counts = orchestrator.run()
         assert counts["http_error"] == 1
 
+    @pytest.mark.parametrize("raised", [TypeError("unexpected keyword"), RuntimeError("bug"), PermissionError("cache")])
+    @pytest.mark.parametrize("where", ["search", "download", "after-a-refusal"])
+    def test_a_crash_of_our_own_code_stays_an_error(
+        self, orchestrator: "TrailersOrchestrator", raised: Exception, where: str
+    ) -> None:
+        """Only a source that did not answer is « to come »: a defect is said and counted, wherever it shows."""
+        refused = _refused(DownloadStatus.HTTP_ERROR, "403")
+        downloads = {"search": [], "download": [raised], "after-a-refusal": [refused, raised]}[where]
+        with (
+            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
+            patch.object(
+                orchestrator._finder,
+                "candidates",
+                side_effect=raised if where == "search" else None,
+                return_value=["a", "b"],
+            ),
+            patch.object(orchestrator._downloader, "download", side_effect=downloads),
+        ):
+            counts = orchestrator.run()
+
+        assert (counts["error"], counts["unanswered"], counts["http_error"]) == (1, 0, 0)
+        assert [kind for _, kind, _ in orchestrator.failed_items] == ["error"]
+
+    @pytest.mark.parametrize(
+        "raised",
+        [
+            ApiError(provider="tmdb", http_status=503, message="down"),
+            requests.exceptions.ReadTimeout("slow"),
+            TimeoutError("slow"),
+            ConnectionResetError("reset"),
+            yt_dlp.utils.DownloadError("unable to download the page"),
+        ],
+        ids=lambda one: type(one).__name__,
+    )
+    def test_a_source_that_did_not_answer_is_a_trailer_to_come(
+        self, orchestrator: "TrailersOrchestrator", raised: Exception
+    ) -> None:
+        """An outage, a timeout, a status, a provider's own class: asked again, no item in error."""
+        with (
+            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
+            patch.object(orchestrator._finder, "candidates", side_effect=raised),
+        ):
+            counts = orchestrator.run()
+
+        assert (counts["error"], counts["unanswered"]) == (0, 1)
+        assert [kind for _, kind, _ in orchestrator.failed_items] == ["unanswered"]
+
     def test_run_finder_exception_is_a_source_unanswered(self, orchestrator: "TrailersOrchestrator") -> None:
         """counts[unanswered], never counts[error], is incremented when TrailerFinder.find() raises an exception."""
         from unittest.mock import patch
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "candidates", side_effect=RuntimeError("network down")),
+            patch.object(orchestrator._finder, "candidates", side_effect=ConnectionError("network down")),
         ):
             counts = orchestrator.run()
         assert (counts["unanswered"], counts["error"]) == (1, 0)
