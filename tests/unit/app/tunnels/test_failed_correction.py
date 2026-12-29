@@ -219,6 +219,7 @@ def test_the_relaunch_finishes_the_correction(correction: _Correction) -> None:
     assert {"Winter Harbour.mkv", "Winter Harbour.fr.srt"} <= _names(correction.renamed)
     assert (correction.journey.staging_path, correction.journey.filed_path) == (str(correction.renamed),) * 2
     assert str(correction.renamed) in correction.listed()
+    assert correction.journey.folder_mark is None
 
 
 @pytest.mark.parametrize("sheet", [False, True], ids=["before the sheet", "after the sheet"])
