@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -123,7 +124,7 @@ class Library:
         Returns:
             It.
         """
-        context = OwedContext(self.config, self.registry, EventBus(), self.rescrapes.append)
+        context = OwedContext(self.config, self.registry, EventBus(), self.rescrapes.append, MagicMock())
         return OwedWork(
             owed=self.store.owed,
             index=LibraryIndex(self.index.path),

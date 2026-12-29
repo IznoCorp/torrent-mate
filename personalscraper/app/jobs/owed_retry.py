@@ -48,7 +48,7 @@ def run(
         Code 0 with the pass's figures; no figure before the library has an index.
     """
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when the job runs
-    from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — idem
+    from personalscraper.app.composition import build_app_services, build_engine_ports  # noqa: PLC0415 — idem
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — idem
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
     from personalscraper.app.owed.work import OwedWork  # noqa: PLC0415 — idem
@@ -78,6 +78,7 @@ def run(
                     ask_rescrape=lambda item: services.runs.ask_rescrape(
                         services.credentials.system_actor(), item_id=item
                     ),
+                    journal=build_engine_ports(config).destruction,
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
                 told_plex=plex.refresh if plex is not None else lambda _folder: None,

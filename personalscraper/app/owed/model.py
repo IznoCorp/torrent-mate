@@ -14,6 +14,7 @@ from personalscraper.reports.reasons import StepReason
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
+    from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
     from personalscraper.core.identity import ItemId
     from personalscraper.indexer.library_view import IndexItem
@@ -109,12 +110,14 @@ class OwedContext:
         registry: The metadata providers.
         event_bus: Where what is written is told.
         ask_rescrape: Asks the rescrape of one item of the library; it runs after this pass lets go of the folder.
+        journal: The destructive journal: a file written over in the library is traced there.
     """
 
     config: Config
     registry: ProviderRegistry
     event_bus: EventBus
     ask_rescrape: Callable[[ItemId], object]
+    journal: DestructionPort
 
 
 @dataclass(frozen=True)
