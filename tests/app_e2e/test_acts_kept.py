@@ -40,9 +40,7 @@ def _follow_while_cut(page: Page, app_server: AppServer) -> list[Request]:
         The follows asked, which grow as they are sent again.
     """
     asked: list[Request] = []
-    page.on(
-        "request", lambda one: asked.append(one) if one.method == "POST" and one.url.endswith(_FOLLOWED) else None
-    )
+    page.on("request", lambda one: asked.append(one) if one.method == "POST" and one.url.endswith(_FOLLOWED) else None)
     page.goto(app_server.origin + _SHOW)
     page.route(f"**{_FOLLOWED}", _refuse_posts)
     page.locator('[data-part="sheet/actions"] [data-follow]').click()
