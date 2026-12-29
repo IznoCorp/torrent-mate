@@ -46,8 +46,8 @@ log = get_logger("search_ranking")
 # ── Scoring weights ───────────────────────────────────────────────────────────
 # Calibrated against the golden set in tests/scraper/test_search_ranking.py — every
 # change here must keep that set green. They sum to 1.0 so a score stays in [0, 1].
-WEIGHT_TITLE = 0.55
-WEIGHT_POPULARITY = 0.35
+WEIGHT_TITLE = 0.50
+WEIGHT_POPULARITY = 0.40
 WEIGHT_RECENCY = 0.05
 WEIGHT_EXACT = 0.05
 
@@ -74,11 +74,13 @@ CLOSE_UNSEEN = 0.75
 #: The title carries another number than the one typed: « Shrek 2 » is not what « shrek 3 » asks.
 OTHER_NUMBER = 0.7
 
-# HOW KNOWN A MEDIUM IS: half the week's popularity, half the votes, which stay. The popularity alone put « Le Tombeau
+# HOW KNOWN A MEDIUM IS: the week's popularity, and the votes, which stay. The popularity alone put « Le Tombeau
 # des lucioles » (1988, 7,000 votes) after two namesakes nobody voted for. Each has a fixed scale: measured against the
 # lot's own highest, the best of an obscure lot passed for famous.
-POPULARITY_TOP = 150.0
+POPULARITY_TOP = 2_000.0
 VOTES_TOP = 20_000
+#: The part of the week in the fame, the votes having the rest: a film out this week passes a classic of its saga.
+WEEK_SHARE = 0.55
 #: Below this closeness by the letters, what a shortened text found is another title than the one typed.
 NEAR_LETTERS = 0.8
 #: The votes under which an entry without text is a double of the show of its name and year.
@@ -91,7 +93,7 @@ NAMED_AGAIN_WITHIN = 3
 #: that nobody voted for) or two typed together (« starwars », amateur films).
 ANSWERED_ALONE = 30
 #: TVDB publishes neither: a show TMDB does not hold is little known, but not less than one nobody voted for.
-FAME_UNMEASURED = 0.15
+FAME_UNMEASURED = 0.12
 
 # AN EXACT TITLE COMES FIRST. « La Jetée » listed the Spanish show « El embarcadero », an alias of which is the title
 # asked, before the film of that name; « dune » listed the third part before the film called « Dune ». The top quarter
@@ -105,7 +107,7 @@ EXACT_KNOWN_SHARE = 0.3
 EXACT_KNOWN_VOTES = 300
 #: What an exact title loses when it is so only once its article (« The Batman ») or what tells namesakes apart
 #: (« Camera Café (IT) ») is set aside, in fame.
-EXACT_BUT_FOR = 0.12
+EXACT_BUT_FOR = 0.10
 #: What a provider adds after a title to tell namesakes apart: « The Office (US) », « Shogun (2024) ».
 _DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
 #: An article a title opens with, which is often left out when it is typed.
@@ -271,7 +273,7 @@ def _measured(result: SearchResult) -> bool:
 
 
 def _fame(result: SearchResult) -> float:
-    """How known a candidate is, on [0.0, 1.0]: the week's popularity and the votes, half each.
+    """How known a candidate is, on [0.0, 1.0]: the week's popularity and the votes.
 
     Logarithmic on purpose: TMDB popularities and votes span several orders of magnitude, so a linear scale would
     flatten everything but the blockbuster to approximately zero.
@@ -285,8 +287,10 @@ def _fame(result: SearchResult) -> float:
     if not _measured(result):
         return FAME_UNMEASURED
     week = min(1.0, math.log1p(max(result.popularity or 0.0, 0.0)) / math.log1p(POPULARITY_TOP))
-    votes = min(1.0, math.log1p(max(result.vote_count or 0, 0)) / math.log1p(VOTES_TOP))
-    return (week + votes) / 2
+    if result.vote_count is None:
+        return week
+    votes = min(1.0, math.log1p(max(result.vote_count, 0)) / math.log1p(VOTES_TOP))
+    return WEEK_SHARE * week + (1.0 - WEEK_SHARE) * votes
 
 
 def _recency_component(result: SearchResult, now_year: int) -> float:
@@ -444,9 +448,7 @@ def rank_search_results(
 
     popularity_max = max((r.popularity or 0.0 for r in results), default=0.0)
     named = [_named_exactly(query, result) for result in results]
-    leading = [
-        lost is not None and _known(result, popularity_max) for result, lost in zip(results, named, strict=True)
-    ]
+    leading = [lost is not None and _known(result, popularity_max) for result, lost in zip(results, named, strict=True)]
     unseen = not mistyped and not any(leading)
     if any(leading):
         # The words typed ARE a title: a show no provider measures and that is called so comes after its known

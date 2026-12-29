@@ -32,7 +32,7 @@ from personalscraper.indexer.ownership import HeldShow
 from tests.unit.app.acquisition.test_provider_search import _ACTOR
 
 _RECORDED: dict[str, Any] = json.loads(
-    (Path(__file__).parents[4] / "fixtures" / "search" / "relevance-panel.json").read_text(encoding="utf-8")
+    (Path(__file__).parents[3] / "fixtures" / "search" / "relevance-panel.json").read_text(encoding="utf-8")
 )
 
 
@@ -121,9 +121,7 @@ def _on_the_day_of_the_record(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(search_module, "datetime", _Then)
 
 
-def _found(
-    query: str, client: object, library: _Library | None = None, kind: Any = None
-) -> tuple[SearchedMedium, ...]:
+def _found(query: str, client: object, library: _Library | None = None, kind: Any = None) -> tuple[SearchedMedium, ...]:
     """Search as the add screen does.
 
     Args:
@@ -158,10 +156,16 @@ def test_what_is_typed_finds_what_is_meant(
     assert (kind, provider, provider_id) in found[:worst], f"{title} is not in the first {worst}: {found[:5]}"
 
 
-@pytest.mark.parametrize("query", ["la bande à picsou 2017", "la bande a picsou", "la casa de papel", "emilie in paris"])
+@pytest.mark.parametrize(
+    "query", ["la bande à picsou 2017", "la bande a picsou", "la casa de papel", "emilie in paris"]
+)
 def test_a_show_is_listed_once(query: str) -> None:
     """One show, whichever provider answers it, under whichever of its names."""
-    shows = [(one.title.removesuffix(f" ({one.year})").lower(), one.year) for one in _found(query, _Recorded(), kind=None) if one.kind == "tv"]
+    shows = [
+        (one.title.removesuffix(f" ({one.year})").lower(), one.year)
+        for one in _found(query, _Recorded(), kind=None)
+        if one.kind == "tv"
+    ]
     assert len(shows) == len(set(shows)), shows
 
 
@@ -231,7 +235,14 @@ def _on_tmdb(provider_id: str, title: str, year: int, votes: int = 400) -> Searc
         The row.
     """
     return SearchResult(
-        provider="tmdb", provider_id=provider_id, title=title, year=year, media_type="tv", popularity=9.0, vote_count=votes, overview="x"
+        provider="tmdb",
+        provider_id=provider_id,
+        title=title,
+        year=year,
+        media_type="tv",
+        popularity=9.0,
+        vote_count=votes,
+        overview="x",
     )
 
 
@@ -240,7 +251,9 @@ class TestAShowTmdbAloneAnswers:
 
     def test_the_one_show_of_that_name_and_year_is_held(self) -> None:
         """Held under its TVDB id, answered under its TMDB id."""
-        found = _found("les heritiers", _Alone(_on_tmdb("9", "Les Héritiers", 1996)), _Library({5: ("Les Héritiers", 1996)}))
+        found = _found(
+            "les heritiers", _Alone(_on_tmdb("9", "Les Héritiers", 1996)), _Library({5: ("Les Héritiers", 1996)})
+        )
         assert [one.owned for one in found] == [True]
 
     @pytest.mark.parametrize(
@@ -268,7 +281,7 @@ class TestAShowTmdbAloneAnswers:
         """One question, and none when it was typed as TMDB writes it."""
         client = _Alone(_on_tmdb("9", "Les Héritiers", 1996))
         _found("les heritiers", client)
-        assert client.asked == ["movie les heritiers", "tv les heritiers", "tvdb Les Héritiers"] or client.asked == [
+        assert client.asked == [
             "movie les heritiers",
             "tvdb les heritiers",
             "tv les heritiers",

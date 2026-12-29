@@ -31,7 +31,7 @@ import pytest
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.ownership import OwnershipChecker
 from personalscraper.indexer.db import apply_migrations
-from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from personalscraper.indexer.ownership import HeldShow, IndexerOwnershipChecker
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -267,3 +267,39 @@ class TestLiveTitles:
         broken = tmp_path / "broken.db"
         broken.write_bytes(b"not a database, at all, by any means" * 40)
         assert IndexerOwnershipChecker(broken).live_titles().unknown == "unreadable"
+
+
+class TestShowsOfAYear:
+    """The shows held that began in one year, by their names, for a show no id tells."""
+
+    @staticmethod
+    def _of(tmp_path: Path, year: int, **change: object) -> list[HeldShow]:
+        """Make the seeded title a show with one episode, change its rows, and read a year."""
+        _seed_library_db(tmp_path / "library.db")
+        with closing(sqlite3.connect(tmp_path / "library.db")) as conn, conn:
+            conn.execute("UPDATE media_item SET kind = 'show', original_title = 'Essai'")
+            conn.execute("INSERT INTO season(item_id, number) VALUES (1, 1)")
+            conn.execute("INSERT INTO episode(season_id, number) VALUES (1, 1)")
+            conn.execute("UPDATE media_release SET item_id = NULL, episode_id = 1")
+            conn.execute("UPDATE media_file SET deleted_at = ?", (change.get("deleted_at"),))
+        checker = IndexerOwnershipChecker(tmp_path / "library.db")
+        try:
+            return checker.shows_of(year)
+        finally:
+            checker.close()
+
+    def test_a_show_with_a_live_episode_is_named(self, tmp_path: Path) -> None:
+        """Both its titles, and the provider whose id it has."""
+        assert self._of(tmp_path, 2020) == [HeldShow(("Test", "Essai"), frozenset({"tvdb"}))]
+
+    def test_another_year_or_no_file_names_nothing(self, tmp_path: Path) -> None:
+        """A show whose files are gone is not held."""
+        for name in ("a", "b"):
+            (tmp_path / name).mkdir()
+        assert self._of(tmp_path / "a", 2021) == []
+        assert self._of(tmp_path / "b", 2020, deleted_at=1) == []
+
+    def test_a_broken_index_names_nothing(self, tmp_path: Path) -> None:
+        """Nothing is certain then."""
+        (tmp_path / "library.db").write_bytes(b"no index")
+        assert IndexerOwnershipChecker(tmp_path / "library.db").shows_of(2020) == []

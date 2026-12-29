@@ -26,6 +26,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, cast
 
@@ -555,30 +556,7 @@ class ProviderSearch:
                     if not candidates:
                         raise provider_refusal(_TV_PROVIDER, *exc.failures) from exc
                     logger.warning("acquisition_search_tv_failed_partial_lot", query=query)
-            texts = (query,) if stem is None else (query, stem)
-            shorter: list[SearchResult] = []
-            if not any(is_answered(text, candidates) for text in texts):
-                # A show TVDB joined is not brought back by the shorter text as another one.
-                joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
-                shorter = [
-                    one
-                    for one in _searched_shorter(tmdb_client, stem or query, kind)
-                    if str(one.media_type) != "tv" or one.provider_id not in joined
-                ]
-                candidates.extend(shorter)
-            candidates = list({(one.provider, one.media_type, one.provider_id): one for one in candidates}.values())
-            candidates = identify_shows(candidates, [])
-            ranked = _in_order(query, candidates, kind, stem, year, mistyped=bool(shorter))
-            unnamed = show_to_name_again(stem or query, ranked)
-            if unnamed is not None and not any(provider == _TV_PROVIDER for provider, _failure in failed):
-                try:
-                    named = identify_shows(candidates, tvdb_client.search_series(unnamed.title))
-                except Exception as exc:
-                    # The lot stands, a show of it under its TMDB id: said partial, so it is asked again.
-                    logger.warning("acquisition_search_show_not_named", query=query, error=str(exc))
-                    failed.append((_TV_PROVIDER, exc))
-                else:
-                    ranked = _in_order(query, named, kind, stem, year, mistyped=bool(shorter))
+            ranked = _completed(tmdb_client, tvdb_client, _Asked(query, stem, year, kind), candidates, failed)
         degraded = tuple(
             DegradedProvider(provider, "key_refused" if refuses_key(failure) else "unavailable")
             for provider, failure in failed
@@ -644,6 +622,75 @@ class ProviderSearch:
         return flagged
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """What a search asks.
+
+    Attributes:
+        query: What was typed.
+        stem: The title without the year typed after it; ``None`` when no year was typed.
+        year: That year.
+        kind: The kind restriction, or ``None`` for both.
+    """
+
+    query: str
+    stem: str | None
+    year: int | None
+    kind: SearchKind | None
+
+    @property
+    def title(self) -> str:
+        """The title typed, without its year."""
+        return self.stem or self.query
+
+
+def _completed(
+    tmdb_client: TMDBClient,
+    tvdb_client: TVDBClient,
+    asked: _Asked,
+    candidates: list[SearchResult],
+    failed: list[tuple[str, BaseException]],
+) -> list[RankedResult]:
+    """Rank what the providers answered, once asked again for what a mistake or an accent hid.
+
+    A search that is answered asks nothing more. Otherwise: two calls at most for a title typed with a mistake
+    (:func:`_searched_shorter`), and one of TVDB for a show it did not know under the text typed.
+
+    Args:
+        tmdb_client: The TMDB client.
+        tvdb_client: The TVDB client.
+        asked: What is searched.
+        candidates: What the providers answered.
+        failed: The providers that failed; TVDB is added when it fails now.
+
+    Returns:
+        The candidates, best first.
+    """
+    shorter: list[SearchResult] = []
+    if not any(is_answered(text, candidates) for text in (asked.query, asked.title)):
+        # A show TVDB joined is not brought back by the shorter text as another one.
+        joined = {one.external_ids.get("tmdb") for one in candidates if one.popularity is not None}
+        shorter = [
+            one
+            for one in _searched_shorter(tmdb_client, asked.title, asked.kind)
+            if str(one.media_type) != "tv" or one.provider_id not in joined
+        ]
+    lot = {(one.provider, one.media_type, one.provider_id): one for one in [*candidates, *shorter]}
+    joined_lot = identify_shows(list(lot.values()), [])
+    ranked = _in_order(asked, joined_lot, mistyped=bool(shorter))
+    unnamed = show_to_name_again(asked.title, ranked)
+    if unnamed is None or any(provider == _TV_PROVIDER for provider, _failure in failed):
+        return ranked
+    try:
+        named = identify_shows(joined_lot, tvdb_client.search_series(unnamed.title))
+    except Exception as exc:  # noqa: BLE001 — the lot stands, a show of it under its TMDB id
+        # Said partial, so it is not kept and the next search asks again.
+        logger.warning("acquisition_search_show_not_named", query=asked.query, error=str(exc))
+        failed.append((_TV_PROVIDER, exc))
+        return ranked
+    return _in_order(asked, named, mistyped=bool(shorter))
+
+
 def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | None) -> list[SearchResult]:
     """Search again with a shorter text, for a title typed with a mistake that nothing answered.
 
@@ -667,7 +714,7 @@ def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | No
                 rows = tmdb_client.search_movie(text, max_pages=1)
             else:
                 rows = tmdb_client.search_tv(text, max_pages=1)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 — provider adapters raise a mixed bag
             logger.warning("acquisition_search_shorter_failed", query=query, error=str(exc))
             return near
         near.extend(row for row in rows if is_near(query, row))
@@ -676,38 +723,31 @@ def _searched_shorter(tmdb_client: TMDBClient, query: str, kind: SearchKind | No
     return near
 
 
-def _in_order(
-    query: str,
-    candidates: list[SearchResult],
-    kind: SearchKind | None,
-    stem: str | None,
-    year: int | None,
-    *,
-    mistyped: bool,
-) -> list[RankedResult]:
+def _in_order(asked: _Asked, candidates: list[SearchResult], *, mistyped: bool) -> list[RankedResult]:
     """Rank the candidates of a search, films and shows in ONE pass.
 
     Each kind ranked apart gave two incomparable scales: measured in production 2026-08-05, 'monarch' put « Monarch
     City » (popularity 2.19, merely the best of a weak film lot) ahead of « Monarch: Legacy of Monsters » (34.45).
 
     Args:
-        query: The title searched.
+        asked: What is searched.
         candidates: The candidates, each once.
-        kind: The kind restriction, or ``None`` for both.
-        stem: The title without the year typed after it; ``None`` when no year was typed.
-        year: That year.
         mistyped: Whether a shorter text brought some of them.
 
     Returns:
         The candidates, best first.
     """
-    now_year = datetime.now(tz=UTC).year
-    ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=now_year, mistyped=mistyped)
-    if stem is None:
-        return ranked
-    by_title = rank_search_results(
-        stem, candidates, kind=kind or "all", now_year=now_year, query_year=year, mistyped=mistyped
+    order = partial(
+        rank_search_results,
+        results=candidates,
+        kind=asked.kind or "all",
+        now_year=datetime.now(tz=UTC).year,
+        mistyped=mistyped,
     )
+    ranked = order(asked.query)
+    if asked.stem is None:
+        return ranked
+    by_title = order(asked.stem, query_year=asked.year)
     # Each at the better of its two readings, so « blade runner 2049 » keeps the film of that name first.
     best = {id(one.result): one for one in sorted([*ranked, *by_title], key=lambda one: one.score)}
     return sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)

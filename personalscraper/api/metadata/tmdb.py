@@ -255,7 +255,11 @@ class TMDBClient(
         Returns:
             List of SearchResult, films and shows mixed, sorted by TMDB relevance; the people it answers are left out.
         """
-        params: dict[str, object] = {"query": unicodedata.normalize("NFC", title), "language": self._language, "page": 1}
+        params: dict[str, object] = {
+            "query": unicodedata.normalize("NFC", title),
+            "language": self._language,
+            "page": 1,
+        }
         raw = self._transport.get("/search/multi", params=params)
         rows = raw.get("results") or [] if isinstance(raw, dict) else []
         return [parse_search_result(row, "tmdb") for row in rows if row.get("media_type") in ("movie", "tv")]
