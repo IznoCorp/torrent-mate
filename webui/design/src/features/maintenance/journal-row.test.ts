@@ -135,3 +135,24 @@ describe("a rename", () => {
     expect(line).not.toContain(i18next.t("screens.maintenance.op.move"));
   });
 });
+
+// The replay of 2026-12-29: « .replaced » and « 6de553287a85-Friends (1994) » stood for a show in the journal.
+describe("the line of what a correction did to a folder's files", () => {
+  const kept = (act: string, extra: object = {}) => journalRow(row({
+    op: "move", path: "/medias/.torrentmate-kept/6de553287a85-Friends (1994)/.replaced/tvshow.nfo", title: "Friends (1994)",
+    kept: act, ...extra,
+  }));
+
+  it.each([
+    ["kept-apart", {}, "« tvshow.nfo » mis de côté : son dossier est devenu celui d'un autre média"], // french-ok: rendered
+    ["put-back", {}, "« tvshow.nfo » remis à sa place : la correction n'a pas abouti"], // french-ok: rendered
+    ["given-back", {}, "« tvshow.nfo » rendu à son dossier"], // french-ok: rendered
+    ["exchanged", {}, "« tvshow.nfo » mis de côté : le fichier rendu au dossier a pris sa place"], // french-ok: rendered
+    ["exchanged", { op: "delete" }, "« tvshow.nfo » supprimé : le fichier rendu au dossier a pris sa place"], // french-ok: rendered
+    ["discarded", { op: "delete" }, "fichiers mis de côté lors d'une correction, supprimés définitivement"], // french-ok: rendered
+  ])("names the medium and says what happened: %s %o", (act, extra, sentence) => {
+    const line = kept(act, extra);
+    expect(line.label).toBe("Friends (1994)");
+    expect(line.secondaryLine?.replace(/\u00a0/g, " ")).toBe(`${sentence} · depuis l'interface`); // french-ok: rendered
+  });
+});

@@ -60,8 +60,8 @@ const LEFT: Schemas["DecisionState"] = "dismissed";
 /** The one send that answers a decision: its address, and the identity a resolve carries. */
 export type Resolution = { address: string; body?: Identity & { seen?: string } };
 
-/** What a send came to: « unread » is a folder sent on without its identity, the decisions not read. */
-export type Delivered = "resolved" | "continued" | "held" | "unread" | { partly: string };
+/** What a send came to: « queued » is taken, its scrape waiting its turn; « unread » is a folder sent on without its identity, the decisions not read. */
+export type Delivered = "resolved" | "queued" | "continued" | "held" | "unread" | { partly: string };
 
 /** What is read of a decision that waits. */
 type Waiting = { id: string; kind?: Schemas["PendingDecision"]["kind"] };
@@ -195,7 +195,7 @@ export function filedAnswer(
 }
 
 /** The one send an act of the arbitration makes, and what it comes to once the server took it. */
-export type Aim = { path: string; body: unknown; applied: Exclude<Delivered, "held" | { partly: string }> };
+export type Aim = { path: string; body: unknown; applied: Exclude<Delivered, "held" | "queued" | { partly: string }> };
 
 /**
  * What an act of the arbitration sends.

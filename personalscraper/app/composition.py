@@ -671,6 +671,7 @@ def build_app_services(
         read at boot and the account services over the environment's ``app.db``.
     """
     from personalscraper.app.acts.service import HandActs  # noqa: PLC0415 — the library and tunnel trees load here
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     owned: LazyProviders | None = None
     if providers is None:
@@ -688,6 +689,8 @@ def build_app_services(
     app_store = build_app_store(config)
     acquire_db = config.acquire.db_path
     assert acquire_db is not None  # resolved by the config loader
+    index_db = config.indexer.db_path
+    assert index_db is not None  # idem
     runs = RunService(
         store=app_store,
         data_dir=config.paths.data_dir,
@@ -759,6 +762,7 @@ def build_app_services(
             staged=tunnels.staged,
             quarantine=tunnels.quarantine,
             sessions=sessions,
+            index=LibraryIndex(index_db),
             data_dir=config.paths.data_dir,
             bus=event_bus,
         ),
@@ -1906,6 +1910,7 @@ def _build_library_services(
             sheets=sheets,
             language_posters=language_posters,
             language_synopses=language_synopses,
+            disks={disk.id: disk.path for disk in config.disks},
         ),
         sheets,
         LibraryRescrape(index=index, runs=runs, config=config),

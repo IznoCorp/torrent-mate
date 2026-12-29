@@ -84,7 +84,7 @@ describe("a pending decision is addressed by its own id (row 141, gap 1)", () =>
     expect(found.payload).toEqual(first.candidates);
 
     const pick = { provider: first.candidates[0].provider, providerId: first.candidates[0].id };
-    expect(call("POST", verbOf(first, "resolve"), {}, pick).payload).toEqual({ state: "resolved" });
+    expect(call("POST", verbOf(first, "resolve"), {}, pick).payload).toEqual({ state: "resolved", queued: false });
     expect(call("POST", verbOf(second, "dismiss")).payload).toEqual({ state: "dismissed" });
 
     const after = decisions();
