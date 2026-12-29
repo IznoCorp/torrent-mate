@@ -80,6 +80,7 @@ from personalscraper.app.accounts.model import RemovedAccount
 from personalscraper.app.accounts.requirements import OPERATION_RIGHTS
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acquisition.completeness import OwnershipReader, episode_states
+from personalscraper.app.acquisition.follow_poster_asks import PERSON_WAIT_S, FollowPosterAsks, answer_by
 from personalscraper.app.acquisition.follow_repository import FollowAmbiguous, FollowRepository
 from personalscraper.app.acquisition.model import (
     UNSET,
@@ -573,6 +574,16 @@ class FollowService:
         self._clock = clock
         self._today = today
         self._clients = clients
+        self._posters = (
+            None
+            if clients is None
+            else FollowPosterAsks(clients=clients, open_store=open_store, app_store=app_store, bus=bus, clock=clock)
+        )
+
+    def close(self) -> None:
+        """Ask no poster any more; idempotent."""
+        if self._posters is not None:
+            self._posters.close()
 
     # ── reads ────────────────────────────────────────────────────────────
 
@@ -650,11 +661,13 @@ class FollowService:
             authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
         now = int(self._clock())
         owner = self._owner()
+        # A person waits for the providers this long, all of them together; what did not come is read later.
+        until = time.monotonic() + PERSON_WAIT_S
         if year is None and kind == "movie":
-            year = self._film_year(key, title)
+            year = answer_by(until, lambda: self._film_year(key, title))
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
         # « sortie prévue le … » from its first read, and the amorce's search leaves the film alone.
-        release = self._film_release(key) if kind == "movie" else None
+        release = answer_by(until, lambda: self._film_release(key)) if kind == "movie" else None
         with self._guarded(key) as store:
             if guard is not None:
                 guard.before(store)
@@ -691,7 +704,7 @@ class FollowService:
             log.info("app.follows.requester_added", followed_id=follow.id, account_id=actor.account_id)
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
-        return self._after_write(actor, key, follow.id, started and prime, again)
+        return self._after_write(actor, key, follow.id, started and prime, again, until)
 
     @requires("askReplacement")
     def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
@@ -734,8 +747,9 @@ class FollowService:
             raise refuse_not_held(key)
         now = int(self._clock())
         owner = self._owner()
+        until = time.monotonic() + PERSON_WAIT_S
         if year is None:
-            year = self._film_year(key, title)
+            year = answer_by(until, lambda: self._film_year(key, title))
         with self._guarded(key) as store:
             repository = FollowRepository(store)
             found = repository.get(key, "movie")
@@ -782,7 +796,7 @@ class FollowService:
                 if already_asked
                 else SeriesFollowed(media_ref=row.media_ref, title=row.title)
             )
-        return self._after_write(actor, key, follow.id, started or (row is not None and row.active))
+        return self._after_write(actor, key, follow.id, started or (row is not None and row.active), until=until)
 
     @staticmethod
     def _replacement_want(
@@ -1825,7 +1839,13 @@ class FollowService:
             self._ask_prime(system, follow_id, RunTrigger.SYSTEM)
 
     def _after_write(
-        self, actor: Actor, key: AcquisitionKey, follow_id: FollowId, started: bool, again: Collection[int] = ()
+        self,
+        actor: Actor,
+        key: AcquisitionKey,
+        follow_id: FollowId,
+        started: bool,
+        again: Collection[int] = (),
+        until: float | None = None,
     ) -> FollowView:
         """Prime a follow that starts taking work, or the rows made due again, then read it back.
 
@@ -1835,6 +1855,7 @@ class FollowService:
             follow_id: The follow written.
             started: Whether the write started it.
             again: The rows its changed profile made due again; the whole amorce covers them.
+            until: How long the creation of a follow waits for its poster, on the monotonic clock.
 
         Returns:
             The follow as the actor reads it.
@@ -1843,7 +1864,7 @@ class FollowService:
             self._ask_prime(actor, follow_id)
         elif again:
             self._ask_prime(actor, follow_id, wanted_ids=again)
-        return self._read_one(actor, key, follow_id)
+        return self._read_one(actor, key, follow_id, until)
 
     def _ask_prime(
         self,
@@ -1869,13 +1890,16 @@ class FollowService:
             return
         log.info("app.follows.primed", followed_id=follow_id, uid=asked.uid, joined=asked.joined)
 
-    def _read_one(self, actor: Actor, key: AcquisitionKey, follow_id: FollowId) -> FollowView:
+    def _read_one(
+        self, actor: Actor, key: AcquisitionKey, follow_id: FollowId, until: float | None = None
+    ) -> FollowView:
         """Read one follow back after a write.
 
         Args:
             actor: The reader.
             key: The key the act named.
             follow_id: The follow.
+            until: How long its creation waits for its poster, on the monotonic clock.
 
         Returns:
             The follow as the actor reads it.
@@ -1900,6 +1924,7 @@ class FollowService:
                 account_rights(self._app_store),
                 self._priming(),
                 self._book(),
+                until,
             )
 
     def _book(self) -> TitleBook:
@@ -1954,6 +1979,7 @@ class FollowService:
         holds: RightCheck,
         priming: set[int],
         book: TitleBook = NO_LIBRARY_TITLES,
+        until: float | None = None,
     ) -> FollowView:
         """Build a follow's answer from its row, its rows in the queue, the library and its requesters.
 
@@ -1967,6 +1993,7 @@ class FollowService:
             holds: Whether an account's role holds a right.
             priming: The follows a prime is queued or running for.
             book: The titles the library says: a medium it holds is said with its title (row 811).
+            until: How long the follow's creation waits for its poster, on the monotonic clock.
 
         Returns:
             The answer.
@@ -1974,7 +2001,7 @@ class FollowService:
         requesters = follow.requesters_or_owner(owner)
         own = next((one for one in requesters if one.account_id == actor.account_id), None)
         in_force: InForce = follow.in_force(holds)
-        card = self._card(store, row)
+        card = self._card(store, row, until)
         awaited = self._awaited(row, card)
         status, aired, owned, next_air = self._status(store, ownership, row, card, awaited)
         asks = self._ask_counts(store, row)
@@ -2205,53 +2232,23 @@ class FollowService:
             log.warning("app.follows.release_unread", media_ref=str(key.ref()), exc_info=True)
             return None
 
-    def _card(self, store: AcquireStore, row: FollowedSeries) -> FollowCard | None:
-        """A follow's card facts, its poster resolved by the follow's own ids and stored when the row has none.
-
-        The create stores no poster (its body carries none), so the provider is asked here, once per row
-        that lacks one: the follow just made and one written before reads its poster alike. Fail-soft: a
-        provider that does not answer leaves the card as it was, for the next read to try again; a store
-        that refuses the write still reads the poster resolved.
+    def _card(self, store: AcquireStore, row: FollowedSeries, until: float | None = None) -> FollowCard | None:
+        """A follow's card facts; a poster the row lacks is asked outside the request, never waited for by a read.
 
         Args:
             store: The open acquire store.
             row: The follow's row.
+            until: How long the creation of the follow waits for its poster, on the monotonic clock; ``None`` for
+                every other read.
 
         Returns:
             The card facts, or ``None`` when the row went.
         """
         assert row.id is not None
         card = store.follow.card(row.id)
-        if card is None or card.poster_url is not None or self._clients is None:
+        if card is None or card.poster_url is not None or self._posters is None:
             return card
-        try:
-            with self._clients() as (tmdb_client, tvdb_client):
-                resolved = enrich_follow_metadata(
-                    row.media_ref,
-                    row.kind,
-                    tmdb_client=tmdb_client,
-                    tvdb_client=tvdb_client,
-                    existing=FollowMetadata(title=row.title, year=row.year),
-                )
-        except Exception:  # the poster is a nicety: the read stands whatever the provider does
-            log.warning("app.follows.poster_unresolved", followed_id=row.id, exc_info=True)
-            return card
-        if resolved.poster_url is None:
-            return card
-        try:
-            # A film's year rides with the poster when the row has none: it tells a sequel from its first (row 851).
-            year = resolved.year if row.kind == "movie" else None  # a stored year wins in the enrichment
-            # So does the original language, which tells whether an untagged release is French (row 857).
-            store.follow.merge_metadata(
-                row.id,
-                poster_url=resolved.poster_url,
-                overview=None,
-                year=year,
-                original_language=resolved.original_language,
-            )
-        except Exception:  # a store that refuses the write still serves the poster this read resolved
-            log.warning("app.follows.poster_not_stored", followed_id=row.id, exc_info=True)
-        return replace(card, poster_url=resolved.poster_url)
+        return replace(card, poster_url=self._posters.ask(row, until))
 
     @staticmethod
     def _rows(store: AcquireStore, row: FollowedSeries, kind: WantedKind) -> list[WantedItem]:

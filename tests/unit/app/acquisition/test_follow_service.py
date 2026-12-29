@@ -1424,7 +1424,7 @@ class TestThePosters:
     """A follow stored with no poster reads the provider's, and keeps it (tm-design list, 2026-12-10)."""
 
     def test_a_posterless_follow_reads_and_stores_the_providers_poster(self, world: FollowWorld) -> None:
-        """The create stores no poster: the read resolves it by the follow's own id and stores it.
+        """The create stores no poster: the follow's own id resolves it, and it is stored.
 
         A follow written before the fix (no poster on its row) heals the same way.
         """
@@ -1461,6 +1461,12 @@ class TestThePosters:
         legacy = world.legacy_follow(MediaRef(tvdb_id=350665), title="The Rookie")
 
         created = follows.create(actor(DAVE), SHOW, title="Breaking Bad", kind="show", year=2008)
+        came = threading.Event()
+        world.bus.subscribe(
+            AcquisitionChanged, lambda event: came.set() if event.media_ref == MediaRef(tvdb_id=350665) else None
+        )
+        follows.read_follows(actor(DAVE))
+        assert came.wait(10)
         posters = {view.title: view.poster for view in follows.read_follows(actor(DAVE))}
 
         assert created.poster == "https://artworks.example/81189.jpg"

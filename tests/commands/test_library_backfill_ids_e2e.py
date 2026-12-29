@@ -1,7 +1,7 @@
 """E2E tests for ``personalscraper library-backfill-ids`` — CLI-level harness.
 
-HERMETIC — no real HTTP calls. The dry-run safety and idempotence tests use
-the real ``run_backfill_ids`` with ``None`` clients (no API keys in env).
+HERMETIC — no real HTTP calls. A dry run opens no provider. The other passes of
+the real ``run_backfill_ids`` ask a TMDB that knows none of the films seeded.
 Tests that need backfill writes use a synthetic ``run_backfill_ids`` mock
 that writes deterministic data to the DB without touching any external API.
 """
@@ -13,6 +13,10 @@ import sqlite3
 import time
 from unittest.mock import patch
 
+import pytest
+
+from personalscraper.api._contracts import ApiError
+from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.indexer.scanner._modes.backfill_ids import BackfillStats
 from tests.commands._e2e_helpers import (
     assert_json_schema,
@@ -26,6 +30,20 @@ from tests.commands._e2e_helpers import (
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
 _RUN_BACKFILL = "personalscraper.indexer.scanner._modes.backfill_ids.run_backfill_ids"
+
+
+@pytest.fixture(autouse=True)
+def _tmdb_knows_none_of_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer « not found » for every film: the suite holds keys, so the command builds real clients.
+
+    Args:
+        monkeypatch: pytest's.
+    """
+
+    def not_found(_self: TMDBClient, _movie_id: int | str) -> object:
+        raise ApiError(provider="tmdb", http_status=404, message="not found")
+
+    monkeypatch.setattr(TMDBClient, "get_movie", not_found)
 
 
 def _seed_backfill_items(conn: sqlite3.Connection) -> dict[str, int]:
@@ -99,9 +117,8 @@ def test_backfill_help_exits_zero() -> None:
 def test_backfill_dry_run_no_writes(tmp_path, test_config) -> None:
     """``--dry-run`` must NEVER touch external_ids_json or ratings_json.
 
-    Seeds items needing backfill, runs with --dry-run + no API keys
-    (clients are None → no network calls), and asserts both JSON columns
-    are byte-for-byte identical after the pass.
+    Seeds items needing backfill, runs with --dry-run (which opens no
+    provider), and asserts both JSON columns are byte-for-byte identical after the pass.
     """
     db_path = make_synthetic_db(tmp_path)
     conn = sqlite3.connect(str(db_path))
@@ -309,7 +326,6 @@ def test_backfill_idempotent_on_already_complete_items(tmp_path, test_config) ->
 
     cfg = make_test_config_with_db(test_config, db_path)
 
-    # No API keys → clients None → run_backfill_ids won't make network calls.
     # The "Already Complete" item has all providers + ratings → skipped.
     with patch(_PATCH_LOAD_CONFIG, return_value=cfg):
         result = run_cli(["library-backfill-ids"])
@@ -418,8 +434,7 @@ def test_backfill_emits_progress_events(tmp_path, test_config, monkeypatch) -> N
         result = run_cli(["--format", "json", "library-backfill-ids"])
 
     assert result.exit_code == 0, result.output
-    # Without API keys all clients are None → IDs side is no-op, ratings side
-    # skips.  Items are still iterated so BackfillStarted/Completed are emitted.
+    # TMDB knows none of the items: each is still gone through, between a start and an end.
     event_names = {type(e).__name__ for e in captured}
     assert len(captured) >= 2, f"Expected >=2 events, got {len(captured)}: {sorted(event_names)}"
     assert "BackfillStarted" in event_names, f"Missing BackfillStarted in {sorted(event_names)}"
