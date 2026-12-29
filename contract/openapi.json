@@ -14027,11 +14027,126 @@
           "sizeBytes": {
             "type": "integer",
             "description": "its size, in bytes"
+          },
+          "tracks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoTracks"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its quality, its audio and its subtitles; null while no pass of the index has read the file, or since it was replaced"
           }
         },
         "required": [
           "name",
-          "sizeBytes"
+          "sizeBytes",
+          "tracks"
+        ]
+      },
+      "VideoTracks": {
+        "type": "object",
+        "description": "what a video holds, read from the file itself and never from its name",
+        "properties": {
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`2160p`, `1080p`, `720p` or `480p`; null when the file states no frame size"
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its video codec (`HEVC`, `x264`…), the file's own id when it is unknown"
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioTrack"
+            },
+            "description": "its audio tracks, in order"
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrack"
+            },
+            "description": "its subtitles: those inside the file, then the files beside it"
+          }
+        },
+        "required": [
+          "audio",
+          "codec",
+          "resolution",
+          "subtitles"
+        ]
+      },
+      "AudioTrack": {
+        "type": "object",
+        "description": "one audio track of a video",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its language's ISO 639 code; null when the file names none"
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its codec (`EAC3`, `DTS`…), the file's own id when it is unknown"
+          },
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many channels it has"
+          },
+          "atmos": {
+            "type": "boolean",
+            "description": "whether it carries Dolby Atmos"
+          }
+        },
+        "required": [
+          "atmos",
+          "channels",
+          "codec",
+          "language"
+        ]
+      },
+      "SubtitleTrack": {
+        "type": "object",
+        "description": "one subtitle of a video",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its language's ISO 639 code; null when nothing names it"
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "whether it holds the forced lines only"
+          },
+          "external": {
+            "type": "boolean",
+            "description": "whether it is a file beside the video"
+          }
+        },
+        "required": [
+          "external",
+          "forced",
+          "language"
         ]
       },
       "MediaFiles": {

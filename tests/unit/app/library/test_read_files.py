@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
 from personalscraper.core.identity import MediaRef
 from tests.unit.app.library.world import World
 
@@ -74,6 +75,52 @@ def test_a_film_reads_its_video_by_name_and_the_files_beside_it(world: World, tm
     assert (files.trailer_files, files.trailer_bytes) == (1, 300)
     assert (files.side_files, files.side_bytes) == (3, 35)
     assert files.unread == 0
+
+
+def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_path: Path) -> None:
+    """A film just filed states what its file holds and the subtitle beside it; renamed since, it still does.
+
+    Killed by: answering the names and sizes alone, which left the sheet of a film just filed without its quality.
+    """
+    root = _disk(world, tmp_path)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+    video = root / "movies" / "Nosferatu" / "Nosferatu.mkv"
+    _write(video, 9000)
+    _write(video.with_name("Nosferatu.fr.forced.srt"), 10)
+    conn = world.index.conn
+    file_id = conn.execute("SELECT id FROM media_file").fetchone()[0]
+    mtime = video.stat().st_mtime_ns
+    conn.execute(
+        "UPDATE media_file SET filename = ?, mtime_ns = ?, enriched_at = ?, ctime_ns = ? WHERE id = ?",
+        (video.name, mtime, mtime // 10**9 + 1, mtime + 60 * 10**9, file_id),
+    )
+    conn.executemany(
+        "INSERT INTO media_stream (file_id, idx, kind, codec, lang, channels, width, height, is_atmos, forced)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        [
+            (file_id, 0, "video", "V_MPEGH/ISO/HEVC", "und", None, 1920, 800, 0),
+            (file_id, 1, "audio", "A_EAC3", "fre", 6, None, None, 1),
+            (file_id, 2, "audio", "FF-2", None, 2, None, None, 0),
+            (file_id, 3, "subtitle", "S_TEXT/UTF8", "eng", None, None, None, 0),
+        ],
+    )
+    conn.commit()
+
+    (read,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+
+    assert read.tracks == VideoTracks(
+        resolution="1080p",
+        codec="HEVC",
+        audio=(AudioTrack("fr", "EAC3", 6, True), AudioTrack(None, read.tracks.audio[1].codec, 2, False)),
+        subtitles=(SubtitleTrack("en", False, external=False), SubtitleTrack("fr", True, external=True)),
+    )
+    assert read.tracks.audio[1].codec is not None
+
+    conn.execute("UPDATE media_file SET enriched_at = NULL")
+    conn.commit()
+    (unread,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+    assert unread.tracks is None
 
 
 def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Path) -> None:

@@ -1007,6 +1007,18 @@
       "catalogueKnown": "known",
       "owned": "Owned",
       "file": "File",
+      "tracks": {
+        "image": "Picture",
+        "audio": "Audio",
+        "subtitles": "Subtitles",
+        "noLanguage": "language not stated",
+        "forced": "forced",
+        "external": "separate file",
+        "noAudio": "none",
+        "noSubtitles": "none",
+        "some": "{{fact}} ({{count}} of {{total}})",
+        "unread": "not read: {{count}}"
+      },
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",

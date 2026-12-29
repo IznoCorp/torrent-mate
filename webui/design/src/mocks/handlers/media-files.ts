@@ -55,7 +55,7 @@ function mediaFiles(request: MockRequest) {
           ([season, held]) => held.map((episode) => episodeName(title, season, episode, facts.extension)),
         );
   return {
-    videos: names.sort().map((name) => ({ name, sizeBytes: facts.videoBytes })),
+    videos: names.sort().map((name) => ({ name, sizeBytes: facts.videoBytes, tracks: facts.tracks })),
     trailerFiles: facts.trailerFiles,
     trailerBytes: facts.trailerBytes,
     sideFiles: facts.sideFiles,

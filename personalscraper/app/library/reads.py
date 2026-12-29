@@ -33,6 +33,7 @@ from personalscraper.app.library.catalogue import (
     off_catalogue,
 )
 from personalscraper.app.library.completeness import CatalogueView
+from personalscraper.app.library.copies import VideoTracks, read_folder, tracks_of
 from personalscraper.app.library.facts import https_url, refuse_not_found
 from personalscraper.app.library.files import MediumFiles, measure_folders
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
@@ -534,7 +535,7 @@ class LibraryReads:
             ref: The medium, by the one id the wire names.
 
         Returns:
-            Its videos by name and size and the other files of its folders counted and
+            Its videos by name, size and tracks and the other files of its folders counted and
             summed. A folder the deletion would not touch (on a disk that is not mounted or on no
             mounted volume, outside its disk, behind a symlink) or that cannot be read is
             counted ``unread``, never empty. An id held more than once reads every holder's
@@ -555,8 +556,10 @@ class LibraryReads:
                     params={"provider": provider.value, "providerId": provider_id},
                 )
             mounted = {row.item_id: reader.mounted_media_folders(row.item_id) for row in live}
+            copies = [(row.kind, copy) for row in live for copy in reader.item_copies(row.item_id)]
         # One directory once, whichever spelling reached it (NFC / NFD are one folder on APFS).
         found: dict[tuple[int, int], Path] = {}
+        read_at: dict[tuple[str | None, str], Path] = {}
         unresolved = 0
         for row in live:
             unmounted = max(0, len(folders[row.item_id]) - len(mounted[row.item_id]))
@@ -571,8 +574,14 @@ class LibraryReads:
                 except OSError:
                     unresolved += 1
                     continue
-                found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
-        return measure_folders(found.values(), unresolved=unresolved)
+                read_at[mount_path, folder] = found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
+        tracks: dict[Path, dict[str, VideoTracks]] = {}
+        for kind, copy in copies:
+            directory = next((read_at[at] for one in copy.spellings if (at := (copy.mount_path, one)) in read_at), None)
+            content = read_folder(directory) if directory is not None else None
+            if directory is not None and content is not None:
+                tracks.setdefault(directory, {}).update(tracks_of(copy, content, kind))
+        return measure_folders(found.values(), unresolved=unresolved, tracks=tracks)
 
     @requires("readMediaSeasons")
     def read_seasons(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> SeasonsFacts:

@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import os
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from personalscraper.app.library.copies import is_video
+from personalscraper.app.library.copies import VideoTracks, is_video
 from personalscraper.core.media_types import (
     TRAILER_EXTENSIONS,
     TV_TRAILER_SUBFOLDER,
@@ -36,10 +36,12 @@ class VideoFile:
     Attributes:
         name: The file's own name, NFC, with no folder.
         size_bytes: Its size on disk.
+        tracks: Its quality, its audio and its subtitles; ``None`` while no pass has read it.
     """
 
     name: str
     size_bytes: int
+    tracks: VideoTracks | None = None
 
 
 @dataclass(frozen=True)
@@ -80,11 +82,14 @@ def _is_trailer(relative: PurePosixPath) -> bool:
     return is_trailer_filename(relative.name) or TV_TRAILER_SUBFOLDER.casefold() in folders
 
 
-def _read_folder(directory: Path) -> tuple[list[VideoFile], list[int], list[int]] | None:
+def _read_folder(
+    directory: Path, tracks: Mapping[str, VideoTracks]
+) -> tuple[list[VideoFile], list[int], list[int]] | None:
     """Measure one media folder, every level of it.
 
     Args:
         directory: The media folder, resolved.
+        tracks: What is known of its videos, by their path below it (NFC).
 
     Returns:
         ``(videos, the size of each trailer, the size of each other file)``, or ``None`` when a
@@ -109,7 +114,8 @@ def _read_folder(directory: Path) -> tuple[list[VideoFile], list[int], list[int]
                 size = path.lstat().st_size
                 relative = path.relative_to(directory).as_posix()
                 if is_video(relative):
-                    videos.append(VideoFile(unicodedata.normalize("NFC", name), size))
+                    known = tracks.get(unicodedata.normalize("NFC", relative))
+                    videos.append(VideoFile(unicodedata.normalize("NFC", name), size, known))
                 else:
                     (trailers if _is_trailer(PurePosixPath(relative)) else others).append(size)
     except OSError:
@@ -117,12 +123,15 @@ def _read_folder(directory: Path) -> tuple[list[VideoFile], list[int], list[int]
     return videos, trailers, others
 
 
-def measure_folders(folders: Iterable[Path], *, unresolved: int = 0) -> MediumFiles:
+def measure_folders(
+    folders: Iterable[Path], *, unresolved: int = 0, tracks: Mapping[Path, Mapping[str, VideoTracks]] | None = None
+) -> MediumFiles:
     """Measure a medium's media folders together.
 
     Args:
         folders: The folders, each resolved inside its disk and distinct (one directory once).
         unresolved: How many more folders the caller could not reach (counted unread).
+        tracks: What is known of the videos of each folder, by their path below it.
 
     Returns:
         Their files together, the videos sorted by name.
@@ -132,7 +141,7 @@ def measure_folders(folders: Iterable[Path], *, unresolved: int = 0) -> MediumFi
     others: list[int] = []
     unread = unresolved
     for folder in folders:
-        measured = _read_folder(folder)
+        measured = _read_folder(folder, (tracks or {}).get(folder, {}))
         if measured is None:
             unread += 1
             continue

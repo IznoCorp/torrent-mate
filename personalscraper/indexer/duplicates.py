@@ -105,7 +105,8 @@ SELECT f.id, f.filename, f.size_bytes, p.rel_path, d.id, d.label, d.mount_path, 
        f.mtime_ns,
        f.enriched_at IS NULL
          OR f.enriched_at < (f.mtime_ns / 1000000000)
-         OR f.enriched_at < (COALESCE(f.ctime_ns, 0) / 1000000000)
+         OR f.enriched_at < (COALESCE(f.ctime_ns, 0) / 1000000000),
+       f.enriched_at IS NULL OR f.enriched_at < (f.mtime_ns / 1000000000)
 FROM media_file f
 JOIN media_release r ON r.id = f.release_id
 LEFT JOIN episode e ON e.id = r.episode_id
@@ -130,6 +131,7 @@ class IndexStream:
         is_atmos: Whether Dolby Atmos was detected.
         forced: Whether a subtitle is flagged forced.
         duration_ms: Its duration in milliseconds, or ``None``.
+        channels: An audio track's channels, or ``None``.
     """
 
     kind: str
@@ -140,6 +142,7 @@ class IndexStream:
     is_atmos: bool
     forced: bool
     duration_ms: int | None
+    channels: int | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,7 @@ class IndexFile:
             they may describe a file since replaced. A copy carries its source's modification
             time over, so a replacing file can look older than the enrichment; never its
             change time.
+        unread: Whether a pass still has to read it: never read, or written since. A mere rename is not one.
     """
 
     file_id: int
@@ -168,6 +172,7 @@ class IndexFile:
     streams: tuple[IndexStream, ...]
     mtime_ns: int
     stale: bool
+    unread: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,23 +212,25 @@ def item_copies(conn: sqlite3.Connection, item_id: int) -> list[IndexCopy]:
     spellings: dict[tuple[int, str], dict[str, None]] = {}
     files: dict[tuple[int, str], list[IndexFile]] = {}
     for row in conn.execute(_ITEM_FILES_SQL, (item_id, item_id)).fetchall():
-        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns, stale = row
+        file_id, filename, size, rel_path, disk_id, label, mount, mounted, season, episode, mtime_ns, stale, unread = (
+            row
+        )
         parts = rel_path.strip("/").split("/")
         spelling = "/".join(parts[:_MEDIA_FOLDER_DEPTH])
         key = (disk_id, unicodedata.normalize("NFC", spelling))
         disks[key] = (label, mount, bool(mounted))
         spellings.setdefault(key, {})[spelling] = None
         streams = tuple(
-            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration)
-            for kind, codec, lang, width, height, atmos, forced, duration in conn.execute(
-                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms FROM media_stream"
+            IndexStream(kind, codec, lang, width, height, bool(atmos), bool(forced), duration, channels)
+            for kind, codec, lang, width, height, atmos, forced, duration, channels in conn.execute(
+                "SELECT kind, codec, lang, width, height, is_atmos, forced, duration_ms, channels FROM media_stream"
                 " WHERE file_id = ? ORDER BY idx",
                 (file_id,),
             )
         )
         name = unicodedata.normalize("NFC", "/".join([*parts[_MEDIA_FOLDER_DEPTH:], filename]))
         files.setdefault(key, []).append(
-            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale))
+            IndexFile(file_id, name, size, season, episode, streams, mtime_ns, bool(stale), bool(unread))
         )
     return [
         IndexCopy(key[0], *disks[key][:2], disks[key][2], key[1], tuple(spellings[key]), tuple(files[key]))

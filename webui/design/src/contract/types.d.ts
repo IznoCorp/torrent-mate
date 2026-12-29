@@ -3452,6 +3452,39 @@ export interface components {
             name: string;
             /** @description its size, in bytes */
             sizeBytes: number;
+            /** @description its quality, its audio and its subtitles; null while no pass of the index has read the file, or since it was replaced */
+            tracks: components["schemas"]["VideoTracks"] | null;
+        };
+        /** @description what a video holds, read from the file itself and never from its name */
+        VideoTracks: {
+            /** @description `2160p`, `1080p`, `720p` or `480p`; null when the file states no frame size */
+            resolution: string | null;
+            /** @description its video codec (`HEVC`, `x264`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description its audio tracks, in order */
+            audio: components["schemas"]["AudioTrack"][];
+            /** @description its subtitles: those inside the file, then the files beside it */
+            subtitles: components["schemas"]["SubtitleTrack"][];
+        };
+        /** @description one audio track of a video */
+        AudioTrack: {
+            /** @description its language's ISO 639 code; null when the file names none */
+            language: string | null;
+            /** @description its codec (`EAC3`, `DTS`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description how many channels it has */
+            channels: number | null;
+            /** @description whether it carries Dolby Atmos */
+            atmos: boolean;
+        };
+        /** @description one subtitle of a video */
+        SubtitleTrack: {
+            /** @description its language's ISO 639 code; null when nothing names it */
+            language: string | null;
+            /** @description whether it holds the forced lines only */
+            forced: boolean;
+            /** @description whether it is a file beside the video */
+            external: boolean;
         };
         /** @description what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`) */
         MediaFiles: {
