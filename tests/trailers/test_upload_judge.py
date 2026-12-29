@@ -1,0 +1,77 @@
+"""Which uploads of a search are taken for the medium's trailer, on titles YouTube really answered."""
+
+from __future__ import annotations
+
+import pytest
+
+from personalscraper.trailers.discovery.upload_judge import MAX_UPLOADS, Upload, is_the_trailer, trailers_among
+
+
+@pytest.mark.parametrize(
+    ("title", "titles", "year"),
+    [
+        ("Nathalie Granger, 1972, trailer", ["Nathalie Granger"], 1973),
+        (
+            "Un Homme qui dort de Georges Perec et Bernard Queysanne (1973) // La Bande Annonce",
+            ["Un homme qui dort"],
+            1974,
+        ),
+        ("THE MAN WHO SLEEPS TRAILER (1974)", ["Un homme qui dort", "The Man Who Sleeps"], 1974),
+        ("MOULIN Bande Annonce (2026) Gilles Lellouche", ["Moulin"], 2026),
+        ("Heat: Official Trailer (1995)", ["Heat"], 1995),
+        ("Bande-annonce : L’Été dernier (2023)", ["L'été dernier"], 2023),
+        ("Détruire, dit-elle | Bande annonce", ["Détruire dit-elle"], 1969),
+        ("1917 - Official Trailer [HD] (2019)", ["1917"], 2019),
+    ],
+)
+def test_the_medium_s_trailer_is_taken(title: str, titles: list[str], year: int) -> None:
+    """The title stands whole, the year agrees, and it calls itself a trailer."""
+    assert is_the_trailer(Upload("x", title, 110), titles, year)
+
+
+@pytest.mark.parametrize(
+    ("title", "titles", "year"),
+    [
+        # another film whose title begins with the same word, taken before this judge
+        ("VINA: BEFORE 7 DAYS - Official Trailer (2024)", ["Vina"], 2025),
+        ("Vina Before 7 Days Trailer 2025", ["Vina"], 2025),
+        # another film of the same name, another year
+        ("Heat (1986) Trailer", ["Heat"], 1995),
+        # a short title with no year names no medium
+        ("Convoy Trailer", ["Convoy"], 1978),
+        # what is about the medium, and is not its trailer
+        ("Le Camion (extrait) - Marguerite Duras", ["Le Camion"], 1977),
+        ("Sorcerer (Modern Trailer) 1977", ["Sorcerer"], 1977),
+        ("Dune (2021) Trailer Reaction", ["Dune"], 2021),
+        ("Heat 1995 trailer review", ["Heat"], 1995),
+        ("Dune (2021) fan made trailer", ["Dune"], 2021),
+        ("Animat 'Un Homme Qui Dort' soundtrack trailer 1974", ["Un homme qui dort"], 1974),
+        ('Michael Lonsdale dans "Détruire dit-elle" (1969)', ["Détruire dit-elle"], 1969),
+        ("Bande-annonce de 1974 pour ABC : L'Homme qui valait trois milliards", ["Un homme qui dort"], 1974),
+    ],
+)
+def test_another_upload_is_refused(title: str, titles: list[str], year: int) -> None:
+    """A wrong trailer filed beside a medium is worse than none."""
+    assert not is_the_trailer(Upload("x", title, 110), titles, year)
+
+
+@pytest.mark.parametrize(("duration", "taken"), [(None, False), (12, False), (20, True), (300, True), (6000, False)])
+def test_it_lasts_what_a_trailer_lasts(duration: float | None, taken: bool) -> None:
+    """A short, an excerpt or the whole film is no trailer; an unknown length proves nothing."""
+    assert is_the_trailer(Upload("x", "Heat (1995) trailer", duration), ["Heat"], 1995) is taken
+
+
+def test_a_season_must_be_named() -> None:
+    """Another season's trailer is not this one's."""
+    wanted = Upload("x", "Le Problème à 3 corps - Saison 2 | Bande-annonce officielle VF", 135)
+    assert is_the_trailer(wanted, ["Le Problème à 3 corps"], 2024, season=2)
+    assert not is_the_trailer(wanted, ["Le Problème à 3 corps"], 2024, season=1)
+
+
+def test_the_very_year_comes_first_and_the_list_is_bounded() -> None:
+    """Best first: those naming the medium's year, then YouTube's own order."""
+    uploads = [Upload(str(n), "Le Grand Bleu trailer", 100) for n in range(4)]
+    uploads.append(Upload("dated", "Le Grand Bleu 1988 trailer", 100))
+    kept = trailers_among(uploads, ["Le Grand Bleu"], 1988)
+    assert [upload.id for upload in kept] == ["dated", "0", "1"]
+    assert len(kept) == MAX_UPLOADS

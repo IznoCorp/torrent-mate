@@ -7,10 +7,51 @@ Trailer discovery, download, placement, state and the CLI commands.
 The trailers feature discovers and downloads trailers for the media of the staging area. It runs as step 8 of 9 of the
 pipeline, between verify and dispatch (`personalscraper/trailers/`, step in `trailers/step.py`).
 
-It is off by default (`trailers.enabled = false`). Discovery has up to three tiers: TMDB `/videos` (through
-`registry.locked(VideoProvider, match)`), then a YouTube search, then yt-dlp. The YouTube Data API tier needs
-`YOUTUBE_API_KEY`; without it only the yt-dlp search is used. When a TMDB-found URL fails to download (any failure but a
-bot detection) and `fallback_youtube_search` is on, the run searches YouTube for another upload and downloads once more.
+It is off by default (`trailers.enabled = false`).
+
+### Which addresses are tried
+
+`TrailerFinder.candidates` names them one by one, each asked for only once those before it failed:
+
+1. What TMDB `/videos` holds, in each language of `languages`, then in the medium's original language: the trailers
+   (official first), then the teasers. A clip, a featurette or a making-of is not a trailer. A medium known by TVDB or
+   IMDb alone has its TMDB id asked first.
+2. The uploads a YouTube search answers, with the medium's title, then its original one. The search goes through the
+   YouTube Data API with `YOUTUBE_API_KEY`, else through yt-dlp. An upload is taken only when it is the medium's trailer
+   (`discovery/upload_judge.py`): the title stands whole, the year agrees, it calls itself a trailer, it is no review,
+   reaction nor fan edit, and it lasts from 20 seconds to 5 minutes. Two media of the same title and year cannot be told
+   apart there.
+
+One refused, private or removed goes to the next; six at most, and none is started once a medium has taken 180 seconds.
+A source that could not be read is an error, tried again later, never « no trailer ».
+
+Vimeo entries of TMDB are followed. TVDB's trailers add nothing: measured on 30 media, every one was on YouTube and
+already held by TMDB.
+
+### Refusals
+
+- **403 on the data**: it comes and goes on the same video (five refused in one night all came at the next try). The
+  address is extracted afresh and tried once more, inside the same 180 seconds.
+- **« Not a bot », 429**: said to the machine, not to the video. Every trailer pauses (`youtube_pause.json` beside the
+  state file) for 15 minutes, then 1, 6 and 24 hours if it lasts; the first trailer that comes ends it. The media met
+  meanwhile are `deferred`, their attempts not spent. Nothing here tries to pass as someone else.
+- **Private, removed, age-restricted**: that video's own.
+
+### Keeping yt-dlp current
+
+YouTube outgrows an old yt-dlp. Dependabot opens its update every week in a pull request of its own, checked by CI
+(`.github/dependabot.yml`). `yt-dlp[default]` brings the scripts that solve YouTube's challenges (`yt-dlp-ejs`), run by
+the first JavaScript runtime found on the PATH (deno, node, bun or quickjs). The supervisor says once, when it starts, if
+either is missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
+When fewer than 60 % of the media tried in the last 7 days (8 at least) got their trailer, one ERROR line a day says it,
+`trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors.
+
+### What the journey says
+
+A filing never waits on its trailer nor fails for it. When none came, the medium's journey reads « bande-annonce
+récupérée : en attente », and the run's trailers step « skipped ».
+
+### Where yt-dlp works
 
 yt-dlp works in a folder of its own under the system's temporary directory (`tm-trailer-*`), removed on every way out:
 its fragments, `.part` files and unmerged streams never reach the media folder. The media folder receives the finished
@@ -26,11 +67,11 @@ All keys sit under `trailers` in `config/trailers.json5` and are strict (an unkn
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `enabled` | bool | `false` | Master switch. |
-| `languages` | list | `["fr-FR", "en-US"]` | TMDB video language codes, first match wins. |
+| `languages` | list | `["fr-FR", "en-US"]` | TMDB video languages, in the order they are tried. |
 | `search_query_format` | str | `"{title} {year} bande annonce"` | YouTube search query; placeholders `{title}`, `{year}`. |
 | `state_file` | str | `paths.data_dir/trailers_state.json` | Path of the state JSON. |
 | `retry_after_days` | list | `[1, 7, 30]` | Back-off ladder, in days, after a failed attempt. |
-| `fallback_youtube_search` | bool | `true` | Search YouTube again when a TMDB-found URL fails to download. |
+| `fallback_youtube_search` | bool | `true` | Search YouTube once every TMDB video failed. A medium with none is always searched. |
 
 ### trailers.filters
 
@@ -159,7 +200,7 @@ truth for existence: a successful download, or the detection of a trailer alread
 | Value | Meaning |
 | --- | --- |
 | `no_trailer_available` | No usable URL found; carries a cooldown. |
-| `bot_detected` | A bot-detection response; retried on the next run. |
+| `bot_detected` | YouTube refused the machine, or the trailers were paused for it; no attempt spent. |
 | `http_error` | An HTTP error (403, 404); respects `retry_after_days`. |
 | `ytdlp_error` | A generic yt-dlp failure; respects `retry_after_days`. |
 | `skipped_by_filter` | Excluded by a configured filter. |
@@ -169,7 +210,7 @@ truth for existence: a successful download, or the detection of a trailer alread
 ### Retry policy
 
 - An entry whose `next_retry_at` is in the future is skipped.
-- `bot_detected` is exempt from the cooldown and retried on each run; refresh the cookies if it recurs.
+- `bot_detected` has no cooldown of its own: the pause of all the trailers stands for it.
 - An entry with no `next_retry_at` is never skipped: the disk is asked.
 
 ## Placement Convention

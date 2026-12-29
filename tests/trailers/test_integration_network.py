@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -62,15 +64,19 @@ def test_trailer_finder_and_download_e2e(tmp_path: Path) -> None:
         quota_cache=JsonTTLCache(tmp_path / "quota.json"),
         breaker=yt_breaker,
     )
+    registry: Any = SimpleNamespace(
+        get=lambda _name: client,
+        locked=lambda _capability, match: SimpleNamespace(provider=client, bound_id=match.id),
+    )
     finder = TrailerFinder(
-        tmdb_client=client,
+        registry=registry,
         youtube_search=searcher,
         cache=cache,
         languages=["en-US"],
     )
 
-    url = finder.find(TMDB_ID, "movie", title=TITLE, year=YEAR)
-    assert url is not None, "TrailerFinder returned None -- no trailer found for Big Buck Bunny"
+    url = next(finder.candidates(TMDB_ID, "movie", title=TITLE, year=YEAR), None)
+    assert url is not None, "TrailerFinder named none -- no trailer found for Big Buck Bunny"
 
     # Download to tmpdir.
     movie_dir = tmp_path / f"{TITLE} ({YEAR})"

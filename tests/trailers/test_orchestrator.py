@@ -8,12 +8,15 @@ import dataclasses
 import logging
 from datetime import UTC
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.api._contracts import CircuitOpenError
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.core.event_bus import EventBus
+from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
 from personalscraper.trailers.orchestrator import TrailersOrchestrator, _LibraryEntry
 from personalscraper.trailers.scanner import ScanItem
 from personalscraper.trailers.state import TrailerStatus
@@ -93,7 +96,7 @@ class TestTrailersOrchestratorBasic:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -137,7 +140,7 @@ class TestTrailersOrchestratorBasic:
         """
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=None),
+            patch.object(orchestrator._finder, "candidates", return_value=[]),
         ):
             counts = orchestrator.run()
         assert counts["no_trailer"] == 1
@@ -189,15 +192,15 @@ class TestTrailersOrchestratorBasic:
         )
 
         def create_trailer_on_find(
-            tmdb_id: int, media_type: str, *, title: str, year: int, season_number: int | None = None
-        ) -> str:
+            tmdb_id: int, media_type: str, *, title: str, year: int, season_number: int | None = None, **_ids: object
+        ) -> list[str]:
             # Simulate trailer appearing between scan and the SOT re-check.
             trailer.write_bytes(b"x" * 200000)
-            return "https://youtube.com/watch?v=X"
+            return ["https://youtube.com/watch?v=X"]
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", side_effect=create_trailer_on_find),
+            patch.object(orchestrator._finder, "candidates", side_effect=create_trailer_on_find),
             patch.object(orchestrator._downloader, "download") as mock_download,
         ):
             counts = orchestrator.run()
@@ -209,282 +212,137 @@ class TestTrailersOrchestratorBasic:
         mock_download.assert_not_called()
 
 
-class TestTrailersOrchestratorFallback:
-    """Tests for the same-run YouTube-search fallback (feat/trailer-fallback).
+def _refused(status: DownloadStatus, message: str) -> DownloadResult:
+    """A download that did not give the trailer."""
+    return DownloadResult(status=status, output_path=None, error_message=message)
 
-    All tests reproduce the SMG/FROM miss: TMDB finds a URL, download fails,
-    fallback searches YouTube, re-download may succeed or fail. AC-1..AC-7.
-    """
 
-    def test_ytdlp_failure_triggers_youtube_fallback_and_succeeds(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-1: TMDB URL -> YTDLP_ERROR, YouTube search -> ALT_URL -> SUCCESS.
+_PLACED = DownloadResult(status=DownloadStatus.SUCCESS, output_path=Path("/fake/Movie-trailer.mp4"), error_message=None)
 
-        Reproduces the Super Mario Galaxy / FROM miss (2026-06-16 run).
-        download() is called twice; final state is DOWNLOADED with
-        source=="youtube" and youtube_url==ALT_URL. ytdlp_error counter stays 0.
+
+class TestEveryAddressIsTried:
+    """One address refused goes to the next; one refusal of the machine stops them all."""
+
+    def _run(
+        self, orchestrator: "TrailersOrchestrator", candidates: Any, results: list[DownloadResult]
+    ) -> tuple[dict[str, int], MagicMock]:
+        """Run one film over the addresses and answers given.
+
+        Args:
+            orchestrator: The orchestrator.
+            candidates: What the finder yields.
+            results: What each download answers.
+
+        Returns:
+            The counters and the download mock.
         """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        alt_url = "https://youtube.com/watch?v=ALT_GOOD"
-
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        success_result = DownloadResult(
-            status=DownloadStatus.SUCCESS,
-            output_path=Path("/fake/Movie-trailer.mp4"),
-            error_message=None,
-        )
-        download_mock = MagicMock(side_effect=[fail_result, success_result])
-
+        download = MagicMock(side_effect=results)
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", return_value=alt_url),
-            patch("personalscraper.trailers.orchestrator._clear_state_for_item") as mock_clear,
+            patch.object(orchestrator._finder, "candidates", return_value=candidates),
+            patch.object(orchestrator._downloader, "download", download),
         ):
-            counts = orchestrator.run()
+            return orchestrator.run(), download
 
-        # download called twice: once with tmdb_url, once with alt_url
-        # (assert on the URL positionally; the path arg is an internal Path object)
-        assert download_mock.call_count == 2
-        assert download_mock.call_args_list[0].args[0] == tmdb_url
-        assert download_mock.call_args_list[1].args[0] == alt_url
+    def _state(self, orchestrator: "TrailersOrchestrator") -> Any:
+        """The film's ledger entry."""
+        return orchestrator._state_store.get(f"movie:tmdb:{_SCAN_ITEM.tmdb_id}")
 
-        # Counters: success path, not error path
-        assert counts.get("downloaded", 0) == 1
-        assert counts.get("ytdlp_error", 0) == 0
-
-        # P6.4 single-truth: success writes NO presence state — it CLEARS the
-        # ledger (once, for this item). The fallback alt URL (not the dead TMDB
-        # URL) is the one that succeeded, proven by download_mock.call_args_list[1].
-        assert mock_clear.call_count == 1
-
-    def test_ytdlp_failure_fallback_also_fails_keeps_terminal_state(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-2: Both downloads fail -> download x2, ytdlp_error==1, terminal state.
-
-        When the fallback also returns YTDLP_ERROR, the item ends in the same
-        terminal state as before (YTDLP_ERROR + next_retry_at) and the counter
-        increments once.
-        """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-        from personalscraper.trailers.state import TrailerStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        alt_url = "https://youtube.com/watch?v=ALT_ALSO_DEAD"
-
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        download_mock = MagicMock(side_effect=[fail_result, fail_result])
-
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", return_value=alt_url),
-            patch("personalscraper.trailers.orchestrator._set_state_for_item") as mock_state,
-        ):
-            counts = orchestrator.run()
-
-        assert download_mock.call_count == 2
-        assert counts.get("ytdlp_error", 0) == 1
-        assert counts.get("downloaded", 0) == 0
-
-        state_arg = mock_state.call_args[0][2]
-        assert state_arg.status == TrailerStatus.YTDLP_ERROR
-        assert state_arg.next_retry_at is not None
-        # DESIGN §State: the fallback re-download must not inflate the attempt count.
-        assert state_arg.attempts == 1
-
-    def test_ytdlp_failure_fallback_returns_none_no_second_download(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-3: YouTube search returns None -> no 2nd download, terminal state.
-
-        When the search engine finds nothing, the fallback is a no-op:
-        download is called exactly once and the item fails terminally.
-        """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-        from personalscraper.trailers.state import TrailerStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        download_mock = MagicMock(return_value=fail_result)
-
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", return_value=None),
-            patch("personalscraper.trailers.orchestrator._set_state_for_item") as mock_state,
-        ):
-            counts = orchestrator.run()
-
-        assert download_mock.call_count == 1
-        assert counts.get("ytdlp_error", 0) == 1
-
-        state_arg = mock_state.call_args[0][2]
-        assert state_arg.status == TrailerStatus.YTDLP_ERROR
-
-    def test_ytdlp_failure_fallback_returns_same_url_no_double_download(
-        self, orchestrator: "TrailersOrchestrator"
+    @pytest.mark.parametrize("status", [DownloadStatus.HTTP_ERROR, DownloadStatus.YTDLP_ERROR])
+    def test_a_refused_address_goes_to_the_next(
+        self, orchestrator: "TrailersOrchestrator", status: DownloadStatus
     ) -> None:
-        """AC-4: YouTube search returns the already-failed URL -> tried-set blocks 2nd download.
+        """Two addresses refused, the third gives the trailer: one success, no failure kept."""
+        counts, download = self._run(
+            orchestrator, iter(["a", "b", "c"]), [_refused(status, "403"), _refused(status, "Private video"), _PLACED]
+        )
+        assert [call.args[0] for call in download.call_args_list] == ["a", "b", "c"]
+        assert (counts["downloaded"], counts["http_error"], counts["ytdlp_error"]) == (1, 0, 0)
+        assert self._state(orchestrator) is None
 
-        When the fallback search returns the same URL that just failed,
-        the tried-set guard prevents a redundant re-download.
-        download is called exactly once.
-        """
-        from unittest.mock import MagicMock, patch
+    def test_all_refused_is_one_failure_with_the_last_reason(self, orchestrator: "TrailersOrchestrator") -> None:
+        """Every address refused: one failure, one attempt, tried again later."""
+        fail = _refused(DownloadStatus.YTDLP_ERROR, "Video unavailable")
+        counts, download = self._run(orchestrator, ["a", "b"], [_refused(DownloadStatus.HTTP_ERROR, "403"), fail])
+        assert download.call_count == 2
+        assert (counts["ytdlp_error"], counts["http_error"]) == (1, 0)
+        state = self._state(orchestrator)
+        assert (state.status.value, state.attempts, state.notes) == ("ytdlp_error", 1, "Video unavailable")
+        assert state.next_retry_at is not None
 
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
+    def test_the_same_address_is_tried_once(self, orchestrator: "TrailersOrchestrator") -> None:
+        """An address given twice is downloaded once."""
+        _counts, download = self._run(orchestrator, ["a", "a"], [_refused(DownloadStatus.YTDLP_ERROR, "gone")])
+        assert download.call_count == 1
 
-        tmdb_url = "https://youtube.com/watch?v=SAME"
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        download_mock = MagicMock(return_value=fail_result)
+    def test_the_addresses_are_bounded(self, orchestrator: "TrailersOrchestrator") -> None:
+        """No more than six addresses for one medium."""
+        fail = _refused(DownloadStatus.YTDLP_ERROR, "gone")
+        _counts, download = self._run(orchestrator, (str(n) for n in range(50)), [fail] * 50)
+        assert download.call_count == 6
 
+    def test_no_address_is_started_once_the_time_is_spent(self, orchestrator: "TrailersOrchestrator") -> None:
+        """A first try that took the medium's time is the last: the filing waits behind it."""
+        fail = _refused(DownloadStatus.YTDLP_ERROR, "wall-clock timeout")
+        with patch("personalscraper.trailers.orchestrator._MEDIUM_BUDGET_SEC", 0.0):
+            _counts, download = self._run(orchestrator, ["a", "b"], [fail, _PLACED])
+        assert download.call_count == 1
+
+    def test_the_search_is_told_when_the_settings_turn_it_off(self, orchestrator: "TrailersOrchestrator") -> None:
+        """``fallback_youtube_search`` off: the finder does not search behind TMDB's own videos."""
+        orchestrator._config.trailers.fallback_youtube_search = False
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", return_value=tmdb_url),
+            patch.object(orchestrator._finder, "candidates", return_value=[]) as candidates,
         ):
             orchestrator.run()
+        assert candidates.call_args.kwargs["search_after_providers"] is False
 
-        assert download_mock.call_count == 1
+    def test_a_source_that_fails_after_a_try_keeps_the_try(self, orchestrator: "TrailersOrchestrator") -> None:
+        """The search refused by its breaker after one failed address: that failure is the outcome."""
 
-    def test_fallback_disabled_by_config(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-5: fallback_youtube_search=False -> search NOT called, download x1, terminal.
+        def addresses() -> Any:
+            yield "a"
+            raise CircuitOpenError("youtube", 30.0)
 
-        When the operator disables the fallback, behavior is identical to
-        pre-0.35.0: one download attempt, terminal failure, no YouTube search.
-        """
-        from unittest.mock import MagicMock, patch
+        counts, _download = self._run(orchestrator, addresses(), [_refused(DownloadStatus.YTDLP_ERROR, "gone")])
+        assert (counts["ytdlp_error"], counts["circuit_open"]) == (1, 0)
 
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
+    def test_a_refused_machine_stops_every_trailer(self, orchestrator: "TrailersOrchestrator") -> None:
+        """« Not a bot »: no other address, no other medium, and no attempt spent."""
+        bot = _refused(DownloadStatus.BOT_DETECTED, "Sign in to confirm you’re not a bot")
+        counts, download = self._run(orchestrator, ["a", "b"], [bot])
+        assert (download.call_count, counts["bot_detected"], self._state(orchestrator).attempts) == (1, 1, 0)
 
-        orchestrator._config.trailers.fallback_youtube_search = False
+        counts, download = self._run(orchestrator, ["a"], [_PLACED])
+        download.assert_not_called()
+        assert (counts["deferred"], counts["bot_detected"]) == (1, 0)
+        assert orchestrator.item_results == [(str(_SCAN_ITEM.path), "deferred", "youtube_paused")]
+        assert self._state(orchestrator).attempts == 0
 
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        download_mock = MagicMock(return_value=fail_result)
-        search_mock = MagicMock()
+    def test_a_medium_met_during_the_pause_is_remembered(self, orchestrator: "TrailersOrchestrator") -> None:
+        """A medium never tried is written down, so that it is not lost."""
+        orchestrator._pause.refused()
+        self._run(orchestrator, ["a"], [_PLACED])
+        state = self._state(orchestrator)
+        assert (state.status.value, state.attempts) == ("bot_detected", 0)
 
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", search_mock),
-        ):
-            counts = orchestrator.run()
+    def test_a_search_refused_as_a_bot_pauses_too(self, orchestrator: "TrailersOrchestrator") -> None:
+        """The search is refused like a download: the medium is deferred, not « without a trailer »."""
 
-        search_mock.assert_not_called()
-        assert download_mock.call_count == 1
-        assert counts.get("ytdlp_error", 0) == 1
+        def addresses() -> Any:
+            raise OSError("ERROR: Sign in to confirm you're not a bot")
+            yield
 
-    def test_fallback_youtube_circuit_open_is_clean(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-6: CircuitOpenError from YouTube search -> no crash, no 2nd download, terminal.
+        counts, _download = self._run(orchestrator, addresses(), [])
+        assert (counts["deferred"], counts["error"], counts["no_trailer"]) == (1, 0, 0)
+        assert orchestrator._pause.until() is not None
 
-        A tripped YouTube circuit breaker must not propagate as an unhandled
-        exception. The fallback is silently skipped and the item fails
-        terminally (same as search-returns-None).
-        """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.api._contracts import CircuitOpenError
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        fail_result = DownloadResult(status=DownloadStatus.YTDLP_ERROR, output_path=None, error_message="dead")
-        download_mock = MagicMock(return_value=fail_result)
-
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(
-                orchestrator._finder._youtube_search,
-                "search",
-                side_effect=CircuitOpenError("youtube", 30.0),
-            ),
-        ):
-            # Must NOT raise
-            counts = orchestrator.run()
-
-        assert download_mock.call_count == 1
-        assert counts.get("ytdlp_error", 0) == 1
-
-    def test_http_error_also_triggers_fallback(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-7: HTTP_ERROR also falls back to YouTube search.
-
-        The fallback must activate on ALL non-SUCCESS statuses, not just
-        YTDLP_ERROR. BOT_DETECTED is excluded: re-downloading immediately
-        would reset bot_detected_consecutive_attempts incorrectly.
-        Only HTTP_ERROR is covered here (YTDLP_ERROR covered by AC-1..AC-3).
-        """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        alt_url = "https://youtube.com/watch?v=ALT_GOOD"
-
-        http_fail = DownloadResult(status=DownloadStatus.HTTP_ERROR, output_path=None, error_message="403")
-        success_result = DownloadResult(
-            status=DownloadStatus.SUCCESS, output_path=Path("/fake/Movie-trailer.mp4"), error_message=None
-        )
-        download_mock = MagicMock(side_effect=[http_fail, success_result])
-
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", return_value=alt_url),
-            patch("personalscraper.trailers.orchestrator._clear_state_for_item") as mock_clear,
-        ):
-            counts = orchestrator.run()
-
-        assert download_mock.call_count == 2
-        assert download_mock.call_args_list[1].args[0] == alt_url
-        assert counts.get("downloaded", 0) == 1
-        assert counts.get("http_error", 0) == 0
-
-        # P6.4 single-truth: success clears the ledger (no presence state). The
-        # fallback alt URL (not the dead TMDB URL) is the one that succeeded —
-        # proven by download_mock.call_args_list[1] targeting alt_url.
-        assert mock_clear.call_count == 1
-
-    def test_bot_detected_does_not_trigger_fallback(self, orchestrator: "TrailersOrchestrator") -> None:
-        """AC-7 companion: BOT_DETECTED is EXCLUDED from the fallback.
-
-        Re-downloading on BOT_DETECTED would reset bot_detected_consecutive_attempts
-        incorrectly, so the fallback must NOT fire: the search is never called and
-        there is exactly one download. Locks in the exclusion (orchestrator.py:503)
-        against a mutation that drops BOT_DETECTED from the exclusion tuple.
-        """
-        from unittest.mock import MagicMock, patch
-
-        from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
-
-        tmdb_url = "https://youtube.com/watch?v=TMDB_DEAD"
-        bot_result = DownloadResult(status=DownloadStatus.BOT_DETECTED, output_path=None, error_message="bot")
-        download_mock = MagicMock(return_value=bot_result)
-        search_mock = MagicMock(return_value="https://youtube.com/watch?v=ALT_GOOD")
-
-        with (
-            patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value=tmdb_url),
-            patch.object(orchestrator._downloader, "download", download_mock),
-            patch.object(orchestrator._finder._youtube_search, "search", search_mock),
-        ):
-            counts = orchestrator.run()
-
-        search_mock.assert_not_called()
-        assert download_mock.call_count == 1
-        assert counts.get("bot_detected", 0) == 1
+    def test_a_trailer_that_comes_ends_the_ladder(self, orchestrator: "TrailersOrchestrator") -> None:
+        """A success forgets the refusals."""
+        with patch.object(orchestrator._pause, "answered") as answered:
+            self._run(orchestrator, ["a"], [_PLACED])
+        answered.assert_called_once_with()
 
 
 class TestDiskSpaceAndBudget:
@@ -517,7 +375,7 @@ class TestDiskSpaceAndBudget:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orchestrator._downloader, "download") as mock_dl,
             patch("personalscraper.trailers.orchestrator.shutil.disk_usage", return_value=usage),
         ):
@@ -561,7 +419,7 @@ class TestDiskSpaceAndBudget:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[item_a, item_b]),
-            patch.object(orch._finder, "find") as mock_find,
+            patch.object(orch._finder, "candidates") as mock_find,
             patch.object(orch._downloader, "download") as mock_dl,
         ):
             counts = orch.run()
@@ -640,7 +498,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[item]),
-            patch.object(orch._finder, "find") as mock_find,
+            patch.object(orch._finder, "candidates") as mock_find,
             patch.object(orch._downloader, "download") as mock_dl,
             patch.object(orch, "_build_library_index", return_value=fake_index),
         ):
@@ -685,7 +543,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[item]),
-            patch.object(orch._finder, "find", return_value="https://youtube.com/watch?v=Y"),
+            patch.object(orch._finder, "candidates", return_value=["https://youtube.com/watch?v=Y"]),
             patch.object(
                 orch._downloader,
                 "download",
@@ -753,7 +611,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orch._finder, "find", side_effect=ConnectionError("network timeout")),
+            patch.object(orch._finder, "candidates", side_effect=ConnectionError("network timeout")),
             patch.object(orch._state_store, "set", side_effect=capturing_set),
         ):
             counts = orch.run()
@@ -796,7 +654,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[tv_item, movie_item]),
-            patch.object(orch._finder, "find", return_value=None),
+            patch.object(orch._finder, "candidates", return_value=[]),
             patch.object(orch, "_build_library_index", return_value={}) as mock_build,
         ):
             orch.run()
@@ -840,7 +698,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[movie_item, tv_item]),
-            patch.object(orch._finder, "find", return_value=None),
+            patch.object(orch._finder, "candidates", return_value=[]),
             patch.object(orch, "_build_library_index", return_value={}) as mock_build,
         ):
             orch.run()
@@ -874,7 +732,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[movie_item]),
-            patch.object(orch._finder, "find", return_value=None),
+            patch.object(orch._finder, "candidates", return_value=[]),
             patch.object(orch, "_build_library_index", return_value={}) as mock_build,
         ):
             orch.run()
@@ -917,7 +775,7 @@ class TestLibraryAwareRecheck:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[tv_a, tv_b]),
-            patch.object(orch._finder, "find", return_value=None),
+            patch.object(orch._finder, "candidates", return_value=[]),
             patch.object(orch, "_build_library_index", return_value={}) as mock_build,
         ):
             orch.run()
@@ -937,7 +795,7 @@ class TestTrailersOrchestratorEdgeCases:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -965,7 +823,7 @@ class TestTrailersOrchestratorEdgeCases:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orchestrator._finder._youtube_search, "search", return_value=None),
             patch.object(
                 orchestrator._downloader,
@@ -986,7 +844,7 @@ class TestTrailersOrchestratorEdgeCases:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", side_effect=RuntimeError("network down")),
+            patch.object(orchestrator._finder, "candidates", side_effect=RuntimeError("network down")),
         ):
             counts = orchestrator.run()
         assert counts["error"] == 1
@@ -1003,7 +861,7 @@ class TestTrailersOrchestratorEdgeCases:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -1054,7 +912,7 @@ class TestTrailersOrchestratorNfoPropagation:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value=url),
+            patch.object(orchestrator._finder, "candidates", return_value=[url]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -1096,7 +954,7 @@ class TestTrailersOrchestratorNfoPropagation:
         out.write_bytes(b"trailer")
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=Z"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=Z"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -1120,7 +978,7 @@ class TestTrailersOrchestratorNfoPropagation:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -1147,7 +1005,7 @@ class TestTrailersOrchestratorNfoPropagation:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orchestrator._finder._youtube_search, "search", return_value=None),
             patch.object(
                 orchestrator._downloader,
@@ -1181,7 +1039,7 @@ class TestTrailersOrchestratorNfoPropagation:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[item]),
-            patch.object(orchestrator._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orchestrator._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(
                 orchestrator._downloader,
                 "download",
@@ -1214,7 +1072,7 @@ class TestCircuitOpenCounter:
 
         with (
             patch.object(orchestrator._scanner, "scan_staging", return_value=[_SCAN_ITEM]),
-            patch.object(orchestrator._finder, "find", side_effect=CircuitOpenError("youtube", 60.0)),
+            patch.object(orchestrator._finder, "candidates", side_effect=CircuitOpenError("youtube", 60.0)),
         ):
             counts = orchestrator.run()
 
@@ -1354,7 +1212,7 @@ class TestYtdlpRetryRoundTrip:
 
         with (
             patch.object(orch1._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orch1._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orch1._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orch1._downloader, "download", return_value=fail_result) as _mock_dl1,
             # Same-run YouTube fallback is on by default; patch it to a no-op so
             # this round-trip test asserts the one-download-per-run retry contract.
@@ -1402,7 +1260,7 @@ class TestYtdlpRetryRoundTrip:
         )
         with (
             patch.object(orch2._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orch2._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orch2._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orch2._downloader, "download", return_value=fail_result) as mock_dl2,
             patch.object(orch2._finder._youtube_search, "search", return_value=None),
         ):
@@ -1434,7 +1292,7 @@ class TestYtdlpRetryRoundTrip:
         )
         with (
             patch.object(orch3._scanner, "scan_staging", return_value=[scan_item]),
-            patch.object(orch3._finder, "find", return_value="https://youtube.com/watch?v=X"),
+            patch.object(orch3._finder, "candidates", return_value=["https://youtube.com/watch?v=X"]),
             patch.object(orch3._downloader, "download", return_value=fail_result) as mock_dl3,
             patch.object(orch3._finder._youtube_search, "search", return_value=None),
         ):
@@ -1510,14 +1368,15 @@ class TestPerItemLockContention:
             title: str,
             year: int,
             season_number: int | None = None,
-        ) -> str | None:
-            """Return None for item_locked (triggers NO_TRAILER set), URL for item_ok."""
-            return None if title == "Locked Movie" else "https://youtube.com/watch?v=Y"
+            **_ids: object,
+        ) -> list[str]:
+            """Return nothing for item_locked (triggers NO_TRAILER set), a URL for item_ok."""
+            return [] if title == "Locked Movie" else ["https://youtube.com/watch?v=Y"]
 
         with caplog.at_level(logging.WARNING):
             with (
                 patch.object(orch._scanner, "scan_staging", return_value=[item_locked, item_ok]),
-                patch.object(orch._finder, "find", side_effect=_find_side_effect),
+                patch.object(orch._finder, "candidates", side_effect=_find_side_effect),
                 patch.object(orch._downloader, "download", return_value=success_result),
                 patch.object(orch._state_store, "set", side_effect=_set_side_effect),
                 patch.object(orch._state_store, "auto_gc"),

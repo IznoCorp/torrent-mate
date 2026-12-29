@@ -17,9 +17,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
 
-from personalscraper.api._contracts import CircuitOpenError
 from personalscraper.logger import get_logger
 from personalscraper.trailers.state import (
     TrailerState,
@@ -28,9 +26,6 @@ from personalscraper.trailers.state import (
     TrailerStatus,
     compute_next_retry_at,
 )
-
-if TYPE_CHECKING:
-    from personalscraper.trailers.discovery.trailer_finder import TrailerFinder
 
 log = get_logger(__name__)
 
@@ -49,7 +44,7 @@ class RunContext:
         retry_policy: ``retry_after_days`` schedule for cooldown computation.
         movies_check: Whether the library-aware SOT recheck runs for movies.
         tvshows_check: Whether the library-aware SOT recheck runs for TV shows.
-        fallback_yt_search: Whether the same-run YouTube-search fallback fires.
+        fallback_yt_search: Whether YouTube is searched once the providers' own videos all failed.
         max_duration_sec: Step-budget ceiling in seconds.
         step_start: ``time.monotonic()`` captured at run start.
     """
@@ -130,41 +125,6 @@ def build_retry_state(
         notes=notes,
         season_number=season_number,
     )
-
-
-def youtube_search_fallback(finder: TrailerFinder | None, item: Any) -> str | None:
-    """Search YouTube for an alternative trailer URL when the first download fails.
-
-    Delegates to ``finder._youtube_search.search(title, year)`` without calling
-    ``finder.find()`` — avoids re-hitting the TMDB tier and avoids writing the
-    ``__no_result__`` cache sentinel.
-
-    Fail-soft: the broad ``except Exception`` is the real guard — any error
-    raised by ``search`` (transport, schema, quota) is logged and turned into a
-    clean None (no-fallback). The ``except CircuitOpenError`` branch is kept for
-    parity with the finder call site; ``YoutubeSearch.search`` itself consults
-    the breaker via ``can_proceed()`` and returns None on a tripped breaker
-    rather than raising, so that branch is defensive, not the live path.
-
-    Args:
-        finder: The wired ``TrailerFinder`` (or ``None`` when unavailable).
-        item: A ``ScanItem``-compatible object with ``title: str`` and
-            ``year: int | None`` attributes.
-
-    Returns:
-        A YouTube video URL string, or None when the search fails, the circuit
-        is open, or ``finder`` is not available.
-    """
-    if finder is None:
-        return None
-    try:
-        return finder._youtube_search.search(item.title, item.year)
-    except CircuitOpenError:
-        log.warning("trailers_fallback_circuit_open", title=item.title)
-        return None
-    except Exception:
-        log.warning("trailers_fallback_search_error", title=item.title, exc_info=True)
-        return None
 
 
 def _set_state_for_item(
