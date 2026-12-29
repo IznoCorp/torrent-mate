@@ -154,6 +154,20 @@ parameter is what makes this cheap enough to fire on every dispatched item.
 
 ---
 
+### `GET /library/metadata/{ratingKey}` — a key does not last
+
+The refresh is asynchronous: Plex answers it, then scans, then matches. A folder whose files were renamed can come
+back as a NEW item with a new `ratingKey`; every call on the former key, `/matches` included, then answers `404`.
+That is Plex answering, not an outage: `lists_item()` tells the two apart, and « Corriger le match Plex » looks the
+item up again by its folder.
+
+`updatedAt` (epoch seconds) moves when Plex changes the item. After a medium was corrected in its library folder, the
+Plex check (`app/tunnels/plex.py`) takes a disagreement as Plex's answer only once `updatedAt` is later than the
+check's start, has not moved for 30 s, and every file the item lists is on the disk. Until then it waits, for 15
+minutes at most.
+
+---
+
 ## Section resolution — longest prefix
 
 The section id is **never hardcoded**. It is resolved from the server's own
