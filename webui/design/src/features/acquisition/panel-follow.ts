@@ -47,6 +47,8 @@ import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatu
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { notAskedSaid } from "../../lib/not-asked";
+import { tracksSaid } from "../../lib/real-tracks";
+import { asksAudio } from "../../lib/reasons";
 import { overrideWords } from "../../lib/profile-override";
 import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence } from "../../lib/follow-outcome";
 
@@ -278,6 +280,7 @@ function followPanel(
   const readOnly = follow.requesters !== undefined && !isOwn(follow, rights);
   const pause = pauseOffer(follow, rights);
   const notAsked = notAskedSaid(facts.acquisitionCard?.kind, facts.acquisitionCard?.askedFor);
+  const tracks = tracksSaid(facts.acquisitionCard?.tracksRead, asksAudio(facts.acquisitionCard?.failedReason));
   return {
     address,
     title: follow.title,
@@ -322,6 +325,8 @@ function followPanel(
       }]),
       // THE MEDIUM IDENTIFIED IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
+      // WHAT ITS FILES REALLY HOLD, in its card's own sentence.
+      ...(tracks === null ? [] : [{ type: "note" as const, text: tracks }]),
       // ITS FOLDER IS NOT ITS ALONE: every episode there is named, before any act on it.
       ...(facts.acquisitionCard?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: facts.acquisitionCard.folderHolds.join(", ") }),

@@ -133,7 +133,11 @@
       "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
       "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
       "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
-      "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
+      "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+      "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
+      "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
+      "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
+      "audio_missingEpisodesClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Their request is closed, no other version will be looked for: keep these files as they are, or abandon them."
     },
     "trailers": {
       "state_locked": "The trailers' state is held by another process",
@@ -201,6 +205,10 @@
           "undated": "the film's year is unknown",
           "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
           "unknown": "points not met, {{checksSaid}}"
+        },
+        "audio_missing": {
+          "unknown": "the audio asked for is not in the file",
+          "episodes": "the audio asked for is missing from {{episodesSaid}}"
         }
       },
       "sort": {

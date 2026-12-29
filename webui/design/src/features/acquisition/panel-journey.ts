@@ -39,10 +39,11 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksYear, folderLost } from "../../lib/reasons";
+import { failureInWords, isStop, asksAudio, asksYear, folderLost, mayLookAgain } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { notAskedSaid } from "../../lib/not-asked";
+import { tracksSaid } from "../../lib/real-tracks";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -453,6 +454,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
   const notAsked = notAskedSaid(own?.kind, own?.askedFor);
+  const tracks = tracksSaid(own?.tracksRead, asksAudio(own?.failedReason));
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -471,6 +473,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       }]),
       // THE MEDIUM NAMED ABOVE IS NOT THE ONE ASKED FOR: its card's own sentence.
       ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
+      // WHAT ITS FILES REALLY HOLD, in its card's own sentence.
+      ...(tracks === null ? [] : [{ type: "note" as const, text: tracks }]),
       // ITS FOLDER IS NOT ITS ALONE: everything there is named, in the card's own sentence.
       ...(own?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: own.folderHolds.join(", ") }),
@@ -580,7 +584,14 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
           // put back in the queue while it goes on.
           // A FILM WHOSE YEAR IS ASKED IS NOT PUT BACK AS IT IS: it would be refused again.
           // NOR A PLEX CHECK, WAITING BETWEEN TWO LOOKS: it is under way, and asked already.
-          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksYear(own?.failedReason) ? [{
+          ...(running(stages) || !tunnelled || own?.plexCheck !== undefined ? [] : asksAudio(own?.failedReason) ? [
+            // KEPT AS IT IS, OR SET ASIDE FOR ANOTHER RELEASE: put back as it is, it would ask the same again.
+            { text: translate("panels.journey.audioKeep"), icone: icons.check, ton: "primary" as const,
+              target: { "audio-keep": title, [JOURNEY_ID]: carriedId(own?.journeyId) } },
+            // A CLOSED REQUEST SEARCHES NOTHING: the act that could do nothing is not offered.
+            ...(mayLookAgain(own?.failedReason) ? [{ text: translate("panels.journey.audioReplace"), icone: icons.search,
+              target: { "audio-replace": title, [JOURNEY_ID]: carriedId(own?.journeyId) } }] : []),
+          ] : asksYear(own?.failedReason) ? [{
             text: translate("panels.journey.yearSend"),
             icone: icons.check,
             ton: "primary" as const,

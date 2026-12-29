@@ -1061,6 +1061,15 @@ class SystemReads:
             ),
             _counted("unidentified", figures.unidentified),
         ]
+        # WHERE FRENCH ALONE IS ACCEPTED: elsewhere a file without it may be exactly what was asked. A FIGURE, as
+        # the files gone are: no act of the maintenance gives a file the track it lacks.
+        if set(self._config.acquire.accepted_audio) == {"VF"}:
+            facts.append(
+                replace(
+                    _counted("without_french", figures.without_french, {"unnamed": figures.audio_unnamed}),
+                    state=None if figures.without_french else IndexState.NONE,
+                )
+            )
         return tuple(facts)
 
     def locks(self) -> Locks:

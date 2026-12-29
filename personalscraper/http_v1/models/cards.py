@@ -29,7 +29,7 @@ from pydantic import ValidationError, WithJsonSchema
 from personalscraper.app.acquisition.follows import RefusedSearch
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
-from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
+from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TracksRead, TunnelKind
 from personalscraper.app.tunnels.plex_wait import PlexCheck
 from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage, was_stopped
 from personalscraper.http_v1.contract import ContractModel
@@ -436,6 +436,49 @@ class CardAccountModel(ContractModel):
         return named.model_copy(update={"removed": True}) if requester.removed else named
 
 
+class TracksReadModel(ContractModel):
+    """The contract's ``TracksRead``: what a release's files really hold, where that has something to say.
+
+    Attributes:
+        audio: ``present``, ``absent`` (certainly: every audio track names a language, none is the one asked) or
+            ``unknown`` (a track names none, or no file could be read).
+        accepted: The audio its request accepts.
+        found: The languages held by the files that verdict is about.
+        episodes: Those files' episodes; empty for a film.
+        announced_resolution: The resolution the release's name says, when its files' is lower; left out else.
+        real_resolution: Theirs; left out with it.
+    """
+
+    audio: Literal["present", "absent", "unknown"]
+    accepted: list[str]
+    found: list[str]
+    episodes: list[str]
+    announced_resolution: str | None = None
+    real_resolution: str | None = None
+
+    @classmethod
+    def worth_saying(cls, read: TracksRead | None) -> TracksReadModel | None:
+        """Map what a journey keeps of its files, where a card has something to say of it.
+
+        Args:
+            read: It; ``None`` while they were not read.
+
+        Returns:
+            The body; ``None`` for files that are what was asked and announced.
+        """
+        if read is None or not read.worth_saying:
+            return None
+        values: dict[str, Any] = {
+            "audio": read.audio.value,
+            "accepted": list(read.accepted),
+            "found": list(read.found),
+            "episodes": list(read.episodes),
+        }
+        if read.announced_resolution is not None:
+            values |= {"announced_resolution": read.announced_resolution, "real_resolution": read.real_resolution}
+        return cls(**values)
+
+
 class QueueCardModel(ContractModel):
     """The contract's ``QueueCard``: one acquisition's card, on its ladder.
 
@@ -456,6 +499,8 @@ class QueueCardModel(ContractModel):
         failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
             veto names its cause); left out when the step said nothing, the card then names the step alone.
         typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
+        tracks_read: What its files really hold, once its verification read them, where it differs from what was asked
+            or announced; left out otherwise.
         plex_match: Plex's match, while it waits for the operator.
         plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.
         dropped_by_hand: The folder was put in the staging by hand.
@@ -506,6 +551,7 @@ class QueueCardModel(ContractModel):
     failed_step: _FailedStep | None = None
     failed_reason: StepReason | None = None
     typed_year: int | None = None
+    tracks_read: TracksReadModel | None = None
     plex_match: PlexMatchModel | None = None
     plex_check: PlexCheckModel | None = None
     dropped_by_hand: bool | None = None
@@ -586,6 +632,7 @@ class QueueCardModel(ContractModel):
             "asked_for": card.asked_for,
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
+            "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),
         }
         values.update({name: value for name, value in optional.items() if value is not None})

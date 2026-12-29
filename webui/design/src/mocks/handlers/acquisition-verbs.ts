@@ -17,7 +17,7 @@
 // subject, which the layer still holds as a title; the backend wants an info
 // hash for the latter, and the demand register carries that.
 import { filmYearOf } from "../../lib/film-year";
-import { asksYear, folderLost } from "../../lib/reasons";
+import { asksAudio, asksYear, folderLost, mayLookAgain } from "../../lib/reasons";
 import { answerQueued } from "./queued-acts";
 import SEASONS from "../seeds/seasons.json";
 import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
@@ -73,6 +73,7 @@ const SEASON_UNKNOWN = "The episode list of that show is not known yet.";
 const JOURNEY_ENDED = "That journey has ended.";
 const JOURNEY_RUNNING = "That journey is running.";
 const NO_YEAR_AWAITED = "That journey waits on no year.";
+const NO_AUDIO_AWAITED = "That journey asks nothing about its audio.";
 const JOURNEY_NOT_FILED = "That journey's medium is not filed.";
 
 // AN ABANDONED JOURNEY IS HELD AGAINST THE STATE it was abandoned on: a reset forgets it with
@@ -340,6 +341,29 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         delete card.failedReason;
         card.typedYear = year;
         restart(key, true);
+        return { queued: queued(), runUid: null };
+      },
+    ),
+    route(
+      "answerJourneyAudio",
+      POST,
+      "/acquisition/journeys/{journeyId}/audio",
+      (request) => {
+        const key = keyOfJourney(request.parameters.journeyId);
+        if (key === null) return refused(400, NO_JOURNEY, "request.invalid");
+        const { answer } = request.body as { answer?: unknown };
+        if (answer !== "keep" && answer !== "replace")
+          return refused(400, "No such answer.", "request.invalid", { fields: ["answer"] });
+        const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksAudio(one.failedReason));
+        if (card === undefined || (answer === "replace" && !mayLookAgain(card.failedReason)))
+          return refused(CONFLICT, NO_AUDIO_AWAITED, "journey.audio_not_awaited");
+        // SET ASIDE, its journey ends and its request waits on a search; KEPT, it goes on to the library.
+        if (answer === "replace") closeFiledJourney(key);
+        else {
+          delete card.failedStep;
+          delete card.failedReason;
+          restart(key, true);
+        }
         return { queued: queued(), runUid: null };
       },
     ),

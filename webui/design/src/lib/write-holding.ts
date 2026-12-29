@@ -288,6 +288,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   runDetection: { method: "POST", template: "/acquisition/detect", holding: "held" },
   requeueJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/requeue", holding: "held" },
   setJourneyYear: { method: "POST", template: "/acquisition/journeys/{journeyId}/year", holding: "held" },
+  answerJourneyAudio: { method: "POST", template: "/acquisition/journeys/{journeyId}/audio", holding: "held" },
   rescrapeJourney: { method: "POST", template: "/acquisition/journeys/{journeyId}/rescrape", holding: "held" },
   continueStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/continue", holding: "held" },
   runPipeline: { method: "POST", template: "/pipeline/run", holding: "held" },

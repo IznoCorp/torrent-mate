@@ -1,4 +1,4 @@
-"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 021).
+"""The tunnel rows of ``app.db`` (K4b, DESIGN § 2.2; migrations 014 to 041).
 
 Rows ↔ :class:`~personalscraper.app.tunnels.model.Tunnel`,
 :class:`~personalscraper.app.tunnels.model.FiledRelease`,
@@ -17,9 +17,11 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from typing import Any
 
 from personalscraper.app.tunnels.model import (
+    AudioVerdict,
     BlockReason,
     ClosureReason,
     FiledRelease,
@@ -32,6 +34,7 @@ from personalscraper.app.tunnels.model import (
     Rung,
     RungEntry,
     RungState,
+    TracksRead,
     Tunnel,
     TunnelId,
     TunnelKind,
@@ -45,7 +48,7 @@ _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
     " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path,"
-    " carried_json, folder_mark"
+    " carried_json, folder_mark, tracks_read_json"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -101,6 +104,29 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.filed_path,
         json.dumps(tunnel.carried) if tunnel.carried else None,
         tunnel.folder_mark,
+        None if tunnel.tracks_read is None else json.dumps(asdict(tunnel.tracks_read)),
+    )
+
+
+def _tracks_read(raw: str | None) -> TracksRead | None:
+    """Read what a tunnel's files were found to hold.
+
+    Args:
+        raw: The column's JSON.
+
+    Returns:
+        It; ``None`` when nothing was read yet.
+    """
+    if raw is None:
+        return None
+    kept = json.loads(raw)
+    return TracksRead(
+        audio=AudioVerdict(kept["audio"]),
+        accepted=tuple(kept["accepted"]),
+        found=tuple(kept["found"]),
+        episodes=tuple(kept["episodes"]),
+        announced_resolution=kept["announced_resolution"],
+        real_resolution=kept["real_resolution"],
     )
 
 
@@ -206,6 +232,7 @@ class TunnelRepository:
             filed_path,
             carried_json,
             folder_mark,
+            tracks_read_json,
         ) = row
         rungs = [
             RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
@@ -252,6 +279,7 @@ class TunnelRepository:
             folder_left_at=folder_left_at,
             folder_taken_by=folder_taken_by,
             folder_mark=folder_mark,
+            tracks_read=_tracks_read(tracks_read_json),
             rungs=rungs,
             blocks=blocks,
         )

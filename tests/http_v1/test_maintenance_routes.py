@@ -117,7 +117,7 @@ def test_the_index_health_is_figures(index: Path, reader: TestClient) -> None:
 
     assert response.status_code == 200
     figures = {figure["id"]: figure for figure in response.json()}
-    assert list(figures) == ["items", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified"]
+    assert list(figures) == ["items", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified", "without_french"]
     assert figures["items"] == {
         "id": "items",
         "count": 0,

@@ -454,7 +454,7 @@ def _item(config: Config, kind: str, *, nfo: str | None, provider: str | None) -
 def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """The seven figures, in the contract's order."""
+    """The figures, in the contract's order."""
     for item in (
         _item(config, "movie", nfo="valid", provider="tmdb"),
         _item(config, "movie", nfo="invalid", provider=None),
@@ -477,6 +477,7 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
         ("nfo", 2, "to_clean", {"invalid": 1, "missing": 1}),
         ("soft_deleted", 0, "none", None),
         ("unidentified", 1, "to_clean", None),
+        ("without_french", 0, "none", {"unnamed": 0}),
     ]
     assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
 
@@ -550,6 +551,45 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
         # No act takes them out: a figure, not something to do.
         ("soft_deleted", 2, None),
     ]
+
+
+def test_the_files_filed_without_a_french_track_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Certain apart from what cannot be said; a file gone, or one with French among others, is neither."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    folder = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Film (2020)')", disk)
+    item = _item(config, "movie", nfo="valid", provider="tmdb")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    held: tuple[tuple[int | None, tuple[str | None, ...]], ...] = (
+        (None, ("en",)),
+        (None, ("eng", "jpn")),
+        (None, ("en", "fr-CA")),
+        (None, ("fre",)),
+        (None, (None,)),
+        (None, ("en", "und")),
+        (100, ("en",)),
+    )
+    for index, (deleted_at, languages) in enumerate(held):
+        _file(config, release, folder, f"{index}.mkv", deleted_at=deleted_at)
+        for track, language in enumerate(languages):
+            _sql(
+                config,
+                "INSERT INTO media_stream (file_id, idx, kind, lang)"
+                " VALUES ((SELECT id FROM media_file WHERE filename = ?), ?, 'audio', ?)",
+                f"{index}.mkv",
+                track,
+                language,
+            )
+
+    [fact] = [one for one in _reads(config, store, clock).index_health() if one.id == "without_french"]
+
+    assert (fact.count, fact.state, fact.parts) == (2, None, {"unnamed": 2})
+
+
+def test_no_french_is_counted_where_another_audio_is_accepted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A file in its original version is what such a configuration asks for."""
+    config.acquire.accepted_audio = ["VF", "VO"]
+
+    assert "without_french" not in {fact.id for fact in _reads(config, store, clock).index_health()}
 
 
 def test_the_outbox_says_since_when_its_oldest_write_waits(config: Config, store: AppStore, clock: _Clock) -> None:

@@ -35,6 +35,7 @@ from types import TracebackType
 from typing import ContextManager, Final, Literal
 
 from personalscraper.core.identity import ItemId, MediaRef
+from personalscraper.core.languages import language_code
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -303,6 +304,8 @@ class IndexFigures:
             none waits.
         soft_deleted: Tombstoned files.
         unidentified: Items with no canonical provider.
+        without_french: Live files whose every audio track names its language, none of them French.
+        audio_unnamed: Live files with no French track either, one of whose tracks names no language.
     """
 
     items: int
@@ -315,6 +318,8 @@ class IndexFigures:
     outbox_pending: int
     soft_deleted: int
     unidentified: int
+    without_french: int
+    audio_unnamed: int
     outbox_oldest_at: int | None = None
 
 
@@ -1102,7 +1107,36 @@ class LibraryReader:
         # Every figure is a count, save the oldest pending write's moment, absent when none waits.
         oldest = row["outbox_oldest_at"]
         counts = {name: int(row[name]) for name in row.keys() if name != "outbox_oldest_at"}
-        return IndexFigures(**counts, outbox_oldest_at=None if oldest is None else int(oldest))
+        without_french, unnamed = self._files_without_french()
+        return IndexFigures(
+            **counts,
+            without_french=without_french,
+            audio_unnamed=unnamed,
+            outbox_oldest_at=None if oldest is None else int(oldest),
+        )
+
+    def _files_without_french(self) -> tuple[int, int]:
+        """Count the live files that hold no French audio track, as the index read them.
+
+        THE LANGUAGES ARE FOLDED ONCE, over the few the index holds (``fre``, ``fr-CA``…), then the files are counted
+        by the engine of the database: a library's tracks never all come up here.
+
+        Returns:
+            How many hold none for certain, and of how many it cannot be said, a track naming no language.
+        """
+        named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
+        french = [lang for lang in named if language_code(lang) == "fr"]
+        unnamed = [lang for lang in named if lang is not None and language_code(lang) is None]
+        marks = lambda values: ", ".join("?" for _ in values)  # noqa: E731
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(unnamed = 0), 0) AS without, COALESCE(SUM(unnamed > 0), 0) AS unsaid FROM ("
+            f" SELECT SUM(COALESCE(s.lang IN ({marks(french)}), 0)) AS french,"
+            f" SUM(s.lang IS NULL OR s.lang IN ({marks(unnamed)})) AS unnamed"
+            " FROM media_stream s JOIN media_file f ON f.id = s.file_id"
+            " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id) WHERE french = 0",
+            (*french, *unnamed),
+        ).fetchone()
+        return int(row["without"]), int(row["unsaid"])
 
     def _holders_of_paths(self, paths: Iterable[str]) -> dict[str, ItemId]:
         """Name the one item whose media folder holds each path, on the disks the index says are mounted.

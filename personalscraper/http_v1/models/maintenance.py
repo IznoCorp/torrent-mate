@@ -75,7 +75,7 @@ class IndexFact(ContractModel):
         mode: The last scan's mode.
     """
 
-    id: Literal["items", "last_scan", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified"]
+    id: Literal["items", "last_scan", "repair_queue", "outbox", "nfo", "soft_deleted", "unidentified", "without_french"]
     count: int | None
     state: _IndexStateOrNone
     parts: dict[str, int] | None

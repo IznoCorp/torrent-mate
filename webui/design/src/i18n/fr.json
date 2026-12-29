@@ -1520,7 +1520,8 @@
         "outbox": "Écritures en attente",
         "nfo": "Fiches à revoir",
         "soft_deleted": "Fichiers disparus",
-        "unidentified": "Titres sans identifiant"
+        "unidentified": "Titres sans identifiant",
+        "without_french": "Fichiers sans piste française"
       },
       "indexTitles_one": "{{figure}} titre",
       "indexTitles_other": "{{figure}} titres",
@@ -1534,14 +1535,17 @@
         "invalid_one": "{{figure}} invalide",
         "invalid_other": "{{figure}} invalides",
         "missing_one": "{{figure}} manquante",
-        "missing_other": "{{figure}} manquantes"
+        "missing_other": "{{figure}} manquantes",
+        "unnamed_one": "{{figure}} fichier de langue inconnue",
+        "unnamed_other": "{{figure}} fichiers de langue inconnue"
       },
       "indexNothing": {
         "repair_queue": "la file est vide",
         "outbox": "rien ne reste à propager",
         "nfo": "toutes les fiches sont en ordre",
         "soft_deleted": "aucun fichier marqué absent",
-        "unidentified": "chaque titre est identifié"
+        "unidentified": "chaque titre est identifié",
+        "without_french": "chaque fichier dont la langue est connue a une piste française"
       },
       "indexSome": {
         "repair_queue_one": "{{figure}} réparation à faire",
@@ -1553,8 +1557,11 @@
         "soft_deleted_one": "{{figure}} fichier marqué absent",
         "soft_deleted_other": "{{figure}} fichiers marqués absents",
         "unidentified_one": "{{figure}} titre",
-        "unidentified_other": "{{figure}} titres"
+        "unidentified_other": "{{figure}} titres",
+        "without_french_one": "{{figure}} fichier",
+        "without_french_other": "{{figure}} fichiers"
       },
+      "withoutFrenchRead": "Comptés à la dernière lecture des fichiers",
       "scanFrozen": "rien n'a été indexé : sur {{asked}} fichiers sondés, {{gone}} disparus, {{changed}} modifiés, {{unreadable}} illisibles. Vérifier le disque, puis relancer le balayage en ligne de commande avec --confirm-bulk-change",
       "scanMode": {
         "quick": "balayage rapide",
@@ -2206,6 +2213,7 @@
       "todoEmptyBody": "Ce qui avance est dans « En cours ».",
       "todoSetAside": "Mis de côté",
       "todoYearFoot": "Indiquer l'année",
+      "todoAudioFoot": "Choisir",
       "todoRequeueFoot": "Relancer",
       "plexConfirmFoot": "Confirmer",
       "plexCorrectFoot": "Corriger",
@@ -3454,6 +3462,20 @@
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
+      "tracks": {
+        "asked": {
+          "VF": "français",
+          "VOSTFR": "sous-titres français",
+          "VO": "version originale"
+        },
+        "unknown": "Langue de la bande son inconnue : le fichier ne la dit pas.",
+        "unknownEpisodes": "Langue de la bande son inconnue pour {{episodes}} : les fichiers ne la disent pas.",
+        "unsure": "Bande son demandée ({{asked}}) non confirmée : le fichier dit seulement {{found}}.",
+        "unsureEpisodes": "Bande son demandée ({{asked}}) non confirmée pour {{episodes}} : les fichiers disent seulement {{found}}.",
+        "absent": "Sans la bande son demandée ({{asked}}) : le fichier contient {{found}}.",
+        "absentEpisodes": "Sans la bande son demandée ({{asked}}) pour {{episodes}} : les fichiers contiennent {{found}}.",
+        "lower": "Annoncé en {{announced}}, reçu en {{real}}."
+      },
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -4321,6 +4343,8 @@
       "yearLabel": "Année de sortie du film",
       "yearSend": "Valider l'année",
       "yearCorrect": "Corriger l'année",
+      "audioKeep": "Garder tel quel",
+      "audioReplace": "Chercher une autre version",
       "provenanceNote": "Une étape non encore atteinte affiche « à venir ».",
       "noStage": "Aucune étape n'est enregistrée pour ce parcours.",
       "seeSheet": "Voir la fiche",
@@ -4744,6 +4768,20 @@
       "yearHeld": "Enregistrement de l'année demandé — en attente du réseau.",
       "yearRefused": "L'année n'a pas été enregistrée : rien n'a changé.",
       "yearInvalid": "Tapez une année entre {{first}} et {{last}}.",
+      "keepAsked": "Gardé tel quel : le passage reprend vers la médiathèque.",
+      "keepQueued": "Gardé tel quel : le passage reprendra dès que le pipeline sera disponible.",
+      "keepHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
+      "keepRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
+      "replaceAsked": "Version écartée : une autre sera cherchée à la prochaine recherche.",
+      "replaceQueued": "Version écartée dès que le pipeline sera disponible, puis une autre sera cherchée.",
+      "replaceHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
+      "replaceRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
+      "replaceHeading": "Chercher une autre version de « {{title}} » ?",
+      "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
+      "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
+      "replaceNext": "La demande repart, sans la version « {{release}} ». Une autre sera cherchée à la prochaine recherche automatique, ou dès que vous lancez « Chercher maintenant ».",
+      "replaceConfirm": "Écarter et chercher",
+      "replaceCancel": "Annuler",
       "blockedAgain": "« {{title}} » a échoué de nouveau à la même étape : relancer ne l'a pas débloqué.",
       "blockedAgainFor": "« {{title}} » a échoué de nouveau à la même étape : {{reason}}.",
       "plexCheckBegun": "Vérification demandée à Plex pour « {{title}} » : sa carte est dans « En cours » jusqu'à la réponse.",
@@ -5428,6 +5466,7 @@
       "running": "Ce parcours est en cours : il pourra être abandonné une fois arrêté.",
       "not_filed": "Ce titre n'est pas encore rangé dans la médiathèque : écartez plutôt son dossier de la zone de tri.",
       "year_not_awaited": "Ce parcours n'attend pas d'année : une autre cause le bloque, ou il a déjà repris.",
+      "audio_not_awaited": "Ce parcours ne pose aucune question sur sa bande son, ou n'en pose plus.",
       "nothing_to_confirm": "Rien à confirmer : Plex ne montre pas ce qui a été rangé."
     },
     "tunnel": {
@@ -5974,7 +6013,11 @@
         "fixed": "{{name}} : corrigé ({{categorySaid}}) — {{checksSaid}}",
         "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
         "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
-        "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}."
+        "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
+        "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
+        "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
+        "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
+        "audio_missingEpisodesClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Leur demande est close, aucune autre version ne sera cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
       },
       "trailers": {
         "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
@@ -6060,6 +6103,10 @@
             "undated": "l'année du film est inconnue",
             "undatedAmong": "l'année du film est inconnue ; autres points non remplis : {{othersSaid}}",
             "unknown": "points non remplis, {{checksSaid}}"
+          },
+          "audio_missing": {
+            "unknown": "la bande son demandée n'est pas dans le fichier",
+            "episodes": "la bande son demandée manque dans {{episodesSaid}}"
           }
         },
         "sort": {

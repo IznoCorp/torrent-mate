@@ -113,6 +113,11 @@ export function primaryAction(facts: FollowFacts, rights?: Rights): Action | nul
       text: i18next.t("panels.journey.markSeen"), icone: icons.check, ton: "primary",
       target: { "closure-seen": facts.closure, ...onJourney(facts, facts.closureJourneyId) },
     };
+  if (facts.asksAudio && facts.journey !== null && rights !== undefined && actOffered("audio-keep", follow, rights))
+    return {
+      text: i18next.t("screens.acquisition.todoAudioFoot"), icone: icons.list, ton: "primary",
+      target: { journey: facts.journey },
+    };
   if (facts.asksYear && facts.journey !== null && rights !== undefined && actOffered("journey-year", follow, rights))
     return {
       text: i18next.t("screens.acquisition.todoYearFoot"), icone: icons.list, ton: "primary",

@@ -4107,6 +4107,109 @@
         }
       }
     },
+    "/acquisition/journeys/{journeyId}/audio": {
+      "post": {
+        "operationId": "answerJourneyAudio",
+        "x-rights": [
+          "acquisition.pilot.own",
+          "acquisition.pilot.any"
+        ],
+        "summary": "Keep a medium without the audio asked, or look for another release",
+        "tags": [
+          "acquisition"
+        ],
+        "responses": {
+          "202": {
+            "description": "the ask is accepted — running now, or visibly in file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether something keeps the ask from starting now (DOIT-4): the pipeline paused, a pipeline run going or asked before it, as many journeys as §20 lets run at once, its own folder held, or no supervisor to start it. False when it starts at the supervisor's next look: every ask goes through the queue, which alone is no wait"
+                    },
+                    "runUid": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "the uid of the request answering the ask, which becomes the run to follow once the supervisor admits it. Always the request's uid, never null."
+                    }
+                  },
+                  "required": [
+                    "queued",
+                    "runUid"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "name": "journeyId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "the journey: the tunnel's opaque id, as its card serves it in `journeyId` (O-1 A). The interface reads it off the card and never composes it; a torrent's hash, a title or an acquisition's key names no journey"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "x-unseeded": "an acknowledgement: the answer is applied by the journey, at its verification",
+        "description": "the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it: the search itself runs at its next pass, or when a person asks it. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where the request is closed (`failedReason.params.request` `closed`), nothing being left to search for. Any other journey is refused 409 `journey.audio_not_awaited`",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "answer": {
+                    "type": "string",
+                    "enum": [
+                      "keep",
+                      "replace"
+                    ],
+                    "description": "file it as it is, or set it aside and look for another release"
+                  }
+                },
+                "required": [
+                  "answer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/acquisition/journeys/{journeyId}/rescrape": {
       "post": {
         "operationId": "rescrapeJourney",
@@ -11778,6 +11881,10 @@
               "type": "string"
             },
             "description": "every episode or video its staged folder holds (`S01E01`, `S01E03-E05`, a file's name), when the folder holds more than this card's release: an act on the folder takes them all. `season` and `episode` stay those of this card's journey. Left out otherwise"
+          },
+          "tracksRead": {
+            "$ref": "#/components/schemas/TracksRead",
+            "description": "what its files really hold, once its verification read them, where that differs from what was asked or announced, or cannot be said. Left out otherwise"
           }
         },
         "required": [
@@ -11788,6 +11895,56 @@
           "mediaId",
           "poster",
           "title"
+        ]
+      },
+      "TracksRead": {
+        "type": "object",
+        "description": "What a release's files really hold, against the audio its request accepts and the resolution its name announces.",
+        "properties": {
+          "audio": {
+            "type": "string",
+            "enum": [
+              "present",
+              "absent",
+              "unknown"
+            ],
+            "description": "`absent` for certain: every audio track names its language, none is one accepted. `unknown` where a track names none, or no file could be read: never held against the medium"
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the audio its request accepts: `VF`, `VOSTFR`, `VO`"
+          },
+          "found": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the languages the files that verdict is about name, as codes; empty where they name none"
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "the episodes those files hold (`S01E02`); empty for a film"
+          },
+          "announcedResolution": {
+            "type": "string",
+            "description": "the resolution the release's name says, when its files' is lower. Left out otherwise"
+          },
+          "realResolution": {
+            "type": "string",
+            "description": "the files' own, with it"
+          }
+        },
+        "required": [
+          "accepted",
+          "audio",
+          "episodes",
+          "found"
         ]
       },
       "LibraryRow": {
@@ -18555,6 +18712,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.year_not_awaited",
+          "journey.audio_not_awaited",
           "journey.nothing_to_confirm",
           "tunnel.medium_filed",
           "decision.not_found",
@@ -19242,7 +19400,7 @@
       },
       "IndexFact": {
         "type": "object",
-        "description": "One figure of the index's health (K8-G1, DESIGN § 2.6).",
+        "description": "One figure of the index's health (K8-G1, DESIGN § 2.6). `without_french` counts the files whose every audio track names its language, none of them French; it is served only where French is the one audio the configuration accepts.",
         "properties": {
           "id": {
             "type": "string",
@@ -19253,7 +19411,8 @@
               "outbox",
               "nfo",
               "soft_deleted",
-              "unidentified"
+              "unidentified",
+              "without_french"
             ]
           },
           "count": {
@@ -19277,7 +19436,7 @@
               "frozen",
               null
             ],
-            "description": "`none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity (`items`, and `soft_deleted` when files are gone: no act takes them out) or a scan still running"
+            "description": "`none` / `to_clean` where the figure is an anomaly; the last scan's end, `late` when it has run for over an hour, `frozen` when the bulk-change guard stopped it before anything was indexed (`parts` then holds its sample: `gone`, `changed`, `unreadable`, `asked`); null for a quantity (`items`, and `soft_deleted` or `without_french` when they count something: no act takes them out) or a scan still running"
           },
           "parts": {
             "type": [
@@ -19287,7 +19446,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "what the figure is made of: `files`, `movies`, `shows` for `items`; `invalid`, `missing` for `nfo`"
+            "description": "what the figure is made of: `files`, `movies`, `shows` for `items`; `invalid`, `missing` for `nfo`; `unnamed` for `without_french`, the files with no French track either, one of whose tracks names no language"
           },
           "at": {
             "type": [
@@ -19565,6 +19724,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.audio_missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",

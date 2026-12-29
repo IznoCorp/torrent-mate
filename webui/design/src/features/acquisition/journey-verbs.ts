@@ -17,7 +17,7 @@ import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
-import { panel, toast } from "../../lib/shell-doors";
+import { dialog, panel, toast } from "../../lib/shell-doors";
 import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { stoppedAt } from "./todo-order";
@@ -27,6 +27,7 @@ import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
 import { typedFilmYear } from "./panel-film-year";
+import { asksAudio, listOf } from "../../lib/reasons";
 
 /** What both journey operations answer, as the contract declares it. */
 type JourneyAnswer = {
@@ -35,7 +36,10 @@ type JourneyAnswer = {
 };
 
 /** Which sentence a verb says, keyed by what it is. */
-type Verb = "requeue" | "rescrape" | "year";
+type Verb = "requeue" | "rescrape" | "year" | "keep" | "replace";
+
+/** The verbs that answer the question a journey stops on, all sent to its one address. */
+const AUDIO_ANSWERS: readonly Verb[] = ["keep", "replace"];
 
 /**
  * Asks the backend to resume one tunnel, one way or the other.
@@ -60,26 +64,26 @@ type Verb = "requeue" | "rescrape" | "year";
  *     journeyId: The journey's key the tapped act carried — its card's own
  *         (K4b-G1), read off the card, never composed and never found by the
  *         subject's title.
- *     year: The year typed, for the verb that sends one.
+ *     body: What the verb sends besides, for the ones that send something.
  */
 async function resumeJourney(
   client: QueryClient,
   verb: Verb,
   subject: string,
   journeyId: string | null,
-  year?: number,
+  body?: { year: number } | { answer: "keep" | "replace" },
 ): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.journey.${key}`);
   try {
     // AN ACT THAT CARRIED NO JOURNEY has none to resume: said as a refusal, never sent to a guess.
     if (journeyId === null) throw new Error("no journey answers to that act");
-    const address = journeyAddress(journeyId, verb);
+    const address = journeyAddress(journeyId, AUDIO_ANSWERS.includes(verb) ? "audio" : verb);
     // WHEN THE CARD WAS BLOCKED BEFORE THE ASK, so a step that blocks again is told apart from the one it was;
     // a card that carried no date is told apart by the ask's own time.
     const before = await servedCardOfJourney(journeyId);
     const asked = Math.floor(Date.now() / 1000);
     const after = before === undefined || before.closure != null ? asked : (stoppedAt(before) ?? asked);
-    const answered = await send<JourneyAnswer>("POST", address, year === undefined ? undefined : { year });
+    const answered = await send<JourneyAnswer>("POST", address, body);
     if (answered === HELD) {
       toast?.show({ message: say(verb + "Held") });
       return;
@@ -93,6 +97,9 @@ async function resumeJourney(
     if (plexCheck) {
       watchPlexCheck(client, journeyId, after, before.title);
       // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when.
+      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+    } else if (verb === "replace") {
+      // ITS FILES ARE SET ASIDE AND NOTHING OF IT IS FILED: no end of the journey is watched for, its card leaves.
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
     } else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
@@ -121,7 +128,8 @@ async function resumeJourney(
   } catch (failure) {
     // SAID AS A REFUSAL. Swallowing it would leave the operator watching a
     // tunnel that never resumed, with no reason given. A YEAR REFUSED SAYS WHY, in the server's own cause.
-    const why = verb === "year" && refusalCode(failure) !== undefined ? failureWords(failure) : undefined;
+    // SO DOES A CHOICE.
+    const why = (verb === "year" || AUDIO_ANSWERS.includes(verb)) && refusalCode(failure) !== undefined ? failureWords(failure) : undefined;
     toast?.show({ message: why ?? say(verb + "Refused") });
   }
 }
@@ -140,7 +148,38 @@ async function sendYear(client: QueryClient, subject: string, journeyId: string 
     toast?.show({ message: i18next.t("verbs.journey.yearInvalid", { first: FIRST_FILM_YEAR, last: lastFilmYear() }) });
     return;
   }
-  await resumeJourney(client, "year", subject, journeyId, year);
+  await resumeJourney(client, "year", subject, journeyId, { year });
+}
+
+/**
+ * Asks before a release is set aside for another: which files go, where, and when the search runs.
+ *
+ * NOTHING LEAVES BEFORE IT IS CONFIRMED, and nothing is searched by the tap itself: the request goes back to wait on a
+ * search, without this release.
+ *
+ * @param client The cache the surfaces read.
+ * @param subject The medium, for the words of what is said.
+ * @param journeyId The journey's key the tapped act carried.
+ */
+async function confirmReplace(client: QueryClient, subject: string, journeyId: string | null): Promise<void> {
+  const reason = journeyId === null ? undefined : (await servedCardOfJourney(journeyId))?.failedReason;
+  // ANSWERED ELSEWHERE SINCE THE PANEL OPENED: there is nothing left to choose, and the refusal's own words say it.
+  if (!asksAudio(reason)) return void toast?.show({ message: i18next.t("refusals.journey.audio_not_awaited") });
+  const say = (key: string, facts?: Record<string, string>) => i18next.t(`verbs.journey.${key}`, facts);
+  const episodes = listOf(reason?.params.episodes).join(", ");
+  const line = (text: string) => ({ type: "paragraph" as const, runs: [{ text }] });
+  dialog?.open({
+    heading: say("replaceHeading", { title: subject }),
+    body: [
+      line(episodes === "" ? say("replaceFiles") : say("replaceEpisodes", { episodes })),
+      line(say("replaceNext", { release: String(reason?.params.release ?? subject) })),
+    ],
+    actions: [
+      { text: say("replaceConfirm"), tone: "primary",
+        run: () => resumeJourney(client, "replace", subject, journeyId, { answer: "replace" }) },
+      { text: say("replaceCancel"), tone: "ghost", dismiss: true },
+    ],
+  });
 }
 
 /**
@@ -157,5 +196,7 @@ export function installJourneyVerbs(client: QueryClient): void {
   // EACH HANDS ITS PROMISE BACK: the control tapped is held until the server answered (`runVerb`).
   registerVerb("journey-requeue", (subject, element) => resumeJourney(client, "requeue", subject, idOn(element, "journeyId")));
   registerVerb("journey-year", (subject, element) => sendYear(client, subject, idOn(element, "journeyId")));
+  registerVerb("audio-keep", (subject, element) => resumeJourney(client, "keep", subject, idOn(element, "journeyId"), { answer: "keep" }));
+  registerVerb("audio-replace", (subject, element) => confirmReplace(client, subject, idOn(element, "journeyId")));
   registerVerb("journey-rescrape", (subject, element) => resumeJourney(client, "rescrape", subject, idOn(element, "journeyId")));
 }

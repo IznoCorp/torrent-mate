@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.tunnels.audio_check import AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
@@ -282,6 +283,12 @@ class EngineKernels:
     def _provenance(self) -> StagingProvenanceWriter | None:
         """The acquire store's advisory provenance writer, when there is one."""
         return getattr(getattr(self.acquire, "store", None), "provenance", None)
+
+    @property
+    def _audio(self) -> AudioCheck:
+        """The check of what the received files hold against the audio asked."""
+        store = getattr(self.acquire, "store", None)
+        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.
@@ -1209,12 +1216,15 @@ class EngineKernels:
             The folder after a fix renamed it.
 
         Raises:
-            RungRefused: No medium, or it is blocked.
+            RungRefused: No medium, or it is blocked; or it lacks the audio asked, which a person answers.
+            RungOwned: A person asked for another release: its files are set aside.
         """
         from personalscraper.verify.film_year import lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = self._dated(tunnel, self._staged(tunnel, medium))
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged)
+        folder = self._dated(tunnel, staged)
         with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
@@ -1377,9 +1387,10 @@ class EngineKernels:
         )
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        verified = verify_one(
-            self._staged(tunnel, medium), self.settings, self.config, fix=False, event_bus=self.event_bus
-        )
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged, code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH)
+        self._audio.part_others(tunnel, staged)
+        verified = verify_one(staged, self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
             checks = "; ".join(verified.error_codes)
             raise RungRefused(
