@@ -12,6 +12,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import ids_of
@@ -81,6 +82,7 @@ class MediaCrossSeedRead:
         *,
         pairs: PairsRead,
         switches: Callable[[], Config],
+        corrected: CorrectedMediaRead | None = None,
     ) -> None:
         """Wire the read.
 
@@ -91,7 +93,9 @@ class MediaCrossSeedRead:
             session: Borrows the download client for one listing.
             pairs: Reads the origins' pairs.
             switches: The configuration with its cross-seed switches as they are now.
+            corrected: Reads which torrents' folders were corrected since; ``None`` reads nothing.
         """
+        self._corrected = corrected
         self._config = config
         self._open_store = open_store
         self._tunnels = tunnels
@@ -153,11 +157,16 @@ class MediaCrossSeedRead:
             follow = store.follow.get(wanted.followed_id)
             if follow is not None:
                 refs.append((follow.media_ref, "movie" if follow.kind == "movie" else "show"))
+        corrected = (
+            CorrectedMedia()
+            if self._corrected is None
+            else self._corrected.read(store, [item.hash for item in entries])
+        )
         carrying = []
         for item in entries:
             info_hash = item.hash.lower()
             tunnel = self._tunnels.by_hash(info_hash)
-            tunnel_ref = None if tunnel is None else ids_of(tunnel.media_key)
+            tunnel_ref = None if tunnel is None else ids_of(corrected.key_of(tunnel) or tunnel.media_key)
             named = [*known.get(info_hash, []), *([] if tunnel_ref is None else [(tunnel_ref, None)])]
             if any(_shares_an_id(one, ref) and (kind is None or one_kind in (None, kind)) for one, one_kind in named):
                 carrying.append(item)

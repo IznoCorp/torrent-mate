@@ -685,4 +685,5 @@ def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
 
     page.goto(app_server.origin + "/media/tmdb/949")
     page.get_by_text("The rescrape of “Heat” failed: ").first.wait_for()
-    assert page.evaluate("() => localStorage.getItem('tm-asked-plex-checks')") == "{}"
+    [kept] = json.loads(page.evaluate("() => localStorage.getItem('tm-asked-plex-checks')")).values()
+    assert kept["told"], "it is owed no more"

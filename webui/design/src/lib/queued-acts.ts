@@ -7,7 +7,7 @@
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { takeAct } from "./act-taken";
-import { askedOutcomes, keepAsked, sayInTurn, takeAsked } from "./asked-outcomes";
+import { askedHere, askedOutcomes, claimAsked, keepAsked, sayInTurn, takeAsked } from "./asked-outcomes";
 import type { Schemas } from "./contract-schemas";
 import { keptReason } from "./kept-reason";
 import { HELD, read, send, sharedQueryClient } from "./query-client";
@@ -213,9 +213,11 @@ export function sayEnds(client: QueryClient, ended: readonly QueuedAct[]): void 
   const mine = ended.filter((act) => act.mine);
   // ONE MESSAGE HOLDS ALL OF THEM: a second one would cover the first before it was read.
   if (mine.length === 0) return;
-  const owed = askedOutcomes();
-  // ONE ASKED ON THIS DEVICE is said once, by the first tab that takes it out of what is owed.
-  sayInTurn(() => mine.filter(({ uid }) => owed[uid] === undefined || takeAsked(uid)).map(endWords).join(" ") || null);
+  // ONE ASKED ON THIS DEVICE is said once, by the first tab that takes it out of what is owed, whichever learns of it
+  // first; one asked on another is said by every page that saw it wait.
+  const here = mine.map(({ uid }) => uid).filter(askedHere);
+  sayInTurn(() => claimAsked(here, (taken) =>
+    mine.filter(({ uid }) => !here.includes(uid) || taken.includes(uid)).map(endWords).join(" ") || null));
 }
 
 /**

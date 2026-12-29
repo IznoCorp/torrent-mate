@@ -97,7 +97,7 @@ if TYPE_CHECKING:
     from personalscraper.app.trackers.cross_seed import CrossSeedService
     from personalscraper.app.trackers.health import TrackerHealth
     from personalscraper.app.tunnels.levers import PipelineLevers
-    from personalscraper.app.tunnels.model import Tunnel
+    from personalscraper.app.tunnels.model import LibraryCorrection, Tunnel
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.providers import ProvidersConfig
@@ -1209,6 +1209,14 @@ class _AppTunnels:
         """
         return self._app_store.tunnels.by_hash(info_hash)
 
+    def library_corrections(self) -> list[LibraryCorrection]:
+        """Return the corrections of library folders.
+
+        Returns:
+            Them, oldest first.
+        """
+        return self._app_store.tunnels.library_corrections()
+
 
 def _build_tracker_services(
     config: Config, app_store: AppStore, runs: RunService, event_bus: EventBus, providers: ProviderLookup
@@ -1236,6 +1244,7 @@ def _build_tracker_services(
     from personalscraper.app import torrent_session  # noqa: PLC0415 — loads the torrent clients
     from personalscraper.app.configuration.switches import LiveSwitches  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.cross_seed_execution import publishers_of  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.held_poster import held_poster_of  # noqa: PLC0415 — idem
@@ -1249,6 +1258,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import held_key  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
@@ -1284,6 +1294,7 @@ def _build_tracker_services(
     acquire_db = config.acquire.db_path
     assert index_db is not None and acquire_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
+    corrected = CorrectedMediaRead(tunnels, held_key)
     pairs = PairsRead(tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)))
     switches = LiveSwitches(resolve_config_path(), config).read
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
@@ -1296,6 +1307,7 @@ def _build_tracker_services(
             pairs=pairs,
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
+            corrected=corrected,
         ),
         ObligationsRead(
             open_store,
@@ -1303,7 +1315,7 @@ def _build_tracker_services(
             torrent=config.torrent,
             session=session,
         ),
-        MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches),
+        MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches, corrected=corrected),
         config=config,
         session=session,
         open_store=open_store,

@@ -24,6 +24,7 @@ from personalscraper.app.tunnels.model import (
     ClosureReason,
     FiledRelease,
     FilingUnit,
+    LibraryCorrection,
     LiftedBlock,
     Reclassification,
     ReplacedRelease,
@@ -340,6 +341,20 @@ class TunnelRepository:
             (TunnelState.BLOCKED, Resumes.AUTO),
         ).fetchall()
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
+
+    @serialised
+    def library_corrections(self) -> list[LibraryCorrection]:
+        """Read the tunnels that corrected a library folder in place (``Tunnel.corrected_in_place``), in one query.
+
+        Returns:
+            Them, the oldest opened first; one closed at its scrape is left out, its folder having left.
+        """
+        rows = self._conn.execute(
+            "SELECT filed_path, media_key, rung = ?, created_at, release_name, chosen_at FROM tunnel"
+            " WHERE filed_path = staging_path AND NOT (state = ? AND rung = ?) ORDER BY created_at, rowid",
+            (Rung.SCRAPE, TunnelState.CLOSED, Rung.SCRAPE),
+        ).fetchall()
+        return [LibraryCorrection(folder, key, bool(unfinished), *rest) for folder, key, unfinished, *rest in rows]
 
     @serialised
     def stranded_corrections(self) -> list[Tunnel]:
