@@ -633,7 +633,9 @@ def test_a_folder_its_tunnel_carries_under_another_spelling_gets_none(store: App
             state=TunnelState.BLOCKED,
         )
     )
-    world.folders.held.append(StagedFolder(unicodedata.normalize("NFD", "/staging/002-TVSHOWS/Am\u00e9lie")))
+    world.folders.held.append(
+        StagedFolder(unicodedata.normalize("NFD", "/staging/002-TVSHOWS/Am\u00e9lie"), series=True)
+    )
 
     world.watch.tick(None, 2000)
 
@@ -771,7 +773,7 @@ def test_a_folder_whose_latest_tunnel_ended_otherwise_gets_a_new_one(
 
 def test_no_folder_is_asked_while_a_worker_may_be_moving_one(store: AppStore, world: _World) -> None:
     """A tunnel or a step at work may hold a folder its row does not name yet: the folders wait; the torrents do not."""
-    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)"))
+    world.folders.held.append(StagedFolder("/staging/001-MOVIES/Dropped (2020)", kind=TunnelKind.MOVIE))
     world.quiet = False
 
     world.watch.tick(_Client(_torrent("d", completed_at=1000)), 2000)
@@ -978,7 +980,7 @@ def test_a_folder_that_changes_waits_a_whole_settle_again(store: AppStore, world
 def test_a_folder_whose_footprint_cannot_be_read_waits(store: AppStore, world: _World) -> None:
     """An unreadable folder is never taken for still."""
     path = "/staging/001-MOVIES/Unreadable (2020)"
-    world.folders.held.append(StagedFolder(path))
+    world.folders.held.append(StagedFolder(path, kind=TunnelKind.MOVIE))
     world.footprints[path] = None
 
     for tick in range(3):
