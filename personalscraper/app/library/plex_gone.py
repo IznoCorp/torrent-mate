@@ -21,6 +21,7 @@ from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.library.category_folders import CategoryFolders
 from personalscraper.app.library.deletion import PlexSteps, TrashKept, follow_up_plex
 from personalscraper.app.library.listing import open_reader
+from personalscraper.app.owed.model import TAKEN_EARLY_S
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.conf.environment import is_sandboxed
 from personalscraper.core.listed_absent import absence
@@ -116,12 +117,15 @@ class PlexGone:
         except Exception:  # never the deletion's failure: the folders are gone, and the journal names them
             log.warning("app.library.plex_gone_not_kept", exc_info=True)
 
-    def tell(self, gone: Sequence[Path], *, clean_bundles: bool = True) -> dict[Path, PlexSteps]:
+    def tell(
+        self, gone: Sequence[Path], *, clean_bundles: bool = True, started: float | None = None
+    ) -> dict[Path, PlexSteps]:
         """Tell Plex, then ask it whether it still lists each.
 
         Args:
             gone: The folders, or the files, that left the disks.
             clean_bundles: Whether the server's bundles are cleaned too; never in a sandbox, which shares prod's server.
+            started: When the pass that tells it began, from which the next time is counted; now, for a deletion.
 
         Returns:
             Each one's section steps.
@@ -143,13 +147,16 @@ class PlexGone:
             deadline = self.monotonic() + _TRASH_WAIT_S
             for path in gone:
                 if (row := rows.get(path)) is not None:
-                    self._settle(row, steps[path], deadline)
+                    self._settle(row, steps[path], deadline, started)
         except Exception:  # what is written stands: the retry takes it up
             log.warning("app.library.plex_gone_not_settled", exc_info=True)
         return steps
 
-    def run(self) -> dict[str, int]:
+    def run(self, started: float | None = None) -> dict[str, int]:
         """Tell Plex again what it may still list and whose time has come.
+
+        Args:
+            started: When the pass began, its other work included; now, when it is not said.
 
         Returns:
             How many it was told again, and how many it still lists; with them, how many disks the daily look could not
@@ -159,6 +166,7 @@ class PlexGone:
             folders.sweep()
         if self.store is None:
             return {}
+        started = self.clock() if started is None else started
         unread = self._look()
         now = self.clock()
         listed: list[Path] = []
@@ -167,18 +175,19 @@ class PlexGone:
                 # Filed again since: what Plex lists there is the library's.
                 self.store.plex_gone.forget(row.path)
                 continue
-            if row.next_try > now:
+            # One no answer was had about may still be the deletion's to tell: it is not taken early.
+            if row.next_try - (TAKEN_EARLY_S if row.cause is not None else 0.0) > now:
                 continue
             answer = self.plex.lists_under(row.path)
             if answer is None:
-                self._again(row, PlexKeeps.UNANSWERED)
+                self._again(row, PlexKeeps.UNANSWERED, started)
             elif answer:
                 listed.append(row.path)
             else:
                 self.store.plex_gone.forget(row.path)
                 log.info("app.library.plex_gone_done", path=str(row.path), attempts=row.attempts)
         if listed:
-            self.tell(listed)
+            self.tell(listed, started=started)
         counts = {"plex_told_again": len(listed), "plex_still_lists": len(self.store.plex_gone.rows())}
         return counts | ({"plex_disks_unread": unread} if unread else {})
 
@@ -199,13 +208,14 @@ class PlexGone:
             log.warning("app.library.delete_disks_unreadable", error=type(exc).__name__)
             return True
 
-    def _settle(self, row: PlexGoneRow, steps: PlexSteps, deadline: float) -> None:
+    def _settle(self, row: PlexGoneRow, steps: PlexSteps, deadline: float, started: float | None) -> None:
         """Drop what Plex lists no more, and say of the rest why it does.
 
         Args:
             row: What left the disks.
             steps: What Plex was asked.
             deadline: Until when an emptied trash may still be taking it out, monotonic.
+            started: When the pass began; ``None`` for now.
         """
         assert self.store is not None  # its callers read the row there
         listed = self.plex.lists_under(row.path)
@@ -220,20 +230,20 @@ class PlexGone:
             cause = _KEPT[steps.trash_kept]
         else:
             cause = PlexKeeps.STILL_LISTED if listed and steps.trash_emptied else PlexKeeps.UNANSWERED
-        self._again(row, cause)
+        self._again(row, cause, started)
 
-    def _again(self, row: PlexGoneRow, cause: PlexKeeps) -> None:
+    def _again(self, row: PlexGoneRow, cause: PlexKeeps, started: float | None) -> None:
         """Put the next time Plex is told.
 
         Args:
             row: What it still lists.
             cause: Why.
+            started: When the pass began, from which the wait is counted; ``None`` for now.
         """
         assert self.store is not None  # its callers read the row there
         wait = _WAITS_S[min(row.attempts, len(_WAITS_S) - 1)]
-        self.store.plex_gone.save(
-            replace(row, cause=cause.value, attempts=row.attempts + 1, next_try=self.clock() + wait)
-        )
+        since = self.clock() if started is None else started
+        self.store.plex_gone.save(replace(row, cause=cause.value, attempts=row.attempts + 1, next_try=since + wait))
         log.warning("app.library.plex_still_lists", path=str(row.path), cause=cause.value, attempts=row.attempts + 1)
 
     def _look(self) -> int:

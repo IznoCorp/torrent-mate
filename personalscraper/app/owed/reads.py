@@ -14,7 +14,7 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.library.identity import MediaKind, Provider
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.library.plex_gone import TOLD_FOR_A_DAY, PlexKeeps
-from personalscraper.app.owed.model import DAY_S, HOUR_S, Cause, OwedKind, first_try, medium_keys
+from personalscraper.app.owed.model import DAY_S, HOUR_S, TAKEN_EARLY_S, Cause, OwedKind, first_try, medium_keys
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
@@ -256,17 +256,18 @@ class OwedReads:
             for row in self._store.owed.rows()
         )
 
-    def _pass_at(self, due: float) -> float:
+    def _pass_at(self, due: float, not_before: float = 0.0) -> float:
         """When what falls due at an instant is really tried.
 
         Args:
-            due: The instant.
+            due: The instant; the pass that runs just before takes it.
+            not_before: When what it needs is there: a lane open, its turn come.
 
         Returns:
-            The first pass from then on; the instant itself where no pass is scheduled.
+            That pass; the instant itself where no pass is scheduled.
         """
-        fires = self._next_pass(due)
-        return due if fires is None else float(fires)
+        fires = self._next_pass(max(due - TAKEN_EARLY_S, not_before))
+        return max(due, not_before) if fires is None else float(fires)
 
     def _turns(self, rows: Sequence[OwedRow]) -> dict[tuple[str, str], float]:
         """When each medium filed long ago comes to its turn: they are due together and tried a few a pass.
@@ -315,7 +316,7 @@ class OwedReads:
             things[row.kind] = OwedThing(
                 kind.id,
                 Cause(row.cause) if row.cause is not None else None,
-                self._pass_at(max(row.next_try, opens, turns.get((row.medium, row.kind), 0.0)))
+                self._pass_at(row.next_try, max(opens, turns.get((row.medium, row.kind), 0.0)))
                 if row.next_try is not None
                 else None,
             )

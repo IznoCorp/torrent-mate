@@ -1403,7 +1403,7 @@ def test_the_retry_told_is_the_pass_that_makes_it(world: _World) -> None:
 
     [step] = [
         one
-        for one in completed_steps(world.store, row, now=1500, next_pass=lambda due: due + 2280).steps
+        for one in completed_steps(world.store, row, now=1500, next_pass=lambda due: due + 4080).steps
         if one.name == "trailers"
     ]
 

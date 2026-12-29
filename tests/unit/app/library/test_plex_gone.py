@@ -499,3 +499,27 @@ def test_a_disk_that_refuses_the_mark_fails_nothing(
 def test_the_indexer_never_sees_the_mark() -> None:
     """Every walk of the indexer skips what bears a known name."""
     assert _should_exclude(PLEX_SCAN_MARK)
+
+
+def test_what_falls_due_a_minute_after_the_pass_is_told_by_it(shelf: _Shelf) -> None:
+    """Told at 21:56 by the pass of 21:55, it was due at 22:56 and waited for 23:55 (2026-12-29)."""
+    folder = shelf.root / "series" / "Gone (2002)"
+    shelf.plex.listed, shelf.plex.trash_keeps = {f"{folder}/S01E01.mkv"}, True
+    shelf.gone().owe([folder])
+    shelf.gone().tell([folder])  # by the deletion, whose hour ends a minute after a pass
+
+    began = shelf.now[0] = shelf.now[0] + _HOUR - 60
+    shelf.now[0] += 10 * 60  # the pass had other work first
+    assert shelf.gone().run(began)["plex_told_again"] == 1
+
+    [row] = shelf.store.plex_gone.rows()
+    assert row.next_try == began + 3 * _HOUR
+
+
+def test_a_deletion_still_telling_plex_is_left_to_it(shelf: _Shelf) -> None:
+    """Its row is written before Plex is told: a pass that runs meanwhile does not tell it twice."""
+    folder = shelf.root / "series" / "Gone (2002)"
+    shelf.plex.listed = {f"{folder}/S01E01.mkv"}
+    shelf.gone().owe([folder])
+
+    assert shelf.gone().run()["plex_told_again"] == 0

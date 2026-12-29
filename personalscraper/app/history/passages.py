@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
-from personalscraper.app.owed.model import DAY_S, HOUR_S, NAMED_BY, TRAILER_LANE, Cause, medium_keys
+from personalscraper.app.owed.model import DAY_S, HOUR_S, NAMED_BY, TAKEN_EARLY_S, TRAILER_LANE, Cause, medium_keys
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
@@ -439,6 +439,21 @@ def _no_trailer(step: PipelineStepRecord) -> bool:
     return step.name == Rung.TRAILERS.value and step.status == _SKIPPED
 
 
+def _tried_at(due: float, opens: float, next_pass: Callable[[float], float | None] | None) -> int:
+    """When what falls due is really asked for: by the pass nearest to it, once its source is open.
+
+    Args:
+        due: When it falls due.
+        opens: When its source answers again.
+        next_pass: The first retry pass at or after an instant.
+
+    Returns:
+        That pass's time; the due time where no pass is scheduled.
+    """
+    fires = next_pass(max(due - TAKEN_EARLY_S, opens)) if next_pass is not None else None
+    return int(due if fires is None else fires)
+
+
 def _trailer_since(
     store: AppStore,
     tunnel: Tunnel,
@@ -484,9 +499,8 @@ def _trailer_since(
         params["ended"] = 1
     else:
         params["at"] = int(max(row.next_try, opens))
-    if next_pass is not None and "at" in params and (fires := next_pass(float(str(params["at"])))) is not None:
-        # What is due is asked for by the pass that runs next: the time said is that pass's.
-        params["at"] = int(fires)
+    if "at" in params:
+        params["at"] = _tried_at(float(str(params["at"])), opens, next_pass)
     if row is not None and row.cause is not None:
         params["cause"] = _SAID.get(row.cause, "failed")
     if lane is not None and "ended" not in params and params.get("cause") != "none":

@@ -32,6 +32,7 @@ __all__ = [
     "OwedKind",
     "OwedKindId",
     "OwedMedium",
+    "TAKEN_EARLY_S",
     "TRAILER_LANE",
     "first_try",
     "medium_keys",
@@ -40,6 +41,8 @@ __all__ = [
 
 HOUR_S: Final = 3600.0
 DAY_S: Final = 24 * HOUR_S
+#: How early the hourly pass takes what is about to fall due: half its period. Left for a minute, it would wait an hour.
+TAKEN_EARLY_S: Final = HOUR_S / 2
 #: The source of the trailers: refused once, all of them wait.
 TRAILER_LANE: Final = "youtube"
 #: How long after its filing a medium found without something is new, and not of the backlog.

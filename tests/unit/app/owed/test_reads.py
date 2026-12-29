@@ -288,7 +288,7 @@ def test_the_time_told_is_the_one_of_the_pass_that_tries(library: Library) -> No
         index=LibraryIndex(library.index.path),
         config=library.config,
         kinds=(library.kind(),),
-        next_pass=lambda due: due + 38 * 60,
+        next_pass=lambda due: due + 68 * 60,
         clock=lambda: library.now,
     )
 

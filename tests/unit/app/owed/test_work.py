@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from personalscraper.app.owed.model import Attempt, Outcome
+from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.core.identity import ItemId
@@ -331,3 +332,56 @@ def test_what_a_deleted_medium_was_owed_goes_with_it(library: Library) -> None:
     library.store.owed.save(OwedRow("movie:tmdb:1", "trailer", library.now + 60, next_try=library.now + DAY))
     library.work().run()
     assert library.row("movie:tmdb:1") is not None
+
+
+def test_what_falls_due_just_after_a_pass_is_taken_by_it(library: Library) -> None:
+    """Due at 22:56, the pass of 22:55 left it for the next one, an hour later (2026-12-29)."""
+    library.movie("Film", "1", age=30 * DAY)
+    for early in (31 * 60, 30 * 60):
+        library.store.owed.save(OwedRow("movie:tmdb:1", "trailer", 1.0, cause="failed", next_try=library.now + early))
+        assert library.work().run()["tried"] == (early == 30 * 60)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.FAILED, Outcome.BLOCKED])
+def test_a_wait_counts_from_the_start_of_the_pass(library: Library, outcome: Outcome) -> None:
+    """Counted from the end of a long try, it drifted past the minute of the pass meant for it."""
+    began = library.now
+    library.movie("Film", "1", age=30 * DAY)
+    library.answers["Film"] = Attempt(outcome)
+
+    library.work(_slow(library, 20 * 60)).run()
+
+    row = library.row("movie:tmdb:1")
+    assert row is not None and row.next_try == began + (3 if outcome is Outcome.FAILED else 1) * HOUR
+
+
+def test_a_lane_closes_from_the_start_of_the_pass_and_never_opens_early(library: Library) -> None:
+    """The next pass finds it open; a pause the source asked for is kept to the second."""
+    began = library.now
+    library.movie("Film", "1", age=30 * DAY)
+    library.answers["Film"] = Attempt(Outcome.REFUSED)
+    library.work(_slow(library, 20 * 60)).run()
+    assert library.store.owed.lanes()["youtube"].closed_until == began + HOUR
+
+    library.now = began + HOUR - 1
+    assert library.work().run()["tried"] == 0
+
+
+def _slow(library: Library, seconds: float) -> OwedKind:
+    """The fake trailer, each try of which takes a while.
+
+    Args:
+        library: The library.
+        seconds: How long.
+
+    Returns:
+        The kind.
+    """
+    kind = library.kind()
+
+    def obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
+        """Let the time go by, then answer."""
+        library.now += seconds
+        return kind.obtain(context, medium)
+
+    return replace(kind, obtain=obtain)
