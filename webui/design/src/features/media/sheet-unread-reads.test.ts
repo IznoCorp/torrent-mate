@@ -82,6 +82,14 @@ describe("« Identification » when the decisions could not be read", () => {
     expect(html).toContain("data-del=");
   });
 
+  // THE BUTTON'S PLACE IS KEPT while the sheet is still read: coming late, it moved the acts under the finger.
+  it("keeps the place of « Corriger » until the library has said whether it holds the medium", async () => {
+    read.sheet = { ...landed({ kind: "movie", title: "The Quiet Tin Orchard", ids: { tmdb: 424242 } }), isPlaceholderData: true, isFetching: true } as unknown as UseQueryResult;
+    const html = await sheet("decisions");
+    expect(html).toContain('data-part="decision/correct-awaited"');
+    expect(html).not.toContain("data-library-correct=");
+  });
+
   it("still says that none is recorded once they are read", async () => {
     const html = await sheet(null);
     expect(html).toContain(i18next.t("surfaces.decision.none"));

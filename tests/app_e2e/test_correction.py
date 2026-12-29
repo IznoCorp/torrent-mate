@@ -785,6 +785,47 @@ def test_correct_is_never_offered_then_taken_away_while_the_sheet_loads(
     assert page.evaluate("window.offered") == []
 
 
+def test_the_sheet_says_what_it_could_not_read_and_reads_it_again(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """The decisions, the follows and the queue refused once: none is said to be empty, and each comes back at a tap.
+
+    Args:
+        app_server: The v1 server.
+        signed_in_page: The operator's page.
+        filed: The film filed, its decision settled.
+    """
+    page = signed_in_page
+    down = json.dumps({"status": 500, "title": "x", "detail": "x", "code": "internal", "params": {}})
+
+    def refused(route: Route) -> None:
+        """Answer as a server that failed.
+
+        Args:
+            route: What was asked.
+        """
+        route.fulfill(status=500, content_type="application/problem+json", body=down)
+
+    beside = ("**/api/v1/decisions/", "**/api/v1/acquisition/followed*", "**/api/v1/acquisition/to-handle*")
+    for address in beside:
+        page.route(address, refused)
+    page.goto(app_server.origin + "/media/tmdb/949?kind=movie")
+
+    unread = page.locator('[data-part="decision/unread"]')
+    unread.wait_for()
+    assert page.locator('[data-part="decision/none"], [data-part="decision"]').count() == 0
+    unread.locator(_CORRECT).wait_for()
+    assert page.locator('[data-part="surface-error"]').count() == 2, "the decisions', and one for the two others"
+
+    for address in beside:
+        page.unroute(address)
+    unread.locator('[data-part="surface-error/retry"]').click()
+    page.locator('[data-part="decision"]').wait_for()
+    page.locator('[data-part="surface-error/retry"]').click()
+    page.wait_for_function("() => document.querySelector('[data-part=\"surface-error\"]') === null")
+    assert page.locator(_CORRECT).count() == 1
+
+
 def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:

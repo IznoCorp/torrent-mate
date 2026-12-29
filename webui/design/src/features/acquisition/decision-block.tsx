@@ -199,7 +199,8 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
     <section data-part="decision/unread">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
       <SurfaceError subject={t("surfaces.decision.subject")} failure={unread.failure} onRetry={unread.retry} />
-      {medium === null ? null : <div className={sheetActions()}><CorrectMedium medium={medium} /></div>}
+      {medium !== null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
+        : correctOffered && subject.unread === true ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
   );
   if (decision === null) return medium === null ? null : (
