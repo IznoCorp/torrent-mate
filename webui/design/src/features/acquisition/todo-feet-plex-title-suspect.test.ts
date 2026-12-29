@@ -106,5 +106,7 @@ describe("a Plex card whose match holds the right identifier under another title
     const markup = await drawn([card(2, false)]);
     expect(carriedBy(markup, "plex-confirm")).toEqual(["tunnel-2"]);
     expect(carriedBy(markup, "plex-correct")).toEqual(["tunnel-2"]);
+    // PLEX MAY HAVE READ THE FOLDER SINCE: the check is run again from the card itself.
+    expect(carriedBy(markup, "journey-requeue")).toEqual(["tunnel-2"]);
   });
 });

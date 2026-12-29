@@ -79,6 +79,7 @@ __all__ = [
     "PlexMatchRung",
     "find_filed_item",
     "held_keys",
+    "held_title",
 ]
 
 log = get_logger("app.tunnels.plex")
@@ -203,6 +204,21 @@ def held_keys(folder: Path) -> frozenset[str]:
         ``"<provider>:<id>"`` for each provider id; empty without a readable NFO.
     """
     return frozenset(f"{provider}:{value}" for provider, value in _held(folder).metadata.provider_ids.items())
+
+
+def held_title(folder: Path, key: str) -> str | None:
+    """The title a filed folder's NFO gives a medium.
+
+    Args:
+        folder: The filed folder.
+        key: The medium, ``"<provider>:<id>"``.
+
+    Returns:
+        It; ``None`` without a readable NFO, or for one that names another medium.
+    """
+    metadata = _held(folder).metadata
+    provider, _, held = key.partition(":")
+    return metadata.title if metadata.provider_ids.get(provider) == held else None
 
 
 def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]:

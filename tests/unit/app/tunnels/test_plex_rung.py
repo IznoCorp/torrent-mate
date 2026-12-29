@@ -40,7 +40,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung
+from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung, held_title
 from personalscraper.app.tunnels.service import NothingToConfirm, PlexCorrectionRefused, TunnelService
 from personalscraper.app.tunnels.steps import (
     RungWaiting,
@@ -1383,3 +1383,10 @@ def test_correcting_an_item_gone_with_none_in_its_place_is_no_outage(world: _Wor
 
     assert refused.value.reason == "no_match"
     assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+
+
+def test_a_folder_s_sheet_names_only_the_medium_it_is_of(world: _World) -> None:
+    """The title of the medium asked for, never that of another the sheet names."""
+    assert held_title(world.folder, "tmdb:27205") == "Inception"
+    assert held_title(world.folder, "tmdb:999") is None
+    assert held_title(world.folder / "gone", "tmdb:27205") is None

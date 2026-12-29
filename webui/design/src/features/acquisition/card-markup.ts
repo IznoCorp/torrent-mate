@@ -593,6 +593,33 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
 }
 
 /**
+ * What a card waiting on Plex's match says of it.
+ *
+ * @param match The match.
+ * @returns The sentence.
+ */
+function plexSaid(match: NonNullable<MediumCard["plexMatch"]>): string {
+  return i18next.t(
+    plexUnrecognised(match) ? "surfaces.card.plexUnrecognised"
+      : plexNoSection(match) ? "surfaces.card.plexNoSection"
+      : plexFoundNothing(match) ? "surfaces.card.plexNotFound"
+      : plexTitleSuspect(match) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
+    { title: match.title });
+}
+
+/**
+ * Why a card stopped where it stands, in its own words.
+ *
+ * @param card The card.
+ * @param rung The rung it is stopped on.
+ * @returns The sentence.
+ */
+export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
+  if (card.plexMatch) return plexSaid(card.plexMatch);
+  return card.failedStep ? failedStepSaid(card.failedStep, card.failedReason) : causeSentence(rung);
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -661,12 +688,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     reason: medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
-      ? escapeMarkup(i18next.t(
-        plexUnrecognised(medium.plexMatch) ? "surfaces.card.plexUnrecognised"
-          : plexNoSection(medium.plexMatch) ? "surfaces.card.plexNoSection"
-          : plexFoundNothing(medium.plexMatch) ? "surfaces.card.plexNotFound"
-          : plexTitleSuspect(medium.plexMatch) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
-        { title: medium.plexMatch.title }))
+      ? escapeMarkup(plexSaid(medium.plexMatch))
       // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
       : medium.takenInstead
       ? escapeMarkup(i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead }))

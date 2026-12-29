@@ -1570,6 +1570,7 @@ class CardReads:
         filings: Callable[[], Mapping[str, FilingProgress]] | None = None,
         lost: LostSeedFacts | None = None,
         videos: Callable[[Path], Sequence[str] | None] | None = None,
+        held_title: Callable[[Path, str], str | None] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1600,9 +1601,12 @@ class CardReads:
             lost: The torrents whose files left the disk while they were owed; ``None`` when none is wired.
             videos: Reads the videos of a staged folder, by their path below it, ``None`` when it cannot be read;
                 ``None`` when none is wired, and no card says what its folder holds.
+            held_title: Reads the title a library folder's own sheet gives a medium, by its key, ``None`` when the
+                sheet names another; ``None`` when none is wired, and a failed correction is named by its folder.
         """
         self._lost = lost
         self._videos = videos
+        self._held_title = held_title
         self._ingested = ingested
         self._parked = parked
         self._filings = filings
@@ -2059,7 +2063,8 @@ class CardReads:
             named.title
             if named is not None
             # A journey no acquisition names: its medium's own title once filed, the release's only before.
-            else _filed_title(tunnel.filed_path)
+            else self._kept_title(tunnel)
+            or _filed_title(tunnel.filed_path)
             or tunnel.release_name
             or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else None)
             or tunnel.id
@@ -2211,6 +2216,23 @@ class CardReads:
             return TunnelKind.MOVIE
         name = tunnel.release_name or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else "")
         return kind_named_by(name)
+
+    def _kept_title(self, tunnel: Tunnel) -> str | None:
+        """The title of the medium a correction's folder is still held as, its scrape not passed.
+
+        A show's folder can bear the chosen show's name while its sheet, its key and the library keep the former one.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            The title its sheet gives that medium; ``None`` for any other tunnel, or a sheet that does not name it.
+        """
+        if self._held_title is None or tunnel.media_key is None:
+            return None
+        if not tunnel.corrected_in_place or tunnel.rung is not Rung.SCRAPE or tunnel.filed_path is None:
+            return None
+        return self._held_title(Path(tunnel.filed_path), tunnel.media_key)
 
     def _filed_as_series(self, tunnel: Tunnel) -> bool | None:
         """Whether the library category a tunnel's medium is filed in holds series.
