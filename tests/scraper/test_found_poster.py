@@ -211,7 +211,7 @@ def test_a_rescrape_that_only_names_the_poster_wrote_something(tmp_path: Path) -
         media_type="movie",
         disk="Disk1",
         category="movies",
-        title=_TITLE,
+        title=_on_the_disk(_TITLE),  # as the application reads it, from the folder's name
         year=1962,
         registry=registry,
         nfo_gen=MagicMock(),
