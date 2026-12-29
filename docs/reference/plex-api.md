@@ -186,6 +186,11 @@ Plex does not say whether a match was made by hand, so none is sent over an item
 (`addedAt`, which it keeps when the file is replaced), nor on « Revérifier »: the card asks. A correction made in the
 application is the later choice, and is sent.
 
+`dispatch`, and `run` with no supervisor, file outside the journeys: the same rule holds there. An item Plex dates from
+before the command keeps its match, unless that date is its new file's; one confirmed on a card stands. No card asks, so
+the command names, at its end, each folder Plex takes for another medium. `plex-guard --repair` replaces any match: it is
+the operator's own act.
+
 ---
 
 ## Section resolution — longest prefix

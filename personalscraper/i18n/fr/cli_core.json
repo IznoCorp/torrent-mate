@@ -164,6 +164,7 @@
     "process_failed": "Échec du traitement : {{error_class}} : {{error}}",
     "trigger_reason_invalid": "Doit valoir l'un de : {{allowed}} (reçu « {{value}} »)",
     "another_instance": "Une autre instance est en cours. Sortie.",
+    "plex_match_left": "Plex prend « {{folder}} » pour un autre média, « {{title}} » : sa correspondance n'a pas été changée. Si elle est fausse, corrigez-la dans Plex.",
     "aborted": "ABANDON : {{reason}}",
     "opt": {
       "dry_run_moving": "Aperçu sans déplacer",

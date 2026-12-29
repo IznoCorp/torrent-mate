@@ -27,6 +27,9 @@ Nothing known.
 - The preprod's two Plex sections cover « films » and « series » alone, and dev's leave out the animated and documentary
   shows, the programmes, the stand-up and the theatre: a medium filed in another folder never shows in Plex. Système
   now names those folders; they are added in Plex, by hand. Production covers every film and show. Read 2026-12-29.
+- A match made by hand in Plex on a medium just filed, before its journey's Plex check has ended, can be replaced by the
+  one of the id held: Plex does not say who made a match, and an item the filing brought is put right. A match made
+  once the check has ended, or confirmed on the card, stands. Code, 2026-12-29.
 - A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
   asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
   display fix.
