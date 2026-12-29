@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.dispatch import _movie, _transfer, _tv, real_images
-from personalscraper.dispatch.real_images import drop_needless_stand_ins
+from personalscraper.dispatch.real_images import keep_real_images
 from tests._images import jpeg, stand_in
 
 _NAME = "Film (2020)"
@@ -15,12 +15,14 @@ _NAME = "Film (2020)"
 
 @pytest.fixture(autouse=True)
 def _decoder(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have every whole image decode, where ``ffmpeg`` is not installed too: ``test_image_file.py`` asks the real one.
+    """Have every whole image decode, no cut one, where ``ffmpeg`` is not installed too.
+
+    ``test_image_file.py`` asks the real one.
 
     Args:
         monkeypatch: Pytest's patcher.
     """
-    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: True)
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *asked: asked[2:] != (True,))
 
 
 @pytest.fixture(autouse=True)
@@ -95,12 +97,13 @@ def test_a_show_s_real_images_are_not_merged_over(tmp_path: Path) -> None:
             "poster.jpg": stand_in(),
             "landscape.jpg": stand_in(),
             "season01-poster.jpg": stand_in(),
+            "Saison 01/S01E01 - T.mkv": b"new",
             "Saison 01/S01E01 - T-thumb.jpg": stand_in(),
             "Saison 01/S01E02 - T-thumb.jpg": stand_in(),
         },
     )
 
-    drop_needless_stand_ins(staged, library)
+    keep_real_images(staged, library)
 
     left = {str(one.relative_to(staged)): one.read_bytes() for one in staged.rglob("*.jpg")}
     assert left == {
@@ -116,7 +119,7 @@ def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
     library = _folder(tmp_path / "library", {"poster.jpg": jpeg(10)})
     staged = _folder(tmp_path / "staged", {"poster.jpg": jpeg(200)})
 
-    drop_needless_stand_ins(staged, library)
+    keep_real_images(staged, library)
 
     assert (staged / "poster.jpg").read_bytes() == jpeg(200)
 
@@ -154,7 +157,7 @@ def test_a_show_s_unjudged_image_is_not_merged_over_by_the_video_s(
     library = _folder(tmp_path / "library", {"poster.jpg": jpeg(10)})
     staged = _folder(tmp_path / "staged", {"poster.jpg": stand_in()})
 
-    drop_needless_stand_ins(staged, library)
+    keep_real_images(staged, library)
 
     assert list(staged.iterdir()) == []
 
@@ -240,7 +243,7 @@ def test_the_specials_real_poster_is_kept_under_its_other_name(tmp_path: Path) -
     library = _folder(tmp_path / "library", {"season-specials-poster.jpg": jpeg(10)})
     staged = _folder(tmp_path / "staged", {"season00-poster.jpg": stand_in(), "poster.jpg": stand_in()})
 
-    drop_needless_stand_ins(staged, library)
+    keep_real_images(staged, library)
 
     assert [one.name for one in staged.iterdir()] == ["poster.jpg"], "it is no poster of the show"
 
@@ -250,6 +253,128 @@ def test_a_season_s_real_poster_is_found_by_its_number(tmp_path: Path) -> None:
     library = _folder(tmp_path / "library", {"Saison 01/Season01.jpg": jpeg(10)})
     staged = _folder(tmp_path / "staged", {"season01-poster.jpg": stand_in(), "season02-poster.jpg": stand_in()})
 
-    drop_needless_stand_ins(staged, library)
+    keep_real_images(staged, library)
 
     assert [one.name for one in staged.iterdir()] == ["season02-poster.jpg"]
+
+
+def _close(image: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have a file refuse to be read, the way a failing disk does.
+
+    Args:
+        image: The file.
+        monkeypatch: Pytest's patcher.
+    """
+    opened = Path.open
+
+    def refuse(self: Path, *how: object, **also: object) -> object:
+        """Open any other file."""
+        if self.name == image.name and self.parent == image.parent:
+            raise OSError(5, "Input/output error")
+        return opened(self, *how, **also)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "open", refuse)
+
+
+@pytest.mark.parametrize("staged", ["S01E01 - Old", "S01E01 - New"], ids=["same-name", "another-title"])
+@pytest.mark.parametrize("image", [stand_in(), jpeg(200, (160, 90)), None], ids=["of-the-video", "real", "none"])
+def test_a_library_image_that_cannot_be_read_is_never_merged_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, staged: str, image: bytes | None
+) -> None:
+    """The disk does not give it for a moment: it stays where it is, and outlives the merge and its backup."""
+    library = _folder(
+        tmp_path / "library",
+        {"Saison 01/S01E01 - Old.mkv": b"old", "Saison 01/S01E01 - Old-thumb.jpg": jpeg(10, (160, 90))},
+    )
+    files = {f"Saison 01/{staged}.mkv": b"new"}
+    if image is not None:
+        files[f"Saison 01/{staged}-thumb.jpg"] = image
+    source = _folder(tmp_path / "staged", files)
+    held = library / "Saison 01" / "S01E01 - Old-thumb.jpg"
+
+    with monkeypatch.context() as disk:
+        _close(held, disk)
+        assert _tv.merge(source, library)
+
+    assert held.read_bytes() == jpeg(10, (160, 90))
+
+
+def test_a_show_s_poster_that_cannot_be_read_is_never_merged_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same at the show's root, for a real staged poster too: nobody can say what it would erase."""
+    library = _folder(tmp_path / "library", {"Saison 01/S01E01 - T.mkv": b"old", "poster.jpg": jpeg(10)})
+    source = _folder(tmp_path / "staged", {"Saison 01/S01E02 - T.mkv": b"new", "poster.jpg": jpeg(200)})
+
+    with monkeypatch.context() as disk:
+        _close(library / "poster.jpg", disk)
+        assert _tv.merge(source, library)
+
+    assert (library / "poster.jpg").read_bytes() == jpeg(10)
+
+
+@pytest.mark.parametrize(
+    ("moved", "merged", "left"),
+    [
+        ("poster.jpg", {"poster.jpg": stand_in()}, {"poster.jpg": jpeg(10)}),
+        ("folder.jpg", {"poster.jpg": stand_in()}, {"poster.jpg": jpeg(10)}),
+        ("poster.jpg", {"poster.jpg": jpeg(200)}, {"poster.jpg": jpeg(200)}),
+        ("fanart.jpg", {"fanart.jpg": jpeg(200)}, {"fanart.jpg": jpeg(200)}),
+        (
+            "Saison 01/S01E01 - Old-thumb.jpg",
+            {"Saison 01/S01E01 - New-thumb.jpg": stand_in()},
+            {"Saison 01/S01E01 - New-thumb.jpg": jpeg(10)},
+        ),
+        ("Saison 01/S01E01 - Old-thumb.jpg", {}, {"Saison 01/S01E01 - New-thumb.jpg": jpeg(10)}),
+        ("Saison 01/S01E02 - Gone-thumb.jpg", {}, {}),
+    ],
+    ids=["over-the-video-s", "another-name", "replaced", "another-kind", "episode", "episode-without", "no-episode"],
+)
+def test_the_backup_gives_back_the_real_images_nothing_real_replaces(
+    tmp_path: Path, moved: str, merged: dict[str, bytes], left: dict[str, bytes]
+) -> None:
+    """A person put it there while the merge copied: its backup holds the only copy, and is about to be removed."""
+    library = _folder(tmp_path / "library", {"Saison 01/S01E01 - New.mkv": b"new", **merged})
+    backup = _folder(library / ".merge_backup", {moved: jpeg(10)})
+    source = _folder(tmp_path / "staged", {"Saison 01/S01E01 - New.mkv": b"new"})
+
+    _tv._clean_after_merge(source, backup, library)
+
+    assert {str(one.relative_to(library)): one.read_bytes() for one in library.rglob("*.jpg")} == left
+    assert not backup.exists()
+
+
+def test_a_backup_whose_image_cannot_be_given_back_is_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The disk refuses: the only copy stays in the backup, for the next sweep to say."""
+    library = _folder(tmp_path / "library", {"poster.jpg": stand_in()})
+    backup = _folder(library / ".merge_backup", {"poster.jpg": jpeg(10)})
+
+    def full(*_: object) -> None:
+        """Refuse."""
+        raise OSError(28, "full")
+
+    monkeypatch.setattr(real_images, "take_place", full)
+
+    _tv._clean_after_merge(_folder(tmp_path / "staged", {"tvshow.nfo": b"x"}), backup, library)
+
+    assert (backup / "poster.jpg").read_bytes() == jpeg(10)
+
+
+def test_a_poster_put_in_the_new_copy_meanwhile_is_not_written_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The replaced film's poster is brought back under the same last look."""
+    parked = _folder(tmp_path / "parked", {"poster.jpg": jpeg(10)})
+    dest = _folder(tmp_path / "dest", {"poster.jpg": stand_in()})
+    taken = real_images.take_place
+
+    def late(new: Path, place: Path, **how: object) -> None:
+        """Have a person's come right before."""
+        place.write_bytes(jpeg(90))
+        taken(new, place, **how)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(real_images, "take_place", late)
+
+    real_images.carry_real_images(parked, dest)
+
+    assert (dest / "poster.jpg").read_bytes() == jpeg(90)

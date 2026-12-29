@@ -18,7 +18,7 @@ from personalscraper.app.owed.model import Outcome, OwedKind, OwedMedium
 from personalscraper.app.owed.trailer import TRAILER
 from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.core.image_file import ImageState, image_state
-from personalscraper.lock import is_library_folder_held, is_tunnel_lock_held, tunnel_locks_dir_for
+from personalscraper.lock import is_library_folder_held, is_tunnel_lock_held, library_folder_lock, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper import missing_images
@@ -64,8 +64,9 @@ def _show(library: Library) -> tuple[int, OwedMedium]:
     season, specials = folder / "Saison 01", folder / "Saison 00"
     season.mkdir(parents=True)
     specials.mkdir()
-    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E01 - A-thumb.jpg", "S01E02 - B.mkv"):
+    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E02 - B.mkv"):
         (season / name).write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(jpeg(size=(160, 90)))
     (specials / "S00E01 - S.mkv").write_bytes(b"x")
     return item, _medium(library, item, folder)
 
@@ -506,3 +507,31 @@ def test_a_link_whose_target_is_away_is_not_a_missing_image(library: Library) ->
     place.symlink_to(library.root / "elsewhere" / "poster.jpg")
 
     assert ImageMarks(library.config.app_db_path).state(place) is ImageState.UNREAD
+
+
+def test_a_folder_taken_during_a_download_gets_nothing_and_is_asked_again(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filing that comes while the provider answers has the folder at once; the image is written at the next pass."""
+    _medium_of, folder = _long_show(library, 1)
+    data = Path(library.config.paths.data_dir)
+    filing: list[Any] = [library_folder_lock(folder, data, timeout=0)]
+
+    def get(_session: object, _url: str, **_kwargs: Any) -> Any:
+        if filing:
+            filing[0].__enter__()
+        return SimpleNamespace(content=jpeg(size=(160, 90)), raise_for_status=lambda: None)
+
+    listing = {(1, 1): {"still_path": "http://img/1.jpg"}}
+    monkeypatch.setattr(missing_images, "_fetch_season_episodes_tvdb", lambda *_args: listing)
+    monkeypatch.setattr(requests.Session, "get", get)
+    library.registry = MagicMock()
+
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+    assert list(folder.rglob("*-thumb.jpg")) == []
+    row = _episode_row(library)
+    assert row is not None and row.attempts == 0
+
+    filing.pop().__exit__(None, None, None)
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+    assert len(list(folder.rglob("*-thumb.jpg"))) == 1

@@ -96,6 +96,8 @@ def _season_pack_nfo(tmp_path: Path, content: bytes | None) -> Path:
         "api_title": "Pilot",
         "still_path": "",
         "is_season_pack": True,
+        "overview": "A pilot crashes.",
+        "air_date": "2020-01-31",
     }
     stem = PATTERNS.format("episode_video_range", Season=1, EpisodeStart=1, EpisodeEnd=2, EpisodeTitle="Pilot")
     nfo_path = season_dir / f"{stem}.nfo"
@@ -116,6 +118,7 @@ def test_season_pack_unusable_nfo_is_regenerated(tmp_path: Path, content: bytes)
     root = ET.parse(nfo_path).getroot()  # noqa: S314
     assert root.tag == "episodedetails"
     assert root.findtext("title") == "Pilot"
+    assert (root.findtext("plot"), root.findtext("aired")) == ("A pilot crashes.", "2020-01-31")
 
 
 def test_season_pack_usable_nfo_is_kept(tmp_path: Path) -> None:

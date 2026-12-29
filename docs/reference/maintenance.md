@@ -336,11 +336,13 @@ says nothing on the stream: the new date shows at the next read.
 
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
 sheet shows (`app/library/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
-stands in for a real one is still owed. A missing episode sheet asks the show's rescrape, which writes it; a special's is not
-asked for, since no rescrape writes one. One try asks for twelve images at most, and begins none after two minutes; the next
-pass goes on after the last one (`owed.progress`, migration 047) and the ladder counts the whole round as one try. A provider
-lists a season once a try. The providers are asked and the video is read without the folder's locks, which each write takes
-for itself: when a filing has the folder, the try stops there and goes on at the next pass. The library block of the sheet says when each is asked for again.
+stands in for a real one is still owed. An episode's image is found by its numbers, whatever title it bears, and judged by its
+content as the others are. A missing episode sheet asks the show's rescrape, which writes it; a special's is not asked for,
+since no rescrape writes one. One try asks for twelve images at most, and begins none after two minutes; the next pass goes on
+after the last one (`owed.progress`, migration 047) and the ladder counts the whole round as one try. A provider lists a
+season once a try. The providers are asked and the video is read without the folder's locks, which each write takes for
+itself: when a filing has the folder, the try stops there and goes on at the next pass. The library block of the sheet says
+when each is asked for again.
 
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
 writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.

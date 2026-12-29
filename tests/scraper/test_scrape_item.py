@@ -107,6 +107,27 @@ def test_scrape_item_writes_its_decision(tmp_path: Path, scraper: Scraper) -> No
     writer.mark_superseded_orphans.assert_called_once_with()
 
 
+def test_the_question_is_written_before_its_event_goes_out(tmp_path: Path, scraper: Scraper) -> None:
+    """The event has a page read the questions again: sent first, that reading misses the one it announces."""
+    first, _second = _two_movies(tmp_path)
+    scraper.scrape_movie = MagicMock(  # type: ignore[method-assign]
+        return_value=ScrapeResult(
+            media_path=first, media_type="movie", action="queued_for_decision", decision_trigger="ambiguous"
+        )
+    )
+    config = _config(tmp_path)
+    config.app_db_path = tmp_path / "app.db"
+    bus, writer = EventBus(), MagicMock()
+    order: list[str] = []
+    writer.upsert.side_effect = lambda **_: order.append("written")
+    bus.subscribe(ItemProgressed, lambda event: order.append(event.status))
+
+    scrape_item(first, ScrapeContext(scraper=scraper, config=config, event_bus=bus, decisions=writer))
+
+    assert order[0] == "written"
+    assert len(order) > 1, "its events went out"
+
+
 def test_a_folder_outside_the_media_categories_is_refused(tmp_path: Path, scraper: Scraper) -> None:
     """A folder under neither the movie nor the TV category has no scrape: refused."""
     stray = tmp_path / "elsewhere" / "Stray"

@@ -283,7 +283,9 @@ class _Round:
                 return self._stop(Outcome.BLOCKED, cause, disk_full=cause == "full")
             if cause in _MAY_BE_AWAY and not _there(self._medium.folder):
                 return self._stop(Outcome.BLOCKED, _AWAY)
-            self._causes[cause] = str(still.params.get("errorClass", ""))
+            if still.code is not StepReasonCode.SCRAPE_IMAGE_UNREAD:
+                # An image no one can judge came meanwhile: it is not one that is missing.
+                self._causes[cause] = str(still.params.get("errorClass", ""))
         self._made, self._last = self._made + 1, _place_of(one)
         return None
 

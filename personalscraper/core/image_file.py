@@ -2,7 +2,8 @@
 
 A poster half downloaded is worse than none: every reader takes it for the poster, and nothing ever fetches it again.
 So an image is judged before it takes its place, written beside it, and renamed onto it; and the one in place is
-judged by its content, never by its name alone.
+judged by its content, never by its name alone, again right before the rename: a person may have put one there while
+the new one was downloaded. EVERY WRITE TO AN IMAGE'S PLACE GOES THROUGH :func:`take_place`.
 
 Two judges. The structure alone, read here: the format by its signature, the size in its header, the end where the
 format puts it. It finds what really happens, a download cut short, a page of a server, an empty file, and costs no
@@ -16,24 +17,34 @@ mark follows it through every move, so a real image can replace it later while a
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 import struct
 import subprocess
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Final, NamedTuple
 
-from personalscraper.io_utils import atomic_write_bytes
+from personalscraper.io_utils import sync_folder, write_beside
 from personalscraper.logger import get_logger
 
 __all__ = [
     "ImageState",
+    "Judged",
+    "PlaceKept",
     "UndecodableImage",
     "UnjudgedImage",
+    "drop_image",
     "fits",
     "image_state",
+    "judged",
     "marked_stand_in",
+    "place_image",
     "state_of_start",
+    "take_place",
+    "whole_image",
     "write_image",
 ]
 
@@ -49,6 +60,8 @@ _MOST_BYTES: Final = 64 * 1024 * 1024
 #: The pixels ``ffmpeg`` is asked to decode at most: a header can announce any size.
 _MOST_PIXELS: Final = 200_000_000
 _DECODE_TIMEOUT_S: Final = 30
+#: Zeros at the end of a file, too many for a picture's data: a download cut short in a file already sized.
+_FILLED: Final = b"\x00" * 16
 _COMMENT_MARKER: Final = b"\xff\xfe"
 #: The next marker of a JPEG: in a scan's data, a stuffed byte and a restart are none.
 _JPEG_MARKER: Final = re.compile(rb"\xff([^\x00\x01\xd0-\xd7\xff])")
@@ -89,6 +102,32 @@ class ImageState(StrEnum):
         return self in (ImageState.ABSENT, ImageState.STAND_IN, ImageState.BROKEN)
 
 
+class PlaceKept(Exception):
+    """What is at an image's place is not to be written over: it stays, and nothing was written.
+
+    Attributes:
+        state: What is there.
+    """
+
+    def __init__(self, place: Path, state: ImageState) -> None:
+        """Say which place, and what holds it.
+
+        Args:
+            place: The place.
+            state: What is there.
+        """
+        super().__init__(f"{place.name}: {state.value}, left as it is")
+        self.state = state
+
+
+class Judged(NamedTuple):
+    """What was at a place when it was judged."""
+
+    state: ImageState
+    #: What tells the file from another; ``None`` when nothing was there.
+    mark: tuple[int, int, int] | None
+
+
 class _Whole(NamedTuple):
     """An image that has its beginning and its end."""
 
@@ -122,11 +161,12 @@ def _structure(content: bytes) -> _Whole | None:
     return _Whole(None, None) if content.startswith(_OTHER_STARTS) or content[4:8] == b"ftyp" else None
 
 
-def _jpeg_size(content: bytes) -> tuple[int, int] | None:
+def _jpeg_size(content: bytes, *, ended: bool = True) -> tuple[int, int] | None:
     """Walk a JPEG's segments to its end.
 
     Args:
         content: Its bytes.
+        ended: Whether one with no end marker is refused.
 
     Returns:
         Its width and height; ``None`` when it has no frame, no scan or no end.
@@ -145,7 +185,7 @@ def _jpeg_size(content: bytes) -> tuple[int, int] | None:
         scanned = scanned or code == _JPEG_SCAN
         # A segment counts its own two bytes of length: the walk always goes forward.
         position += max(2, struct.unpack_from(">H", content, position)[0])
-    return None
+    return size if not ended and scanned and size and all(size) else None
 
 
 def _png_size(content: bytes) -> tuple[int, int] | None:
@@ -213,12 +253,13 @@ def _webp(content: bytes) -> _Whole | None:
     return None
 
 
-def _decoded(content: bytes, image: _Whole) -> bool | None:
+def _decoded(content: bytes, image: _Whole, whole: bool = False) -> bool | None:
     """Ask ``ffmpeg`` to decode an image.
 
     Args:
         content: Its bytes.
         image: Its structure.
+        whole: Refuse one whose data runs short, which ``ffmpeg`` shows else, its missing part grey.
 
     Returns:
         Whether it gives a picture; ``None`` when nothing can be said: ``ffmpeg`` is not there, was stopped, or does
@@ -228,6 +269,7 @@ def _decoded(content: bytes, image: _Whole) -> bool | None:
         return None
     command = [
         "ffmpeg", "-v", "error", "-threads", "1", "-protocol_whitelist", "pipe",
+        *(["-err_detect", "explode"] if whole else []),
         *(["-f", image.demuxer] if image.demuxer else []), "-i", "pipe:0",
         "-map", "0:v:0", "-frames:v", "1", "-f", "framecrc", "-",
     ]  # fmt: skip
@@ -293,8 +335,37 @@ def state_of_start(start: bytes) -> ImageState:
     return ImageState.STAND_IN if marked else ImageState.REAL
 
 
+_BY_DECODING: Final = {True: ImageState.REAL, False: ImageState.BROKEN, None: ImageState.UNREAD}
+
+
+def _state_without_its_end(content: bytes) -> ImageState:
+    """Judge a file whose structure is no whole image's.
+
+    A camera or a tool may leave a JPEG's end marker out: every viewer shows it whole, and it is a person's. Only its
+    data tells it from a download cut short, so ``ffmpeg`` settles this rare file, for a reader of many too.
+
+    Args:
+        content: Its bytes.
+
+    Returns:
+        ``REAL`` for a JPEG whose picture decodes whole; ``UNREAD`` when nothing could decode it; else ``BROKEN``.
+    """
+    if not content.startswith(_JPEG_START) or state_of_start(content) is ImageState.STAND_IN:
+        return ImageState.BROKEN
+    data = content.rstrip(b"\x00") if content.endswith(_FILLED) else content
+    try:
+        size = _jpeg_size(data, ended=False)
+    except (struct.error, IndexError):
+        size = None
+    if size is None:
+        return ImageState.BROKEN
+    return _BY_DECODING[_decoded(data, _Whole(size, "jpeg_pipe"), True)]
+
+
 def image_state(path: Path, *, decode: bool = False) -> ImageState:
     """Judge what is at an image's place by its content.
+
+    A symbolic link is a person's: it is never replaced, whatever it leads to.
 
     Args:
         path: Its place.
@@ -302,7 +373,22 @@ def image_state(path: Path, *, decode: bool = False) -> ImageState:
             structure alone is read, for a reader of many images.
 
     Returns:
-        The state; ``UNREAD`` for a place holding something else than a file, and for an image nothing here can judge.
+        The state; ``UNREAD`` for a place holding something else than a file, for a link that leads to no real image,
+        and for an image nothing here can judge.
+    """
+    found = _content_state(path, decode)
+    return ImageState.UNREAD if found.replaceable and path.is_symlink() else found
+
+
+def _content_state(path: Path, decode: bool) -> ImageState:
+    """Judge a file by its content, a link followed (:func:`image_state`).
+
+    Args:
+        path: Its place.
+        decode: Whether ``ffmpeg`` decodes it too.
+
+    Returns:
+        The state.
     """
     try:
         with path.open("rb") as file:
@@ -315,19 +401,164 @@ def image_state(path: Path, *, decode: bool = False) -> ImageState:
         return ImageState.UNREAD
     image = _structure(content)
     if image is None:
-        return ImageState.BROKEN
+        return _state_without_its_end(content)
     if state_of_start(content) is ImageState.STAND_IN:
         return ImageState.STAND_IN
-    if decode:
-        return {True: ImageState.REAL, False: ImageState.BROKEN, None: ImageState.UNREAD}[_decoded(content, image)]
-    return ImageState.REAL if image.size is not None else ImageState.UNREAD
+    if image.size is None:
+        # Whether ``ffmpeg`` shows such a format depends on how it was built: nothing is said of it, anywhere.
+        return ImageState.UNREAD
+    return _BY_DECODING[_decoded(content, image)] if decode else ImageState.REAL
+
+
+def _mark(path: Path) -> tuple[int, int, int] | None:
+    """What tells the file at a place from another put there since.
+
+    Args:
+        path: The place.
+
+    Returns:
+        Its kind, its size and its date, a link's own; ``None`` when nothing is there.
+
+    Raises:
+        OSError: The disk does not say.
+    """
+    try:
+        found = path.lstat()
+    except FileNotFoundError:
+        return None
+    return stat.S_IFMT(found.st_mode), found.st_size, found.st_mtime_ns
+
+
+def judged(place: Path, judge: Callable[[Path], ImageState] | None = None) -> Judged:
+    """Judge a place, and remember which file was.
+
+    Args:
+        place: The place.
+        judge: Judges it; ``None`` has it decoded (:func:`image_state`).
+
+    Returns:
+        Both.
+
+    Raises:
+        OSError: The disk does not say what is there.
+    """
+    mark = _mark(place)
+    return Judged(judge(place) if judge else image_state(place, decode=True), mark)
+
+
+def take_place(
+    new: Path,
+    place: Path,
+    *,
+    judge: Callable[[Path], ImageState] | None = None,
+    known: Judged | None = None,
+    only_free: bool = False,
+) -> None:
+    """Rename an image onto its place, once that place is judged again: the only way one is written over.
+
+    Args:
+        new: The image, whole, on the same disk.
+        place: Its place.
+        judge: Judges the place, as :func:`judged` takes it.
+        known: What was there when it was last judged: only another file is judged anew.
+        only_free: Whether the place must be free.
+
+    Raises:
+        PlaceKept: A real image is there, or a link, or what nothing could judge, or what came during this very look.
+        OSError: The disk refused: what was there stays.
+    """
+    now = known if known is not None and _mark(place) == known.mark else judged(place, judge)
+    if not now.state.replaceable or (only_free and now.mark is not None):
+        raise PlaceKept(place, now.state)
+    if _mark(place) != now.mark:
+        raise PlaceKept(place, ImageState.UNREAD)
+    os.replace(new, place)
+
+
+def drop_image(place: Path, known: Judged) -> bool:
+    """Remove an image that gives way to another, unless another file took its place since it was judged.
+
+    Args:
+        place: The image.
+        known: What it was judged.
+
+    Returns:
+        Whether it went.
+
+    Raises:
+        OSError: The disk refused.
+    """
+    if known.mark is None or not known.state.replaceable or _mark(place) != known.mark:
+        return False
+    place.unlink()
+    return True
+
+
+def whole_image(name: str, content: bytes) -> bool:
+    """Judge what was received, before it takes any place.
+
+    Args:
+        name: What it is for, to say.
+        content: The image.
+
+    Returns:
+        Whether it surely decodes; ``False`` when ``ffmpeg`` could not say: it may fill an empty place, and replaces
+        nothing.
+
+    Raises:
+        UndecodableImage: It is no whole image, or one of a size nothing can read.
+    """
+    image = _structure(content) if len(content) <= _MOST_BYTES else None
+    # A format not read here is refused: the providers serve none, and nobody could say it came whole.
+    if image is None or image.size is None:
+        raise UndecodableImage(f"{name}: {len(content)} bytes that are no whole image")
+    if image.size[0] * image.size[1] > _MOST_PIXELS:
+        raise UndecodableImage(f"{name}: {image.size[0]} by {image.size[1]} pixels, too large to be read")
+    decoded = _decoded(content, image)
+    if decoded is False:
+        raise UndecodableImage(f"{name}: an image that does not decode")
+    return decoded is True
+
+
+def place_image(
+    place: Path,
+    content: bytes,
+    *,
+    judge: Callable[[Path], ImageState] | None = None,
+    known: Judged | None = None,
+    only_free: bool = False,
+    over: Callable[[Callable[[], None]], None] | None = None,
+) -> None:
+    """Write an image beside its place, then have it take it (:func:`take_place`); a full disk leaves what was there.
+
+    Args:
+        place: Its place; its folder is there.
+        content: The image, judged by its caller.
+        judge: Judges the place.
+        known: What was there when it was last judged.
+        only_free: Whether the place must be free.
+        over: Does the act given to it, when a file is there: what records an image written over. A file that comes
+            after this look stays, for want of that record.
+
+    Raises:
+        PlaceKept: What is there is not to be written over.
+        OSError: The disk refused, or what *over* raises: what was there stays.
+    """
+    beside = write_beside(place, content)
+    try:
+        if _mark(place) is None:
+            take_place(beside, place, judge=judge, only_free=True)
+        elif over is None or only_free:
+            take_place(beside, place, judge=judge, known=known, only_free=only_free)
+        else:
+            over(lambda: take_place(beside, place, judge=judge, known=known))
+    finally:
+        beside.unlink(missing_ok=True)
+    sync_folder(place.parent)
 
 
 def write_image(path: Path, content: bytes) -> None:
-    """Put an image in its place, whole or not at all.
-
-    It is judged first, written beside its place, then renamed onto it: a full disk or a kill leaves what was there.
-    One ``ffmpeg`` could not judge fills an empty place, and replaces nothing.
+    """Put an image in its place, whole or not at all: judged, then placed (:func:`place_image`).
 
     Args:
         path: Its place; its folder is created.
@@ -336,17 +567,12 @@ def write_image(path: Path, content: bytes) -> None:
     Raises:
         UndecodableImage: It is no whole image, or one of a size nothing can read: nothing was written.
         UnjudgedImage: It could not be judged, and the place is taken: nothing was written.
+        PlaceKept: What is there is not to be written over.
         OSError: The disk refused it: what was there stays.
     """
-    image = _structure(content) if len(content) <= _MOST_BYTES else None
-    # A format not read here is refused: the providers serve none, and nobody could say it came whole.
-    if image is None or image.size is None:
-        raise UndecodableImage(f"{path.name}: {len(content)} bytes that are no whole image")
-    if image.size[0] * image.size[1] > _MOST_PIXELS:
-        raise UndecodableImage(f"{path.name}: {image.size[0]} by {image.size[1]} pixels, too large to be read")
-    decoded = _decoded(content, image)
-    if decoded is False:
-        raise UndecodableImage(f"{path.name}: an image that does not decode")
-    if decoded is None and path.exists():
+    sure = whole_image(path.name, content)
+    known = judged(path)
+    if not sure and known.mark is not None:
         raise UnjudgedImage(f"{path.name}: an image that could not be decoded here")
-    atomic_write_bytes(path, content)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    place_image(path, content, known=known, only_free=not sure)

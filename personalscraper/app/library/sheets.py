@@ -49,6 +49,7 @@ from personalscraper.app.owed.model import owed_part
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
+from personalscraper.core.image_file import ImageState
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
@@ -226,20 +227,26 @@ def _sheet_ids(
     return ids
 
 
-def _lacks(held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind) -> tuple[StepReason, ...]:
+def _lacks(
+    held: IndexItem | None,
+    mounted: Sequence[tuple[str, str]],
+    kind: MediaKind,
+    judge: Callable[[Path], ImageState] | None,
+) -> tuple[StepReason, ...]:
     """Say what a held medium's folder lacks, or that it could not be read.
 
     Args:
         held: The live row holding the medium, or ``None``: nothing then lacks.
         mounted: Its media folders on mounted disks.
         kind: What it is.
+        judge: Judges an image; ``None`` reads each.
 
     Returns:
         The reasons.
     """
     if held is None:
         return ()
-    lacks = folder_lacks(mounted, kind)
+    lacks = folder_lacks(mounted, kind, judge)
     if lacks is None:
         # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
         return (StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title}),)
@@ -310,6 +317,7 @@ class MediaSheets:
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
         owed: Callable[[IndexItem, set[str] | None], tuple[OwedThing, ...]] = lambda _held, _lacking: (),
+        judging: Callable[[], Callable[[Path], ImageState] | None] = lambda: None,
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -321,8 +329,11 @@ class MediaSheets:
             language_posters: Reads the posters the follows hold (the metadata language's); none by default.
             language_synopses: Reads the synopses held in the metadata language; none by default.
             owed: Reads what a filed medium still misses, from what its folder lacks now; nothing by default.
+            judging: Gives, a sheet at a time, what judges its images: a show has one an episode, and those the daily
+                look remembers need not be opened; by default each is read.
         """
         self._owed = owed
+        self._judging = judging
         self._language_posters = language_posters
         self._language_synopses = language_synopses
         self._index = index
@@ -381,7 +392,7 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        lacks = _lacks(held, mounted, answer.kind)
+        lacks = _lacks(held, mounted, answer.kind, self._judging())
         owed: tuple[OwedThing, ...] = ()
         if held is not None:
             lacking: set[str] | None = None

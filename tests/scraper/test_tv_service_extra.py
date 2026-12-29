@@ -288,6 +288,17 @@ class TestDownloadEpisodeThumb:
 
         assert said == [missing]
 
+    def test_the_provider_s_address_reaches_the_download(self, tmp_path: Path) -> None:
+        """Lost on the way, every episode would get an image of its video, and nothing would say so."""
+        mixin = _make_mixin()
+        mixin._artwork.download_episode_image.return_value = (True, [])  # type: ignore[union-attr]
+        thumb, video = tmp_path / "t.jpg", tmp_path / "t.mkv"
+
+        mixin._download_episode_thumb("/abc.jpg", thumb, video, 2, 3, [])
+
+        asked = mixin._artwork.download_episode_image.call_args  # type: ignore[union-attr]
+        assert ([*asked.args, *asked.kwargs.values()]) == ["/abc.jpg", thumb, video, 2, 3]
+
 
 # ---------------------------------------------------------------------------
 # _lookup_series

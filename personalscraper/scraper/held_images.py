@@ -24,6 +24,7 @@ __all__ = [
     "episode_images",
     "held_state",
     "images_showing",
+    "images_of_season",
     "season_folders",
     "season_posters",
 ]
@@ -120,12 +121,34 @@ def episode_file(folder: Path, season: int, episode: int) -> Path | None:
     return None
 
 
+def images_of_season(entries: Iterable[Path]) -> dict[tuple[int, int, int], list[Path]]:
+    """Group the images of a season's episodes by what their file covers, whatever title their names bear.
+
+    Args:
+        entries: What the season's folder holds.
+
+    Returns:
+        Them, by season, first and last episode
+        (:func:`~personalscraper.scraper.episode_manager.episode_name_span`).
+    """
+    listed = sorted(entries)
+    videos = {one.stem for one in listed if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS}
+    found: dict[tuple[int, int, int], list[Path]] = {}
+    for one in listed:
+        if one.suffix.lower() not in IMAGE_SUFFIXES or not (one.stem.endswith(_THUMB) or one.stem in videos):
+            continue
+        span = episode_name_span(one.name)
+        if span is not None:
+            found.setdefault(span, []).append(one)
+    return found
+
+
 def episode_images(place: Path, span: tuple[int, int, int]) -> list[Path]:
-    """List the images of an episode's file, whatever title their names bear.
+    """List the images of an episode's file (:func:`images_of_season`).
 
     Args:
         place: The season's folder.
-        span: What the file covers (:func:`~personalscraper.scraper.episode_manager.episode_name_span`).
+        span: What the file covers.
 
     Returns:
         Them.
@@ -133,15 +156,7 @@ def episode_images(place: Path, span: tuple[int, int, int]) -> list[Path]:
     Raises:
         OSError: The folder could not be listed.
     """
-    entries = sorted(place.iterdir())
-    videos = {one.stem for one in entries if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS}
-    return [
-        one
-        for one in entries
-        if one.suffix.lower() in IMAGE_SUFFIXES
-        and (one.stem.endswith(_THUMB) or one.stem in videos)
-        and episode_name_span(one.name) == span
-    ]
+    return images_of_season(place.iterdir()).get(span, [])
 
 
 def images_showing(

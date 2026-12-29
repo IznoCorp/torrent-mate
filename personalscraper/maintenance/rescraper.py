@@ -55,7 +55,7 @@ from personalscraper.nfo_utils import (
     parse_title_year,
 )
 from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
     identity_mismatch,
@@ -217,14 +217,15 @@ def _detect_needs(
     # that check agree on whether a poster is on disk (F5 / DESIGN §9).
     # The trigger keys on the poster alone; a folder.jpg-postered item is thus NOT re-fetched by
     # `rescrape --only artwork`.
-    from personalscraper.core.artwork_naming import artwork_inventory, artwork_status  # noqa: PLC0415
-    from personalscraper.core.image_file import image_state  # noqa: PLC0415
+    from personalscraper.core.artwork_naming import artwork_status  # noqa: PLC0415
+    from personalscraper.scraper.held_images import held_state  # noqa: PLC0415
 
-    poster = artwork_inventory(media_dir)["poster"]
+    try:
+        held = held_state(media_dir, MissingPart.POSTER)
+    except OSError:
+        held = None
     # An image of the video stands in for the poster nobody had that day: it is asked again.
-    needs_artwork = not artwork_status(media_dir, media_type).poster or (
-        poster is not None and image_state(media_dir / poster).replaceable
-    )
+    needs_artwork = not artwork_status(media_dir, media_type).poster or (held is not None and held.replaceable)
 
     # Episode check (TV shows only)
     needs_episodes = False

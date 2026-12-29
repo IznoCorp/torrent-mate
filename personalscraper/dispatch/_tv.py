@@ -18,7 +18,7 @@ from personalscraper.dispatch._item import (
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.filing_signal import announce_filed
-from personalscraper.dispatch.real_images import drop_needless_stand_ins
+from personalscraper.dispatch.real_images import keep_real_images, restore_real_images
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -243,13 +243,14 @@ def _merge_held(
         return False
 
     try:
-        # An image taken from the video never takes the place of a real one the library holds.
-        drop_needless_stand_ins(source, dest)
+        # An image taken from the video never takes the place of a real one the library holds, nor does any of one
+        # that cannot be read.
+        stay = keep_real_images(source, dest)
 
         # Resolve filename conflicts on (season, episode) key BEFORE
         # the rsync. Files moved to backup_dir here are restored on
         # rsync failure by _restore_merge_backup, same as overwrites.
-        purge_episode_conflicts(source, dest, backup_dir, leave)
+        purge_episode_conflicts(source, dest, backup_dir, leave, stay)
 
         # rsync with backup for overwritten files
         if not _transfer.rsync_merge(source, dest, backup_dir, capability=capability, leave=leave):
@@ -291,7 +292,16 @@ def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozen
     except OSError:
         landings = None
     leftovers = [source]
-    if landings is None or landings:
+    if leave:
+        # Before any image is put back: what was filed is told from the rest by its size in the library.
+        try:
+            _transfer.remove_filed(source, dest, leave)
+        except OSError as e:
+            log.error("merge_cleanup_failed", path=str(source), error=str(e))
+        leftovers = []
+    if backup_dir.exists() and not restore_real_images(backup_dir, dest):
+        log.warning("dispatch.merge_backup_image_kept", backup=str(backup_dir), show=dest.name)
+    elif landings is None or landings:
         # A landing may hold the only copy: the backup stays, said here and by every sweep's
         # ``merge_backups_left``, and the show's next merge refuses until it is checked by hand.
         log.warning(
@@ -303,9 +313,7 @@ def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozen
         leftovers.insert(0, backup_dir)
     for leftover in leftovers:
         try:
-            if leftover == source and leave:
-                _transfer.remove_filed(source, dest, leave)
-            elif leftover.exists():
+            if leftover.exists():
                 _transfer.force_rmtree(leftover)
         except OSError as e:
             log.error("merge_cleanup_failed", path=str(leftover), error=str(e))
@@ -316,6 +324,7 @@ def purge_episode_conflicts(
     dest: Path,
     backup_dir: Path,
     leave: frozenset[Path] = frozenset(),
+    stay: frozenset[Path] = frozenset(),
 ) -> None:
     """Move dest files that conflict with source on (season, episode) key.
 
@@ -346,6 +355,7 @@ def purge_episode_conflicts(
         backup_dir: Directory where conflicting dest files are
             relocated to. Created on demand.
         leave: What stays in the staging, by path below *source*: no library file goes for it.
+        stay: Library files left where they are: images nothing could read, so nothing replaces them.
     """
     # Lazy-import to avoid circular module load between dispatcher
     # and scraper at package init.
@@ -411,6 +421,9 @@ def purge_episode_conflicts(
             if s is None or e is None:
                 continue
             if (s, e) not in keys:
+                continue
+            if f in stay:
+                log.warning("dispatch.merge_unread_image_kept", path=str(f))
                 continue
             if f.name in src_filenames_for_keys.get((s, e), set()):
                 # Same filename → rsync will overwrite normally.

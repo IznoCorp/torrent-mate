@@ -11,14 +11,13 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.app.library.listing import resolve_media_folder
-from personalscraper.core.artwork_naming import IMAGE_SUFFIXES
 from personalscraper.core.image_file import ImageState
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import episode_name_span
-from personalscraper.scraper.held_images import best_of, held_state, season_posters
+from personalscraper.scraper.held_images import best_of, held_state, images_of_season, season_posters
 
 __all__ = ["folder_lacks", "lacks_of_folder", "still_lacking"]
 
@@ -96,7 +95,7 @@ def lacks_of_folder(
             best_of(season_posters(folder, season), judge=judge)[1],
             season=season,
         )
-        lacks += _episode_lacks(folder, season_dir, season)
+        lacks += _episode_lacks(folder, season_dir, season, judge)
     return tuple(lacks)
 
 
@@ -131,13 +130,16 @@ def still_lacking(said: Sequence[StepReason], folder: Path) -> tuple[StepReason,
     return tuple(kept)
 
 
-def _episode_lacks(folder: Path, season_dir: Path, season: int) -> list[StepReason]:
-    """Read one season's folder, by its names alone.
+def _episode_lacks(
+    folder: Path, season_dir: Path, season: int, judge: Callable[[Path], ImageState] | None
+) -> list[StepReason]:
+    """Read one season's folder: its images are judged and found as the scraper's repair does, its sheets by name.
 
     Args:
         folder: The show's folder.
         season_dir: The season's.
         season: Its number.
+        judge: Judges an image, as :func:`folder_lacks` takes it.
 
     Returns:
         The images and the sheets its episodes lack.
@@ -145,7 +147,9 @@ def _episode_lacks(folder: Path, season_dir: Path, season: int) -> list[StepReas
     Raises:
         OSError: It could not be listed.
     """
-    names = {entry.name for entry in season_dir.iterdir()}
+    entries = list(season_dir.iterdir())
+    names = {entry.name for entry in entries}
+    images = images_of_season(entries)
     lacks: list[StepReason] = []
     for name in sorted(names):
         video = Path(name)
@@ -154,8 +158,8 @@ def _episode_lacks(folder: Path, season_dir: Path, season: int) -> list[StepReas
         span = episode_name_span(name)
         if span is None:
             continue
-        if not any(f"{video.stem}{end}{suffix}" in names for end in ("-thumb", "") for suffix in IMAGE_SUFFIXES):
-            _add(lacks, folder, MissingPart.EPISODE_IMAGE, ImageState.ABSENT, season=season, episode=span[1])
+        state = best_of(images.get(span, []), judge=judge)[1]
+        _add(lacks, folder, MissingPart.EPISODE_IMAGE, state, season=season, episode=span[1])
         if f"{video.stem}.nfo" not in names:
             _add(lacks, folder, MissingPart.EPISODE_NFO, ImageState.ABSENT, season=season, episode=span[1])
     return lacks
