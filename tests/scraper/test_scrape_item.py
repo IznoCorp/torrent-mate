@@ -15,7 +15,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.pipeline_events import ItemProgressed
-from personalscraper.scraper.run import ScrapeContext, _filed_records, open_scrape_context, run_scrape, scrape_item
+from personalscraper.scraper.run import ScrapeContext, filed_records, open_scrape_context, run_scrape, scrape_item
 from personalscraper.scraper.scraper import Scraper, ScrapeResult
 from tests._destruction_journal import RecordingJournal
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -194,7 +194,7 @@ def test_the_scrape_context_never_takes_unread_seeding_records_for_none(
     config = _config(tmp_path)
     config.acquire.db_path = tmp_path / "acquire.db" if configured else None
 
-    records = _filed_records(config, None)
+    records = filed_records(config, None)
 
     assert records is None if configured else isinstance(records, NoFiledRecords)
 

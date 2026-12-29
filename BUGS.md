@@ -5,9 +5,7 @@ application, or because the code shows it can lose a file, spend the operator's 
 seeding obligation. An entry leaves this file in the pull request that fixes it, with a regression
 test seen red. History: `git log -p -- BUGS.md`.
 
-Brought to `develop` at `218756f92` on 2026-12-29. Not listed below, because a pull request open now fixes them: a
-correction that fails while its sheet is written leaves the film out of the library (torrent-mate#1637), and a button
-moves when a block above it arrives late (torrent-mate#1638). The register of the previous method is `BUGS.md` at
+Brought to `develop` at `218756f92` on 2026-12-29. The register of the previous method is `BUGS.md` at
 `b085e2bb0`.
 
 A defect the operator or a tester reports enters here the same day, in their words.

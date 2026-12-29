@@ -12,8 +12,9 @@ application's tunnel and are not part of the port.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Final, Protocol
 
 
 class DecisionPort(Protocol):
@@ -56,4 +57,49 @@ class DecisionPort(Protocol):
         ...
 
 
-__all__ = ["DecisionPort"]
+#: What a decision's folder reads once its medium was deleted: ``released:<decision>:<epoch>:<folder>``.
+_RELEASED: Final = "released:"
+
+
+@dataclass(frozen=True, slots=True)
+class ReleasedFolder:
+    """The library folder a decision settled, which it no longer holds: its medium was deleted.
+
+    Kept in the decision's own row in place of the folder, it names no folder of the disk, so the folder is free for
+    the decision of a medium filed there since, and the history still says where the former one was.
+
+    Attributes:
+        decision_id: The decision.
+        at: When the decision last moved, epoch seconds: its journeys are those opened by then.
+        folder: The folder.
+    """
+
+    decision_id: int
+    at: float
+    folder: str
+
+    def __str__(self) -> str:
+        """As the row keeps it.
+
+        Returns:
+            It, unique to the decision.
+        """
+        return f"{_RELEASED}{self.decision_id}:{self.at!r}:{self.folder}"
+
+    @classmethod
+    def read(cls, kept: str) -> ReleasedFolder | None:
+        """Read what a row keeps.
+
+        Args:
+            kept: The row's folder.
+
+        Returns:
+            The folder released; ``None`` for one the decision holds.
+        """
+        if not kept.startswith(_RELEASED):
+            return None
+        decision_id, at, folder = kept.removeprefix(_RELEASED).split(":", 2)
+        return cls(int(decision_id), float(at), folder)
+
+
+__all__ = ["DecisionPort", "ReleasedFolder"]

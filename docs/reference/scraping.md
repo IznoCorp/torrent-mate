@@ -60,8 +60,27 @@ A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the
 language comes after `sdh`: Plex's reader of local files takes the last word for the language, and `sdh` is Southern
 Kurdish's code; its server finds `sdh` between any two dots. A name given once is kept. Nothing is renamed over a file,
 and a subtitle of another cut, year, title or video keeps its name. In the library, the subtitles follow the video only
-when a correction renames it; until the new sheet is written, a correction refused gives them and the video their names
-back.
+when a correction renames it.
+
+**A filed film's correction that fails** gives the folder, the video and the subtitles their former names back until the
+new sheet is written, the seeding records with the folder. The library lists a film by the sheet bearing its folder's
+name: under its former name it stays listed as the film its sheet names, and « Relancer » or « Corriger » starts from a
+whole film. The former sheet goes only once there is a new one. The folder keeps the new name when the former one was
+taken meanwhile, when its seeding records cannot follow it back, or when the failure came after the new sheet; the
+journey and its decision then stand on that name.
+A video whose rename is refused keeps its name and gives the subtitles theirs back, and the correction goes on: the
+folder keeps the new one.
+A process killed in between is caught up at the next run: the journey keeps the folder's mark (`folder_mark.py`) before
+it scrapes, and a folder proved by it is named as its sheet says (`EngineKernels._cut_short`). One not found blocks the
+journey, which is never closed on files said absent. A correction an earlier version closed that way waits again at the
+supervisor's next cycle (`TunnelService.take_up_stranded_corrections`). The card of a refused correction closes with
+its film.
+
+**A deleted medium's decision** gives its library folder up (`DecisionWriter.release_deleted_folders`, at the deletion
+and at each look of the supervisor), so the medium filed there again can be corrected. The proof is the journal: a
+completed deletion of that folder later than the decision's last move, whatever the disk shows. The row keeps its choice
+and where its folder was (`core/decision_port.py`, `ReleasedFolder`). A folder removed outside the application is not in
+the journal: its decision keeps it.
 
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
 the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.

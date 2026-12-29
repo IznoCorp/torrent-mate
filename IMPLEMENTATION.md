@@ -159,18 +159,15 @@ moves to v1 on his word, once these are delivered:
 ### What is left before the switchover
 
 What the session still finishes before it proposes the switchover to him, on 2026-12-29. His own
-conditions are the four above; items 3 to 7 are of the groups he ordered after the switchover (below),
+conditions are the four above; items 1 to 5 are of the groups he ordered after the switchover (below),
 built ahead of it.
 
-1. A correction that fails while its sheet is written keeps the film whole and correctable, and a medium
-   corrected, deleted, then filed again can be corrected (torrent-mate#1637, open).
-2. The buttons keep their place when a block of the page arrives late (torrent-mate#1638, open).
-3. The correction of an episode file that belongs to another show.
-4. The profile page of a season asked once, of a show nobody follows.
-5. The Système index page.
-6. The Plex watchlist.
-7. The 22 duplicate groups of production's library.
-8. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+1. The correction of an episode file that belongs to another show.
+2. The profile page of a season asked once, of a show nobody follows.
+3. The Système index page.
+4. The Plex watchlist.
+5. The 22 duplicate groups of production's library.
+6. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
    deployed. It checks that each of production's open seeding obligations reaches v1 with its library
    folder: v0's own rows hold no path, the take-over fills it from the provenance
    (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows

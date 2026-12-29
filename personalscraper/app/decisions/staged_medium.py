@@ -31,6 +31,7 @@ from personalscraper.app.library.identity import Provider
 from personalscraper.app.tunnels.model import Rung, RungState, Tunnel
 from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
 from personalscraper.app.tunnels.repository import TunnelRepository
+from personalscraper.core.decision_port import ReleasedFolder
 
 __all__ = ["DecisionMedia", "DecisionPlaces", "HeldIdentity"]
 
@@ -117,6 +118,15 @@ class DecisionMedia:
         media_ids: dict[str, str | None] = {}
         journey_ids: dict[str, str | None] = {}
         for path in staging_paths:
+            released = ReleasedFolder.read(path)
+            if released is not None:
+                # ITS MEDIUM WAS DELETED: another may be in that folder now, whose journey is not this decision's.
+                past = self._latest_on_path([one for one in tunnels if one.created_at <= released.at])
+                was = past.get(staging_media_id(released.folder, self._staging_root))
+                media_ids[path], journey_ids[path] = None, None if was is None else was.id
+                if was is not None and _unapplied(was):
+                    held_as[path] = _held_identity(was)
+                continue
             media_id = staging_media_id(path, self._staging_root)
             media_ids[path] = media_id if media_id in named else None
             # A STAGED FOLDER'S JOURNEY IS ITS CARD'S (review of torrent-mate#997, finding 1): a folder

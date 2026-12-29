@@ -28,12 +28,12 @@ a port.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_checkable
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
@@ -98,7 +98,7 @@ from personalscraper.written_files import WrittenFiles
 
 if TYPE_CHECKING:
     from personalscraper.acquire.context import AcquireContext
-    from personalscraper.api.metadata.registry import AttemptOutcome, ProviderRegistry
+    from personalscraper.api.metadata.registry import AttemptOutcome, ProviderExhaustedEvent, ProviderRegistry
     from personalscraper.api.torrent.qbittorrent import QBitClient
     from personalscraper.api.torrent.transmission import TransmissionClient
     from personalscraper.app.tunnels.decisions import DecisionRecords, OperatorChoice
@@ -351,6 +351,8 @@ class EngineKernels:
                 {"path": str(folder), "volume": volume},
                 f"the medium's volume is not mounted: {volume}",
             )
+        if tunnel.filed and tunnel.folder_mark is not None:
+            return self._cut_short(tunnel, folder, tunnel.folder_mark)
         marks = [] if tunnel.filed else self._marks(tunnel, folder)
         if not marks:
             raise RungVanished(ClosureReason.FILES_ABSENT, f"the medium's folder is gone: {folder}")
@@ -363,6 +365,65 @@ class EngineKernels:
             # JOINED TO ANOTHER FOLDER, whose lock this execution does not hold: the next one takes it first.
             raise PlacementChanged(found)
         return found
+
+    def _cut_short(self, tunnel: Tunnel, folder: Path, mark: str) -> Path:
+        """Find a library folder a correction had renamed when the process was killed, and name it as its sheet does.
+
+        The library lists a film by the sheet bearing its folder's name. While the folder's own sheet is not the new
+        medium's, the folder takes its former name back, with its seeding records, and the correction starts again as
+        if it had never begun. Once it is, the folder keeps its name and the records follow it.
+
+        Args:
+            tunnel: The correction.
+            folder: The folder, by the name it had: nothing is there.
+            mark: What proves it on the disk.
+
+        Returns:
+            Where the medium is now.
+
+        Raises:
+            RungFolderLost: No folder beside that name is proved to be it: nothing is renamed.
+            OSError: The rename failed, or what is recorded of the folder could not follow: it keeps its name.
+        """
+        from personalscraper.scraper.rename_service import rename_filed  # noqa: PLC0415 — with the scrape
+        from personalscraper.scraper.run import filed_records  # noqa: PLC0415 — idem
+        from personalscraper.written_files import media_named_by  # noqa: PLC0415 — idem
+
+        found = find_marked(folder, [mark])
+        if found is None or not bears(found, mark):
+            raise RungFolderLost(folder)
+        named = media_named_by(found)
+        if self._is_corrected(tunnel, folder, named):
+            # The new sheet is written once the seeding records have followed the folder.
+            media_type = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
+            self._follow(folder, found)
+            tunnel.staging_path = tunnel.filed_path = str(found)
+            refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus)
+            log.info("tunnel.corrected_folder_followed", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
+            return found
+        rename_filed(found, folder, filed_records(self.config, getattr(self.acquire, "store", None)))
+        log.info("tunnel.corrected_folder_named_back", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
+        return folder
+
+    def _is_corrected(self, tunnel: Tunnel, folder: Path, named: Collection[str]) -> bool:
+        """Whether a folder's own sheet names the medium a correction chose, no longer the one it had.
+
+        THE IDENTITY SAYS IT, never the sheet's name: two films of one title and two years have a sheet of one name.
+
+        Args:
+            tunnel: The correction, which carries the medium the folder was filed as.
+            folder: The folder by the name it had, which its decision is on.
+            named: What the sheet names (``written_files.media_named_by``); empty without a sheet of its own.
+
+        Returns:
+            Whether it does.
+        """
+        ids = dict(one.split(":", 2)[1:] for one in named)
+        provider, _, held = (tunnel.media_key or "").partition(":")
+        if held and provider in ids:
+            return ids[provider] != held
+        chosen, _left = self._answer(folder)
+        return chosen is not None and ids.get(chosen.provider) == str(chosen.provider_id)
 
     def _marks(self, tunnel: Tunnel, folder: Path) -> list[str]:
         """What would prove a folder that left its name when a step was cut short, whichever of its journeys ran it.
@@ -738,6 +799,9 @@ class EngineKernels:
         # The scraper turns an exhausted chain into a failed result: the registry's event, on the
         # boundary's bus, still says whether every provider of it failed to answer.
         exhausted: list[ProviderExhaustedEvent] = []
+        if tunnel.filed:
+            # Its rename tells no listener: what proves the folder is kept before the scrape begins.
+            mark_before_rename(tunnel, folder, journeys=self._journeys)
         token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
         try:
             result = self._scraped(tunnel, folder, chosen, left)
@@ -750,41 +814,11 @@ class EngineKernels:
                 params={"folder": result.folder_taken},
                 step_reason=StepReason(StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": result.folder_taken}),
             )
+        if tunnel.filed and result.action == "skipped_no_category":
+            # Nothing was written: passed, it would say the film is the one chosen.
+            result.action, result.error = "error", "no category of the library fits the medium chosen"
         if result.action == "error":
-            self._follow(folder, result.media_path)
-            if tunnel.filed and result.media_path != folder:
-                # RENAMED BEFORE IT FAILED: on the former path, a relaunch would find no folder and close the journey
-                # over a correction half made.
-                tunnel.filed_path = str(result.media_path)
-                refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
-            unanswered = next(
-                (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
-                None,
-            )
-            if unanswered is not None:
-                raise RungBlocked(
-                    BlockReason.PROVIDER_UNREACHABLE,
-                    {"provider": str(unanswered.attempted[0].provider)},
-                    f"scrape failed: {result.error}",
-                )
-            refused = next(
-                (event for event in exhausted if event.attempted and all(map(_key_refused, event.attempted))),
-                None,
-            )
-            if refused is not None:
-                # A REFUSED KEY IS SAID BY ITS CODE ([947]): the provider's own text is English and names
-                # nothing a reader can act on. It is no block: no probe lifts it, only a new key does.
-                raise RungRefused(
-                    f"scrape failed: {result.error}",
-                    code=RunErrorCode.PROVIDER_KEY_REFUSED,
-                    params={"provider": str(refused.attempted[0].provider)},
-                )
-            raise RungRefused(
-                f"scrape failed: {result.error}",
-                code=RunErrorCode.SCRAPE_FAILED,
-                params={"error": str(result.error)},
-                step_reason=result.refusal,
-            )
+            self._refused(tunnel, folder, result, exhausted)
         if is_enqueued(result):
             raise RungBlocked(
                 BlockReason.IDENTITY_PENDING,
@@ -800,6 +834,56 @@ class EngineKernels:
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _refused(
+        self, tunnel: Tunnel, folder: Path, result: ScrapeResult, exhausted: list[ProviderExhaustedEvent]
+    ) -> NoReturn:
+        """Say why a scrape failed, its folder's records on the name it left it.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder before the scrape.
+            result: What the scrape answered.
+            exhausted: The providers' chains that ran out during it.
+
+        Raises:
+            RungBlocked: Every provider of a chain was unreachable.
+            RungRefused: It failed otherwise.
+        """
+        self._follow(folder, result.media_path)
+        if tunnel.filed and result.media_path != folder:
+            # IT KEEPS ITS NEW NAME: its new sheet is written, or its former name was taken. On the former path,
+            # a relaunch would find no folder and close the journey over a correction half made.
+            tunnel.filed_path = tunnel.staging_path = str(result.media_path)
+            refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
+        unanswered = next(
+            (event for event in exhausted if event.attempted and all(map(_unanswered, event.attempted))),
+            None,
+        )
+        if unanswered is not None:
+            raise RungBlocked(
+                BlockReason.PROVIDER_UNREACHABLE,
+                {"provider": str(unanswered.attempted[0].provider)},
+                f"scrape failed: {result.error}",
+            )
+        refused = next(
+            (event for event in exhausted if event.attempted and all(map(_key_refused, event.attempted))),
+            None,
+        )
+        if refused is not None:
+            # A REFUSED KEY IS SAID BY ITS CODE ([947]): the provider's own text is English and names
+            # nothing a reader can act on. It is no block: no probe lifts it, only a new key does.
+            raise RungRefused(
+                f"scrape failed: {result.error}",
+                code=RunErrorCode.PROVIDER_KEY_REFUSED,
+                params={"provider": str(refused.attempted[0].provider)},
+            )
+        raise RungRefused(
+            f"scrape failed: {result.error}",
+            code=RunErrorCode.SCRAPE_FAILED,
+            params={"error": str(result.error)},
+            step_reason=result.refusal,
+        )
 
     def _answer(self, folder: Path) -> tuple[OperatorChoice | None, bool]:
         """Read what a person said of a folder's identity.

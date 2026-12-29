@@ -24,6 +24,7 @@ from personalscraper.app.tunnels.decisions import (
     Reopened,
     SettledDecision,
 )
+from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.http_v1.contract import ContractModel
 
 if TYPE_CHECKING:
@@ -256,9 +257,10 @@ class SettledDecisionModel(ContractModel):
         Returns:
             The body; ``held_as``, ``year`` and ``choice`` left out where the decision holds none.
         """
+        released = ReleasedFolder.read(decision.folder)
         values: dict[str, Any] = {
             "id": str(decision.id),
-            "folder": decision.folder,
+            "folder": decision.folder if released is None else released.folder,
             "media_id": places.media_ids.get(decision.folder),
             "journey_id": places.journey_ids.get(decision.folder),
             "kind": decision.kind,

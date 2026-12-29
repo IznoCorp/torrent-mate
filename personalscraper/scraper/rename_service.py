@@ -266,7 +266,7 @@ def _rename_dir_case_safe(source: Path, target: Path) -> Path:
     return target
 
 
-def _rename_filed(current: Path, new_path: Path, filings: FiledRecords | None) -> None:
+def rename_filed(current: Path, new_path: Path, filings: FiledRecords | None) -> None:
     """Rename a library folder with what is recorded of it, or leave both as they were.
 
     Args:
@@ -379,7 +379,7 @@ def apply_canonical_dir_rename(
             is_same_dir = current.samefile(new_path)
             if is_same_dir:
                 if in_library:
-                    _rename_filed(current, new_path, filings)
+                    rename_filed(current, new_path, filings)
                 else:
                     rename_folder(current, new_path, _rename_dir_case_safe)
                 log.info("media_folder_renamed", source=current.name, dest=canonical_name)
@@ -420,7 +420,7 @@ def apply_canonical_dir_rename(
                     result.reasons.append(StepReason(StepReasonCode.SCRAPE_MERGE_INCOMPLETE, {"count": merge_failed}))
         else:
             if in_library:
-                _rename_filed(current, new_path, filings)
+                rename_filed(current, new_path, filings)
             else:
                 rename_folder(current, new_path, _rename_dir_case_safe)
             log.info("media_folder_renamed", source=current.name, dest=canonical_name)

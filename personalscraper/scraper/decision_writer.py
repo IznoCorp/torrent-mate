@@ -42,13 +42,28 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.indexer.destructive_journal import (
+    FAILED_PREFIX,
+    INTENT_PREFIX,
+    NOTHING_DESTROYED_PREFIX,
+    OP_DELETE,
+    PARTIAL_PREFIX,
+    UNKNOWN_PREFIX,
+)
 from personalscraper.logger import get_logger
 
 log = get_logger("decision_writer")
 
 #: The ``trigger`` of a row the engine settled alone: no review was triggered, the match was clean.
 _ENGINE_TRIGGER = "clean_match"
+
+#: How the journal's row of a deletion that did not end begins.
+_NOT_COMPLETED = (INTENT_PREFIX, FAILED_PREFIX, PARTIAL_PREFIX, NOTHING_DESTROYED_PREFIX, UNKNOWN_PREFIX)
+
+#: Who removes a library folder to put its medium back: the filing, and what mends one cut short.
+_FILING_ACTORS = ("dispatch", "crash-recovery")
 
 #: The trigger of a decision a person filed by hand: only a person answers it.
 MANUAL_TRIGGER = "manual"
@@ -88,6 +103,22 @@ def _volume_mounted(path: Path) -> bool:
     if len(parts) >= 3 and parts[:2] == ("/", "Volumes"):
         return is_mounted(Path(*parts[:3]))
     return True
+
+
+def seen_gone(path: Path) -> bool:
+    """Whether a folder is seen not to be there; one the disk refuses to say anything of is not.
+
+    Args:
+        path: The folder.
+
+    Returns:
+        Whether it is.
+    """
+    try:
+        return not path.exists()
+    except OSError as exc:
+        log.warning("decision_writer.folder_unread", folder=str(path), error=str(exc))
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,7 +337,7 @@ class DecisionWriter:
             superseded_ids: list[int] = []
             for row_id, path_str in rows:
                 path = Path(path_str)
-                if not path.exists() and _volume_mounted(path):
+                if seen_gone(path) and _volume_mounted(path):
                     superseded_ids.append(row_id)
             if superseded_ids:
                 placeholders = ",".join("?" for _ in superseded_ids)
@@ -325,6 +356,74 @@ class DecisionWriter:
                 conn.close()
             except Exception:
                 pass
+
+    def release_deleted_folders(self) -> list[int]:
+        """Take the library folders of deleted media off the decisions that settled them.
+
+        A medium corrected, then deleted, left its decision on its folder: filed there again, it could be corrected
+        no more, every choice refused because « another decision » held the folder. The row stays, with its choice and
+        where its folder was (:class:`~personalscraper.core.decision_port.ReleasedFolder`).
+
+        THE JOURNAL IS THE PROOF, never a folder that is not seen: a completed deletion of that very folder, later
+        than the decision's last move. A disk away or unreadable proves nothing, and neither does a removal that
+        stopped part-way. A superseded decision's folder was already seen gone from a mounted volume. The filing and
+        its recovery take a folder away to put the medium back: theirs are not deletions of the medium.
+
+        Returns:
+            The decisions whose folder was released; none when the store cannot be read (logged).
+        """
+        released: list[int] = []
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = connect_for_write(self._db_path)
+            conn.execute("BEGIN IMMEDIATE")
+            library = {
+                unicodedata.normalize("NFC", path)
+                for (path,) in conn.execute("SELECT DISTINCT filed_path FROM tunnel WHERE filed_path IS NOT NULL")
+            }
+            held = [
+                (int(decision_id), str(folder), str(status), float(updated_at))
+                for decision_id, folder, status, updated_at in conn.execute(
+                    "SELECT id, staging_path, status, updated_at FROM scrape_decision WHERE status != 'pending'"
+                )
+                if folder in library
+            ]
+            for decision_id, folder, status, updated_at in held:
+                if status != "superseded" and not self._deleted_since(conn, folder, updated_at):
+                    continue
+                conn.execute(
+                    "UPDATE scrape_decision SET staging_path = ? WHERE id = ?",
+                    (str(ReleasedFolder(decision_id, updated_at, folder)), decision_id),
+                )
+                released.append(decision_id)
+            conn.commit()
+        except Exception:
+            log.warning("decision_writer.release_deleted_folders_failed", exc_info=True)
+            return []
+        finally:
+            if conn is not None:
+                conn.close()
+        for decision_id in released:
+            log.info("decision_writer.folder_released", decision_id=decision_id)
+        return released
+
+    @staticmethod
+    def _deleted_since(conn: sqlite3.Connection, folder: str, since: float) -> bool:
+        """Say whether the journal holds a completed deletion of a folder since a moment.
+
+        Args:
+            conn: The store.
+            folder: The folder (NFC).
+            since: The moment, epoch seconds.
+
+        Returns:
+            Whether it does.
+        """
+        rows = conn.execute(
+            "SELECT detail FROM destructive_op WHERE op = ? AND path IN (?, ?) AND ts >= ? AND actor NOT IN (?, ?)",
+            (OP_DELETE, folder, unicodedata.normalize("NFD", folder), since, *_FILING_ACTORS),
+        )
+        return any(not str(detail or "").startswith(_NOT_COMPLETED) for (detail,) in rows)
 
     def resolve(
         self,
