@@ -531,6 +531,20 @@ def test_failed_pass_is_logged_with_its_traceback(library, monkeypatch, failing,
     assert calls[0].kwargs.get("exc_info") is True
 
 
+def test_a_file_the_relink_could_not_link_leaves_the_refresh_unfinished(library, monkeypatch) -> None:
+    """The first pass counted it as a failure; the one that tries again must too, or the file is never linked."""
+    cfg, label, _disk_id, mount, _db_path = library
+    show_a = _make_show(mount, "Show A (2020)", ["Show.A.S01E01.mkv"])
+    monkeypatch.setattr(
+        "personalscraper.dispatch.post_maintenance._run_relink",
+        lambda *_a, **_k: {"linked": 2, "unmatched": 0, "errors": 1},
+    )
+
+    report = run_scoped_refresh(cfg, label, [show_a])
+
+    assert (report.relinked, report.failed_steps) == (2, ["relink"])
+
+
 # ---------------------------------------------------------------------------
 # Edge inputs: a file, a path typed in another case
 # ---------------------------------------------------------------------------

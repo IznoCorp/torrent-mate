@@ -19,6 +19,9 @@ Before the copy, the other way round: a filing may wait an hour for its disk, an
 the medium from being filed at all. Whoever runs the dispatch says how to read that stop
 (:func:`stoppable_before_the_copy`), and the filing reads it once its locks are taken, nothing written yet
 (:func:`stop_if_asked`).
+
+Between the two, the destination: its locks taken, the filing says where it is about to copy
+(:func:`announce_filing_begins`), for whoever must write down what a filing will owe before anything can cut it short.
 """
 
 from __future__ import annotations
@@ -31,9 +34,11 @@ from pathlib import Path
 __all__ = [
     "FilingStopped",
     "announce_filed",
+    "announce_filing_begins",
     "announce_filing_complete",
     "listening_for_complete_filing",
     "listening_for_filed",
+    "listening_for_filing_begins",
     "stop_if_asked",
     "stoppable_before_the_copy",
 ]
@@ -41,6 +46,8 @@ __all__ = [
 _LISTENER: ContextVar[Callable[[], None] | None] = ContextVar("filed_listener", default=None)
 
 _COMPLETE_LISTENER: ContextVar[Callable[[Path], None] | None] = ContextVar("complete_filing_listener", default=None)
+
+_BEGIN_LISTENER: ContextVar[Callable[[str, Path], None] | None] = ContextVar("filing_begin_listener", default=None)
 
 _STOP_ASKED: ContextVar[Callable[[], bool] | None] = ContextVar("filing_stop_asked", default=None)
 
@@ -75,6 +82,36 @@ def stop_if_asked() -> None:
     asked = _STOP_ASKED.get()
     if asked is not None and asked():
         raise FilingStopped
+
+
+@contextmanager
+def listening_for_filing_begins(listener: Callable[[str, Path], None]) -> Iterator[None]:
+    """Have *listener* called before each copy of the block, once its destination is known.
+
+    Args:
+        listener: Called with the disk's id and the media folder about to be filed into; what it raises stops the
+            filing, nothing being written yet.
+
+    Yields:
+        Once, the listener in place.
+    """
+    token = _BEGIN_LISTENER.set(listener)
+    try:
+        yield
+    finally:
+        _BEGIN_LISTENER.reset(token)
+
+
+def announce_filing_begins(disk: str, folder: Path) -> None:
+    """Tell the listener, if there is one, that a medium is about to be filed.
+
+    Args:
+        disk: The id of the disk.
+        folder: The media folder it is filed into.
+    """
+    listener = _BEGIN_LISTENER.get()
+    if listener is not None:
+        listener(disk, folder)
 
 
 @contextmanager

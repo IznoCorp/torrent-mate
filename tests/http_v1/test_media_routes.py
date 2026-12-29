@@ -131,6 +131,7 @@ _FILES = MediumFiles(
     side_files=4,
     side_bytes=1_024,
     unread=0,
+    unplaced_subtitles=(SubtitleTrack(language=None, forced=False, external=True),),
 )
 
 _READ = frozenset({Right.LIBRARY_READ})
@@ -718,6 +719,7 @@ class TestReadMediaFiles:
             "sideFiles": 4,
             "sideBytes": 1_024,
             "unread": 0,
+            "unplacedSubtitles": [{"language": None, "forced": False, "external": True}],
         }
         assert asked == [("read_files", MediaRef(tmdb_id=653))]
 

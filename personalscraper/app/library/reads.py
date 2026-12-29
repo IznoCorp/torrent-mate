@@ -33,7 +33,7 @@ from personalscraper.app.library.catalogue import (
     off_catalogue,
 )
 from personalscraper.app.library.completeness import CatalogueView
-from personalscraper.app.library.copies import VideoTracks, read_folder, tracks_of
+from personalscraper.app.library.copies import SubtitleTrack, VideoTracks, read_folder, tracks_of, unplaced_subtitles
 from personalscraper.app.library.facts import https_url, refuse_not_found
 from personalscraper.app.library.files import MediumFiles, measure_folders
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
@@ -576,12 +576,19 @@ class LibraryReads:
                     continue
                 read_at[mount_path, folder] = found.setdefault((stat.st_dev, stat.st_ino), resolved[1])
         tracks: dict[Path, dict[str, VideoTracks]] = {}
+        unplaced: dict[Path, tuple[SubtitleTrack, ...]] = {}
         for kind, copy in copies:
             directory = next((read_at[at] for one in copy.spellings if (at := (copy.mount_path, one)) in read_at), None)
             content = read_folder(directory) if directory is not None else None
             if directory is not None and content is not None:
                 tracks.setdefault(directory, {}).update(tracks_of(copy, content, kind))
-        return measure_folders(found.values(), unresolved=unresolved, tracks=tracks)
+                unplaced[directory] = unplaced_subtitles(content, kind)
+        return measure_folders(
+            found.values(),
+            unresolved=unresolved,
+            tracks=tracks,
+            unplaced=[one for beside in unplaced.values() for one in beside],
+        )
 
     @requires("readMediaSeasons")
     def read_seasons(self, actor: Actor, ref: MediaRef, kind: MediaKind | None = None) -> SeasonsFacts:

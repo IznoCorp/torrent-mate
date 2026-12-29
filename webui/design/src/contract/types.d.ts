@@ -3500,6 +3500,8 @@ export interface components {
             sideBytes: number;
             /** @description how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total */
             unread: number;
+            /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
+            unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {

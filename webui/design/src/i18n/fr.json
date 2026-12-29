@@ -1016,8 +1016,10 @@
         "external": "fichier à part",
         "noAudio": "aucun",
         "noSubtitles": "aucun",
+        "episodeUnknown": "épisode non reconnu",
+        "foldersUnread": "dossiers non lus : {{count}}",
         "some": "{{fact}} ({{count}} sur {{total}})",
-        "unread": "non lus : {{count}}"
+        "unread": "non lus : {{count}}"
       },
       "seasons": "Saisons",
       "airedEpisodes": "Épisodes diffusés",

@@ -143,6 +143,24 @@ def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Pa
     assert (files.side_files, files.side_bytes) == (1, 7)
 
 
+def test_a_subtitle_no_episode_is_known_to_go_with_is_said(world: World, tmp_path: Path) -> None:
+    """Named after no episode, it is said apart; named after one, it is that episode's and no longer apart.
+
+    Killed by: dropping it, which had the sheet say the show has no subtitles.
+    """
+    root = _disk(world, tmp_path)
+    show = world.index.item("Silo", kind="show", tvdb="403245")
+    world.index.episodes(show, 1, [1], folder="series/Silo/Saison 01")
+    season = root / "series" / "Silo" / "Saison 01"
+    _write(season / "Silo.S01E01.mkv", 100)
+    _write(season / "Silo.S01E01.en.srt", 5)
+    _write(season / "sous-titres.fr.srt", 5)  # french-ok: a file's own name
+
+    files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
+
+    assert files.unplaced_subtitles == (SubtitleTrack("fr", False, external=True),)
+
+
 def test_a_folder_on_an_unmounted_disk_is_unread_not_empty(world: World) -> None:
     """Nothing is measured on a disk that is not there, and the read says so rather than answering « no file »."""
     film = world.index.item("Nosferatu", tmdb="653")

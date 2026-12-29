@@ -61,6 +61,7 @@ function mediaFiles(request: MockRequest) {
     sideFiles: facts.sideFiles,
     sideBytes: facts.sideBytes,
     unread: 0,
+    unplacedSubtitles: [],
   };
 }
 

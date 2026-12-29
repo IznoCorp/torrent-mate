@@ -375,6 +375,14 @@ def _nothing_held() -> None:
     """No stop was held: the default of a run whose worker holds none."""
 
 
+def _nothing_owed(folder: Path) -> None:
+    """Nobody tells the library: the default of a run without a configuration.
+
+    Args:
+        folder: The filed folder.
+    """
+
+
 @dataclass(frozen=True)
 class TunnelRunContext:
     """What :func:`run_tunnel` runs in.
@@ -391,6 +399,8 @@ class TunnelRunContext:
         asked_since: When a person settled or reopened the identity of a staged tunnel's medium since its last
             scrape, ``None`` when no one did: read before each rung past the scrape, and once more by the
             dispatch before its copy.
+        owe_filed: Has the library told a filed folder again: asked for a tunnel stopped in what follows its
+            filing, before that dispatch is left behind.
         writer_running: Whether a writer of the staging and the library is alive (the store's writer,
             :mod:`personalscraper.app.supervisor.hold`): a tunnel's lock is refused while one is. The
             worker passes the real read. Required and keyword-only: a context built without one would
@@ -405,6 +415,7 @@ class TunnelRunContext:
     killed: Callable[[], bool] = field(default=_never)
     filing_settled: Callable[[], None] = field(default=_nothing_held)
     asked_since: Callable[[Tunnel], float | None] = field(default=_nothing_asked)
+    owe_filed: Callable[[Path], None] = field(default=_nothing_owed)
     writer_running: Callable[[], bool] = field(kw_only=True)
 
     def now(self) -> int:
@@ -668,6 +679,8 @@ def _pass_filed_dispatch(tunnel: Tunnel, ctx: TunnelRunContext) -> None:
         ctx: The run's context.
     """
     if tunnel.pass_filed_dispatch(ctx.now()):
+        # What stopped it may have stopped what the library is told of its filing. Before the save, which passes it.
+        ctx.owe_filed(Path(tunnel.filed_path or ""))
         ctx.tunnels.save(tunnel)
         _end_left_beside(tunnel, Rung.DISPATCH, ctx)
         log.info("tunnel.dispatch_already_filed", tunnel_id=tunnel.id, folder=tunnel.filed_path)

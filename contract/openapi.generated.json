@@ -5921,7 +5921,7 @@
       },
       "MediaFiles": {
         "additionalProperties": false,
-        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.\n    unplaced_subtitles: The subtitle files of a show that no episode is known to go with.",
         "properties": {
           "sideBytes": {
             "title": "Sidebytes",
@@ -5938,6 +5938,13 @@
           "trailerFiles": {
             "title": "Trailerfiles",
             "type": "integer"
+          },
+          "unplacedSubtitles": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackModel"
+            },
+            "title": "Unplacedsubtitles",
+            "type": "array"
           },
           "unread": {
             "title": "Unread",
@@ -5957,7 +5964,8 @@
           "trailerBytes",
           "sideFiles",
           "sideBytes",
-          "unread"
+          "unread",
+          "unplacedSubtitles"
         ],
         "title": "MediaFiles",
         "type": "object"

@@ -5,18 +5,21 @@ folder (:data:`INDEX`), its show has its catalogue (:data:`CATALOGUE`), the acqu
 (:data:`ACQUISITION`), and its files' quality is read (:data:`QUALITY`). A scan that holds the index, a provider that
 does not answer or a worker that is killed cost one or all of them, and the page stayed stale until the weekly jobs.
 
-What a filing owes is written down in ``<data_dir>/filed-refreshes/`` before any of it is tried, one file a folder,
-and each part leaves it once done. The supervisor tries what is left again, at growing intervals and also after a
-restart. After :data:`ATTEMPTS` failures it goes on once a day; ``library-doctor`` counts what
-waits for more than a day.
+What a filing owes is written down in ``<data_dir>/filed-refreshes/`` before its copy begins (:func:`owing_filings`),
+one file a folder, and each part leaves it once done. It is its process's own while that process lives: whatever cuts it
+short, a kill during the move as an error after it, the supervisor takes the record up. It tries what is left again, at
+growing intervals and also after a restart. After :data:`ATTEMPTS` failures it goes on once a day; ``library-doctor``
+counts what waits for more than a day.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -27,6 +30,7 @@ from personalscraper.core.sqlite import is_mounted
 from personalscraper.core.sqlite.errors import SqliteLockError
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
+from personalscraper.run_reaper import pid_alive
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.dispatch._types import DispatchResult
 
-__all__ = ["OVERDUE_S", "owe", "overdue", "settle_filing", "settle_owed"]
+__all__ = ["OVERDUE_S", "owe", "owe_again", "overdue", "owing_filings", "settle_filing", "settle_owed"]
 
 log = get_logger("app.tunnels.filed_index")
 
@@ -58,8 +62,8 @@ _FIRST_WAIT_S: Final = 60.0
 _LONGEST_WAIT_S: Final = 6 * 3600.0
 _DAILY_S: Final = 86_400.0
 
-#: How long the process that files keeps its record to itself: past it, it is held dead.
-_GRACE_S: Final = 900.0
+#: How long a filing cut short whose folder is not there is waited for: the crash recovery may put it back.
+_ABSENT_WAIT_S: Final = 3600.0
 
 #: How long what is owed waits before it is counted as a problem.
 OVERDUE_S: Final = 86_400.0
@@ -76,6 +80,8 @@ class _Owed:
         filed_at: When it was filed (epoch seconds).
         next_at: When the supervisor may try it.
         failed: How many times the supervisor failed at it, the index being free.
+        pid: The process that files it, ``0`` once it left it to the supervisor.
+        filed: Whether it is known to be filed; ``False`` from before its copy until the dispatch said so.
     """
 
     disk: str
@@ -84,10 +90,87 @@ class _Owed:
     filed_at: float
     next_at: float
     failed: int = 0
+    pid: int = 0
+    filed: bool = True
 
 
 class _IndexHeld(Exception):
     """A scan holds the index: nothing was tried."""
+
+
+def _refreshes(config: Config, no_post_maintenance: bool) -> bool:
+    """Whether the index is refreshed after a filing.
+
+    Args:
+        config: The configuration.
+        no_post_maintenance: The person asked for none.
+
+    Returns:
+        Whether it is.
+    """
+    return not no_post_maintenance and bool(config.indexer.post_dispatch_maintenance.enabled)
+
+
+@contextmanager
+def owing_filings(config: Config, *, no_post_maintenance: bool = False) -> Iterator[None]:
+    """Write down what each filing of the block will owe before its copy, and leave to the supervisor what stays.
+
+    The block holds the dispatch and its :func:`settle_filing`: whatever ends it, no filing is forgotten.
+
+    Args:
+        config: The configuration.
+        no_post_maintenance: The person asked for no refresh of the index: nothing is owed then.
+
+    Yields:
+        Once, the filings being listened to.
+    """
+    from personalscraper.dispatch.filing_signal import listening_for_filing_begins  # noqa: PLC0415 — idem
+
+    begun: list[Path] = []
+
+    def begins(disk: str, folder: Path) -> None:
+        for former, _ in _records_of(config.paths.data_dir, folder):
+            _keep(former, None)  # this filing owes all of it again
+        now = time.time()
+        begun.append(_new_record(config))
+        _keep(begun[-1], _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid(), filed=False))
+
+    if not _refreshes(config, no_post_maintenance):
+        yield
+        return
+    try:
+        with listening_for_filing_begins(begins):
+            yield
+    finally:
+        for record in begun:
+            owed = _read(record) if record.exists() else None
+            if owed is not None and owed.pid:
+                _keep(record, replace(owed, pid=0))
+                log.warning("tunnel.filing_cut_short", folder=owed.folder, filed=owed.filed)
+
+
+def owe_again(config: Config, folder: Path) -> None:
+    """Have the supervisor tell the library a filed folder at its next cycle: a tunnel resumed past its filing.
+
+    Whatever stopped the tunnel may have stopped what follows the filing, whether its record says so or not.
+
+    Args:
+        config: The configuration.
+        folder: The media folder filed into.
+    """
+    if not _refreshes(config, no_post_maintenance=False):
+        return
+    now = time.time()
+    held = _records_of(config.paths.data_dir, folder)
+    for record, owed in held:
+        _keep(record, replace(owed, pid=0, filed=True, next_at=now))
+    if held:
+        return
+    disk = next((one for one in config.disks if folder.is_relative_to(one.path)), None)
+    if disk is None:
+        log.error("tunnel.filing_of_no_disk", folder=str(folder))
+        return
+    _keep(_new_record(config), _Owed(disk.id, str(folder), PARTS, now, now))
 
 
 def settle_filing(
@@ -116,7 +199,7 @@ def settle_filing(
     from personalscraper.app.jobs import catalogue  # noqa: PLC0415 — the engine loads here
     from personalscraper.dispatch import post_maintenance  # noqa: PLC0415 — idem
 
-    refreshes = not no_post_maintenance and bool(config.indexer.post_dispatch_maintenance.enabled)
+    refreshes = _refreshes(config, no_post_maintenance)
     destinations = post_maintenance.collect_touched_destinations(results)
     records = _write_down(config, destinations) if refreshes and not dry_run else []
 
@@ -137,7 +220,7 @@ def settle_filing(
     if INDEX in left:
         left = list(PARTS)
     for record, owed in records:
-        _keep(record, replace(owed, parts=tuple(left), next_at=time.time() + _FIRST_WAIT_S) if left else None)
+        _keep(record, replace(owed, parts=tuple(left), next_at=time.time() + _FIRST_WAIT_S, pid=0) if left else None)
     if left and records:
         log.warning("tunnel.filing_owed", folders=[owed.folder for _, owed in records], parts=left)
 
@@ -183,11 +266,17 @@ def settle_owed(
         owed = _read(record)
         if owed is None or owed.next_at > at:
             continue
+        # Its process has it, however long its copy lasts. Past a day the number may be another process's.
+        if owed.pid and pid_alive(owed.pid) and at < owed.filed_at + OVERDUE_S:
+            continue
         disk = next((one for one in config.disks if one.id == owed.disk), None)
         if disk is not None and not is_mounted(str(disk.path)):
             continue  # a folder of an absent disk would read as gone
         if disk is None or listed_absent(Path(owed.folder), Path(disk.path)):
-            _keep(record, None)  # deleted, or renamed since: what did it told the index
+            if disk is not None and not owed.filed and at < owed.filed_at + OVERDUE_S:
+                _keep(record, replace(owed, pid=0, next_at=at + _ABSENT_WAIT_S))
+                continue
+            _keep(record, None)  # never filed, deleted, or renamed since: what did it told the index
             settled += 1
             continue
         try:
@@ -205,7 +294,7 @@ def settle_owed(
             log.warning("tunnel.filing_catalogue_left_to_the_daily_job", folder=owed.folder)
             continue
         wait = _DAILY_S if failed >= ATTEMPTS else min(_FIRST_WAIT_S * 2**failed, _LONGEST_WAIT_S)
-        _keep(record, replace(owed, parts=left, failed=failed, next_at=at + wait))
+        _keep(record, replace(owed, parts=left, failed=failed, next_at=at + wait, pid=0, filed=True))
         say = log.error if failed >= ATTEMPTS else log.warning
         say("tunnel.filing_still_owed", folder=owed.folder, parts=left, failed=failed, next_in_s=int(wait))
     return settled
@@ -374,7 +463,7 @@ def _new_record(config: Config) -> Path:
 
 
 def _write_down(config: Config, destinations: dict[str, set[Path]]) -> list[tuple[Path, _Owed]]:
-    """Write down all the parts of each filed folder, before any is tried: a process killed meanwhile owes them.
+    """Write down that each folder is filed, in the record its copy began with when it has one.
 
     Args:
         config: The configuration.
@@ -386,14 +475,29 @@ def _write_down(config: Config, destinations: dict[str, set[Path]]) -> list[tupl
     if not isinstance(config.paths.data_dir, Path):
         return []  # a test's stand-in for the configuration
     now = time.time()
-    records = [
-        (_new_record(config), _Owed(disk, str(folder), PARTS, now, now + _GRACE_S))
-        for disk, folders in sorted(destinations.items())
-        for folder in sorted(folders)
-    ]
+    records: list[tuple[Path, _Owed]] = []
+    for disk, folders in sorted(destinations.items()):
+        for folder in sorted(folders):
+            own = [record for record, owed in _records_of(config.paths.data_dir, folder) if owed.pid == os.getpid()]
+            owed = _Owed(disk, str(folder), PARTS, now, now, pid=os.getpid())
+            records.append((own[0] if own else _new_record(config), owed))
     for record, owed in records:
         _keep(record, owed)
     return records
+
+
+def _records_of(data_dir: Path, folder: Path) -> list[tuple[Path, _Owed]]:
+    """The records of one folder.
+
+    Args:
+        data_dir: The environment's data directory.
+        folder: The media folder.
+
+    Returns:
+        Each file and what it says.
+    """
+    read = [(record, _read(record)) for record in sorted((data_dir / _SUBDIR).glob("*.json"))]
+    return [(record, owed) for record, owed in read if owed is not None and owed.folder == str(folder)]
 
 
 def _read(record: Path) -> _Owed | None:

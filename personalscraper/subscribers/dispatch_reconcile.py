@@ -136,7 +136,7 @@ class PostDispatchReconcileSubscriber:
         the dispatch.
 
         Returns:
-            ``False`` when the wanted rows could not be reconciled.
+            ``False`` when the wanted rows could not be reconciled, or the library did not answer for some of them.
         """
         return self._sweep(trigger="settle")
 
@@ -150,7 +150,7 @@ class PostDispatchReconcileSubscriber:
             trigger: What asked for this sweep, for the log line only.
 
         Returns:
-            ``False`` when the wanted rows could not be reconciled.
+            ``False`` when the wanted rows could not be reconciled, or the library did not answer for some of them.
         """
         try:
             summary = reconcile_wanted(self._store, self._ownership, client_items=None, event_bus=self._bus)
@@ -169,7 +169,9 @@ class PostDispatchReconcileSubscriber:
             self._store.provenance.prune_stale(os.path.exists, carried=carried)
         except Exception as exc:  # noqa: BLE001 — advisory: prune never disrupts the scan
             log.warning("acquire.post_dispatch_reconcile.provenance_prune_failed", error=str(exc))
-        return True
+        if summary.blind:
+            log.warning("acquire.post_dispatch_reconcile.blind", trigger=trigger, reason=summary.blind_reason)
+        return not summary.blind
 
     def _retire_acquired_film(self, followed_id: int) -> None:
         """Retire a followed film whose media just landed and emit ``FilmAcquired``.

@@ -193,8 +193,10 @@ with `--dry-run` it counts those that would go.
 
 Four things follow a filing, each apart from the others: the index scan of what it touched, the show's catalogue, the
 end of the acquisition it answers, the reading of its files' quality (`app/tunnels/filed_index.py`, for the tunnel, the
-batch and `personalscraper dispatch`). They are written down in `<data_dir>/filed-refreshes/` before the first starts
-and leave it once done. The supervisor does what is left, that folder alone, at growing intervals (one minute, up to
+batch and `personalscraper dispatch`). They are written down in `<data_dir>/filed-refreshes/` before the copy
+begins and leave it once done. While the process that files lives the record is its own; killed, or failed after the
+move, it leaves it to the supervisor, and a tunnel resumed past its filing asks for it all again. A folder not there is
+waited for a day, the crash recovery may put it back. The supervisor does what is left, that folder alone, at growing intervals (one minute, up to
 six hours, then once a day after 12 failures), also after a restart; an index held by a scan counts for no failure.
 `library-doctor` counts what has waited for more than a day (`filings_unindexed`), corrections included.
 
@@ -202,7 +204,9 @@ Once a day, and each hour while some are left, the supervisor also reads the fil
 (`read_unread_files`): 30 s at most, no lock held, never while a filing or a pipeline runs.
 
 `readMediaFiles` serves what was read (`copies.tracks_of`): each video's resolution, codec, audio tracks and subtitles,
-those beside it included; `tracks` is null while no pass has read the file, or once it was replaced. The sheet says it.
+those beside it included; `tracks` is null while no pass has read the file, or once it was replaced.
+`unplacedSubtitles` are the subtitle files of a show that no episode is known to go with. The sheet says it all, and
+how many folders could not be read.
 
 ### Hard-delete exceptions
 

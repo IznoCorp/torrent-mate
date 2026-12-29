@@ -49,17 +49,19 @@ function audioOf(tracks: Tracks, t: TFunction, whole: boolean): string[] {
 }
 
 /**
- * The subtitles of one video.
+ * Subtitles in words.
  *
- * @param tracks What it holds.
+ * @param subtitles Them: those of one video, or those no episode is known to go with.
  * @param t The translator.
+ * @param unplaced Whether they are the second.
  * @returns Each subtitle in words: its language, whether it is the forced one, whether it is a file apart.
  */
-function subtitlesOf(tracks: Tracks, t: TFunction): string[] {
-  return tracks.subtitles.map((one) => {
+function subtitlesOf(subtitles: Tracks["subtitles"], t: TFunction, unplaced = false): string[] {
+  return subtitles.map((one) => {
     const marks = [
       ...(one.forced ? [t("screens.media.tracks.forced")] : []),
       ...(one.external ? [t("screens.media.tracks.external")] : []),
+      ...(unplaced ? [t("screens.media.tracks.episodeUnknown")] : []),
     ];
     return languageName(one.language, t) + (marks.length > 0 ? ` (${marks.join(", ")})` : "");
   });
@@ -72,14 +74,16 @@ function subtitlesOf(tracks: Tracks, t: TFunction): string[] {
  * @param total How many videos there are, those not read included.
  * @param none What is said when none holds any.
  * @param t The translator.
+ * @param beside What is said of no video in particular.
  * @returns The line.
  */
-function line(held: string[][], total: number, none: string, t: TFunction): string {
-  if (held.length === 0) return t("screens.media.unread");
+function line(held: string[][], total: number, none: string, t: TFunction, beside: string[] = []): string {
+  if (held.length === 0) return [t("screens.media.unread"), ...beside].join(", ");
   const counts = new Map<string, number>();
   for (const facts of held) for (const fact of new Set(facts)) counts.set(fact, (counts.get(fact) ?? 0) + 1);
   const said = [...counts].map(([fact, count]) =>
     count === total ? fact : t("screens.media.tracks.some", { fact, count, total }));
+  said.push(...beside);
   if (said.length === 0) said.push(none);
   if (held.length < total) said.push(t("screens.media.tracks.unread", { count: total - held.length }));
   return said.join(", ");
@@ -88,18 +92,23 @@ function line(held: string[][], total: number, none: string, t: TFunction): stri
 /**
  * Says what a medium's files hold.
  *
- * @param videos The videos the server measured.
+ * @param files The files the server measured.
  * @param t The translator.
- * @returns The three lines, « non lu » for files no pass has read; null when there is no video.
+ * @returns The three lines, « non lu » for files no pass has read, and how many folders could not be read (a disk that
+ *     is not there); null when there is no video and nothing was left unread.
  */
-export function trackLines(videos: MediaFiles["videos"], t: TFunction): TrackLines | null {
-  if (videos.length === 0) return null;
+export function trackLines(files: Pick<MediaFiles, "videos" | "unread" | "unplacedSubtitles">, t: TFunction): TrackLines | null {
+  const { videos, unread } = files;
+  if (videos.length === 0 && unread === 0) return null;
   const read = videos.flatMap((one) => (one.tracks ? [one.tracks] : []));
   const alone = videos.length === 1;
-  const say = (facts: (tracks: Tracks) => string[], none: string) => line(read.map(facts), videos.length, none, t);
+  const strays = [...new Set(subtitlesOf(files.unplacedSubtitles, t, true))];
+  const say = (facts: (tracks: Tracks) => string[], none: string, beside?: string[]) =>
+    line(read.map(facts), videos.length, none, t, beside)
+    + (unread > 0 && videos.length > 0 ? `, ${t("screens.media.tracks.foldersUnread", { count: unread })}` : "");
   return {
     image: say(imageOf, t("screens.media.unknownFeminine")),
     audio: say((one) => audioOf(one, t, alone), t("screens.media.tracks.noAudio")),
-    subtitles: say((one) => subtitlesOf(one, t), t("screens.media.tracks.noSubtitles")),
+    subtitles: say((one) => subtitlesOf(one.subtitles, t), t("screens.media.tracks.noSubtitles"), strays),
   };
 }

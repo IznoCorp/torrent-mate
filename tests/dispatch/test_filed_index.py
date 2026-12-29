@@ -10,20 +10,29 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 
 from personalscraper.acquire.catalogue import CatalogueRefreshReport
 from personalscraper.app.tunnels import corrected_index, filed_index
 from personalscraper.app.tunnels.corrected_index import OwedIndex
-from personalscraper.app.tunnels.filed_index import overdue, settle_filing, settle_owed
+from personalscraper.app.tunnels.filed_index import overdue, owe_again, owing_filings, settle_filing, settle_owed
+from personalscraper.app.tunnels.kernels import EngineKernels
+from personalscraper.app.tunnels.model import Tunnel, TunnelId
 from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.filing_signal import announce_filing_begins
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.merkle import DiskMountStatus
+from personalscraper.pipeline_protocol import StepContext
+from personalscraper.pipeline_steps import DispatchStep
+from personalscraper.verify.verifier import VerifyResult
 from tests.commands._e2e_helpers import make_synthetic_db, make_test_config_with_db, seed_disk
 
 _HOUR = 3600.0
@@ -196,8 +205,10 @@ def test_what_was_not_asked_is_not_owed(config: Config, parts: dict[str, MagicMo
     parts["quality"].assert_not_called()
 
 
-def test_a_worker_killed_while_it_told_the_library_is_taken_up(config: Config, parts: dict[str, MagicMock]) -> None:
-    """The record is there before the first part starts, and left to its worker for a quarter of an hour."""
+def test_a_worker_killed_while_it_told_the_library_is_taken_up(
+    config: Config, parts: dict[str, MagicMock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The record is there before the first part starts, and left to its worker while that one lives."""
     folder = _film(config)
     parts["index"].side_effect = KeyboardInterrupt
 
@@ -207,9 +218,121 @@ def test_a_worker_killed_while_it_told_the_library_is_taken_up(config: Config, p
     (record,) = _records(config)
     assert record["parts"] == ["index", "catalogue", "acquisition", "quality"]
     ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
-    assert settle_owed(config, **ask) == 0
-    assert settle_owed(config, now=time.time() + _HOUR, **ask) == 1
+    assert settle_owed(config, now=time.time() + _HOUR, **ask) == 0
+    monkeypatch.setattr(filed_index, "pid_alive", lambda _pid: False)
+    assert settle_owed(config, **ask) == 1
     assert _titles(config) == [("Amélie", 1)]
+
+
+def test_a_filing_cut_short_after_its_move_is_owed(config: Config) -> None:
+    """Stopped anywhere after the copy began, before anything was told: the page has the film at the next cycle.
+
+    Killed by: writing down what a filing owes only once the whole dispatch had returned.
+
+    Design: docs/reference/indexer.md#what-a-filing-is-owed
+    Contract: what a filing owes is written down before its copy, and the supervisor settles what is left of it.
+    """
+    disk, name = config.disks[0], "Amélie (2001)"
+    folder = Path(disk.path) / config.category("movies").folder_name / name
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+
+    with pytest.raises(KeyboardInterrupt), owing_filings(config):
+        announce_filing_begins(disk.id, folder)
+        (record,) = _records(config)
+        assert (record["folder"], record["filed"]) == (str(folder), False), "written before the copy"
+        assert settle_owed(config, now=time.time() + _HOUR, **ask) == 0, "its process still copies"
+        _film(config, name)
+        raise KeyboardInterrupt
+
+    assert settle_owed(config, **ask) == 1
+    assert (_titles(config), _records(config)) == ([("Amélie", 1)], [])
+
+
+def test_a_filing_told_whole_takes_its_own_record_away(config: Config, parts: dict[str, MagicMock]) -> None:
+    """Begun, filed and told: the record written before the copy goes with the last part, and no second one is made."""
+    folder = _film(config)
+    parts["index"].side_effect = lambda *_a, **_k: len(_records(config)) == 1
+
+    with owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        _settle(config, folder, parts)
+
+    assert _records(config) == []
+
+
+def test_a_filing_cut_short_whose_folder_is_not_there_is_waited_for_a_day(config: Config) -> None:
+    """Its copy may never have ended, or the crash recovery may put it back: nothing says so before a day."""
+    folder = Path(config.disks[0].path) / "films" / "Heat (1995)"
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(KeyboardInterrupt), owing_filings(config):
+        announce_filing_begins(config.disks[0].id, folder)
+        raise KeyboardInterrupt
+    ask = {"event_bus": EventBus(), "registry": None, "reconcile": None}
+
+    assert (settle_owed(config, **ask), len(_records(config))) == (0, 1)
+    assert (settle_owed(config, now=time.time() + 25 * _HOUR, **ask), _records(config)) == (1, [])
+
+
+def test_a_folder_owed_again_is_owed_whole_or_what_it_already_was(config: Config, parts: dict[str, MagicMock]) -> None:
+    """A tunnel resumed past its filing: due at once, one record a folder."""
+    folder = _film(config)
+    owe_again(config, folder)
+    (record,) = _records(config)
+    assert (record["parts"], record["disk"]) == (list(filed_index.PARTS), config.disks[0].id)
+
+    parts["quality"].return_value = False
+    _settle(config, _film(config, "Heat (1995)", "949"), parts)
+    owe_again(config, folder.with_name("Heat (1995)"))
+    (heat,) = [one for one in _records(config) if one["folder"] != str(folder)]
+    assert heat["parts"] == ["quality"]
+    assert float(str(heat["next_at"])) <= time.time()
+
+
+@pytest.mark.parametrize("entry", ["tunnel", "run"])
+def test_every_way_to_file_writes_down_what_it_owes_before_the_copy(
+    config: Config, monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    """An error after the move leaves the filing owed. The command's own is in ``test_dispatch_permit_parity``."""
+    folder = _film(config)
+
+    def files_then_fails(*_a: object, **_k: object) -> None:
+        announce_filing_begins(config.disks[0].id, folder)
+        raise RuntimeError("the index raised after the move")
+
+    monkeypatch.setattr("personalscraper.dispatch.run.run_dispatch", files_then_fails)
+    monkeypatch.setattr("personalscraper.dispatch.run.dispatch_one", files_then_fails)
+    verified = VerifyResult(media_path=folder, media_type="movie", category="movies", status="valid")
+    monkeypatch.setattr("personalscraper.verify.run.verify_one", lambda *_a, **_k: verified)
+    app = SimpleNamespace(
+        settings=Settings(), config=config, event_bus=EventBus(), acquire=None, destruction=None, provider_registry=None
+    )
+    with pytest.raises(RuntimeError, match="after the move"):
+        if entry == "tunnel":
+            kernels = EngineKernels(
+                config=config,
+                settings=Settings(),
+                event_bus=EventBus(),
+                registry=MagicMock(),
+                torrent_client=None,
+                acquire=None,
+                destruction=MagicMock(),
+            )
+            kernels.dispatch(Tunnel(id=TunnelId("tunnel-1"), created_at=900, updated_at=900, info_hash=None), folder)
+        else:
+            DispatchStep()(
+                StepContext(
+                    app=app,  # type: ignore[arg-type]  # a stand-in for the process's context
+                    run_id=uuid4(),
+                    dry_run=False,
+                    interactive=False,
+                    verbose=False,
+                    upstream={},
+                    extras={},
+                )
+            )
+
+    (record,) = _records(config)
+    assert (record["folder"], record["pid"]) == (str(folder), 0)
 
 
 def test_a_filing_the_index_was_held_for_is_told_once_it_is_free(config: Config) -> None:

@@ -1016,6 +1016,8 @@
         "external": "separate file",
         "noAudio": "none",
         "noSubtitles": "none",
+        "episodeUnknown": "episode not recognised",
+        "foldersUnread": "folders not read: {{count}}",
         "some": "{{fact}} ({{count}} of {{total}})",
         "unread": "not read: {{count}}"
       },

@@ -1152,7 +1152,7 @@ class ScopedRefreshReport:
         files_removed: Live ``media_file`` rows soft-deleted (counted, not written, on a dry run).
         relinked: Files newly linked to a release by the scoped relink.
         seasons_fixed: Season rows whose ``episode_count`` was corrected.
-        failed_steps: Names of the DB-only passes that raised (logged; the refresh goes on).
+        failed_steps: Names of the DB-only passes that raised, or could not link a file (logged; the refresh goes on).
         unreadable: Directories the walk could not list (permission denied), absolute. Their
             files are neither rescanned nor removed: the index keeps what it held there.
     """
@@ -1526,7 +1526,10 @@ def run_scoped_refresh(
         report.failed_steps.append("realign")
         _log.warning("scoped_refresh_realign_exception", error=str(exc), exc_info=True)
     try:
-        report.relinked = _run_relink(config, scopes=scopes).get("linked", 0)
+        counts = _run_relink(config, scopes=scopes)
+        report.relinked = counts.get("linked", 0)
+        if counts.get("errors", 0):
+            report.failed_steps.append("relink")
     except Exception as exc:  # noqa: BLE001
         report.failed_steps.append("relink")
         _log.warning("scoped_refresh_relink_exception", error=str(exc), exc_info=True)

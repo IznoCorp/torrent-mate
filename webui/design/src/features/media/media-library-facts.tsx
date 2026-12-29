@@ -44,12 +44,12 @@ function fileNames(
  * What the files hold, in three rows: the image, the audio and the subtitles.
  *
  * @param props.files The files read.
- * @returns The rows; a wait while the read is out, « non lu » once it failed, nothing where there is no video.
+ * @returns The rows; a wait while the read is out, « non lu » once it failed, nothing where there is no video, every folder read.
  */
 function TrackRows({ files }: { files: { isError: boolean; data: MediaFiles | undefined } | undefined }): ReactNode {
   const { t } = useTranslation();
   if (files === undefined) return null;
-  const lines = files.data === undefined ? undefined : trackLines(files.data.videos, t);
+  const lines = files.data === undefined ? undefined : trackLines(files.data, t);
   if (lines === null) return null;
   return (["image", "audio", "subtitles"] as const).map((line) => (
     <div className={keyValueRow()} data-part="key-value" data-line={line} key={line}>

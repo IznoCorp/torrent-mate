@@ -18,7 +18,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from personalscraper.app.library.copies import VideoTracks, is_video
+from personalscraper.app.library.copies import SubtitleTrack, VideoTracks, is_video
 from personalscraper.core.media_types import (
     TRAILER_EXTENSIONS,
     TV_TRAILER_SUBFOLDER,
@@ -57,6 +57,7 @@ class MediumFiles:
         unread: How many of its media folders could not be measured (a disk that is not
             mounted, a folder that does not resolve inside its disk, an unreadable
             directory): the figures above leave them out.
+        unplaced_subtitles: The subtitle files of a show that no episode is known to go with.
     """
 
     videos: tuple[VideoFile, ...]
@@ -65,6 +66,7 @@ class MediumFiles:
     side_files: int
     side_bytes: int
     unread: int
+    unplaced_subtitles: tuple[SubtitleTrack, ...] = ()
 
 
 def _is_trailer(relative: PurePosixPath) -> bool:
@@ -124,7 +126,11 @@ def _read_folder(
 
 
 def measure_folders(
-    folders: Iterable[Path], *, unresolved: int = 0, tracks: Mapping[Path, Mapping[str, VideoTracks]] | None = None
+    folders: Iterable[Path],
+    *,
+    unresolved: int = 0,
+    tracks: Mapping[Path, Mapping[str, VideoTracks]] | None = None,
+    unplaced: Iterable[SubtitleTrack] = (),
 ) -> MediumFiles:
     """Measure a medium's media folders together.
 
@@ -132,6 +138,7 @@ def measure_folders(
         folders: The folders, each resolved inside its disk and distinct (one directory once).
         unresolved: How many more folders the caller could not reach (counted unread).
         tracks: What is known of the videos of each folder, by their path below it.
+        unplaced: The subtitle files no episode is known to go with.
 
     Returns:
         Their files together, the videos sorted by name.
@@ -155,4 +162,5 @@ def measure_folders(
         side_files=len(others),
         side_bytes=sum(others),
         unread=unread,
+        unplaced_subtitles=tuple(unplaced),
     )

@@ -803,11 +803,29 @@ def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, V
                     for one in file.streams
                     if one.kind == "subtitle"
                 ),
-                # A stray of a show's folder may be any episode's: it is said of none.
+                # A stray of a show's folder may be any episode's: :func:`unplaced_subtitles` says it.
                 *(SubtitleTrack(one.language, one.forced, external=True) for one in sidecars[file.name] if one.certain),
             ),
         )
     return found
+
+
+def unplaced_subtitles(content: FolderContent, kind: str) -> tuple[SubtitleTrack, ...]:
+    """The subtitle files of a show's folder that no episode is known to go with.
+
+    Args:
+        content: The folder on disk.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        Them; none for a film, whose one video they all go with.
+    """
+    if kind == "movie":
+        return ()
+    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
+    stems = [str(PurePosixPath(one).with_suffix("")) for one in content.subtitles]
+    read = [_sidecar(PurePosixPath(stem).name, attached=False) for stem in stems if _owner(stem, videos) is None]
+    return tuple(SubtitleTrack(language, forced, external=True) for language, forced in read)
 
 
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:

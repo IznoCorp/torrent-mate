@@ -525,6 +525,7 @@ class MediaFiles(ContractModel):
         side_files: How many other files its media folders hold.
         side_bytes: Their size together, in bytes.
         unread: How many of its media folders could not be measured; the figures leave them out.
+        unplaced_subtitles: The subtitle files of a show that no episode is known to go with.
     """
 
     videos: list[VideoFileModel]
@@ -533,6 +534,7 @@ class MediaFiles(ContractModel):
     side_files: int
     side_bytes: int
     unread: int
+    unplaced_subtitles: list[SubtitleTrackModel]
 
     @classmethod
     def from_files(cls, files: MediumFiles) -> MediaFiles:
@@ -551,6 +553,7 @@ class MediaFiles(ContractModel):
             side_files=files.side_files,
             side_bytes=files.side_bytes,
             unread=files.unread,
+            unplaced_subtitles=[SubtitleTrackModel.from_track(one) for one in files.unplaced_subtitles],
         )
 
 
