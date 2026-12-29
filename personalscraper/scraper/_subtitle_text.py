@@ -32,10 +32,10 @@ _SMALL_WORDS: Final[dict[str, frozenset[str]]] = {
     code: frozenset(words.split())
     for code, words in {
         "en": "the and you that this what not is are was have with they your for of to it he she we do don my",
-        "fr": "le la les des est que qui pas je tu vous nous il elle ne une un dans pour avec ce",  # french-ok: word list
+        "fr": "le la les des est que qui pas je tu vous nous il elle ne une dans pour avec ce",  # french-ok: word list
         "es": "el la los las que no es una un por para con pero lo esta yo tu me te se de en y mi",
         "de": "der die das ist nicht ich du sie wir und ein eine mit was fur auf es haben war sind den dem",
-        "it": "il la che non e un una per con sono ma di lo gli mi ti si ho hai questo cosa della sei",
+        "it": "il la che non e un una per con sono ma di lo gli mi ti si ho hai questo cosa",  # french-ok: word list
         "pt": "o a os as que nao e um uma para com mas de eu voce esta isso me do da em por ele ela",
         "nl": "de het een en is niet ik je dat van wat we zijn hij met voor heb maar er op ze aan",
         "da": "og det er ikke jeg du en et pa til med af den har hvad vi for der skal mig",  # french-ok: word list
