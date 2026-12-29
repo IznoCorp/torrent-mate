@@ -44,6 +44,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.units import ByteSize
+from personalscraper.reports.reasons import StepReason
 from tests._torrent_payloads import payload, payload_name
 
 _TODAY = date(2026, 3, 10)
@@ -257,7 +258,12 @@ class _World:
         self.steps, self.causes = [], []
 
         def record(
-            command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+            command: str,
+            counts: dict[str, int],
+            status: str = "success",
+            *,
+            wanted_ids: Sequence[int] = (),
+            reasons: Sequence[StepReason] = (),
         ) -> None:
             """Keep a step.
 
@@ -266,6 +272,7 @@ class _World:
                 counts: Its numbers.
                 status: How it ended.
                 wanted_ids: The rows a detection opened.
+                reasons: What it has to say.
             """
             self.steps.append(
                 PipelineStepRecord(name=command, status=status, counts=counts, wanted_ids=tuple(wanted_ids))

@@ -124,6 +124,8 @@ DESTROYING = (
     "personalscraper/commands/library/",
     # The deletion of a medium, and what decides it.
     "personalscraper/app/library/deletion.py",
+    # Makes and marks the category folders, on which Plex lets go of what left them.
+    "personalscraper/app/library/category_folders.py",
     "personalscraper/app/library/deleting.py",
     "personalscraper/app/library/copies.py",
     "personalscraper/app/library/rescrape.py",
