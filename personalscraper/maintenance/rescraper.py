@@ -221,7 +221,7 @@ def _detect_needs(
     poster = artwork_inventory(media_dir)["poster"]
     # An image of the video stands in for the poster nobody had that day: it is asked again.
     needs_artwork = not artwork_status(media_dir, media_type).poster or (
-        poster is not None and image_state(media_dir / poster, whole=False).replaceable
+        poster is not None and image_state(media_dir / poster).replaceable
     )
 
     # Episode check (TV shows only)

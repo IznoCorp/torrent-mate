@@ -35,7 +35,7 @@ from tenacity import (
 from personalscraper.api._contracts import MediaType
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
-from personalscraper.core.image_file import ImageState, UndecodableImage, decodes, fits, image_state, write_image
+from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
@@ -297,7 +297,7 @@ class ArtworkDownloader:
             log.warning("artwork_empty_response", url=url)
             return False
 
-        if upright is not None and decodes(response.content) and not fits(response.content, upright=upright):
+        if upright is not None and not fits(response.content, upright=upright):
             raise UndecodableImage(f"{dest.name}: an image of another shape")
         self._put(dest, response.content)
         log.info("artwork_downloaded", filename=dest.name, bytes=len(response.content), replaced=found.value)
@@ -313,7 +313,7 @@ class ArtworkDownloader:
         Returns:
             Its state; an image of another shape is broken only when the application wrote it, a person's stays.
         """
-        found = image_state(dest)
+        found = image_state(dest, decode=True)
         if found is not ImageState.REAL or upright is None:
             return found
         try:
@@ -391,7 +391,7 @@ class ArtworkDownloader:
             try:
                 if self.download_image(url, place.dest, upright=place.upright):
                     return True, []
-                if self.dry_run or image_state(place.dest) is ImageState.REAL:
+                if self.dry_run or not self._state_of(place.dest, place.upright).replaceable:
                     return False, []
                 failed.append("EmptyResponse")
             except (requests.exceptions.HTTPError, UndecodableImage) as exc:
@@ -449,13 +449,13 @@ class ArtworkDownloader:
             place: What, and where.
 
         Returns:
-            Whether it does (a ``folder.jpg``, a name another tool gave).
+            Whether it does, or holds one nothing here can judge (a ``folder.jpg``, a name another tool gave).
         """
         kind = _INVENTORIED.get(place.part)
         if kind is None:
             return False
         name = artwork_inventory(place.dest.parent)[kind]
-        return name is not None and name != place.dest.name and image_state(place.dest.parent / name) is ImageState.REAL
+        return name is not None and name != place.dest.name and not image_state(place.dest.parent / name).replaceable
 
     def _images_of(self, details: dict[str, Any], media_type: MediaType) -> MediumImages:
         """The images of a medium, its details' first, then each provider's of the settings.

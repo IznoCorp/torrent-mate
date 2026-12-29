@@ -517,7 +517,7 @@ class TestCheckMissingArtwork:
         validator = _make_validator()
         movie_dir = tmp_path / "Inception (2010)"
         movie_dir.mkdir()
-        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-300])
+        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-30])
         (movie_dir / "Inception-landscape.jpg").write_bytes(jpeg())
 
         assert validator._check_missing_movie_artwork(movie_dir, "Inception") == ["Inception-poster.jpg"]

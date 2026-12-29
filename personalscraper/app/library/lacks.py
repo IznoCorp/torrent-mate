@@ -82,7 +82,7 @@ def _lacks_of(folder: Path, *, show: bool) -> list[StepReason]:
         # The specials have no poster of their own: none is looked for.
         poster = PATTERNS.format("season_poster", Season=season)
         if season != 0:
-            state = image_state(folder / poster, whole=False) if poster in names else ImageState.ABSENT
+            state = image_state(folder / poster) if poster in names else ImageState.ABSENT
             _add(lacks, folder, MissingPart.SEASON_POSTER, state, season=season)
         lacks += _episode_lacks(folder, season_dir, season)
     return lacks

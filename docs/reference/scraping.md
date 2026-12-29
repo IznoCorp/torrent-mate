@@ -144,8 +144,11 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
 3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
    image replaces it at the next scrape or repair.
 
-- An image is decoded, written beside its place, then renamed onto it (`core/image_file.py`). One in place that does not
-  decode is replaced; a real one never is, and one the disk does not give is left alone.
+- An image is judged, written beside its place, then renamed onto it (`core/image_file.py`, no imaging library). A reader of
+  many (a sheet, the fast check of an existing folder) reads the structure alone: signature, size, end. One about to be
+  written, replaced or carried is decoded by `ffmpeg` too, which alone would accept a JPEG cut short. One in place that is
+  broken is replaced; a real one never is. When `ffmpeg` cannot run, or the format is not JPEG, PNG or WebP, the image is
+  unknown: nothing is replaced on a doubt.
 - An image is of its place's shape: never a banner as a poster, never an upright image as a landscape or an episode's.
   One of the wrong shape already in place is replaced only when the application wrote it.
 - An episode's sheet carries the plot and the air date the provider gives.

@@ -14,6 +14,16 @@ _NAME = "Film (2020)"
 
 
 @pytest.fixture(autouse=True)
+def _decoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every whole image decode, where ``ffmpeg`` is not installed too: ``test_image_file.py`` asks the real one.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+    """
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: True)
+
+
+@pytest.fixture(autouse=True)
 def _plain_copy(monkeypatch: pytest.MonkeyPatch) -> None:
     """Copy without rsync: what is judged is the swap.
 
@@ -53,7 +63,7 @@ def _folder(folder: Path, files: dict[str, bytes]) -> Path:
         (jpeg(10), stand_in(), jpeg(10)),
         (jpeg(10), None, jpeg(10)),
         (jpeg(10), jpeg(200), jpeg(200)),
-        (jpeg()[:-300], stand_in(), stand_in()),
+        (jpeg()[:-30], stand_in(), stand_in()),
     ],
     ids=["over-the-video-s", "over-none", "never-over-a-real-one", "a-broken-one-goes"],
 )
@@ -77,7 +87,7 @@ def test_a_show_s_real_images_are_not_merged_over(tmp_path: Path) -> None:
     """The staged images of the video whose place the library fills for real go; the others are merged."""
     library = _folder(
         tmp_path / "library",
-        {"folder.jpg": jpeg(), "season01-poster.jpg": jpeg()[:-300], "Saison 01/S01E01 - T-thumb.jpg": jpeg()},
+        {"folder.jpg": jpeg(), "season01-poster.jpg": jpeg()[:-30], "Saison 01/S01E01 - T-thumb.jpg": jpeg()},
     )
     staged = _folder(
         tmp_path / "staged",
@@ -104,3 +114,21 @@ def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
     drop_needless_stand_ins(staged, library)
 
     assert (staged / "poster.jpg").read_bytes() == jpeg(200)
+
+
+@pytest.mark.parametrize(
+    ("new", "held"), [({}, {"folder.jpg": 10}), ({"folder.jpg": 200}, {"folder.jpg": 200})], ids=["free", "taken"]
+)
+def test_an_image_nothing_could_judge_takes_no_other_s_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new: dict[str, int], held: dict[str, int]
+) -> None:
+    """Without a decoder the library's poster is kept where its own name is free, and replaces nothing."""
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: None)
+    dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "folder.jpg": jpeg(10)})
+    source = _folder(
+        tmp_path / "staging" / _NAME, {"Film.mkv": b"new", **{name: jpeg(shade) for name, shade in new.items()}}
+    )
+
+    assert _movie.replace(source, dest)
+
+    assert {one.name: one.read_bytes() for one in dest.glob("*.jpg")} == {n: jpeg(shade) for n, shade in held.items()}

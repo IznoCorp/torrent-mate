@@ -25,8 +25,9 @@ _KINDS: Final = ("poster", "landscape")
 def carry_real_images(parked: Path, dest: Path) -> None:
     """Move the replaced film's real poster and landscape into its new copy, when that one has no real one.
 
-    An image the new copy holds for real is never written over, and a move that fails changes nothing of the
-    replacement: the old image goes with the old copy, as it always did.
+    An image the new copy holds for real is never written over, and one that could not be judged is kept under its own
+    name only when that place is free. A move that fails changes nothing of the replacement: the old image goes with
+    the old copy, as it always did.
 
     Args:
         parked: The replaced copy, parked.
@@ -38,9 +39,14 @@ def carry_real_images(parked: Path, dest: Path) -> None:
         held, filed = artwork_inventory(parked), artwork_inventory(dest)
         for kind in _KINDS:
             old, new = held[kind], filed[kind]
-            if old is None or (new is not None and not image_state(dest / new).replaceable):
+            if old is None or (new is not None and not image_state(dest / new, decode=True).replaceable):
                 continue
-            if image_state(parked / old) is not ImageState.REAL:
+            state = image_state(parked / old, decode=True)
+            if state is ImageState.UNREAD and not (dest / old).exists():
+                # Nothing says it is broken: it is kept under its own name, and takes no other's place.
+                os.replace(parked / old, dest / old)
+                log.warning("replace_image_carried_unjudged", image=str(dest / old))
+            if state is not ImageState.REAL:
                 continue
             # The new copy's own name is kept when it has one: it goes by the title the folder now bears.
             named = new is not None and Path(new).suffix == Path(old).suffix
@@ -74,6 +80,6 @@ def drop_needless_stand_ins(source: Path, dest: Path) -> None:
         # The library's side first: most staged images have no counterpart, and are not read at all.
         if image.is_symlink() or not real.is_file() or image_state(image) is not ImageState.STAND_IN:
             continue
-        if image_state(real) in (ImageState.REAL, ImageState.UNREAD):
+        if image_state(real, decode=True) in (ImageState.REAL, ImageState.UNREAD):
             image.unlink()
             log.info("merge_stand_in_dropped", image=str(below), kept=str(real))

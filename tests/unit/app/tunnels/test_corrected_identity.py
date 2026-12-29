@@ -8,7 +8,6 @@ one, the folder went back to its former name, and the journey, the library and P
 
 from __future__ import annotations
 
-import io
 import itertools
 import shutil
 import sqlite3
@@ -20,7 +19,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from PIL import Image
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
@@ -42,7 +40,7 @@ from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
-from tests._images import jpeg
+from tests._images import comment_of, jpeg
 from tests.dispatch.test_filing_precedence import config, disk
 
 __all__ = ["config", "disk"]
@@ -388,10 +386,8 @@ def _image_of(url: str) -> bytes:
     Returns:
         Its bytes.
     """
-    content = io.BytesIO()
     size = (60, 90) if url.endswith(("-posters.jpg", "-season.jpg")) else (160, 90)
-    Image.new("RGB", size).save(content, "JPEG", comment=url.encode())
-    return content.getvalue()
+    return jpeg(size=size, comment=url.encode())
 
 
 def _drawn_for(folder: Path) -> set[str]:
@@ -403,7 +399,7 @@ def _drawn_for(folder: Path) -> set[str]:
     Returns:
         Their ids.
     """
-    comments = [Image.open(image).info["comment"].decode() for image in folder.rglob("*.jpg")]
+    comments = [comment_of(image.read_bytes()).decode() for image in folder.rglob("*.jpg")]
     return {url.rsplit("/", 1)[1].split("-")[0] for url in comments}
 
 

@@ -115,6 +115,16 @@ class _Provider:
         return self.images
 
 
+@pytest.fixture(autouse=True)
+def _decoder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every whole image decode, where ``ffmpeg`` is not installed too: ``test_image_file.py`` asks the real one.
+
+    Args:
+        monkeypatch: Pytest's patcher.
+    """
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: True)
+
+
 @pytest.fixture
 def frames(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """Stub the frame of a video.
@@ -201,7 +211,7 @@ def _film_poster(downloader: ArtworkDownloader, folder: Path, details: dict[str,
 # ── written whole or not at all ──────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("broken", [jpeg()[:-300], b"<html>not found</html>"], ids=["cut-short", "a-page"])
+@pytest.mark.parametrize("broken", [jpeg()[:-30], b"<html>not found</html>"], ids=["cut-short", "a-page"])
 def test_what_does_not_decode_is_never_written(tmp_path: Path, broken: bytes) -> None:
     """A download cut short leaves no file: what was there stays."""
     downloader = _downloader(_Web({"p.jpg": broken}))
@@ -212,7 +222,7 @@ def test_what_does_not_decode_is_never_written(tmp_path: Path, broken: bytes) ->
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("held", [jpeg()[:-300], b"", stand_in()], ids=["cut-short", "empty", "of-the-video"])
+@pytest.mark.parametrize("held", [jpeg()[:-30], b"", stand_in()], ids=["cut-short", "empty", "of-the-video"])
 def test_an_image_that_is_none_is_replaced(tmp_path: Path, held: bytes) -> None:
     """A truncated file, or one that stands in, was kept for ever: a real one takes its place."""
     dest = tmp_path / "poster.jpg"
@@ -295,7 +305,7 @@ def test_an_address_that_fails_leads_to_the_next(film: Path, frames: list[Path])
     """One dead address, one cut short, then a whole image: it is the one filed, and nothing is said."""
     carried = [{"file_path": f"/{name}.jpg", "iso_639_1": "fr", "vote_average": v} for name, v in (("a", 9), ("b", 8))]
     tvdb = _Provider("tvdb", [_poster("https://tvdb.test/c.jpg")], movie_id="99")
-    web = _Web({"/b.jpg": jpeg()[:-300], "/c.jpg": jpeg()})
+    web = _Web({"/b.jpg": jpeg()[:-30], "/c.jpg": jpeg()})
 
     said = _film_poster(_downloader(web, tvdb), film, {**_FILM, "images": {"posters": carried}})
 
