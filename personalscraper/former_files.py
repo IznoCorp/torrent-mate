@@ -7,7 +7,8 @@ cannot be told apart: it is neither removed nor left. It is MOVED OUT of the fol
 it is kept until a person gives it back or deletes it.
 
 * :func:`unproven_files` lists them, for the screen that shows them before a choice is made: only names the
-  application itself gives, never a video, a subtitle or another file.
+  application itself gives, or that Plex reads as the medium's own (its other images, its theme tune), never a video,
+  a subtitle or another file.
 * :class:`FormerAside` carries them out, during the scrape that writes the new medium: a rename each, journaled, never
   a copy. A failure puts them back; a process killed on the way leaves a record its next pass goes on from.
 * :class:`KeptAside` reads one kept place, and gives its files back.
@@ -47,6 +48,7 @@ from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.core.artwork_naming import SEASON_ARTWORK_RE, own_artwork_kind, season_of_poster
 from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
@@ -61,7 +63,7 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, NamingPatterns
 from personalscraper.nfo_utils import glob_nfo_candidates, is_own_sheet, parse_title_year
 from personalscraper.text_utils import sanitize_filename
-from personalscraper.written_files import WrittenFiles, is_sheet_aside, may_be_ours, media_named_by
+from personalscraper.written_files import THEME, WrittenFiles, is_sheet_aside, may_be_ours, media_named_by
 
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
@@ -119,6 +121,8 @@ class FormerPart(StrEnum):
     EPISODE_IMAGE = "episode_image"
     TRAILER = "trailer"
     PLEX_HINT = "plex_hint"
+    THEME = "theme"
+    OTHER_IMAGE = "other_image"
 
 
 #: The parts that say which medium, or which episode, a folder holds.
@@ -271,14 +275,33 @@ def _film_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> Fo
         ending = fold_text(pattern.removeprefix("{Title}"))
         if folded.endswith(ending) and folded[: -len(ending)] in stems:
             return part
-    return None
+    return _read_by_plex(name, stems)
 
 
-def _show_part(name: str, patterns: NamingPatterns) -> FormerPart | None:
+def _read_by_plex(name: str, stems: frozenset[str]) -> FormerPart | None:
+    """What a file at a medium's root is, under a name an older tool gave and Plex reads as the medium's own.
+
+    Args:
+        name: Its name.
+        stems: The names the medium's files may begin with, folded.
+
+    Returns:
+        Its part, or ``None``.
+    """
+    if name.casefold() == THEME:
+        return FormerPart.THEME
+    kind = own_artwork_kind(name, stems)
+    if kind is None:
+        return None
+    return {"poster": FormerPart.POSTER, "landscape": FormerPart.LANDSCAPE}.get(kind, FormerPart.OTHER_IMAGE)
+
+
+def _show_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> FormerPart | None:
     """What a file at a show folder's root is.
 
     Args:
         name: Its name.
+        stems: The names the show's files may begin with, folded.
         patterns: The naming patterns.
 
     Returns:
@@ -293,8 +316,9 @@ def _show_part(name: str, patterns: NamingPatterns) -> FormerPart | None:
         return FormerPart.POSTER
     if folded == fold_text(patterns.tvshow_landscape):
         return FormerPart.LANDSCAPE
-    season = re.fullmatch(r"season(?:\d{2,}|-specials)-poster\.jpg", folded)
-    return None if season is None else FormerPart.SEASON_POSTER
+    if season_of_poster(name) is not None:
+        return FormerPart.SEASON_POSTER
+    return FormerPart.OTHER_IMAGE if SEASON_ARTWORK_RE.match(name) else _read_by_plex(name, stems)
 
 
 def _episode_part(name: str, stems: frozenset[str]) -> FormerPart | None:
@@ -312,7 +336,7 @@ def _episode_part(name: str, stems: frozenset[str]) -> FormerPart | None:
         stem = folded.removesuffix(ending)
         if stem != folded and (stem in stems or _EPISODE.match(stem) is not None):
             return part
-    return None
+    return None if season_of_poster(name) is None else FormerPart.SEASON_POSTER
 
 
 def _stems_of(folder: Path) -> frozenset[str]:
@@ -387,7 +411,8 @@ def _named_by_the_application(folder: Path, kind: str, patterns: NamingPatterns)
             fold_text(one) for title in titles | own for one in (title, sanitize_filename(title))
         }
         return [(one, part) for one in root if (part := _film_part(one.name, stems, patterns)) is not None]
-    found += [(one, part) for one in root if (part := _show_part(one.name, patterns)) is not None]
+    named = frozenset(fold_text(one) for one in (folder.name, parse_title_year(folder.name)[0]))
+    found += [(one, part) for one in root if (part := _show_part(one.name, named, patterns)) is not None]
     found += [(one, FormerPart.TRAILER) for one in _trailers_of(folder, folder)]
     for season in root:
         if SEASON_DIR_RE.match(season.name) and season.is_dir() and not season.is_symlink():

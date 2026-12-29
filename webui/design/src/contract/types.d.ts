@@ -2880,7 +2880,7 @@ export interface components {
                     /** @description its path in the folder */
                     name: string;
                     /** @enum {string} */
-                    part: "sheet" | "poster" | "landscape" | "season_poster" | "episode_sheet" | "episode_image" | "trailer" | "plex_hint";
+                    part: "sheet" | "poster" | "landscape" | "season_poster" | "episode_sheet" | "episode_image" | "trailer" | "plex_hint" | "theme" | "other_image";
                 }[];
                 /**
                  * @description why it cannot be corrected now, null when it can

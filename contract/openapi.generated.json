@@ -4474,7 +4474,9 @@
           "episode_sheet",
           "episode_image",
           "trailer",
-          "plex_hint"
+          "plex_hint",
+          "theme",
+          "other_image"
         ],
         "title": "FormerPart",
         "type": "string"

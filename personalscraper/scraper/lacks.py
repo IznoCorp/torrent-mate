@@ -14,7 +14,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filena
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import episode_name_span
-from personalscraper.scraper.held_images import best_of, held_state, images_of_season, season_posters
+from personalscraper.scraper.held_images import best_of, episode_sheets, held_state, images_of_season, season_posters
 
 __all__ = ["CODES", "images_to_repair", "lacks_of_folder"]
 
@@ -116,7 +116,7 @@ def _episode_lacks(
             continue
         state = best_of(images.get(span, []), judge=judge)[1]
         _add(lacks, folder, MissingPart.EPISODE_IMAGE, state, season=season, episode=span[1])
-        if f"{video.stem}.nfo" not in names:
+        if not episode_sheets(entries, name):
             _add(lacks, folder, MissingPart.EPISODE_NFO, ImageState.ABSENT, season=season, episode=span[1])
     return lacks
 

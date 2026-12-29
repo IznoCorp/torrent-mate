@@ -21,7 +21,7 @@ Import direction: stdlib and ``core`` only — usable from indexer/, maintenance
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,8 +50,9 @@ ARTWORK_KIND_RES: dict[str, re.Pattern[str]] = {
     "characterart": re.compile(r"(?:^|.+-)characterart\.(?:jpe?g|png)$", re.IGNORECASE),
 }
 
-#: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags.
-SEASON_ARTWORK_RE = re.compile(r"^season(?:\d+|-specials)-", re.IGNORECASE)
+#: Season-level artwork (``seasonNN-poster.jpg``, ``season-specials-poster.jpg``) — excluded from item flags. An
+#: earlier version named it in French (« Saison01-poster.jpg »): never the show's own.
+SEASON_ARTWORK_RE = re.compile(r"^s(?:ea|ai)son(?:\d+|-specials)-", re.IGNORECASE)
 
 
 #: The images Plex and Kodi read beside a file.
@@ -59,7 +60,7 @@ IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 
 
 #: A season's poster, beside its show's or in its own folder.
-_SEASON_POSTER_RE = re.compile(r"^season(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
+_SEASON_POSTER_RE = re.compile(r"^s(?:ea|ai)son(?:[ ]?0*(\d+)|-specials)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
 
 
 def season_of_poster(name: str) -> int | None:
@@ -73,6 +74,24 @@ def season_of_poster(name: str) -> int | None:
     """
     named = _SEASON_POSTER_RE.match(name)
     return int(named[1] or 0) if named else None
+
+
+def own_artwork_kind(name: str, stems: Collection[str]) -> str | None:
+    """The kind of an image that is a medium's own by its name: bare, or behind one of the medium's names.
+
+    Args:
+        name: The file's name.
+        stems: What the medium's files may begin with, folded.
+
+    Returns:
+        A kind of :data:`ARTWORK_KIND_RES`, or ``None``.
+    """
+    if SEASON_ARTWORK_RE.match(name):
+        return None
+    prefix, dash, _ending = fold_text(Path(name).stem).rpartition("-")
+    if dash and prefix not in stems:
+        return None
+    return next((kind for kind, pattern in ARTWORK_KIND_RES.items() if pattern.match(name)), None)
 
 
 def _found_first(names: Iterable[str]) -> list[str]:
@@ -307,6 +326,7 @@ __all__ = [
     "artwork_names",
     "artwork_status",
     "has_poster",
+    "own_artwork_kind",
     "posters_plex_misses",
     "season_of_poster",
 ]

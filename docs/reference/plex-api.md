@@ -177,6 +177,10 @@ what the disk lists. HFS+ lists every name decomposed, whatever form was written
 | A film's trailer | read | read |
 | A subtitle and its language | read | read |
 
+An earlier version named a season's images in French (« Saison01-poster.jpg »). Plex reads none of them: of the 46
+seasons of production that have no other poster on the disk, 22 show one from its own sources and 24 none (read on
+2026-12-30). The application reads them as the season's (`core/artwork_naming.py`), and neither renames nor doubles them.
+
 So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
 time under that name (`scraper/found_poster.py`) by the hourly retry, twenty films a pass, and Plex is told; the run
 counts them (`posters_for_plex`). That Plex is to be told is kept in `app.db` (`owed`, « poster_untold ») from before the

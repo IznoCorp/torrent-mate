@@ -1413,7 +1413,9 @@
           "episode_sheet": "Fiche d'épisode",
           "episode_image": "Vignette d'épisode",
           "trailer": "Bande-annonce",
-          "plex_hint": "Repère pour Plex"
+          "plex_hint": "Repère pour Plex",
+          "theme": "Musique du générique",
+          "other_image": "Autre image"
         }
       }
     },
