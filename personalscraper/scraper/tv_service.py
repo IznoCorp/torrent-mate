@@ -17,7 +17,7 @@ from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
 from personalscraper.scraper._match import run_chain
-from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import (
     _tvdb_series_to_show_data as _tvdb_series_to_show_data,
 )
@@ -323,7 +323,7 @@ class TvServiceMixin:
                         set_sheet_aside(nfo_path)
                     except OSError as exc:
                         result.error = f"Cannot set the drifted NFO aside: {exc}"
-                        result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
+                        refuse_unwritten_sheet(result, exc)
                         log.error("nfo_drift_aside_failed", path=str(nfo_path), error=str(exc))
                         return result
                 # Fall through to the full rescrape path below.

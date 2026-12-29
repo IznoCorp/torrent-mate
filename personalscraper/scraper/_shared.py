@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path, is_trailer_filename
 from personalscraper.logger import get_logger
@@ -82,6 +83,32 @@ class ScrapeResult:
     merged_one_onto_one: bool = False
     refusal: StepReason | None = None
     folder_taken: str | None = None
+
+
+#: Why a sheet's file could not be written, by the error the system gave; another is the disk's.
+_UNWRITTEN_CAUSES: Final = {
+    errno.EACCES: "denied",
+    errno.EPERM: "denied",
+    errno.EROFS: "denied",
+    errno.ENOSPC: "full",
+    errno.EDQUOT: "full",
+    errno.ENOENT: "gone",
+    errno.ENOTDIR: "gone",
+}
+
+
+def refuse_unwritten_sheet(result: ScrapeResult, exc: Exception) -> None:
+    """Say on a scrape's result that its medium's sheet was not written, and what kept it from being.
+
+    Args:
+        result: The result, given its code, its error's class and its refusal.
+        exc: What the writing raised; one that is no ``OSError`` is about what the sheet says, not about its place.
+    """
+    result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
+    cause = _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk") if isinstance(exc, OSError) else "content"
+    result.refusal = StepReason(
+        result.code, {"name": result.media_path.name, "errorClass": result.error_class, "cause": cause}
+    )
 
 
 def _find_video_file(directory: Path) -> Path | None:

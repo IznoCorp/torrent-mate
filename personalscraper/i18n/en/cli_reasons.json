@@ -80,7 +80,7 @@
       "details_failed": "{{name}}: {{errorClassSaid}}",
       "providers_unavailable": "{{name}}: the information sources do not answer",
       "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
-      "nfo_failed": "{{name}}: sheet not written ({{errorClass}})",
+      "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
       "failed": "{{name}}: identification failed ({{errorClass}})",
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
@@ -214,6 +214,31 @@
           "no_common_provider": "no id in common with the folder in place",
           "unknown": "identity of the folder in place not verified"
         }
+      },
+      "scrape": {
+        "nfo_failed": {
+          "denied": "sheet not written, the disk refuses writing; check it, then run it again",
+          "full": "sheet not written, the disk is full; free some space, then run it again",
+          "gone": "sheet not written, folder not found; check its disk, then run it again",
+          "disk": "sheet not written, disk error; check it, then run it again",
+          "content": "sheet impossible to compose; run it again later, or change the identity",
+          "unknown": "sheet impossible to write there; check its disk, then run it again"
+        },
+        "rename_failed": {
+          "unknown": "folder not renamed; check its disk, then run it again"
+        },
+        "match_failed": {
+          "unknown": "search for a match interrupted; run it again later"
+        },
+        "details_failed": {
+          "unknown": "medium's information unreadable; run it again later, or change the identity"
+        },
+        "providers_unavailable": {
+          "unknown": "the information sources do not answer; run it again later"
+        },
+        "library_folder_taken": {
+          "unknown": "another folder already bears this name; settle it first, or change the identity"
+        }
       }
     }
   },
@@ -229,5 +254,13 @@
     "standup": "stand-up",
     "theater": "theatre",
     "audiobooks": "audiobooks"
+  },
+  "sheetCause": {
+    "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected, then run the step again.",
+    "full": "Its disk is full: free some space, then run the step again.",
+    "gone": "The folder cannot be found there: check that its disk is plugged in, then run the step again.",
+    "disk": "The disk answered with an error: check it in System, then run the step again.",
+    "content": "What was received does not allow composing it: run the step again later, or choose another identity.",
+    "unknown": "Check its disk in System, then run the step again."
   }
 }

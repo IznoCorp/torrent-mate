@@ -61,7 +61,9 @@ export function PlexNotFoundBlock({ folder, held, card }: {
           genre: "searched",
           noPick: true,
           poster: card?.poster ?? null,
-          identity: identity === undefined ? undefined : { provider: identity[0], id: identity[1] as number | string },
+          // NO LINK WHERE NOTHING SAYS THE KIND: its number may be another title's.
+          identity: identity === undefined || card?.kind == null ? undefined
+            : { provider: identity[0], id: identity[1] as number | string, kind: card.kind },
         }}
       />
       {acts.length === 0 ? null : (

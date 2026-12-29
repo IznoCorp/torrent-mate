@@ -59,7 +59,7 @@ describe("The follow panel's seasons of a show whose season a tunnel carries", (
       createElement(
         QueryClientProvider,
         { client },
-        render!({ type: "saisons", follow: { title: TITLE, ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
+        render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: { tvdb: 350665 } }, seasons: [[2, 20, 0], [3, 20, 0]] }),
       ),
     );
     expect([...html.matchAll(/data-grab-season="([^"]*)"/g)].map((match) => match[1])).toEqual([`${TITLE}|2`]);

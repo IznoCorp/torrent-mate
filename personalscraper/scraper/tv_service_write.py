@@ -25,7 +25,7 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
-from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import names_no_other, remove_former_medium, remove_sheets_aside
 from personalscraper.scraper.classifier import _parse_folder_name
@@ -219,7 +219,7 @@ class TvServiceWriteMixin:
                 log.info("nfo_would_write", filename="tvshow.nfo")
         except Exception as e:
             result.error = f"tvshow.nfo failed: {e}"
-            result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(e).__name__
+            refuse_unwritten_sheet(result, e)
             return result
 
         # Plex match-hint (PMS 1.25.9+): a .plexmatch carrying the canonical

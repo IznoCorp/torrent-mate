@@ -182,6 +182,15 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
             "X: the details could not be read (Exception)",
         ),
         (
+            StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError", "cause": "full"}),
+            "X: its sheet could not be written in its folder. Its disk is full: free some space, "
+            "then run the step again.",
+        ),
+        (
+            StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "X", "errorClass": "OSError"}),
+            "X: its sheet could not be written in its folder. Check its disk in System, then run the step again.",
+        ),
+        (
             StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "tv_shows"}),
             "X: no disk has room (TV shows)",
         ),

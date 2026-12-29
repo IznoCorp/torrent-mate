@@ -41,7 +41,7 @@ vi.mock("./queries", async (importOriginal) => ({
 const TITLE = "Le Voyage dans la Lune"; // french-ok: a media title
 
 /** Renders the seasons block of a followed medium, and returns the arguments its seasons read was asked with. */
-function seasonsReadArgs(follow: { title: string; ids: Record<string, number>; kind?: string }): unknown[] {
+function seasonsReadArgs(follow: { title: string; ids: Record<string, number>; kind: string | undefined }): unknown[] {
   const client = new QueryClient();
   client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
   const render = rendererFor("saisons");

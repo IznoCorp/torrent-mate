@@ -61,7 +61,7 @@ export function followedWords(result: SearchResult): string {
 export function resultLine(result: SearchResult): string {
   const kind = i18next.t(result.kind === "movie" ? "common.film" : "common.series");
   // ITS OWN PROVIDER, never one word for all: a show only TVDB knows read « TMDB ».
-  const provider = providerName(providerAddress(result.ids)?.provider ?? "");
+  const provider = providerName(providerAddress(result.ids, result.kind)?.provider ?? "");
   return result.year === null
     ? i18next.t("panels.add.metaNoYear", { kind, provider })
     : i18next.t("panels.add.meta", { year: result.year, kind, provider });

@@ -516,6 +516,9 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
   // A LIBRARY FOLDER HAS NONE: its title names it in `libraryFolderTarget` alone, never another item's identity.
   const identity = folder !== undefined ? null : follow.ids ?? own?.ids;
   const address = providerAddress(identity, follow.kind);
+  // THE KIND ONLY WHERE SOMETHING SAYS IT: the fall-back that draws an unidentified release as a film names none, and
+  // without one there is no sheet to lead to.
+  const sheetTarget = identityTarget(identity, known ? follow.kind : own?.kind);
   const seasonsAnswer = address
     ? cache.held<SeasonsAnswer>(seasonsQuery(address.provider, address.id, address.kind).queryKey)
     : undefined;
@@ -629,9 +632,8 @@ export function followFacts(addressed: string | MediumTarget, cache: PanelCache)
     followKey: followKeyOf(follow) ?? oneKeyOf(queue.takeable, subject),
     takeAcquisitionId: oneIdOf(queue.takeable, subject, "acquisitionId"),
     setAside: setAsideCard !== undefined,
-    hasSheet: address !== null,
-    // THE KIND ONLY WHERE SOMETHING SAYS IT: the fall-back that draws an unidentified release as a film names none.
-    sheetTarget: identityTarget(identity, known ? follow.kind : own?.kind),
+    hasSheet: Object.keys(sheetTarget).length > 0,
+    sheetTarget,
     // THE SAME OFFER THE CARD'S FOOT MAKES, from the same derivation (R43).
     followOffer: offered !== undefined && followOffered(offered, followed) ? offered.ids ?? null : null,
     // AND A FOLLOW SEVERAL ACCOUNTS ASKED FOR says who (round 9 Q16), where no

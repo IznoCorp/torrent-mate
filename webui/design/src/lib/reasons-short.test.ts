@@ -64,6 +64,14 @@ describe("the short form of a reason", () => {
     expect(shortReasonInWords({ code: "step.dispatch.no_such_code" as never, params: {} })).toBeNull();
   });
 
+  it("says what kept a sheet from being written, and what to do, on the card and in full", () => {
+    const denied = { code: "step.scrape.nfo_failed" as const, params: { name: NAME, errorClass: "PermissionError", cause: "denied" } };
+    expect(shortReasonInWords(denied)?.replace(/\u00a0/g, " ")).toBe("fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez"); // french-ok: the words of the catalogue
+    expect(reasonInWords(denied).replace(/\u00a0/g, " ")).toBe(`${NAME} : la fiche n'a pas pu être écrite dans son dossier. Le disque y refuse l'écriture : vérifiez qu'il accepte l'écriture et que ce dossier n'est pas protégé, puis relancez l'étape.`); // french-ok: the words of the catalogue
+    const stored = { ...denied, params: { name: NAME, errorClass: "OSError" } };
+    expect(reasonInWords(stored)).toContain(i18next.t("reasons.sheetCause.unknown"));
+  });
+
   it.each(["fr", "en"])("is a few words, with no name, no way out and no full stop (%s)", async (language) => {
     await i18next.changeLanguage(language);
     for (const cause of [...Object.keys(SHORT), "unknown"]) {

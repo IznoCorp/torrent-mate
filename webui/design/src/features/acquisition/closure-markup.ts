@@ -83,7 +83,7 @@ export function closureFoot(medium: Pick<MediumCard, "title" | "ids"> & { kind?:
       "data-provider": address.provider,
       "data-provider-id": address.id,
       // THE KIND THE CARD IS DRAWN WITH: a film and a show can share one number (row 533).
-      ...(address.kind === undefined ? {} : { "data-kind": address.kind }),
+      "data-kind": address.kind,
     },
   };
 }

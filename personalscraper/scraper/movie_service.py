@@ -23,7 +23,7 @@ from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtit
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
-from personalscraper.scraper._shared import ScrapeResult, _find_video_file
+from personalscraper.scraper._shared import ScrapeResult, _find_video_file, refuse_unwritten_sheet
 from personalscraper.scraper._writeback import names_no_other, recover_artwork, remove_former_medium
 from personalscraper.scraper.classifier import _parse_folder_name
 from personalscraper.scraper.decision_triage import (
@@ -690,7 +690,7 @@ class MovieServiceMixin:
                 log.info("nfo_would_write", filename=nfo_path.name)
         except Exception as e:
             result.error = f"NFO generation failed: {e}"
-            result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(e).__name__
+            refuse_unwritten_sheet(result, e)
             log.error("nfo_generation_failed", title=title, error=str(e), exc_info=True)
             return result
 

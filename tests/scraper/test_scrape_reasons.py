@@ -8,6 +8,7 @@ result: the codes are what the interface words, the texts stay what the command 
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 from typing import Any
@@ -20,7 +21,7 @@ from personalscraper.api._contracts import CircuitOpenError
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.reports.reasons import StepReason, StepReasonCode
-from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.run import _build_scrape_report
@@ -120,6 +121,33 @@ def test_a_match_that_fails_names_the_class(scraper: Scraper, tmp_path: Path) ->
     assert _reasons(result) == [
         StepReason(StepReasonCode.SCRAPE_MATCH_FAILED, {"name": movie_dir.name, "errorClass": "RuntimeError"})
     ]
+
+
+@pytest.mark.parametrize(
+    ("raised", "cause"),
+    [
+        (PermissionError(errno.EACCES, "denied"), "denied"),
+        (OSError(errno.EROFS, "read-only"), "denied"),
+        (OSError(errno.ENOSPC, "full"), "full"),
+        (FileNotFoundError(errno.ENOENT, "gone"), "gone"),
+        (OSError(errno.EIO, "i/o"), "disk"),
+        (ValueError("no title"), "content"),
+    ],
+)
+def test_a_sheet_not_written_says_what_kept_it_from_being(
+    raised: Exception, cause: str, scraper: Scraper, tmp_path: Path
+) -> None:
+    """The result's own refusal carries the cause a card words, beside the error's class."""
+    movie_dir = tmp_path / "The Matrix (1999)"
+    movie_dir.mkdir()
+    result = ScrapeResult(media_path=movie_dir, media_type="movie")
+
+    refuse_unwritten_sheet(result, raised)
+
+    assert result.refusal == StepReason(
+        StepReasonCode.SCRAPE_NFO_FAILED,
+        {"name": movie_dir.name, "errorClass": type(raised).__name__, "cause": cause},
+    )
 
 
 def test_a_show_match_that_fails_names_the_class(tmp_path: Path) -> None:
@@ -351,7 +379,9 @@ def test_a_movie_nfo_that_fails_names_the_class(
         result = scraper.scrape_movie(movie_dir)
 
     assert _reasons(result) == [
-        StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError"})
+        StepReason(
+            StepReasonCode.SCRAPE_NFO_FAILED, {"name": movie_dir.name, "errorClass": "TypeError", "cause": "content"}
+        )
     ]
 
 

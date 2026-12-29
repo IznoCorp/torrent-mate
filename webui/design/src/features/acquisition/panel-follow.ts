@@ -591,7 +591,7 @@ function libraryFolderTarget(title: string): MediumTarget | "ambiguous" | null {
   const folders = listings.map((listing) =>
     ((listing.state.data as LibraryListing | undefined)?.pages ?? [])
       .flatMap((page) => page.items ?? [])
-      .filter((row) => row.title === title && providerAddress(row.ids) === null));
+      .filter((row) => row.title === title && providerAddress(row.ids, row.kind) === null));
   const most = Math.max(0, ...folders.map((rows) => rows.length));
   if (most > 1) return "ambiguous";
   const row = folders.find((rows) => rows.length === 1)?.[0];

@@ -157,6 +157,9 @@ export function asMediaKind(raw: unknown): MediaKind | null {
 /** Where one medium is reached: its provider, its identifier there, and its kind when something knows it. */
 export type ProviderAddress = { provider: string; id: string; kind?: MediaKind };
 
+/** The address a link to a medium's sheet carries: its kind is always said. */
+export type MediumIdentity = Required<ProviderAddress>;
+
 /**
  * The address one set of provider identifiers is reached at.
  *
@@ -166,24 +169,26 @@ export type ProviderAddress = { provider: string; id: string; kind?: MediaKind }
  * THE KIND TRAVELS WITH IT (row 533, D14). A film and a show can share one
  * TMDB number, so an address that drops the kind makes the server guess — and it
  * guessed the show. Every card already holds its `kind` beside its `ids`; this is
- * the one place that pairs them, so no caller can forget it.
+ * the one place that pairs them, and the kind is asked of every caller, so none can forget it.
+ *
+ * NO KIND, NO ADDRESS: where nothing says what the medium is, its number may be another title's, and a link to
+ * it opened that title. The medium then has no sheet to lead to, as one no provider names.
  *
  * Args:
  *     ids: The provider identifiers, when there are any.
- *     kind: What the medium is, when the record the ids came from says it.
+ *     kind: What the medium is, as the record the ids came from says it.
  *
  * Returns:
- *     The provider, its identifier and the kind when known, or null when neither provider is named.
+ *     The provider, its identifier and the kind, or null when neither provider is named or the kind is unknown.
  */
 export function providerAddress(
   ids: Record<string, number | string> | null | undefined,
-  kind?: unknown,
-): ProviderAddress | null {
+  kind: string | null | undefined,
+): MediumIdentity | null {
   if (!ids) return null;
   const known = asMediaKind(kind);
   const named = ids.tvdb ? { provider: "tvdb", id: String(ids.tvdb) } : ids.tmdb ? { provider: "tmdb", id: String(ids.tmdb) } : null;
-  if (named === null) return null;
-  return known === null ? named : { ...named, kind: known };
+  return named === null || known === null ? null : { ...named, kind: known };
 }
 
 /**
@@ -192,29 +197,29 @@ export function providerAddress(
  *
  * Args:
  *     ids: The provider identifiers, when there are any.
- *     kind: What the medium is, when the record the ids came from says it.
+ *     kind: What the medium is, as the record the ids came from says it.
  *
  * Returns:
- *     The attributes without their `data-`, or none where the medium names no provider.
+ *     The attributes without their `data-`, or none where the medium has no address (`providerAddress`).
  */
 export function identityTarget(
   ids: Record<string, number | string> | null | undefined,
-  kind?: unknown,
+  kind: string | null | undefined,
 ): Record<string, string> {
   const address = providerAddress(ids, kind);
   if (address === null) return {};
-  return { provider: address.provider, "provider-id": address.id, ...(address.kind === undefined ? {} : { kind: address.kind }) };
+  return { provider: address.provider, "provider-id": address.id, kind: address.kind };
 }
 
 /**
  * The same identity written as an element's own attributes.
  *
  * @param ids The provider identifiers, when there are any.
- * @param kind What the medium is, when the record the ids came from says it.
- * @returns `data-provider`, `data-provider-id` and `data-kind`, or none where the medium names no provider.
+ * @param kind What the medium is, as the record the ids came from says it.
+ * @returns `data-provider`, `data-provider-id` and `data-kind`, or none where the medium has no address.
  */
 export function identityAttributes(
-  ids: Record<string, number | string> | null | undefined, kind?: unknown,
+  ids: Record<string, number | string> | null | undefined, kind: string | null | undefined,
 ): Record<string, string> {
   return Object.fromEntries(Object.entries(identityTarget(ids, kind)).map(([name, value]) => [`data-${name}`, value]));
 }

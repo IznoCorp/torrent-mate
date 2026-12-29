@@ -125,9 +125,10 @@ function offersPress(support: DeviceSupport | null): boolean {
 /**
  * This device's line: what it can do, and « Activer » where it can still be asked.
  *
+ * @param props.onKnown Called once the line says what it will say: the support, or that it could not be read.
  * @returns The line.
  */
-function DeviceLine(): ReactElement {
+function DeviceLine({ onKnown }: { onKnown: () => void }): ReactElement {
   const { t } = useTranslation();
   const configuration = usePushConfiguration();
   const account = useAccount().data?.id;
@@ -154,6 +155,11 @@ function DeviceLine(): ReactElement {
   const awaited = support === null && !failed && !configuration.isError
     ? device === "granted" && account !== undefined && !registeredHere(account) ? "unregistered" : device
     : null;
+
+  const known = support !== null || configuration.isError;
+  useEffect(() => {
+    if (known) onKnown();
+  }, [known, onKnown]);
 
   useEffect(() => {
     if (!refreshes()) return undefined;
@@ -225,9 +231,10 @@ function DeviceLine(): ReactElement {
 /**
  * The « Notifications » section, or nothing for an account offered no type.
  *
+ * @param props.onDeviceKnown Called once the device's line says what it will say.
  * @returns The section.
  */
-export function NotificationsSection(): ReactElement | null {
+export function NotificationsSection({ onDeviceKnown }: { onDeviceKnown: () => void }): ReactElement | null {
   const { t } = useTranslation();
   const client = useQueryClient();
   const { data, isPending } = usePreferences();
@@ -254,7 +261,7 @@ export function NotificationsSection(): ReactElement | null {
         {t("screens.accountPage.notifications.intro")}
       </p>
       <div className={factsPanel()} data-part="panel">
-        <DeviceLine key={poseGeneration()} />
+        <DeviceLine key={poseGeneration()} onKnown={onDeviceKnown} />
         {awaited.map((type) => (
           <div key={type} className={`${keyValueRow()} ${settingRow()}`} data-part="profile/notification-awaited">
             <div className="min-w-0"><AwaitedRoom><TypeWords type={type} /></AwaitedRoom></div>

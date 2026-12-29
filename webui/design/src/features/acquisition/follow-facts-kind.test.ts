@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../i18n";
 import type { QueueCard } from "../../lib/engine-queue";
 import type { PanelCache } from "../../ui/panel/contract";
+import { mediumCardMarkup } from "./card-markup";
 import { followFacts } from "./follow-facts";
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -73,6 +74,32 @@ describe("the facts of a release whose kind nothing says", () => {
   it("still reads a series the library holds as one when its card says nothing", () => {
     const facts = followFacts(RELEASE, cacheOf(dropped(null), "show"));
     expect(facts?.isFilm).toBe(false);
+  });
+});
+
+// A TMDB number names a film AND a show: a card whose kind nothing says opened the other one (the failed correction of
+// a film out of the library led to the show of its number).
+describe("the way to the sheet of a card that carries an identity", () => {
+  const identified = (kind: QueueCard["kind"]) => ({ ...dropped(kind), ids: { tmdb: 548 } }) as unknown as QueueCard;
+
+  /** The facts of a card's own panel, which its address names. */
+  const factsOf = (card: QueueCard) => followFacts({ title: RELEASE, own: () => true, card } as never, cacheOf(card));
+
+  it("is not offered where nothing says the kind", () => {
+    const facts = factsOf(identified(null));
+    expect(facts?.hasSheet).toBe(false);
+    expect(facts?.sheetTarget).toEqual({});
+  });
+
+  it("carries the kind the card serves", () => {
+    const facts = factsOf(identified("movie"));
+    expect(facts?.hasSheet).toBe(true);
+    expect(facts?.sheetTarget).toEqual({ provider: "tmdb", "provider-id": "548", kind: "movie" });
+  });
+
+  it("is no link on the card itself where nothing says the kind", () => {
+    expect(mediumCardMarkup(identified(null) as never)).not.toContain("data-mediasheet");
+    expect(mediumCardMarkup(identified("movie") as never)).toMatch(/data-mediasheet="[^"]*" data-provider="tmdb" data-provider-id="548" data-kind="movie"/);
   });
 });
 

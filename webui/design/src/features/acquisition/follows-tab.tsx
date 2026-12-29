@@ -235,7 +235,7 @@ export function FollowsTab({ lead }: { lead?: ReactNode }): ReactElement {
       // written first would make a tap on the tile open the panel the LONG
       // PRESS is for. A tap opens the medium; the press opens its panel.
       attributes: {
-        ...(providerAddress(follow.ids) === null ? {}
+        ...(providerAddress(follow.ids, follow.kind) === null ? {}
           : { "data-mediasheet": follow.title, ...identityAttributes(follow.ids, follow.kind) }),
         "data-panel": mediumAddress(follow.title, follow),
       },

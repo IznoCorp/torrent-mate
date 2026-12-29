@@ -1564,6 +1564,7 @@ class CardReads:
         paused: Callable[[], bool] | None = None,
         show_dirs: Collection[str] = (),
         film_dirs: Collection[str] = (),
+        library_series: Mapping[str, bool] | None = None,
         ingested: Callable[[str], bool] | None = None,
         parked: Callable[[], Sequence[ParkedFolder]] | None = None,
         filings: Callable[[], Mapping[str, FilingProgress]] | None = None,
@@ -1588,6 +1589,8 @@ class CardReads:
             show_dirs: The staging's show directories, by name under the root: a tunnel whose folder left
                 the staging is still read as a series by the directory it was opened in.
             film_dirs: The staging's film directories, likewise: a film.
+            library_series: The library's category folders, by name: whether each files series or films. A filed
+                medium's correction stands in one, and nothing else may say what it is.
             ingested: Whether the ingest record lists a torrent's hash (``IngestTracker.is_ingested``): the
                 arrival watch passes such a torrent by; ``None`` when no record is wired, and none is read.
             parked: Reads the films the sorter parked and that are still beside their place
@@ -1605,6 +1608,7 @@ class CardReads:
         self._filings = filings
         self._show_dirs = frozenset(show_dirs)
         self._film_dirs = frozenset(film_dirs)
+        self._library_series = dict(library_series or {})
         self._tunnels = tunnels
         self._trackers = trackers
         self._medium_waits = medium_waits
@@ -2070,7 +2074,11 @@ class CardReads:
                 folder_gone=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.staging_path is not None,
                 library_folder=tunnel.closure_reason is ClosureReason.FILES_ABSENT and tunnel.filed_path is not None,
             )
-        series = folder.series if folder is not None else self._directory_of(tunnel.staging_path) in self._show_dirs
+        series = (
+            folder.series
+            if folder is not None
+            else self._directory_of(tunnel.staging_path) in self._show_dirs or self._filed_as_series(tunnel) is True
+        )
         season = grabbed.season if grabbed is not None else tunnel.season
         episode = grabbed.episode if grabbed is not None else tunnel.episode
         holds = self._shared_holds(tunnel, reader, episode) if (owns or shares) and series else ()
@@ -2199,10 +2207,25 @@ class CardReads:
         Returns:
             Its kind, or ``None`` when nothing says it.
         """
-        if self._directory_of(tunnel.staging_path) in self._film_dirs:
+        if self._directory_of(tunnel.staging_path) in self._film_dirs or self._filed_as_series(tunnel) is False:
             return TunnelKind.MOVIE
         name = tunnel.release_name or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else "")
         return kind_named_by(name)
+
+    def _filed_as_series(self, tunnel: Tunnel) -> bool | None:
+        """Whether the library category a tunnel's medium is filed in holds series.
+
+        A correction opened on a library folder names no kind, and a film and a show can share one provider number.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Whether it does; ``None`` for a medium not filed, or a category of neither.
+        """
+        if tunnel.filed_path is None:
+            return None
+        return self._library_series.get(unicodedata.normalize("NFC", PurePosixPath(tunnel.filed_path).parent.name))
 
     def _carried(self, tunnel: Tunnel) -> tuple[Acquisition, ...]:
         """The acquisitions a staged folder's tunnel carries though it names none (row 410).

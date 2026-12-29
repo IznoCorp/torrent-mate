@@ -36,9 +36,9 @@ const ofAState = (notice: Notice) => /^system\.(supervisor|disk_full|service_dow
  * The machine's state, read while a notice may be answered by it and the account may see it.
  *
  * @param notices The notices drawn.
- * @returns What was read; nothing before the reads answer, nor without the right.
+ * @returns What was read, nothing before the reads answer nor without the right; and whether one is still awaited.
  */
-export function useStateFacts(notices: readonly Notice[]): StateFacts {
+export function useStateFacts(notices: readonly Notice[]): StateFacts & { awaited: boolean } {
   const enabled = useRights().holds("system.view") && notices.some(ofAState);
   const [services, dependencies, disks] = useQueries({
     queries: ADDRESSES.map((address) => ({ queryKey: [address], queryFn: () => read<unknown>(address), enabled })),
@@ -49,6 +49,7 @@ export function useStateFacts(notices: readonly Notice[]): StateFacts {
     components: [...listed<Component>(services!), ...listed<Component>(dependencies!)],
     disks: listed<Schemas["DiskFact"]>(disks!),
     disksReadAt: disks!.dataUpdatedAt / MILLISECONDS,
+    awaited: enabled && [services!, dependencies!, disks!].some((answer) => answer.isPending),
   };
 }
 
