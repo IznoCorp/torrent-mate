@@ -1089,6 +1089,11 @@
       "trailerUnread": "Trailer not read.",
       "titleUnread": "Title not read",
       "seasonsSubject": "the seasons of this sheet",
+      "followsSubject": "your follows",
+      "requestsSubject": "your ongoing acquisitions",
+      "downloadsSubject": "your downloads",
+      "seasonWaitsForRead": "Whether this season is already on its way is unknown. It can be recovered once that is read.",
+      "askWaitsForRead": "Whether this medium has already been asked for is unknown. It can be asked for once that is read.",
       "yearUnread": "year not read",
       "genresUnread": "Genres not read",
       "castUnread": "Cast not read.",
@@ -1274,6 +1279,7 @@
       "emptyBody": "Your recent searches are above. The search starts when you stop typing, or when you submit.",
       "emptyBodyNoRecent": "The search starts when you stop typing, or when you submit.",
       "searchSubject": "the search",
+      "heldSubject": "what you follow or have already asked for",
       "degraded": {
         "key_refused": "{{provider}} refuses our key: the shows come from the other provider alone, and some may be missing. The key is to be replaced.",
         "unavailable": "{{provider}} is not answering: the shows come from the other provider alone, and some may be missing. Try again in a moment."
@@ -1389,6 +1395,7 @@
       "subject": "the pending decisions",
       "correctHint": "Choose what this medium really is.",
       "identitySubject": "what this folder holds",
+      "cardsSubject": "the state of this folder",
       "former": {
         "heading_one": "{{count}} file will be set aside",
         "heading_other": "{{count}} files will be set aside",
@@ -3436,7 +3443,8 @@
       "media": {
         "heading": "Cross-seed, tracker by tracker",
         "origin": "{{name}} — the original, on {{tracker}}",
-        "originAlone": "{{name}} — the original"
+        "originAlone": "{{name}} — the original",
+        "subject": "the cross-seed of this medium"
       },
       "issues": {
         "medium_unidentified": "The film or series of these files was not recognised.",
@@ -3645,7 +3653,9 @@
       "state": "Decision",
       "notApplied": "This choice is not applied: the folder keeps the identity it had.",
       "correct": "Correct",
-      "none": "No identification is recorded for this medium: an earlier version filed it, or it was put there by hand."
+      "notYours": "Your account has no access to the identifications.",
+      "none": "No identification is recorded for this medium: an earlier version filed it, or it was put there by hand.",
+      "subject": "the identification of this medium"
     },
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
@@ -3751,6 +3761,7 @@
       "profileOverridden": "Profile adapted"
     },
     "error": {
+      "again": "Reading again…",
       "lead": "Unable to load {{subject}}.",
       "body": "\n      The server did not answer in time. Nothing is lost — what is shown\n      elsewhere remains valid.\n      ",
       "retry": "Try again"
@@ -4731,6 +4742,7 @@
         "plexEntryValue": "{{count}} · to check",
         "followedOne": "“{{title}}” is followed.",
         "followedMany": "{{count}} of these titles are followed.",
+        "followsUnread": "Whether what you delete is followed is unknown: your follows could not be read.",
         "followedText": "Unless you act, what is followed will be downloaded again on the next search.",
         "followedBrought_one": "It was filed since it was asked for: once deleted, it is not searched again, and its follow ends.",
         "followedBrought_other": "They were filed since they were asked for: once deleted, they are not searched again, and their follow ends.",
@@ -5313,6 +5325,7 @@
   },
   "acts": {
     "heading": "Queued requests",
+    "subject": "the queued requests",
     "guidance": "A request that cannot run right now waits here, then runs by itself. It is checked again when its turn comes: if anything changed, nothing is touched.",
     "state": {
       "queued": "Queued",
@@ -6325,6 +6338,10 @@
         "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
         "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
         "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
+      },
+      "follow": {
+        "film_ended": "“{{name}}” is in your library: this film leaves your follows.",
+        "show_ended": "“{{name}}” is over and complete in your library: this show leaves your follows."
       },
       "trailers": {
         "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

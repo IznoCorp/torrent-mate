@@ -6,6 +6,9 @@ no spelling of it would be. ``poster.jpg`` is compared with no other name: it al
 
 NOTHING IS RENAMED NOR REMOVED: the poster is written a second time under the bare name, whole, and the first stays
 where it is. A torrent may seed from the film's own folder, and a person may have put that image there.
+
+THE COPY IS ALWAYS ``poster.jpg``, whatever the first one's ending, as every image a provider gives is: it is the one
+name a correction moves out of the folder, and a reader judges an image by its content.
 """
 
 from __future__ import annotations
@@ -19,9 +22,10 @@ from personalscraper.core.artwork_naming import posters_plex_misses
 from personalscraper.core.image_file import ImageState, place_image
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
+from personalscraper.nfo_utils import parse_title_year
 from personalscraper.scraper.held_images import best_of
 
-__all__ = ["give_found_poster"]
+__all__ = ["give_found_poster", "misses_poster"]
 
 log = get_logger("scraper.found_poster")
 
@@ -32,7 +36,7 @@ _SHOWN: Final = (ImageState.REAL, ImageState.STAND_IN)
 def give_found_poster(
     folder: Path, *, holding: Callable[[], AbstractContextManager[None]] = nullcontext
 ) -> Path | None:
-    """Write a film's poster again as ``poster``, when every one it holds has an accent in its name.
+    """Write a film's poster again as ``poster.jpg``, when every one it holds has an accent in its name.
 
     What the application wrote stays known as its own: it is remembered by its content
     (:class:`~personalscraper.written_files.WrittenFiles`).
@@ -46,7 +50,7 @@ def give_found_poster(
 
     Raises:
         FolderBusy: ``holding`` could not take the folder: nothing was written.
-        PlaceKept: A ``poster`` came meanwhile: it stays.
+        PlaceKept: A ``poster.jpg`` came meanwhile: it stays.
         OSError: The folder could not be read, or the disk refused the image: nothing changed.
     """
     if not _missed(folder):
@@ -56,10 +60,25 @@ def give_found_poster(
         poster, state = best_of(_missed(folder))
         if poster is None or state not in _SHOWN:
             return None
-        found = folder / f"{Path(PATTERNS.accented_movie_poster).stem}{poster.suffix.lower()}"
+        found = folder / PATTERNS.accented_movie_poster
         place_image(found, poster.read_bytes(), only_free=True)
     log.info("poster_named_for_plex", folder=folder.name, poster=found.name)
     return found
+
+
+def misses_poster(folder: Path) -> bool:
+    """Whether a film holds posters, and Plex finds none of them.
+
+    Args:
+        folder: The film's folder.
+
+    Returns:
+        It.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    return bool(_missed(folder))
 
 
 def _missed(folder: Path) -> list[Path]:
@@ -74,4 +93,5 @@ def _missed(folder: Path) -> list[Path]:
     Raises:
         OSError: The folder could not be listed.
     """
-    return [folder / name for name in posters_plex_misses(one.name for one in folder.iterdir() if one.is_file())]
+    names = [one.name for one in folder.iterdir() if one.is_file()]
+    return [folder / name for name in posters_plex_misses(names, (folder.name, parse_title_year(folder.name)[0]))]

@@ -48,6 +48,8 @@ export function SeasonList({
   title,
   servedStates,
   servedPending = false,
+  followUnread = false,
+  requestUnread = false,
   seasonsInFlight = false,
 }: {
   /**
@@ -68,6 +70,10 @@ export function SeasonList({
    * claim of a search nobody ran yet: until the server answers, an episode not held is « non vérifié ».
    */
   servedPending?: boolean;
+  /** Whether the follows could not be read: whether the show is followed is then unknown. */
+  followUnread?: boolean;
+  /** Whether what is being acquired could not be read: a season missing here may be on its way. */
+  requestUnread?: boolean;
   /** Whether the seasons read is still out: the rows it brings keep their room, one per season the catalogue lists. */
   seasonsInFlight?: boolean;
   /**
@@ -123,6 +129,9 @@ export function SeasonList({
   const TODAY = today();
   const { t } = useTranslation();
   const askedInFlight = useAskedInFlight();
+  // THE STATES OF A FOLLOWED SHOW ARE THE SERVER'S: until they are read, and while nobody knows whether it is followed,
+  // a missing episode is not called « à récupérer ».
+  const statesUnread = servedPending || followUnread;
   // The seasons whose whole recovery is live, followed or not (Q5), and those a
   // tunnel carries, matched by the sheet's identity (row 414, D20).
   const asked = useAskedSeasons(followTitle, sheet?.ids);
@@ -247,13 +256,13 @@ export function SeasonList({
                 : servedStates?.[row.n]?.[episode.number]
                   // OF A SHOW NEITHER HELD NOR FOLLOWED, an episode aired is not in the library, and nothing waits to be
                   // checked: « non vérifié » promised a check nobody makes (preprod reading, 2026-12-27).
-                  ?? (ownershipKnown && !owns && !followed
+                  ?? (ownershipKnown && !owns && !followed && !followUnread
                     ? "not_held"
                     : !owns || !held
                     ? "unverified"
                     : held.has(episode.number)
                       ? "in_library"
-                      : servedPending ? "unverified" : "to_grab");
+                      : statesUnread ? "unverified" : "to_grab");
               present.add(episodeState);
               return <EpisodeRow episode={episode} state={episodeState} key={episode.number} />;
             })}
@@ -271,7 +280,7 @@ export function SeasonList({
               {Array.from({ length: bound }, (ignored, index) => {
                 const number = index + 1;
                 const episodeState = servedStates?.[row.n]?.[number]
-                  ?? (held.has(number) ? "in_library" : servedPending ? "unverified" : "to_grab");
+                  ?? (held.has(number) ? "in_library" : statesUnread ? "unverified" : "to_grab");
                 present.add(episodeState);
                 return (
                   <span
@@ -439,7 +448,7 @@ export function SeasonList({
             {/* THE ACT IS WITHDRAWN WHILE THE SEASON'S RECOVERY LIVES: its mark
                 stands in the row's head. */}
             {asked.has(row.n) || settling.has(row.n) ? null : (owns || followed) && takeOffered && grabKey !== null && !complete && !seasonUpcoming ? (
-              <button
+              followUnread || requestUnread ? <NoInfo>{t("screens.media.seasonWaitsForRead")}</NoInfo> : <button
                 type="button"
                 className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
                 data-part="season/grab"

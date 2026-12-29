@@ -508,8 +508,13 @@ def test_a_folder_gone_leaves_the_index_without_a_full_scan(config: Config, monk
     assert named() == 0
 
 
-def test_a_correction_given_up_is_owed_at_growing_intervals(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ten failures at each cycle no longer lose the folder: it is owed as a filing's is, and counted."""
+def test_a_correction_that_keeps_failing_is_counted_though_it_is_tried_again(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``library-doctor`` counts it after a day, each failure writing its record again.
+
+    Killed by: dating what is owed by its file, which the last failure made young.
+    """
     folder = _film(config)
     monkeypatch.setattr(corrected_index, "is_mounted", lambda _path: True)
 
@@ -517,12 +522,13 @@ def test_a_correction_given_up_is_owed_at_growing_intervals(config: Config, monk
         raise OSError("unreadable")
 
     monkeypatch.setattr("personalscraper.dispatch.post_maintenance.run_scoped_refresh", unreadable)
-    corrected_index.refresh_corrected(config, folder, folder, "movie", event_bus=EventBus())
-    for _ in range(9):
-        corrected_index.tell_owed(config, event_bus=EventBus())
+    began = time.time()
+    with monkeypatch.context() as earlier:
+        earlier.setattr(corrected_index.time, "time", lambda: began - 2 * filed_index.OVERDUE_S)
+        corrected_index.refresh_corrected(config, folder, folder, "movie", event_bus=EventBus())
+    corrected_index.tell_owed(config, event_bus=EventBus())
 
-    (record,) = _records(config)
-    assert (record["folder"], record["parts"]) == (str(folder), ["index", "quality"])
+    assert overdue(config.paths.data_dir, began) == [folder.name]
 
 
 def test_a_catalogue_that_never_answers_is_left_to_its_daily_job(config: Config, parts: dict[str, MagicMock]) -> None:

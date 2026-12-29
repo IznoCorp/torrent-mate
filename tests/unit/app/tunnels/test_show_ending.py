@@ -29,11 +29,13 @@ from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.events import TunnelDone, identity_of
 from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.remarks import follow_remark_of
 from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.unit.app.library.world import FixtureIndex
 
 _REF = MediaRef(tvdb_id=20_001)
@@ -182,6 +184,7 @@ class _World:
             lambda: build_acquire_store(self.config),
             FilmJourneys(self.app_db).on_their_way,
             self.ended,
+            self.app_db.parent,
         ).subscribe(self.bus)
         tunnel.done(3)
         self.app.tunnels.save(tunnel)
@@ -513,3 +516,23 @@ def test_a_show_that_comes_back_is_followed_again(world: _World) -> None:
     world.detect()
 
     assert world.followed
+
+
+def test_a_journey_that_ended_a_show_s_follow_keeps_it_to_say(world: _World) -> None:
+    """Only the log said it (the replay of 2026-12-29): the journey's line in the history names the show."""
+    world.known()
+
+    world.end(world.journey())
+
+    said = follow_remark_of(world.app_db.parent, TunnelId("tunnel-1"))
+    assert said == (StepReason(StepReasonCode.FOLLOW_SHOW_ENDED, {"name": "Nebula"}),)
+
+
+def test_a_journey_that_ends_no_follow_has_nothing_to_say(world: _World) -> None:
+    """A running show stays: saying it left would be false."""
+    world.status = "Continuing"
+    world.known()
+
+    world.end(world.journey())
+
+    assert follow_remark_of(world.app_db.parent, TunnelId("tunnel-1")) == ()

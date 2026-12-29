@@ -40,6 +40,7 @@ from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient, PlexSection
+    from personalscraper.app.library.category_folders import CategoryFolders
 
 log = get_logger("app.library.deletion")
 
@@ -446,7 +447,7 @@ def follow_up_plex(
     plex: PlexClient,
     deleted: Sequence[Path],
     *,
-    restore: Callable[[PlexSection], object] | None = None,
+    folders: CategoryFolders | None = None,
     disk_unmounted: bool = False,
     clean_bundles: bool = True,
     own_sections_only: bool = False,
@@ -463,8 +464,9 @@ def follow_up_plex(
     Args:
         plex: The Plex client.
         deleted: The folders the request deleted.
-        restore: Makes again, before the section is scanned, those of its locations that lack and may be made
-            (:func:`~personalscraper.app.library.category_folders.restore_category_folders`).
+        folders: The category folders of the disks: before the section is scanned, those of its locations that lack
+            and may be are made again, and one left empty is marked until the scan has ended, as Plex takes nothing
+            out of an empty location. ``None`` does neither.
         disk_unmounted: Whether a disk the index knows is not mounted.
         clean_bundles: Whether to clean the server's bundles; a sandbox does not, as the clean
             purges the whole server, prod's sections included.
@@ -486,17 +488,20 @@ def follow_up_plex(
         sections[key] = section
         by_section.setdefault(key, []).append(folder)
     done: dict[str | None, tuple[bool, bool, bool, TrashKept | None]] = {}
-    for section_key, folders in by_section.items():
+    for section_key, gone in by_section.items():
         section = sections[section_key]
         if section is None or section_key is None:
-            log.warning("app.library.delete_plex_no_section", paths=[str(p) for p in folders])
+            log.warning("app.library.delete_plex_no_section", paths=[str(p) for p in gone])
             done[None] = (False, False, False, None)
             continue
-        if restore is not None:
-            restore(section)
-        paths = dict.fromkeys(_refresh_path(folder, _location_of(section, folder)) for folder in folders)
+        if folders is not None:
+            folders.restore(section)
+        paths = dict.fromkeys(_refresh_path(folder, _location_of(section, folder)) for folder in gone)
+        marks = folders.mark(paths) if folders is not None else ()
         refreshed = all([plex.refresh(path) for path in paths])
         scan_ended = _wait_for_scan(plex, section_key, sleep=sleep, clock=clock)
+        if folders is not None and scan_ended:
+            folders.unmark(marks)  # a scan still running needs them: the next pass sweeps them
         kept = _trash_kept(section, disk_unmounted)
         if own_sections_only and not all(under_own_root(Path(location)) for location in section.locations):
             kept = TrashKept.NOT_OWN_SECTION
@@ -507,7 +512,7 @@ def follow_up_plex(
     sectioned = any(key is not None for key in by_section)
     bundles_cleaned = plex.clean_bundles() if clean_bundles and sectioned else False
     steps: dict[Path, PlexSteps] = {}
-    for section_key, folders in by_section.items():
+    for section_key, gone in by_section.items():
         refreshed, scan_ended, trash_emptied, kept = done[section_key]
         section_steps = PlexSteps(
             section=section_key,
@@ -518,6 +523,6 @@ def follow_up_plex(
             trash_kept=kept,
             bundles_skipped=not clean_bundles and section_key is not None,
         )
-        for folder in folders:
+        for folder in gone:
             steps[folder] = section_steps
     return steps

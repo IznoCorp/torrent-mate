@@ -814,6 +814,8 @@ def _build_system_services(
         plex_token_set=plex_token_set,
     )
 
+    next_pass = _retry_passes(config)
+
     def completed(row: RunRow) -> RunRow:
         """Complete a run with what happened after it was recorded.
 
@@ -823,7 +825,8 @@ def _build_system_services(
         Returns:
             A passage's Plex check as it ended; a detection's media as the later passes left them.
         """
-        return with_what_became(acquire_db, completed_steps(app_store, row))
+        steps = completed_steps(app_store, row, data_dir=config.paths.data_dir, next_pass=next_pass)
+        return with_what_became(acquire_db, steps)
 
     return SystemServices(
         reads=SystemService(reads),
@@ -1042,7 +1045,7 @@ def _build_tunnel_services(
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the acquisition tree loads here
     from personalscraper.app.acquisition.follows import requester_name  # noqa: PLC0415 — idem
-    from personalscraper.app.acquisition.search_schedule import SearchFires  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.library.deletion import FollowUps  # noqa: PLC0415 — idem
@@ -1089,13 +1092,14 @@ def _build_tunnel_services(
         lambda: build_acquire_store(config.acquire),
         FilmJourneys(config.app_db_path).on_their_way,
         EndedShows.for_environment(config, settings),
+        config.paths.data_dir,
     ).subscribe(event_bus)
     search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
     client = SharedTorrentClient(config.torrent) if active else None
     # ONE TITLE PER MEDIUM (row 811): built once, so the cards of one read share one read of the library.
     titles = _one_title(index_db)
-    search_fire = SearchFires(LiveSchedules(resolve_config_path(), config.schedules).read).first_from
+    search_fire = ScheduledPasses(LiveSchedules(resolve_config_path(), config.schedules).read).first_from
 
     name_of = partial(requester_name, app_store)
 
@@ -1476,7 +1480,7 @@ def _build_acquisition_services(
         ProviderSearch,
         scoped_provider_clients,
     )
-    from personalscraper.app.acquisition.search_schedule import SearchFires, scheduled_cron  # noqa: PLC0415 — idem
+    from personalscraper.app.acquisition.search_schedule import ScheduledPasses, scheduled_cron  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.seasons import IndexedShows, SeasonAsk  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.suggestions import Suggestions, cursor_key_path  # noqa: PLC0415 — idem
     from personalscraper.app.acquisition.triggers import AcquisitionRuns  # noqa: PLC0415 — idem
@@ -1584,7 +1588,7 @@ def _build_acquisition_services(
         bus=event_bus,
         clients=lambda: scoped_provider_clients(providers),
         cadence=cadence_from_config(config.acquire.cadence),
-        search_fire=SearchFires(schedules).first_from,
+        search_fire=ScheduledPasses(schedules).first_from,
         held_films=held_films,
         titles=titles,
         journeys=FilmJourneys(config.app_db_path),
@@ -1986,7 +1990,30 @@ def _build_owed(config: Config, app_store: AppStore) -> OwedReads:
 
     index_db = config.indexer.db_path
     assert index_db is not None  # resolved by the config loader
-    return OwedReads(store=app_store, index=LibraryIndex(index_db), config=config, kinds=KINDS)
+    return OwedReads(
+        store=app_store,
+        index=LibraryIndex(index_db),
+        config=config,
+        kinds=KINDS,
+        next_pass=_retry_passes(config),
+    )
+
+
+def _retry_passes(config: Config) -> Callable[[float], int | None]:
+    """What says when the retry of what is owed really runs.
+
+    Args:
+        config: The configuration, whose schedules are read as they stand at each question.
+
+    Returns:
+        The first pass at or after an instant.
+    """
+    from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — as its siblings
+    from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
+    from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — patched at source by tests
+    from personalscraper.conf.models.schedules import JobId  # noqa: PLC0415 — idem
+
+    return ScheduledPasses(LiveSchedules(resolve_config_path(), config.schedules).read, JobId.OWED_RETRY).first_from
 
 
 def _build_off_catalogue(

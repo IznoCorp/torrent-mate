@@ -42,6 +42,8 @@ export function MediaDetails({
   acquisitionMoves = true,
   acquisitionLeft = false,
   acquisitionPanel = null,
+  followUnread = false,
+  requestUnread = false,
 }: {
   title: string;
   /** True for a film, false for a series, null while the kind is in flight. */
@@ -73,6 +75,10 @@ export function MediaDetails({
   acquisitionMoves?: boolean;
   /** The panel address of that live card, or null when the card serves no id to address it by. */
   acquisitionPanel?: string | null;
+  /** Whether the follows could not be read: « inactif » and « Suivre » would answer for them. */
+  followUnread?: boolean;
+  /** Whether what is being acquired could not be read: a film is not asked for again over an acquisition nobody saw. */
+  requestUnread?: boolean;
 }) {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
@@ -118,7 +124,7 @@ export function MediaDetails({
       {act.text}
     </button>
   ));
-  const replaceId = isFilm === true && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
+  const replaceId = isFilm === true && !requestUnread && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
       <div>
@@ -135,7 +141,7 @@ export function MediaDetails({
                 inactif », in its chip — and « en pause » for a paused follow (D12). */}
             <span>
               {/* NOT FOLLOWED YET, NOR « inactif »: the ask waits on this device. */}
-              {kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
+              {followUnread ? t("screens.media.unread") : kept && !addOut ? <Chip tone="neutral" label={t("states.waiting")} />
                 : <Chip tone={STANDING_CHIP[standing].tone} label={t(STANDING_CHIP[standing].word)} />}
             </span>
           </div>
@@ -189,7 +195,7 @@ export function MediaDetails({
             {asked}
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
-            {isFilm === false && !followed && asked === null && request && Object.keys(prov).length > 0 ? (
+            {isFilm === false && !followed && !followUnread && asked === null && request && Object.keys(prov).length > 0 ? (
             <><button className={actionButton({ kind: "panelAction" })} data-part="sheet/action" data-follow={title}
               data-follow-ids={JSON.stringify(prov)}>
               <Icon paths={icons.plus} />
@@ -269,7 +275,10 @@ export function MediaDetails({
               {t(acquisitionLeft ? "screens.media.seeAcquisitionNotFiled" : acquisitionMoves ? "screens.media.seeAcquisition" : "screens.media.seeRequest")}
             </button>
           ) : null
-        ) : asked !== null ? asked : followed ? (
+        ) : asked !== null ? asked : followUnread || (isFilm && requestUnread) ? (
+          // ASKED FOR ALREADY, OR NOT: nobody read it, and the surface above reads it again.
+          request ? <NoInfo>{t("screens.media.askWaitsForRead")}</NoInfo> : null
+        ) : followed ? (
           <button className={actionButton({ kind: "add", tone: "done" })} data-part="media/add" disabled>
             <Icon paths={icons.check} />
             {isFilm ? t("screens.media.added") : t("screens.media.followed")}

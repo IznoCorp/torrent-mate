@@ -171,9 +171,9 @@ export async function grabSeason(
     // `reused` and queues nothing more: said so, never as a new ask.
     // A ONE-OFF SAYS WHERE IT WENT, as « taken » does (B-562): a season of a
     // series nobody follows becomes a card of its own in « En cours », and the
-    // follow's count sentence pointed nowhere. A door not yet filled says
-    // nothing about the follows, so the follow's sentence stands there.
-    const oneOff = followedTitles !== undefined && !followedTitles().includes(title);
+    // follow's count sentence pointed nowhere. A door not yet filled, or follows never read, say
+    // nothing about them, so the follow's sentence stands there.
+    const oneOff = followedTitles?.()?.includes(title) === false;
     const messageKey = grab?.reused
       ? "seasonAlreadyAsked"
       : grab?.queued

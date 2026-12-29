@@ -88,8 +88,8 @@ def run(
                     journal=build_engine_ports(config).destruction,
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
-                told_plex=plex.changed if plex is not None else lambda _folder: None,
-                plex_answers=lambda: plex is None or bool(plex.sections()),
+                told_plex=plex.changed if plex is not None else lambda _folder: False,
+                plex_answers=lambda: plex is not None and bool(plex.sections()),
                 clock=clock,
                 sleep=sleep,
             ).run()
@@ -98,7 +98,8 @@ def run(
                 say_trailers_came(services.app_store.tunnels)
             # A filing under way may hold a folder aside: what it moves is not judged gone.
             if plex is not None and not hold.excludes(writer()):
-                counts |= PlexGone(plex, index, store=services.app_store, config=config, sleep=sleep, clock=clock).run()
+                gone = PlexGone(plex, index, store=services.app_store, config=config, sleep=sleep, clock=clock)
+                counts |= gone.run(started)
     finally:
         services.close()
     if row is not None:

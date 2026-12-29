@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -11,13 +12,15 @@ from types import SimpleNamespace
 import pytest
 
 from personalscraper.app.library import category_folders, plex_gone
-from personalscraper.app.library.category_folders import restore_category_folders
+from personalscraper.app.library.category_folders import CategoryFolders
 from personalscraper.app.library.plex_gone import PlexGone, PlexKeeps
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.environment import StoreName, store_path
+from personalscraper.core.dispatch_marks import PLEX_SCAN_MARK
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.indexer.scanner._exclusions import _should_exclude
 from tests.unit.app.library.plex_fakes import FakePlex, FakeTime
 from tests.unit.app.library.world import FixtureIndex
 
@@ -138,11 +141,7 @@ def test_a_disk_root_that_does_not_answer_makes_nothing(shelf: _Shelf, monkeypat
     section = shelf.plex.section_for(shelf.root / "series" / "X")
     assert section is not None
 
-    made = restore_category_folders(
-        shelf.config,  # type: ignore[arg-type]
-        LibraryIndex(shelf.index.path),
-        section,
-    )
+    made = CategoryFolders(shelf.config, LibraryIndex(shelf.index.path)).restore(section)  # type: ignore[arg-type]
 
     assert made == ()
 
@@ -360,3 +359,167 @@ def test_a_medium_filed_again_is_dropped_before_its_time(shelf: _Shelf) -> None:
 
     assert shelf.gone().run() == {"plex_told_again": 0, "plex_still_lists": 0}
     assert shelf.causes() == {}
+
+
+def _last_of_animations(shelf: _Shelf) -> Path:
+    """The last medium of « animations », deleted: its category folder is there, empty, and Plex lists it still."""
+    folder = shelf.root / "animations" / "Last (2005)"
+    shelf.plex.listed = {f"{folder}/S01E01.mkv"}
+    return folder
+
+
+def _seen_at_the_scan(shelf: _Shelf, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """What « animations » holds at each reading of the section's scan state."""
+    seen: list[list[str]] = []
+    asked = shelf.plex.section_refreshing
+
+    def reading(section_key: str) -> bool | None:
+        """Look at the folder, then answer."""
+        seen.append(os.listdir(shelf.root / "animations"))
+        return asked(section_key)
+
+    monkeypatch.setattr(shelf.plex, "section_refreshing", reading)
+    return seen
+
+
+def test_the_last_medium_of_a_category_leaves_plex(shelf: _Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plex takes nothing out of an empty location: it was told every day, and listed it for ever (2026-12-29).
+
+    The folder holds the mark for as long as the scan runs, and nothing after.
+    """
+    folder = _last_of_animations(shelf)
+    shelf.plex._scans["19"] = [True, True, False]
+    seen = _seen_at_the_scan(shelf, monkeypatch)
+    gone = shelf.gone()
+
+    gone.owe([folder])
+    gone.tell([folder])
+
+    assert shelf.plex.listed == set() and shelf.causes() == {}
+    assert seen == [[PLEX_SCAN_MARK]] * 3
+    assert os.listdir(shelf.root / "animations") == []
+
+
+@pytest.mark.parametrize(
+    "why", ["disk away", "media indexed there", "disk unknown to the index", "index unread", "not configured"]
+)
+def test_an_empty_folder_that_may_be_a_disk_away_is_never_marked(shelf: _Shelf, why: str) -> None:
+    """Marked there, the scan would have Plex forget media that are only out of reach."""
+    if why == "disk away":
+        shelf.mounted = False
+    elif why == "media indexed there":
+        item = shelf.index.item("Held", kind="show", tvdb="5")
+        shelf.index.episodes(item, 1, [1], folder="animations/Held/Saison 01")
+    elif why == "disk unknown to the index":
+        shelf.index.conn.execute("UPDATE disk SET mount_path = '/Volumes/Another'")
+    elif why == "index unread":
+        shelf.index.conn.execute("ALTER TABLE media_file RENAME TO away")
+    else:
+        shelf.config.disks[0].categories.remove("tv_shows_animation")
+    folder = _last_of_animations(shelf)
+    gone = shelf.gone()
+
+    gone.owe([folder])
+    gone.tell([folder])
+
+    assert os.listdir(shelf.root / "animations") == []
+    assert shelf.plex.listed == {f"{folder}/S01E01.mkv"}
+    assert set(shelf.causes()) == {"Last (2005)"}
+
+
+def test_a_category_that_still_holds_media_is_not_marked(shelf: _Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nor is another category of the section, empty and not scanned: Plex keeps protecting it as it does."""
+    put: list[Path] = []
+    monkeypatch.setattr(Path, "touch", lambda self, *_args, **_kwargs: put.append(self))
+    folder = shelf.root / "series" / "Gone (2002)"
+    away = f"{shelf.root}/animations/Away (2006)/S01E01.mkv"
+    shelf.plex.listed = {f"{folder}/S01E01.mkv", away}
+
+    shelf.gone().tell([folder])
+
+    assert put == [] and shelf.plex.listed == {away}
+
+
+@pytest.mark.parametrize("states", [[True] * 100, [None]], ids=["still running", "state unread"])
+def test_the_mark_stays_while_the_scan_may_be_running_and_the_next_pass_takes_it_out(
+    shelf: _Shelf, states: list[bool | None]
+) -> None:
+    """Taken back under a running scan, the folder would be empty again when Plex reads it."""
+    folder = _last_of_animations(shelf)
+    shelf.plex._scans["19"] = states
+    gone = shelf.gone()
+    gone.owe([folder])
+    gone.tell([folder])
+    mark = shelf.root / "animations" / PLEX_SCAN_MARK
+    assert mark.exists()
+
+    shelf.plex._scans.clear()
+    shelf.now[0] += _HOUR
+    shelf.gone().run()
+
+    assert not mark.exists() and shelf.plex.listed == set()
+
+
+def test_a_mark_left_behind_is_swept_whatever_is_owed(shelf: _Shelf) -> None:
+    """A process killed under the scan: with nothing left to tell, the next pass takes the mark out all the same.
+
+    One just put is another pass's, whose scan runs: it stays.
+    """
+    mark = shelf.root / "animations" / PLEX_SCAN_MARK
+    mark.touch()
+    os.utime(mark, (shelf.now[0], shelf.now[0]))
+
+    shelf.gone().run()
+    assert mark.exists()
+
+    shelf.now[0] += _HOUR
+    shelf.gone().run()
+    assert not mark.exists() and shelf.plex.calls == []
+
+
+@pytest.mark.parametrize("refused", ["touch", "unlink"])
+def test_a_disk_that_refuses_the_mark_fails_nothing(
+    shelf: _Shelf, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    """Not put, Plex lists the medium still and is told again; not taken back, the next pass sweeps it."""
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        """Refuse as a disk read only does."""
+        raise OSError("read-only file system")
+
+    folder = _last_of_animations(shelf)
+    gone = shelf.gone()
+    gone.owe([folder])
+    monkeypatch.setattr(Path, refused, refuse)
+    gone.tell([folder])
+
+    assert shelf.causes() == ({"Last (2005)": PlexKeeps.STILL_LISTED} if refused == "touch" else {})
+
+
+def test_the_indexer_never_sees_the_mark() -> None:
+    """Every walk of the indexer skips what bears a known name."""
+    assert _should_exclude(PLEX_SCAN_MARK)
+
+
+def test_what_falls_due_a_minute_after_the_pass_is_told_by_it(shelf: _Shelf) -> None:
+    """Told at 21:56 by the pass of 21:55, it was due at 22:56 and waited for 23:55 (2026-12-29)."""
+    folder = shelf.root / "series" / "Gone (2002)"
+    shelf.plex.listed, shelf.plex.trash_keeps = {f"{folder}/S01E01.mkv"}, True
+    shelf.gone().owe([folder])
+    shelf.gone().tell([folder])  # by the deletion, whose hour ends a minute after a pass
+
+    began = shelf.now[0] = shelf.now[0] + _HOUR - 60
+    shelf.now[0] += 30  # the pass had other work first
+    assert shelf.gone().run(began)["plex_told_again"] == 1
+
+    [row] = shelf.store.plex_gone.rows()
+    assert row.next_try == began + 3 * _HOUR
+
+
+def test_a_deletion_still_telling_plex_is_left_to_it(shelf: _Shelf) -> None:
+    """Its row is written before Plex is told: a pass that runs meanwhile does not tell it twice."""
+    folder = shelf.root / "series" / "Gone (2002)"
+    shelf.plex.listed = {f"{folder}/S01E01.mkv"}
+    shelf.gone().owe([folder])
+
+    assert shelf.gone().run()["plex_told_again"] == 0

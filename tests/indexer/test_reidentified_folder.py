@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
-from personalscraper.app.tunnels.corrected_index import OwedIndex, refresh_corrected, tell_owed
+from personalscraper.app.tunnels.corrected_index import OwedIndex, owe_corrected, refresh_corrected, tell_owed
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
@@ -209,6 +210,7 @@ def mounted(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """
     said = [True]
     monkeypatch.setattr("personalscraper.app.tunnels.corrected_index.is_mounted", lambda _path: said[-1])
+    monkeypatch.setattr("personalscraper.app.tunnels.filed_index.is_mounted", lambda _path: said[-1])
     return said
 
 
@@ -232,11 +234,94 @@ def test_a_correction_made_during_a_scan_is_told_once_the_index_is_free(
     with indexer_lock(db_path):
         refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
         assert tell_owed(config, event_bus=EventBus()) == 0
-        assert len(_records(config)) == 1
+        [record] = _records(config)
+        since = record.stat().st_mtime_ns
+        assert tell_owed(config, event_bus=EventBus()) == 0
+        assert _records(config) == [record]
+        assert record.stat().st_mtime_ns == since, "what is owed for a day is said by the age of its record"
 
     assert tell_owed(config, event_bus=EventBus()) == 1
     assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
     assert (_records(config), tell_owed(config, event_bus=EventBus())) == ([], 0)
+
+
+def _dies(*_asked: object, **_options: object) -> None:
+    """End the process, as a stop does.
+
+    Raises:
+        SystemExit: Always.
+    """
+    raise SystemExit(143)
+
+
+@pytest.mark.parametrize("renamed", [None, "Joey (2004)"])
+@pytest.mark.parametrize("where", ["dispatch.post_maintenance.run_scoped_refresh", "indexer.reidentify.retire_emptied"])
+@pytest.mark.parametrize("stopped", ["worker", "supervisor"])
+def test_stopped_on_the_second_of_two_folders_the_former_medium_leaves_the_library(
+    config: Config, mounted: list[bool], renamed: str | None, where: str, stopped: str
+) -> None:
+    """Once the second folder has its new row nothing says whose it was: the row to retire is written down before.
+
+    Killed by: writing down the correction alone, which left the former medium in the library with no file.
+    """
+    first = _show(config, "Friends (1994)", "79168", (1, 2))
+    second = _show(config, "Friends [UNCUT] (1994)", "79168", (1, 3))
+    _index(config, first, second)
+    _nfo(first, "70000")
+    refresh_corrected(config, first, first, "tvshow", event_bus=EventBus())
+    scraped = second.rename(second.with_name(renamed)) if renamed else second
+    _nfo(scraped, "70001")
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    if stopped == "supervisor":
+        with indexer_lock(db_path):  # the worker could not tell it
+            owe_corrected(config, second, scraped, "tvshow")
+    with patch(f"personalscraper.{where}", side_effect=_dies), pytest.raises(SystemExit):
+        if stopped == "supervisor":
+            tell_owed(config, event_bus=EventBus())
+        else:
+            refresh_corrected(config, second, scraped, "tvshow", event_bus=EventBus())
+
+    assert tell_owed(config, event_bus=EventBus()) == 1
+
+    assert _held(config) == {
+        "70000": {"Friends (1994)/S01E01", "Friends (1994)/S01E02"},
+        "70001": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E03"},
+    }
+    assert _records(config) == []
+
+
+def test_what_a_worker_killed_outright_was_telling_is_told_by_the_supervisor(
+    config: Config, mounted: list[bool]
+) -> None:
+    """It had time to write nothing: the record made before the index is touched says it, once its process is gone.
+
+    Killed by: writing down only what a stop leaves time to; and by telling what a living worker is telling.
+    """
+    first = _show(config, "Friends (1994)", "79168", (1,))
+    second = _show(config, "Friends [UNCUT] (1994)", "79168", (3,))
+    _index(config, first, second)
+    _nfo(first, "70000")
+    refresh_corrected(config, first, first, "tvshow", event_bus=EventBus())
+    _nfo(second, "70001")
+    left: list[bytes] = []
+
+    def keeps(*_asked: object, **_options: object) -> None:
+        """Keep the record as the kill leaves it; the supervisor's cycle passes meanwhile."""
+        assert tell_owed(config, event_bus=EventBus()) == 0, "a living worker has it"
+        left.extend(one.read_bytes() for one in _records(config))
+        _dies()
+
+    with patch("personalscraper.indexer.reidentify.retire_emptied", keeps), pytest.raises(SystemExit):
+        refresh_corrected(config, second, second, "tvshow", event_bus=EventBus())
+    [record] = _records(config)
+    record.write_bytes(left[0])
+
+    with patch("personalscraper.app.tunnels.corrected_index.pid_alive", return_value=False):
+        assert tell_owed(config, event_bus=EventBus()) == 1
+
+    assert _held(config) == {"70000": {"Friends (1994)/S01E01"}, "70001": {"Friends [UNCUT] (1994)/S01E03"}}
+    assert _records(config) == []
 
 
 def test_a_folder_corrected_twice_during_a_scan_ends_under_its_last_name(config: Config, mounted: list[bool]) -> None:
@@ -274,17 +359,35 @@ def test_an_absent_disk_is_waited_for(config: Config, mounted: list[bool]) -> No
     assert (tell_owed(config, event_bus=EventBus()), len(_records(config))) == (1, 0)
 
 
-def test_a_refresh_that_keeps_failing_is_given_up_after_ten(config: Config, mounted: list[bool]) -> None:
-    """The index free, a folder that cannot be told is not read for ever: the disk's next scan has it."""
-    folder = _show(config, "Friends (1994)", "79168", (1,))
-    _index(config, folder)
-    with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", side_effect=OSError("unreadable")):
-        refresh_corrected(config, folder, folder, "tvshow", event_bus=EventBus())
-        for _ in range(8):
-            tell_owed(config, event_bus=EventBus())
-        assert len(_records(config)) == 1
-        tell_owed(config, event_bus=EventBus())
+@pytest.mark.parametrize("renamed", [None, "Joey (2004)"])
+def test_a_refresh_that_kept_failing_still_retires_the_former_medium(
+    config: Config, mounted: list[bool], renamed: str | None
+) -> None:
+    """Twelve failures, the index free: the correction waits longer and longer, and is told whole once it can be.
 
+    Killed by: handing the folder over as a filing past ten failures, which knows neither the rows to retire nor that
+    the folder is another medium's: the former one stayed in the index.
+    """
+    folder = _show(config, "Friends (1994)", "79168", (1, 2))
+    _index(config, folder)
+    scraped = folder.rename(folder.with_name(renamed)) if renamed else folder
+    _nfo(scraped, "70000")
+    at = [time.time()]
+    supervisor = OwedIndex(config, EventBus(), clock=lambda: at[-1])
+    told = Mock(side_effect=OSError("unreadable"))
+    with patch("personalscraper.dispatch.post_maintenance.run_scoped_refresh", told):
+        refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
+        for _ in range(11):
+            at.append(at[-1] + 86_401)
+            supervisor.tell()
+        tried = told.call_count
+        supervisor.tell()
+        assert told.call_count == tried, "it is not tried again at each cycle"
+
+    at.append(at[-1] + 86_401)
+    supervisor.tell()
+
+    assert _held(config) == {"70000": {f"{scraped.name}/S01E01", f"{scraped.name}/S01E02"}}
     assert _records(config) == []
 
 

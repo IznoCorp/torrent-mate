@@ -117,3 +117,31 @@ describe("the panel of a show neither held nor followed", () => {
     expect(html).toContain(`2 ${i18next.t("screens.media.episodesShort")}`);
   });
 });
+
+// THE QUEUE UNREAD, no season is told under way: « Récupérer la saison N » asked again for one that is.
+describe("The follow panel's seasons while the queue could not be read", () => {
+  const drawn = async (state: object | null) => {
+    await import("./panel-seasons");
+    const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false, staleTime: Infinity } } });
+    if (state === null) client.setQueryData(queueKey(""), { takeable: [], blocked: [], inFlight: [], arrivals: [], outages: [] });
+    else client.getQueryCache().build(client, { queryKey: queueKey("") }).setState(state);
+    client.setQueryData(completenessQuery(TITLE, "tvdb:77041").queryKey, COMPLETENESS);
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, rendererFor("saisons")!({
+      type: "saisons", follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 77041 }, requesters: [] },
+      seasons: [[1, 3, 1]],
+    })));
+  };
+
+  it.each([
+    ["failed", { status: "error", error: new Error("down"), errorUpdateCount: 1 }],
+    ["read again", { status: "pending", error: null, errorUpdateCount: 1, fetchStatus: "fetching" }],
+  ])("says so and offers none (%s)", async (_, state) => {
+    const html = await drawn(state);
+    expect(html).not.toContain("data-grab-season=");
+    expect(html).toContain(i18next.t("surfaces.error.lead", { subject: i18next.t("screens.media.requestsSubject") }));
+  });
+
+  it("offers the season that misses episodes once it is read", async () => {
+    expect(await drawn(null)).toContain("data-grab-season=");
+  });
+});

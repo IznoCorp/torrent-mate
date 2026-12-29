@@ -58,8 +58,19 @@ describe("the sheet's cross-seed block over a client that does not answer", () =
     expect(sheet()).toBe("");
   });
 
-  it("draws no block for another failure", () => {
-    Object.assign(held, { error: { status: 500, code: "internal" }, data: undefined, sees: true });
+  // NOTHING DRAWN READ AS A MEDIUM NO TORRENT CARRIES, whatever the read had failed on.
+  it("says another failure too, with the way to read it again", () => {
+    Object.assign(held, { error: { status: 500, title: "x", detail: "x", code: "internal", params: {} }, data: undefined, sees: true });
+
+    const html = sheet();
+
+    expect(html).toContain(HEADING);
+    expect(html).toContain('data-part="surface-error/retry"');
+    expect(html).not.toContain(UNAVAILABLE);
+  });
+
+  it("draws no block while the read is out", () => {
+    Object.assign(held, { error: null, data: undefined, sees: true });
 
     expect(sheet()).toBe("");
   });

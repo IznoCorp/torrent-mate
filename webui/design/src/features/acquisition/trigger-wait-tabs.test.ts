@@ -12,7 +12,9 @@ import type { QueueCard } from "../../lib/engine-queue";
 import type { TriggerOff } from "./trigger-wait";
 
 // What the queue's read serves, and why the trigger is off.
-const held = vi.hoisted(() => ({ inFlight: [] as unknown[], off: null as TriggerOff | null }));
+const held = vi.hoisted(() => ({
+  inFlight: [] as unknown[], off: null as TriggerOff | null, follows: [] as unknown[] | undefined,
+}));
 
 vi.mock("../../lib/shell-doors", () => ({
   icons: new Proxy({}, { get: (_, name) => String(name) }),
@@ -50,7 +52,7 @@ vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
   useTriggerOff: () => held.off,
   useGrabNextSearch: () => ({ data: undefined }),
-  useFollows: () => ({ data: [] }),
+  useFollows: () => ({ data: held.follows }),
 }));
 vi.mock("./todo-pills", () => ({
   TODO_SEARCH_KEY: "todoSearch", TodoPills: () => null,
@@ -164,5 +166,17 @@ describe("the tabs with the automatic trigger off", () => {
     const todo = await drawn("todo");
     expect(holdsIn(todo)).toEqual([]);
     expect(todo).toContain(i18next.t("screens.acquisition.todoEmptyTitle"));
+  });
+});
+
+// « SUIVRE » SAYS THAT NOBODY FOLLOWS THE SHOW: with the follows unread, it stood on the card of one that is followed.
+describe("« Suivre » on a card of « En cours »", () => {
+  it("is offered only once the follows are read", async () => {
+    held.off = null;
+    held.inFlight = [{ ...card("Silo", "downloading", "now"), kind: "show", ids: { tvdb: 7 }, requester: "alice" }];
+    held.follows = undefined;
+    expect(await drawn("now")).not.toContain("data-follow=");
+    held.follows = [];
+    expect(await drawn("now")).toContain("data-follow=");
   });
 });

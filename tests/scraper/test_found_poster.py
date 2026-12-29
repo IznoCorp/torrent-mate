@@ -10,12 +10,14 @@ from __future__ import annotations
 import unicodedata
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
 from personalscraper.core.artwork_naming import ARTWORK_KIND_RES, artwork_inventory
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.lock import FolderBusy
+from personalscraper.maintenance.rescraper import _rescrape_item
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.scraper.found_poster import give_found_poster
 from personalscraper.written_files import WrittenFiles
@@ -183,3 +185,61 @@ def test_a_real_poster_replaces_the_stand_in_plex_shows_and_the_application_show
 
     assert _shown_by_plex(folder) == jpeg(120)
     assert artwork_inventory(folder)["poster"] == "poster.jpg"
+
+
+def test_a_rescrape_that_only_names_the_poster_wrote_something(tmp_path: Path) -> None:
+    """The poster was written and the rescrape said it did nothing: Plex, told of what a rescrape wrote, was not.
+
+    Were Plex away then, the hourly retry tells it: the word is owed from before the poster is written.
+    """
+    from personalscraper.app.store.store import AppStore
+
+    store = AppStore(tmp_path / "app.db")
+    store.owed.rows()
+    folder = _film(tmp_path, poster=jpeg(40))
+    (folder / _on_the_disk(f"{_TITLE}.nfo")).write_text(
+        '<movie><title>X</title><uniqueid type="imdb">tt7</uniqueid><uniqueid type="tmdb">7</uniqueid></movie>'
+    )
+    details = {"id": 7, "title": _TITLE, "release_date": "1962-01-01", "images": {}}
+    downloader = _downloader(_Web({}))
+    downloader._written = WrittenFiles(tmp_path / "app.db")
+    registry = MagicMock()
+    registry.get.return_value.get_movie.return_value = details
+
+    action = _rescrape_item(
+        media_dir=folder,
+        media_type="movie",
+        disk="Disk1",
+        category="movies",
+        title=_TITLE,
+        year=1962,
+        registry=registry,
+        nfo_gen=MagicMock(),
+        artwork_dl=downloader,
+        patterns=PATTERNS,
+        only="artwork",
+        interactive=False,
+        dry_run=False,
+    )
+
+    assert _shown_by_plex(folder) == jpeg(40)
+    assert action.actions_taken == ["artwork_downloaded"]
+    assert [(row.medium, row.kind) for row in store.owed.rows()] == [("movie:tmdb:7", "poster_untold")]
+    store.close()
+
+
+def test_the_copy_bears_the_one_name_a_correction_moves(tmp_path: Path) -> None:
+    """Copied as ``poster.png``, it stayed in the folder once corrected, and Plex showed the former film's poster."""
+    folder = _film(tmp_path)
+    (folder / _on_the_disk(f"{_TITLE}-poster.png")).write_bytes(jpeg(40))
+
+    assert give_found_poster(folder) == folder / "poster.jpg"
+
+
+def test_another_film_s_poster_is_not_given_for_this_one(tmp_path: Path) -> None:
+    """A folder corrected into another film may still hold an image of the former one no correction moves."""
+    folder = _film(tmp_path)
+    (folder / _on_the_disk("Th\u00e9-poster.png")).write_bytes(jpeg(40))
+
+    assert give_found_poster(folder) is None
+    assert not (folder / "poster.jpg").exists()

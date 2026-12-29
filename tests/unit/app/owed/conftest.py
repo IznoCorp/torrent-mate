@@ -37,7 +37,8 @@ class Library:
         root: The one disk.
         now: The clock.
         writer: Whether a writer runs.
-        plex_answers: Whether Plex can be told.
+        plex_answers: Whether Plex answers when a pass begins.
+        plex_takes: Whether it takes what it is told after that.
         answers: What the fake kind gives, by folder name; obtained by default.
         asked: The folders the fake kind was tried on.
         slept: The waits between two tries.
@@ -52,6 +53,7 @@ class Library:
     now: float = NOW
     writer: bool = False
     plex_answers: bool = True
+    plex_takes: bool = True
     answers: dict[str, Attempt] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
     slept: list[float] = field(default_factory=list)
@@ -133,11 +135,24 @@ class Library:
             kinds=kinds or (self.kind(),),
             context=context,
             writer_runs=lambda: self.writer,
-            told_plex=lambda folder: self.plex.append(folder.name),
+            told_plex=self._told,
             plex_answers=lambda: self.plex_answers,
             clock=lambda: self.now,
             sleep=self.slept.append,
         )
+
+    def _told(self, folder: Path) -> bool:
+        """Tell Plex of a folder.
+
+        Args:
+            folder: It.
+
+        Returns:
+            Whether Plex took it.
+        """
+        if self.plex_takes:
+            self.plex.append(folder.name)
+        return self.plex_takes
 
     def reads(self) -> OwedReads:
         """The reads over the fake trailer.

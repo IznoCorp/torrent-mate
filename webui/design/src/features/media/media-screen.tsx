@@ -43,11 +43,13 @@ import { followOf, followStanding } from "./follow-of";
 import { DecisionBlock } from "../acquisition/decision-block";
 import { useDecisionsAwaited } from "../acquisition/decision-queries";
 import { cardPanelAddress } from "../acquisition/card-markup";
-import { useLiveCard } from "./film-acquisition";
+import { useLiveCard, useRequestsUnread } from "./film-acquisition";
 import { acquisitionStanding } from "../../lib/film-request";
 import { useReleaseFreeleech } from "./release-freeleech";
 import { leftByTheTriage } from "../../lib/arrival-slots";
+import type { Unread } from "../../lib/unread";
 import type { Action } from "../../ui/panel/contract";
+import { SheetUnread } from "./sheet-unread";
 
 /**
  * What the route hands the screen, owned by other features, so they compose in
@@ -55,6 +57,8 @@ import type { Action } from "../../ui/panel/contract";
  */
 export type MediaScreenProperties = {
   readFollows: () => unknown[];
+  /** Why the follows could not be read, when they could not: none is then no answer. */
+  followsUnread?: Unread | null;
   /** The pauses the account is offered on a follow, the acquisition feature's own acts. */
   followPauses: (follow: Follow) => Action[];
   crossSeed: (provider: string, id: string, kind?: MediaKind) => ReactNode;
@@ -70,7 +74,7 @@ export type MediaScreenProperties = {
 /** The provider whose numbers name a series alone. */
 const SERIES_PROVIDER = "tvdb";
 
-export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: MediaScreenProperties) {
+export function MediaScreen({ readFollows, followsUnread = null, followPauses, crossSeed, kind }: MediaScreenProperties) {
   // The address names a PROVIDER ID (DOIT-11), and it is all the screen needs
   // to ask. The title is the sheet's own once the read lands, and what the tap
   // knew while it is out; an id nobody carries answers nothing and the screen
@@ -241,15 +245,19 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
   // A FILM NOT HELD WHOSE ACQUISITION IS LIVE says so and leads to its card: found by the
   // medium's key, as the season rows find theirs — a removed follow leaves the download running.
   const liveCard = useLiveCard(title, { [provider]: id, ...prov });
+  const requestsUnread = useRequestsUnread();
   // WHAT THE RELEASE TAKEN COST: freeleech or counted, as the tracker stated it at the grab.
-  const releaseFreeleech = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
+  const release = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
+  // ONLY WHERE A RELEASE WAS TAKEN: a film neither held nor on its way has none to say it of.
+  const downloadsUnread = owns || acquisition !== null ? release.unread : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
   // is not filed, never « en cours », and leads to the card that says why. NOT WHERE ANOTHER FILM CAME: what is
   // not filed is not this one.
   const acquisitionLeft = acquisition !== null && acquisition.takenInstead === undefined && leftByTheTriage(acquisition);
   // WHAT THE REQUEST IS REALLY AT: awaited, refused, waiting for a search — « en cours » only where it moves.
-  const requestStanding = isFilm === true && ownershipKnown && !owns ? acquisitionStanding(acquisition, follow) : null;
+  const requestStanding = isFilm === true && ownershipKnown && !owns && requestsUnread === null
+    ? acquisitionStanding(acquisition, follow) : null;
   // ADDRESSED BY AN ID THE CARD SERVES, never its title (two cards may share one).
   const acquisitionPanel = acquisition !== null && (acquisition.journeyId != null || acquisition.acquisitionId != null)
     ? cardPanelAddress(acquisition) : null;
@@ -310,9 +318,14 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
               // a page's UI phase and re-asks nothing — on a screen that owns
               // its query that is a button saying « Réessayer » and doing
               // something else.
-              onRetry={() => void sheetRead.refetch()}
+              onRetry={() => {
+                void sheetRead.refetch();
+                followsUnread?.retry();
+                requestsUnread?.retry();
+                downloadsUnread?.retry();
+              }}
             />
-          ) : null}
+          ) : <SheetUnread follows={followsUnread} requests={requestsUnread} downloads={downloadsUnread} />}
           {!failed && refusal !== undefined ? (
             <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
           ) : null}
@@ -355,8 +368,10 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
             isFilm={isFilm}
             owns={owns}
             acquiring={acquisition !== null}
-            releaseFreeleech={releaseFreeleech}
+            releaseFreeleech={downloadsUnread === null ? release.stated : "unread"}
             requestStanding={requestStanding}
+            requestUnread={requestsUnread !== null}
+            followUnread={followsUnread !== null}
             followed={followed}
             standing={standing}
             followTitle={followTitle}
@@ -383,7 +398,7 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
               S1, § 13): found here by the medium's provider ids and its kind. */}
           <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned, unread: inFlight }} />
 
-          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
+          <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} pauses={follow === undefined ? [] : followPauses(follow)} prov={prov} inFlight={inFlight} settling={settling} identified={identified} followUnread={followsUnread !== null} requestUnread={requestsUnread !== null} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
 
           {/* BELOW THE SHEET'S OWN CONTENT, the medium's cross-seed (§ 19) —
               the trackers feature's block, for whoever may see the trackers. */}

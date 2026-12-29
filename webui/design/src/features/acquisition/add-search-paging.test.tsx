@@ -35,10 +35,13 @@ function page(count: number, total: number, from = 0): SearchResults {
 }
 
 /** The add screen's markup over these pages of the search asked. */
-async function screenOver(pages: SearchResults[] | null): Promise<string> {
+async function screenOver(pages: SearchResults[] | null, unread?: string[]): Promise<string> {
   await i18next.changeLanguage("fr");
   const { AddScreen } = await import("./add-screen");
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retryOnMount: false } } });
+  if (unread !== undefined) {
+    client.getQueryCache().build(client, { queryKey: unread }).setState({ status: "error", error: new Error("out"), fetchFailureCount: 1 });
+  }
   if (pages !== null) {
     client.setQueryData(searchKey(asked.q ?? "", kindAsked(asked.addKind)), {
       pages, pageParams: pages.map((ignored, at) => at * SEARCH_PAGE),
@@ -164,5 +167,20 @@ describe("the add screen over a search's answer", () => {
     const text = words(await screenOver(null));
     expect(text).toContain(fr.screens.add.emptyBodyNoRecent);
     expect(fr.screens.add.emptyBodyNoRecent).not.toMatch(/^La recherche part à la validation/);
+  });
+});
+
+// A RESULT'S CARD SAYS WHETHER IT IS FOLLOWED OR ASKED FOR ALREADY: with either read failed it said neither, as if neither were.
+describe("the add screen when what is already asked for could not be read", () => {
+  it.each([
+    ["follows", ["/api/v1/acquisition/followed", ""]],
+    ["queue", ["/api/v1/acquisition/to-handle", ""]],
+  ])("says so over its results (%s)", async (_read, queryKey) => {
+    asked.q = "star";
+    asked.addKind = "Tout";
+    expect(await screenOver([page(2, 2)])).not.toContain('data-part="surface-error"');
+    const html = await screenOver([page(2, 2)], queryKey);
+    expect(html).toContain('data-part="surface-error/retry"');
+    expect(words(html)).toContain("Star 1");
   });
 });

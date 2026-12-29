@@ -37,6 +37,8 @@ from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
 from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
+from personalscraper.naming_patterns import CASE_RENAME_MARK, PATTERNS
+from personalscraper.scraper.found_poster import give_found_poster
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -272,6 +274,22 @@ def filed(chain: Callable[[str], _Chain]) -> Callable[[str], _Unrecorded]:
         It.
     """
     return lambda kind: _Unrecorded(chain(kind))
+
+
+def _accented(medium: _Unrecorded, chosen: str) -> _Unrecorded:
+    """Give a filed film an accented name, without a poster, and name the film it really is.
+
+    Args:
+        medium: The film.
+        chosen: The title of the one chosen.
+
+    Returns:
+        It.
+    """
+    (medium.folder / "Autumn Quarry-poster.jpg").unlink()
+    (medium.folder / "Autumn Quarry.mkv").rename(medium.folder / "Autumn Qu\u00e9ry.mkv")
+    medium.medium.provider.media[_CHOSEN] = _sheet("movie", _CHOSEN, chosen, "2021-05-04")
+    return medium
 
 
 def _content(folder: Path) -> dict[str, bytes]:
@@ -677,6 +695,104 @@ class TestTheWayBack:
 
         assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == mine
 
+    @pytest.mark.parametrize("chosen", ["Winter Harbour", "Winter Harb\u00f4ur"])
+    def test_a_poster_and_its_copy_both_return(self, filed: Callable[[str], _Unrecorded], chosen: str) -> None:
+        """Both took the one name of the poster: each return changed one for the other, and one always stayed kept.
+
+        Args:
+            filed: What files a medium.
+            chosen: The title of the film it is, with an accent or without.
+        """
+        medium = _accented(filed("movie"), chosen)
+        titled, copy = (jpeg(size=(60, 90), comment=one) for one in (b"titled", b"copy"))
+        (medium.folder / "Autumn Qu\u00e9ry-poster.jpg").write_bytes(titled)
+        (medium.folder / "poster.jpg").write_bytes(copy)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+        assert {titled, copy} <= set(medium.kept().values())
+
+        done = medium.give_back()
+
+        assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}
+        assert {one for _, one in done.kept} == {LeftKept.NAMES_ANOTHER}
+        after = {name: content for name, content in _content(medium.now).items() if name.endswith("poster.jpg")}
+        shown = PATTERNS.format("movie_poster", Title=chosen)
+        assert after == {shown: copy, ({"poster.jpg", f"{chosen}-poster.jpg"} - {shown}).pop(): titled}
+        assert medium.give_back().back == ()
+
+    def test_one_of_the_two_the_disk_refused_returns_next_time(
+        self, filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Alone at the next return, the second would take the place of the first, which would be kept again.
+
+        Args:
+            filed: What files a medium.
+            monkeypatch: The test's monkeypatch.
+        """
+        medium = _accented(filed("movie"), "Winter Harbour")
+        contents = [jpeg(size=(60, 90), comment=one) for one in (b"titled", b"copy")]
+        (medium.folder / "Autumn Qu\u00e9ry-poster.jpg").write_bytes(contents[0])
+        (medium.folder / "poster.jpg").write_bytes(contents[1])
+        medium.correct()
+        medium.run()
+        move, refused = former_files._move, []
+
+        def refuse_once(source: Path, target: Path) -> None:
+            """Refuse the first poster to go back."""
+            if not refused and source.name.endswith("poster.jpg") and KEPT_DIR in source.parts:
+                refused.append(source)
+                raise OSError(5, "Input/output error")
+            move(source, target)
+
+        monkeypatch.setattr(former_files, "_move", refuse_once)
+        medium.give_back()
+        medium.give_back()
+
+        assert refused
+        assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}
+        assert set(contents) <= set(_content(medium.now).values())
+
+    def test_a_poster_returns_into_an_accented_film_under_the_name_plex_finds(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """Under the film's title, Plex would never show it, and the one fetched would stay.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        chosen = "Winter Harb\u00f4ur"
+        medium.medium.provider.media[_CHOSEN] = _sheet("movie", _CHOSEN, chosen, "2021-05-04")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Quarry-poster.jpg").write_bytes(mine)
+        medium.correct()
+        medium.run()
+        assert (medium.now / "poster.jpg").read_bytes() != mine
+
+        assert "poster.jpg" in medium.give_back().back
+
+        assert (medium.now / "poster.jpg").read_bytes() == mine
+        assert not list(medium.now.glob("*-poster.jpg"))
+        assert mine not in medium.kept().values()
+
+    def test_a_png_poster_s_copy_leaves_the_corrected_folder(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Named ``poster.png``, it was neither listed nor moved: Plex went on showing the former film's poster.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = _accented(filed("movie"), "Winter Harbour")
+        mine = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Qu\u00e9ry-poster.png").write_bytes(mine)
+        copy = give_found_poster(medium.folder)
+        assert copy is not None and copy.name in medium.listed()
+
+        medium.correct()
+        medium.run()
+
+        assert not [one for one in medium.now.iterdir() if one.stem == "poster"]
+        assert mine in medium.kept().values()
+
     def test_plex_is_told_nothing_when_nothing_went_back(self, filed: Callable[[str], _Unrecorded]) -> None:
         """A sheet that stays kept changes no image.
 
@@ -942,6 +1058,59 @@ def test_a_choice_made_while_something_works_waits_its_turn(
         assert medium.correct() == 1
         assert medium.journey.state is TunnelState.QUEUED
         assert medium.run(writing=held == "writer") is TunnelRunOutcome.LOCKED
+        assert _content(medium.disk) == before
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+@pytest.mark.parametrize(
+    ("ended", "held"),
+    [("killed", "former"), ("killed", "new"), ("broken", "former"), ("broken", "new"), ("half-way", "former")],
+)
+def test_a_folder_takes_its_former_name_back_under_the_library_s_lock(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, ended: str, held: str
+) -> None:
+    """A deletion, or a filing, at work on the folder by either name: the folder keeps the one it has until it ends.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        ended: How the correction stopped, its folder renamed and its new sheet not written.
+        held: The name the other act holds it by.
+    """
+    medium = filed("movie")
+    renamed = medium.folder.with_name("Winter Harbour (2021)")
+    medium.correct()
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.CORRECTION_WAIT_S", 0.0)
+    data_dir = medium.config.paths.data_dir
+    given = "personalscraper.scraper._film_subtitles.NamesGiven.give_back"  # the scrape's own way back never ran
+    if ended == "broken":
+
+        def breaks(*_asked: object, **_options: object) -> None:
+            """Fail as nothing foresaw."""
+            raise RuntimeError("unforeseen")
+
+        # The correction holds the former name itself until it ends: the other act has the new one.
+        with library_folder_lock(renamed, data_dir, timeout=0), monkeypatch.context() as patched:
+            patched.setattr(given, lambda _self: None)
+            patched.setattr("personalscraper.former_files.FormerAside.carry_out", breaks)
+            assert medium.run() is TunnelRunOutcome.BLOCKED
+        assert "unforeseen" in json.dumps(medium.journey.block_details)
+    else:
+        with monkeypatch.context() as patched:
+            patched.setattr(given, lambda _self: None)
+            patched.setattr("personalscraper.former_files.FormerAside.carry_out", _dies)
+            with pytest.raises(SystemExit):
+                medium.run()
+    if ended == "half-way":
+        renamed = renamed.rename(medium.folder.with_name(f"{medium.folder.name}{CASE_RENAME_MARK}"))
+    [left] = medium.folder.parent.iterdir()
+    assert left == renamed
+    before = _content(medium.disk)
+
+    with library_folder_lock(medium.folder if held == "former" else renamed, data_dir, timeout=0):
+        assert medium.run() is TunnelRunOutcome.LOCKED
         assert _content(medium.disk) == before
 
     assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details

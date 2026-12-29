@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
-from personalscraper.core.path_forms import one_spelling
+from personalscraper.core.path_forms import fold_text, one_spelling
 
 #: Item-level artwork kind → canonical filename matcher (case-insensitive,
 #: jpg/jpeg/png, bare or ``{prefix}-`` forms). ``folder.*`` counts as poster
@@ -87,17 +87,43 @@ def _found_first(names: Iterable[str]) -> list[str]:
     return sorted(names, key=lambda name: (not one_spelling(name), name))
 
 
-def posters_plex_misses(names: Iterable[str]) -> list[str]:
+def posters_plex_misses(names: Iterable[str], titles: Iterable[str]) -> list[str]:
     """List a film's posters when Plex finds none of them.
+
+    One that bears another film's name is no poster of this one: a folder corrected since may still hold it.
 
     Args:
         names: The plain filenames found directly in the film's folder.
+        titles: The names its files may bear beside its video's: its title, its folder's.
 
     Returns:
         Them, every one named with an accent; empty when it holds none, or one Plex finds.
     """
-    posters = artwork_names(names, "poster")
+    names = list(names)
+    own = {fold_text(title) for title in titles} | {fold_text(stem) for stem in _video_stems(names)}
+    posters = []
+    for name in artwork_names(names, "poster"):
+        stem = fold_text(Path(name).stem)
+        prefix, dash, _ending = stem.rpartition("-")
+        if not dash or stem in own or prefix in own:
+            posters.append(name)
     return [] if any(one_spelling(name) for name in posters) else posters
+
+
+def _video_stems(names: Iterable[str]) -> set[str]:
+    """The names of the videos among some files, trailers left out, without their extension.
+
+    Args:
+        names: Plain filenames.
+
+    Returns:
+        Them.
+    """
+    return {
+        Path(name).stem
+        for name in names
+        if Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_trailer_filename(name)
+    }
 
 
 def artwork_names(names: Iterable[str], kind: str) -> list[str]:
@@ -114,11 +140,7 @@ def artwork_names(names: Iterable[str], kind: str) -> list[str]:
     listed = _found_first(names)
     found = [name for name in listed if not SEASON_ARTWORK_RE.match(name) and ARTWORK_KIND_RES[kind].match(name)]
     if kind == "poster":
-        videos = {
-            Path(name).stem
-            for name in listed
-            if Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS and not is_trailer_filename(name)
-        }
+        videos = _video_stems(listed)
         found += [
             name
             for name in listed

@@ -16,10 +16,11 @@ import { dayStampOf } from "../../lib/clock";
 import { registerBlock } from "../../ui/panel/contract";
 import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFacts, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
-import { SkeletonLine } from "../../ui/state-surfaces";
+import { unreadOf } from "../../lib/unread";
+import { SkeletonLine, SurfaceUnread } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
-import { useDecisions, type Decisions } from "./decision-queries";
+import { DECISIONS_RIGHTS, useDecisions, useDecisionsAwaited, type Decisions } from "./decision-queries";
 import { decisionHeadingPlace } from "./variants";
 import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
@@ -178,21 +179,38 @@ function DecisionAwaited({ act }: { act: boolean }) {
  * A MEDIUM THE LIBRARY HOLDS WITH NO DECISION, filed by an earlier version or put there by hand, is told so and can be
  * corrected all the same: its sheet said to correct it and offered no way to.
  *
- * @returns The block, or null when the medium has no settled decision and is not the library's.
+ * @returns The block, or null when the medium has no settled decision and is not the library's; what could not be read,
+ *     with the way to read it again, when the decisions' read failed.
  */
 export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const { data, isPending, failureCount } = useDecisions();
+  const read = useDecisions();
+  const { data } = read;
+  const awaitedRead = useDecisionsAwaited();
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
-  const correctOffered = useRights().holds("pipeline.control");
+  const rights = useRights();
+  const correctOffered = rights.holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
-  if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
+  // NOT SERVED TO THIS ACCOUNT, whatever it may correct: nothing to read again, and nothing said to be missing.
+  const served = !rights.known || rights.holdsAny(DECISIONS_RIGHTS);
+  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
   const medium = correctOffered ? sheetMedium(subject) : null;
+  // NOT READ IS NOT « NONE »: there may be one. Said of what the library may hold, « Corriger » kept, which needs none of
+  // them.
+  const unread = unreadOf(read);
+  if (served && unread !== null && subject.owned !== false) return (
+    <section data-part="decision/unread">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <SurfaceUnread subject={t("surfaces.decision.subject")} unread={unread} />
+      {medium !== null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
+        : correctOffered && subject.unread === true ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
+    </section>
+  );
   if (decision === null) return medium === null ? null : (
     <section data-part="decision/none">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <p className={ruleNote()}>{t("surfaces.decision.none")}</p>
+      <p className={ruleNote()}>{t(served ? "surfaces.decision.none" : "surfaces.decision.notYours")}</p>
       <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
     </section>
   );

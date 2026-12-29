@@ -20641,6 +20641,8 @@
           "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
+          "step.follow.film_ended",
+          "step.follow.show_ended",
           "step.dispatch.moved",
           "step.dispatch.merged",
           "step.dispatch.replaced",

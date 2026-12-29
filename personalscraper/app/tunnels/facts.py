@@ -188,7 +188,7 @@ class AcquireFacts:
             owner: The account a requester-less follow is the ask of (ruling 9).
             cadence: The global cadence policy the search pass gates rows by; without it no row says when
                 its next search is due.
-            search_fire: The first search pass at or after a row's due time (``SearchFires.first_from``),
+            search_fire: The first search pass at or after a row's due time (``ScheduledPasses.first_from``),
                 ``None`` where none is scheduled; without it a row says its own due time.
             clock: The current unix time, for the tier a row's age puts it in.
             open_ownership: Opens the library's ownership reader for one read (closed after it): an open row's
