@@ -40,9 +40,14 @@ const CAUSE_SENTENCES: Readonly<Record<string, string>> = {
   stereo_3d: "screens.acquisition.refused.stereo_3d.only",
   seeders: "screens.acquisition.refused.seeders.tooFew",
   not_video: "screens.acquisition.refused.not_video.only",
+  disc: "screens.acquisition.refused.disc.only",
+  extras: "screens.acquisition.refused.extras.only",
   adult: "screens.acquisition.refused.adult.only",
   identity: "screens.acquisition.refused.identity.anotherMedium",
 };
+
+/** The causes of a release that holds no video file of the medium: said together, each with its count, where they share. */
+const NO_MEDIUM_CAUSES: readonly string[] = ["disc", "extras", "not_video"];
 
 /** The cause a search names for a release above the size ceiling of the configuration. */
 const OVER_SIZE_CAUSE = "over_size";
@@ -141,6 +146,23 @@ function costLimitsVerdict(refusals: SearchRefusals, rest: number, t: TFunction)
     ...(profile > 0 ? [t("screens.acquisition.refused.offProfile", { count: profile })] : []),
   ];
   return said.includes(null) ? null : said.join(", ");
+}
+
+/**
+ * What the releases that hold no video file of the medium are, where several kinds share every release left.
+ *
+ * @param refusals What the search stored.
+ * @param rest How many releases are left once those of another film are set aside.
+ * @param t The translation function.
+ * @returns The sentence, or null when another filter refused one too.
+ */
+function noMediumVerdict(refusals: SearchRefusals, rest: number, t: TFunction): string | null {
+  const kinds = NO_MEDIUM_CAUSES.map((cause) => [cause, countOf(refusals, cause)] as const).filter(([, count]) => count > 0);
+  if (kinds.length === 0 || kinds.reduce((sum, [, count]) => sum + count, 0) !== rest) return null;
+  return t("screens.acquisition.refused.noMedium.several", {
+    total: rest,
+    kinds: kinds.map(([cause, count]) => t(`screens.acquisition.refused.noMedium.${cause}`, { count })).join(", "),
+  });
 }
 
 // The setting each cost limit is written in, by its key in the configuration.
@@ -278,6 +300,42 @@ export function setAsideSentence(follow: Pick<Follow, "searchSetAside">, t: TFun
   return causes.length === 0 ? null : t("screens.acquisition.setAsideByLastSearch", { causes: causes.join(", ") });
 }
 
+/** The rungs a choice stands on: the search pass's, then the grab's own. */
+type Rungs = readonly Pick<components["schemas"]["JourneyStage"], "unansweredTrackers">[];
+
+/**
+ * The trackers that did not answer the search that chose a release, by what the server serves of the medium.
+ *
+ * THE RELEASE IS TAKEN AT ONCE all the same: the best of what was read, never held for a tracker that is down.
+ *
+ * @param follow Its follow, if any: the last search that kept a release.
+ * @param cards Its cards: each ladder names them on the rung of the choice.
+ * @returns Their names, each once.
+ */
+export function unansweredOf(
+  follow: Pick<Follow, "searchSetAside"> | null | undefined, cards: readonly { ladder?: Rungs }[],
+): string[] {
+  const named = [
+    ...(follow?.searchSetAside?.unansweredTrackers ?? []),
+    ...cards.flatMap((card) => (card.ladder ?? []).flatMap((rung) => rung.unansweredTrackers ?? [])),
+  ];
+  return [...new Set(named)].sort();
+}
+
+/**
+ * What says that trackers did not answer the search that chose a release.
+ *
+ * ONE SENTENCE for the follow's panel, the journey and the release picker.
+ *
+ * @param trackers Their names.
+ * @param t The translation function.
+ * @returns The sentence, or null when all answered.
+ */
+export function unansweredSentence(trackers: readonly string[] | undefined, t: TFunction): string | null {
+  return trackers === undefined || trackers.length === 0 ? null
+    : t("screens.acquisition.unanswered", { count: trackers.length, trackers: trackers.join(", ") });
+}
+
 /** Why the release a person picked was not taken (the contract's `HeldPick`). */
 type HeldPick = components["schemas"]["HeldPick"];
 
@@ -362,7 +420,7 @@ export function refusalVerdict(refusals: SearchRefusals, t: TFunction): string |
   }
   const count = refusals.rawCount - ofAnotherFilm;
   const cause = soleCause(refusals);
-  if (cause === null) return costLimitsVerdict(refusals, count, t);
+  if (cause === null) return noMediumVerdict(refusals, count, t) ?? costLimitsVerdict(refusals, count, t);
   const worded = CAUSE_SENTENCES[cause];
   if (worded !== undefined) return t(worded, { count });
   if (cause !== LANGUAGE_CAUSE) return costSentence(refusals, cause, count, t);

@@ -20,7 +20,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire._pass_gates import MOST_PROFILE_MOVES, PassGatesMixin
-from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of
+from personalscraper.acquire._search_record import SearchRecordMixin, refusals_of, set_aside_of
 from personalscraper.acquire.domain import (
     HOLD_REASONS,
     OPEN_WANTED_STATUSES,
@@ -374,11 +374,11 @@ class SearchPassMixin(SearchRecordMixin, PassGatesMixin):
             best=_chosen_summary(verdict.chosen),
             # A search that read releases says why it left those it left (row 857): one that concluded with
             # nothing takeable, a dead swarm, and one that kept a release while a filter refused others, so a
-            # screen can say the size ceiling refused them. An outage read nothing.
-            refusals=refusals_of(verdict)
-            if verdict.disposition == "not_found"
-            or verdict.outcome == "no_seeders"
-            or (verdict.disposition == "available" and verdict.refusals)
+            # screen can say the size ceiling refused them, or that a tracker did not answer. An outage read nothing.
+            refusals=set_aside_of(verdict)
+            if verdict.disposition == "available"
+            else refusals_of(verdict)
+            if verdict.disposition == "not_found" or verdict.outcome == "no_seeders"
             else None,
         )
         # Right after the verdict, before the status (the #320 order): a crash in between

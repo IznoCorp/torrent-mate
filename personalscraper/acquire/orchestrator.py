@@ -307,6 +307,7 @@ class _SearchChainResult:
         not_freeleech_on: The trackers the freeleech-only limit refused a release of, sorted.
         sure: How many of the ranked releases say which film they are, the first ones (:func:`sure_first`).
         unread_cause: What kept the trackers from being read, where the exit path alone does not say it.
+        unanswered_on: The trackers that did not answer the search that chose ``top``, sorted.
     """
 
     exit_path: str
@@ -321,6 +322,7 @@ class _SearchChainResult:
     not_freeleech_on: tuple[str, ...] = ()
     sure: int = 0
     unread_cause: UnreadCause | None = None
+    unanswered_on: tuple[str, ...] = ()
 
 
 def _release_key(release: TrackerResult) -> tuple[str, str, str]:
@@ -356,6 +358,7 @@ class _QueryAttempt:
             (row 970); ``0`` for every kind but a film.
         partly_unread: A tracker of the query errored or is held off while another answered
             (row 709): what the query holds is known in part only.
+        unanswered: The names of the trackers whose releases the query never saw: errored, or held off.
         raw: The releases the trackers returned, before any narrowing (``raw_hits`` counts them).
         answered: The names of the trackers that were asked and answered, errored ones left out.
     """
@@ -366,6 +369,7 @@ class _QueryAttempt:
     raw_hits: int = 0
     identity_dropped: int = 0
     partly_unread: bool = False
+    unanswered: frozenset[str] = frozenset()
     raw: tuple[TrackerResult, ...] = ()
     answered: frozenset[str] = frozenset()
 
@@ -388,6 +392,7 @@ class _QueryAttempt:
             raw_hits=len(raw),
             identity_dropped=len(raw) - len(results) if named_other else 0,
             partly_unread=self.partly_unread or later.partly_unread,
+            unanswered=self.unanswered | later.unanswered,
             raw=raw,
             answered=self.answered | later.answered,
         )
@@ -457,6 +462,8 @@ class SearchVerdict:
     """The trackers whose releases the freeleech-only limit refused, sorted; empty when it refused none."""
     unread_cause: UnreadCause | None = None
     """What stopped the search, when it did not conclude; ``None`` when it did."""
+    unanswered_on: tuple[str, ...] = ()
+    """The trackers that did not answer the search that found a release to take, sorted; empty when all did."""
     raw_results: tuple[TrackerResult, ...] | None = None
     """Raw results before the per-kind filter, captured for R2 conversion.
 
@@ -692,7 +699,8 @@ class GrabOutcome:
     found: int | None = None
     already_held: bool | None = None
     searched: SearchVerdict | None = None
-    """What the grab's own re-search concluded, on a ``not_found`` path: recorded as a search pass's verdict is."""
+    """What the grab's own re-search concluded, on a ``not_found`` path and on success: recorded as a search
+    pass's verdict is."""
 
 
 def _already_held(client: TorrentAdder, source: TorrentSource) -> bool | None:
@@ -1197,7 +1205,8 @@ class GrabOrchestrator:
             return _QueryAttempt(
                 hard_stop=_SearchChainResult(
                     exit_path=_all_errored_exit_path(outcome), ranked=[], top=None, unread_cause=_unread_cause(outcome)
-                )
+                ),
+                unanswered=outcome.unanswered_names,
             )
         if outcome.trackers_queried == 0:
             # No tracker was asked (none has a client, or every one is held off): an empty list
@@ -1205,7 +1214,8 @@ class GrabOrchestrator:
             return _QueryAttempt(
                 hard_stop=_SearchChainResult(
                     exit_path="trackers_unavailable", ranked=[], top=None, unread_cause=_unread_cause(outcome)
-                )
+                ),
+                unanswered=outcome.unanswered_names,
             )
         if not outcome.results:
             # A PARTIAL outage is not an absence. ``all_errored`` (handled above)
@@ -1215,7 +1225,10 @@ class GrabOrchestrator:
             # Only a fully-healthy, fully-empty search may conclude no_candidates.
             # A tracker the engine holds off was not asked: what it holds is as unknown (row 709).
             if outcome.partly_unread:
-                return _QueryAttempt(hard_stop=_SearchChainResult(exit_path="trackers_degraded", ranked=[], top=None))
+                return _QueryAttempt(
+                    hard_stop=_SearchChainResult(exit_path="trackers_degraded", ranked=[], top=None),
+                    unanswered=outcome.unanswered_names,
+                )
             return _QueryAttempt(
                 empty_verdict=_SearchChainResult(exit_path="no_candidates", ranked=[], top=None),
                 answered=frozenset(outcome.queried_names),
@@ -1230,6 +1243,7 @@ class GrabOrchestrator:
         raw = tuple(results)
         answered = frozenset(outcome.queried_names) - frozenset(outcome.errored_names)
         partly_unread = outcome.partly_unread
+        unanswered = outcome.unanswered_names
         year_window = (
             self._season_years_resolver(item)
             if self._season_years_resolver is not None and item.kind in ("episode", "season")
@@ -1262,6 +1276,7 @@ class GrabOrchestrator:
                     ),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
+                    unanswered=unanswered,
                     raw=raw,
                     answered=answered,
                 )
@@ -1285,6 +1300,7 @@ class GrabOrchestrator:
                     empty_verdict=_SearchChainResult(exit_path="no_matching_season", ranked=[], top=None),
                     raw_hits=raw_hits,
                     partly_unread=partly_unread,
+                    unanswered=unanswered,
                     raw=raw,
                     answered=answered,
                 )
@@ -1310,12 +1326,18 @@ class GrabOrchestrator:
                 raw_hits=raw_hits,
                 identity_dropped=len(results) - len(narrowed),
                 partly_unread=partly_unread,
+                unanswered=unanswered,
                 raw=raw,
                 answered=answered,
             )
 
         return _QueryAttempt(
-            results=results, raw_hits=raw_hits, partly_unread=partly_unread, raw=raw, answered=answered
+            results=results,
+            raw_hits=raw_hits,
+            partly_unread=partly_unread,
+            unanswered=unanswered,
+            raw=raw,
+            answered=answered,
         )
 
     def _search_chain(
@@ -1344,15 +1366,21 @@ class GrabOrchestrator:
             The chain's result, or the inconclusive verdict of what could not be read.
         """
         unread: list[_SearchChainResult] = []
-        result = self._search_chain_read(item, profile, exclude_hashes=exclude_hashes, unread=unread, picked=picked)
+        unanswered: set[str] = set()
+        result = self._search_chain_read(
+            item, profile, exclude_hashes=exclude_hashes, unread=unread, unanswered=unanswered, picked=picked
+        )
         if result.top is not None and unread:
-            # The best of what was READ: a better release may be at the tracker that did not answer.
+            # The best of what was READ: a better release may be at the tracker that did not answer. The release is
+            # taken at once, and the verdict names the trackers for the screens to say.
             log.warning(
                 "acquire.search.chosen_without_every_tracker",
                 kind=item.kind,
                 stated=unread[0].exit_path,
                 raw_hits=result.raw_count,
+                trackers=sorted(unanswered),
             )
+            return replace(result, unanswered_on=tuple(sorted(unanswered)))
         if result.top is not None or result.exit_path in INCONCLUSIVE_OUTCOMES or not unread:
             return result
         log.info(
@@ -1371,6 +1399,7 @@ class GrabOrchestrator:
         *,
         exclude_hashes: frozenset[str] = frozenset(),
         unread: list[_SearchChainResult],
+        unanswered: set[str],
         picked: bool = False,
     ) -> _SearchChainResult:
         """Run the shared search→filter→rank pipeline and return the exit path.
@@ -1453,6 +1482,7 @@ class GrabOrchestrator:
                 by default, so the search path is unchanged.
             unread: Receives the inconclusive verdict of each query read in part (a tracker
                 in error or held off beside a healthy one) or not at all (a retry's outage).
+            unanswered: Receives the names of the trackers those queries were not answered by.
             picked: Whether a person named the release (:meth:`grab`).
 
         Returns:
@@ -1485,6 +1515,7 @@ class GrabOrchestrator:
             return first.hard_stop
         if first.partly_unread:
             unread.append(degraded)
+            unanswered |= first.unanswered
 
         def _rank(attempt: _QueryAttempt) -> tuple[list[TrackerResult], list[tuple[TrackerResult, int]]]:
             # Hard-filter → dedup → rank (DESIGN §15 stage order), delegated to
@@ -1557,9 +1588,12 @@ class GrabOrchestrator:
                 # The retry could not be read: the first attempt's verdict is not overwritten, and
                 # what this spelling holds is not known either (row 709).
                 unread.append(retried.hard_stop)
+                # A failure raised outside the registry's loop names no tracker: every one asked went unanswered.
+                unanswered |= retried.unanswered or waiting
                 continue
             if retried.partly_unread:
                 unread.append(degraded)
+                unanswered |= retried.unanswered
             answered |= retried.answered
             if retried.results:
                 chosen = chosen.joined(retried) if chosen.results else retried
@@ -1988,6 +2022,7 @@ class GrabOrchestrator:
             not_freeleech_on=result.not_freeleech_on,
             raw_results=raw_results,
             unread_cause=result.unread_cause or CAUSE_OF_OUTCOME.get(outcome),
+            unanswered_on=result.unanswered_on,
         )
 
     def grab(
@@ -2318,6 +2353,7 @@ class GrabOrchestrator:
             tags=tuple(added_tags),
             found=len(result.ranked),
             already_held=already_held,
+            searched=self._verdict_of(item, result),
         )
 
     def _retryable(

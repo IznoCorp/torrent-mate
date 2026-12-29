@@ -42,6 +42,7 @@ import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksYear, folderLost } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
+import { unansweredSentence } from "../../lib/follow-outcome";
 import { notAskedSaid } from "../../lib/not-asked";
 
 
@@ -519,6 +520,10 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
               v: momentOf(block.since), pip: STAGE_PIP.waiting, terne: false },
             { c: translate("surfaces.ladder.resumedLine"), v: momentOf(block.resumedAt), pip: STAGE_PIP.now, terne: false },
           ]),
+          // A TRACKER THAT DID NOT ANSWER THE SEARCH THAT CHOSE, under the rung of the choice.
+          ...[unansweredSentence(stage.unansweredTrackers, translate)].filter((sentence) => sentence !== null).map((sentence) => ({
+            c: sentence, v: "", pip: STAGE_PIP.waiting, terne: false,
+          })),
           // EACH EPISODE A PACK'S FILING LEFT IN PLACE, a later choice holding
           // its file (Q9, maquette-blocked § 1.6): named here, no card drawn.
           ...(stage.keptNewer ?? []).map((episode) => ({

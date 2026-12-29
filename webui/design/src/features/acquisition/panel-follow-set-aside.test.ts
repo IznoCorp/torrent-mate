@@ -66,6 +66,26 @@ describe("what the search that took a release set aside", () => {
     expect(sentence).toBe("Laissées de côté par la dernière recherche : 2 releases au-dessus de la taille maximale (1,5 Gio), 1 release hors freeleech sur C411.");
   });
 
+  // THE CHOICE STANDS, AND WHAT IT WAS MADE WITHOUT IS SAID: it was in the log alone.
+  it("names the tracker that did not answer the search that chose, refused releases or not", () => {
+    facts.value = taken({ rawCount: 1, causes: [], acceptedAudio: ["VF"], unansweredTrackers: ["C411"] });
+    // french-ok: the rendered sentence
+    expect(notes()).toContain("C411 n'a pas répondu à la dernière recherche\u00a0: ses releases n'ont pas été comparées.");
+  });
+
+  it("names it on the panel of a one-off too, off its card's own ladder", () => {
+    facts.value = {
+      ...taken(undefined), isFollowed: false,
+      acquisitionCard: { title: "An Invented Film", ladder: [{ rung: "grabbed", state: "done", at: 1, unansweredTrackers: ["C411", "V3X"] }] },
+    } as unknown as FollowFacts;
+    expect(notes()).toContain(i18next.t("screens.acquisition.unanswered", { count: 2, trackers: "C411, V3X" }));
+  });
+
+  it("says nothing of the trackers where all answered", () => {
+    facts.value = taken(aboveCeiling);
+    expect(notes().some((text) => text.includes("répondu"))).toBe(false); // french-ok: the rendered word
+  });
+
   it("says nothing where the search set nothing aside, or only for a cause that is no cost limit", () => {
     facts.value = taken(undefined);
     expect(notes().some((text) => text.includes("dernière recherche"))).toBe(false); // french-ok: the rendered words

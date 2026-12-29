@@ -65,6 +65,9 @@ def _search(
     original_language: str | None,
     results: list[TrackerResult],
     limits: CostLimits | None = None,
+    *,
+    errored: tuple[str, ...] = (),
+    held_off: tuple[str, ...] = (),
 ) -> WantedItem:
     """Follow an invented film of the given original language, search it once, return its row.
 
@@ -73,6 +76,8 @@ def _search(
         original_language: The follow's stored original language.
         results: What the fake trackers answer.
         limits: The cost limits the search runs under, none by default.
+        errored: The trackers asked beside, that did not answer.
+        held_off: The trackers not asked, held off for an earlier failure.
 
     Returns:
         The film's row after the search.
@@ -90,7 +95,14 @@ def _search(
     )
     store.wanted.add(WantedItem(media_ref=_REF, kind="movie", status="pending", enqueued_at=1, followed_id=fid))
     registry = MagicMock()
-    registry.search_candidates.return_value = SearchOutcome(results=results, trackers_queried=1, trackers_errored=0)
+    registry.search_candidates.return_value = SearchOutcome(
+        results=results,
+        trackers_queried=1 + len(errored),
+        trackers_errored=len(errored),
+        errored_names=list(errored),
+        queried_names=["c411", *errored],
+        held_off_names=list(held_off),
+    )
     orchestrator = GrabOrchestrator(
         tracker_registry=registry,
         torrent_client=None,
@@ -141,6 +153,32 @@ def test_a_french_release_is_kept_and_the_refusal_beside_it_is_stored(store: Con
 
     assert row.last_search_outcome == "available"
     assert row.last_search_refusals == SearchRefusals(raw=2, causes={RefusalCause.LANGUAGE: 1}, accepted_audio=("VF",))
+
+
+def test_a_release_found_while_trackers_do_not_answer_keeps_their_names_on_the_row(store: ConcreteAcquireStore) -> None:
+    """One tracker in error, one held off: the release is offered at once, and the row names both.
+
+    The choice was only in the log: nobody reading the search could tell a better release might be elsewhere.
+    """
+    row = _search(
+        store,
+        "en",
+        [_result("Quiet.Harbour.2021.MULTi.1080p.WEB-DL.x264-NOGRP", "h2")],
+        errored=("v3x",),
+        held_off=("draupnirr",),
+    )
+
+    assert (row.status, row.last_search_outcome, row.last_search_found) == ("available", "available", 1)
+    assert row.last_search_refusals is not None
+    assert row.last_search_refusals.unanswered_trackers == ("draupnirr", "v3x")
+
+
+def test_a_release_found_while_every_tracker_answers_names_none(store: ConcreteAcquireStore) -> None:
+    """Nothing refused, nobody silent: the row keeps nothing beside its release."""
+    row = _search(store, "en", [_result("Quiet.Harbour.2021.MULTi.1080p.WEB-DL.x264-NOGRP", "h2")])
+
+    assert row.last_search_outcome == "available"
+    assert row.last_search_refusals is None
 
 
 def test_a_search_that_takes_the_one_release_under_the_ceiling_stores_the_ceiling_that_refused_the_others(

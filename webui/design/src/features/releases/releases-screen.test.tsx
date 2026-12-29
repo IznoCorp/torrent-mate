@@ -136,6 +136,20 @@ describe("the release list of a follow whose last search kept nothing", () => {
   });
 });
 
+// A tracker down at the search: its releases are missing from the list a person picks from, and the list says so.
+describe("releases found while a tracker did not answer", () => {
+  it("names the tracker over the list, and nothing where all answered", async () => {
+    reads.title = REFUSED_FOLLOWS.frenchOnly.title;
+    const follow = { ...refusedFollow("frenchOnly"), searchRefusals: undefined, allFiltered: undefined };
+    reads.releases = [candidate("Quiet.Harbour.2021.MULTi.1080p.WEB-DL")];
+    reads.follows = [{ ...follow, searchSetAside: { rawCount: 1, causes: [], acceptedAudio: ["VF"], unansweredTrackers: ["C411"] } }];
+    const sentence = i18next.t("screens.acquisition.unanswered", { count: 1, trackers: "C411" });
+    expect(await screenText()).toContain(sentence);
+    reads.follows = [follow];
+    expect(await screenText()).not.toContain(sentence);
+  });
+});
+
 // Two films bear the title and no name states the year: the engine takes none, and the list is a person's to read.
 describe("releases whose name does not state the year", () => {
   const unsaid = (name: string) => ({ ...candidate(name), yearUnsaid: true });

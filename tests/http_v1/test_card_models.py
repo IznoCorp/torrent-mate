@@ -145,6 +145,21 @@ def test_a_blocked_rung_names_its_details_under_the_contract_s_names() -> None:
     ]
 
 
+def test_the_rung_of_the_choice_names_the_trackers_that_did_not_answer() -> None:
+    """``unansweredTrackers`` is on the rung that holds names, and on no other."""
+    ladder = (
+        Stage(LadderRung.SEARCHED, StageState.DONE, at=5),
+        Stage(LadderRung.GRABBED, StageState.DONE, at=6, unanswered_trackers=("v3x",)),
+    )
+
+    body = QueueCardModel.from_card(_card(ladder=ladder)).model_dump(by_alias=True, exclude_unset=True)
+
+    assert body["ladder"] == [
+        {"rung": "searched", "state": "done", "at": 5.0},
+        {"rung": "grabbed", "state": "done", "at": 6.0, "unansweredTrackers": ["v3x"]},
+    ]
+
+
 def test_a_direct_add_names_its_requester_and_a_closure_is_carried() -> None:
     """The first requester is the card's ``requester``; the closure is served until seen."""
     owner = CardRequester(AccountId("account-owner"), "Owner", RequesterVia.QBITTORRENT)
