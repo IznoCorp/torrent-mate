@@ -192,7 +192,8 @@ def last_removal_of(conn: sqlite3.Connection, item_id: int) -> tuple[str | None,
         The removal's ``reason`` and the row's title then; ``None`` when no removal of it was recorded.
     """
     row = conn.execute(
-        "SELECT reason, json_extract(payload_json, '$.snapshot.title') FROM deleted_item"
+        "SELECT reason, COALESCE(json_extract(payload_json, '$.snapshot.title'), json_extract(payload_json, '$.title'))"
+        " FROM deleted_item"
         " WHERE kind = 'item' AND original_id = ? ORDER BY id DESC LIMIT 1",
         (item_id,),
     ).fetchone()

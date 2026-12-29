@@ -41,7 +41,7 @@ export const maintenanceLiveRules: readonly LiveRule[] = [
       + "panel it was asked from still open",
   },
   {
-    types: ["RunSettled", "LibraryItemsDeleted"],
+    types: ["RunSettled", "TrailerDownloaded", "LibraryItemsDeleted"],
     keys: [OWED_KEY],
     because:
       "the hourly retry settles with what it obtained and what it dates anew, and a medium deleted misses nothing any more",

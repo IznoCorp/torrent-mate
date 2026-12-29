@@ -98,7 +98,7 @@ def _rt_notation() -> Notations:
 # ---------------------------------------------------------------------------
 
 
-def _fake_download_image(url: str, dest: Path) -> bool:
+def _fake_download_image(url: str, dest: Path, *, upright: bool | None = None) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(b"stub")
     return True

@@ -1031,6 +1031,9 @@
       "trailer": "Bande-annonce",
       "noTrailer": "Aucune bande-annonce fournie par le fournisseur.",
       "trailerFiled": "Bande-annonce rangée dans la médiathèque.",
+      "lacks": "Il manque",
+      "standsIn": "Image de la vidéo, faute de mieux",
+      "unchecked": "Présent, mais non vérifié",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",
@@ -1901,8 +1904,8 @@
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
         "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
-        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres) n'arrive pas depuis plus d'un jour.",
-        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres) n'arrivent pas depuis plus d'un jour."
+        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images) n'arrive pas depuis plus d'un jour.",
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images) n'arrivent pas depuis plus d'un jour."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -3567,6 +3570,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
       "takenInstead": "Téléchargé : {{taken}}. Ce n'est pas le film demandé.",
+      "remarks": "À savoir : {{said}}.",
       "folderHolds": "Son dossier contient : {{held}}. Un acte sur ce dossier les concerne toutes.",
       "tracks": {
         "asked": {
@@ -3581,6 +3585,22 @@
         "absent": "Sans la bande son demandée ({{asked}}) : le fichier contient {{found}}.",
         "absentEpisodes": "Sans la bande son demandée ({{asked}}) pour {{episodes}} : les fichiers contiennent {{found}}.",
         "lower": "Annoncé en {{announced}}, reçu en {{real}}."
+      },
+      "lacks": {
+        "filedMissing": "Rangé, il manque {{what}}.",
+        "missing": "Il manque {{what}}.",
+        "standIn": "Faute de mieux, une image de la vidéo remplace {{what}}.",
+        "unread": "Présent, mais impossible à vérifier : {{what}}.",
+        "part": {
+          "poster": "l'affiche",
+          "landscape": "l'image de fond",
+          "season_poster_one": "l'affiche de la saison {{list}}",
+          "season_poster_other": "les affiches des saisons {{list}}",
+          "episode_image_one": "l'image de l'épisode {{list}}",
+          "episode_image_other": "l'image de {{count}} épisodes",
+          "episode_nfo_one": "la fiche de l'épisode {{list}}",
+          "episode_nfo_other": "la fiche de {{count}} épisodes"
+        }
       },
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
@@ -5828,7 +5848,7 @@
         },
         "media_owed": {
           "title": "Des médias restent incomplets",
-          "body": "Une bande-annonce ou des titres n'arrivent pas depuis plus d'un jour. Voir Maintenance."
+          "body": "Une bande-annonce, des titres ou des images n'arrivent pas depuis plus d'un jour. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -5940,7 +5960,7 @@
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
-        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
+        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas depuis plus d'un jour."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }
@@ -6000,6 +6020,25 @@
       "disk": "Le disque a répondu par une erreur : vérifiez-le dans Système, puis relancez l'étape.",
       "content": "Les informations reçues ne permettent pas de la composer : relancez l'étape plus tard, ou choisissez une autre identité.",
       "unknown": "Vérifiez son disque dans Système, puis relancez l'étape."
+    },
+    "part": {
+      "poster": "l'affiche",
+      "landscape": "l'image de fond",
+      "season_poster": "l'affiche de la saison {{season}}",
+      "episode_image": "l'image de l'épisode {{season}}×{{episode}}",
+      "episode_nfo": "la fiche de l'épisode {{season}}×{{episode}}"
+    },
+    "imageCause": {
+      "none": "Aucun fournisseur n'en propose.",
+      "failed": "Son téléchargement a échoué.",
+      "unasked": "Aucun fournisseur n'a pu être interrogé : vérifiez son identité et vos fournisseurs.",
+      "unjudged": "L'image reçue n'a pas pu être vérifiée, elle n'a rien remplacé.",
+      "untraced": "Le journal des modifications ne répond pas : rien n'a été remplacé.",
+      "denied": "Le disque y refuse l'écriture : vérifiez qu'il accepte l'écriture et que ce dossier n'est pas protégé.",
+      "full": "Son disque est plein : libérez de la place.",
+      "gone": "Son dossier ou son fichier est introuvable : vérifiez que son disque est branché.",
+      "disk": "Le disque a répondu par une erreur : vérifiez-le dans Système.",
+      "unknown": "La cause n'a pas été enregistrée."
     },
     "found": {
       "nfo": "fiche écrite",
@@ -6103,6 +6142,7 @@
         "nfo_failed": "{{name}} : la fiche n'a pas pu être écrite dans son dossier. {{causeSaid}}",
         "former_left": "{{name}} : les fichiers de l'ancien titre n'ont pas pu être retirés de son dossier. {{causeSaid}}",
         "failed": "{{name}} : identification échouée ({{errorClass}})",
+        "failedQuestionUnwritten": "{{name}} : identification à trancher, mais la question n'a pas pu être enregistrée. Elle sera posée à nouveau au prochain passage.",
         "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
         "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
         "video_rename_failed": "{{name}} : {{file}} non renommé ({{errorClass}})",
@@ -6116,6 +6156,9 @@
         "join_name_taken": "{{name}} : pas réuni avec {{newName}}, rien n'a été déplacé. Les deux dossiers ont un fichier du même nom : {{filesSaid}}",
         "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
+        "image_missing": "{{name}} : il manque {{partSaid}}. {{causeSaid}}",
+        "image_stand_in": "{{name}} : une image de la vidéo remplace {{partSaid}}. {{causeSaid}}",
+        "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",
@@ -6124,7 +6167,10 @@
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
         "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
-        "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié."
+        "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
+        "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
+        "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
+        "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez."
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",
@@ -6227,6 +6273,18 @@
             "gone": "fichiers de l'ancien titre non retirés, dossier introuvable ; vérifiez son disque, puis relancez",
             "disk": "fichiers de l'ancien titre non retirés, erreur du disque ; vérifiez-le, puis relancez",
             "unknown": "fichiers de l'ancien titre non retirés ; vérifiez leur disque, puis relancez"
+          },
+          "category_defaulted": {
+            "unknown": "genres illisibles chez TVDB et TMDB, rangé par défaut"
+          },
+          "season_unread": {
+            "unknown": "saison illisible chez le fournisseur, ses épisodes attendent la prochaine analyse"
+          },
+          "subtitle_left": {
+            "unknown": "sous-titre laissé à part, sa vidéo n'est pas reconnue"
+          },
+          "subtitle_language_unknown": {
+            "unknown": "sous-titre joint sans langue, elle n'a pas pu être lue"
           },
           "rename_failed": {
             "unknown": "dossier non renommé ; vérifiez son disque, puis relancez"

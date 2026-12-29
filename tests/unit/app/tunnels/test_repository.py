@@ -31,6 +31,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 @pytest.fixture
@@ -94,6 +95,7 @@ def _blocked_tunnel(tunnel_id: str = "t-1", *, info_hash: str | None = "a" * 40)
         carried=((2, 5),),
         release_name="Show.S02E05.1080p",
         chosen_at=90,
+        lacks=(StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"name": "Show", "part": "poster", "cause": "none"}),),
         staging_path="/staging/001-TV Shows/Show",
         rung=Rung.SCRAPE,
         state=TunnelState.BLOCKED,

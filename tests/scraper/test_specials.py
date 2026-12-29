@@ -22,6 +22,7 @@ from personalscraper.scraper.orchestrator import Scraper
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import Verifier
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 
 _TITLES = {0: {1: "Unaired Pilot", 2: "The Bride"}, 1: {1: "A Study in Pink", 2: "The Blind Banker"}}
 
@@ -104,18 +105,19 @@ def _scrape(scraper: Scraper, folder: Path, *, by_hand: bool) -> tuple[ScrapeRes
     """
     images: dict[str, str] = {}
 
-    def download(url: str, dest: Path) -> bool:
+    def download(url: str, dest: Path, *, upright: bool | None = None) -> bool:
         """Write an image, and keep where it came from.
 
         Args:
             url: The image's address.
             dest: Its file.
+            upright: Whether it is a poster, a wide picture, or of no asked shape.
 
         Returns:
             Whether it was written.
         """
         images[dest.name] = url
-        dest.write_bytes(b"\xff\xd8")
+        dest.write_bytes(jpeg(size=(160, 90) if upright is False else (60, 90)))
         return True
 
     match = MatchResult(api_id=176941, api_title="Sherlock", api_year=2010, confidence=1.0, source="tvdb")
@@ -170,7 +172,7 @@ def test_a_special_alone_is_placed_named_and_verified(
 
     assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
     assert (result.media_path / "Saison 00" / "S00E01 - Unaired Pilot.nfo").exists()
-    assert images["season00-poster.jpg"] == "https://images.example/s0.jpg"
+    assert images["season-specials-poster.jpg"] == "https://images.example/s0.jpg"
     status, failed = _verified(test_config, result.media_path)
     assert status in ("valid", "fixed"), failed
     assert not [one for one in failed if "season" in one.lower() or "saison" in one.lower()]
@@ -217,7 +219,7 @@ def test_a_pack_places_its_specials_beside_its_season(
         "Saison 01/S01E01 - A Study in Pink.mkv",
         "Saison 01/S01E02 - The Blind Banker.mkv",
     }
-    assert {"season00-poster.jpg", "season01-poster.jpg"} <= set(images)
+    assert {"season-specials-poster.jpg", "season01-poster.jpg"} <= set(images)
     status, failed = _verified(test_config, result.media_path)
     assert status in ("valid", "fixed"), failed
 
@@ -245,16 +247,16 @@ def test_no_file_crosses_between_the_specials_and_the_seasons(
 def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
     scraper: Scraper, test_config: Config, tmp_path: Path
 ) -> None:
-    """``season-specials-poster.jpg`` is read by Plex too: no second one is fetched nor asked for."""
+    """``season00-poster.jpg`` is read by Plex too: no second one is fetched nor asked for."""
     folder = tmp_path / "Sherlock (2010)"
     folder.mkdir()
     (folder / "Sherlock.S00E01.mkv").write_bytes(b"video")
-    (folder / "season-specials-poster.jpg").write_bytes(b"\xff\xd8")
+    (folder / "season00-poster.jpg").write_bytes(jpeg())
 
     result, images = _scrape(scraper, folder, by_hand=True)
 
     assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
-    assert "season00-poster.jpg" not in images
+    assert not {"season00-poster.jpg", "season-specials-poster.jpg"} & set(images)
     assert not [one for one in _verified(test_config, result.media_path)[1] if "season" in one]
     assert scraper._check_missing_tvshow_artwork(result.media_path) == []
 
@@ -264,7 +266,7 @@ def test_a_specials_folder_stops_no_check(scraper: Scraper, test_config: Config,
     folder = tmp_path / "Sherlock (2010)"
     (folder / "Specials").mkdir(parents=True)
 
-    assert "season00-poster.jpg" in scraper._check_missing_tvshow_artwork(folder)
+    assert "season-specials-poster.jpg" in scraper._check_missing_tvshow_artwork(folder)
     _verified(test_config, folder)
 
 
@@ -324,7 +326,8 @@ def test_a_season_that_does_not_answer_costs_itself_alone(
 
     left = "Sherlock.PACK-GRP/Sherlock.S00E01.mkv" if nested else "Sherlock.S00E01.mkv"
     assert _videos(folder) == {"Saison 01/S01E01 - A Study in Pink.mkv", left}
-    said = [(str(one.code), one.params["season"]) for one in result.reasons]
+    # The provider has no image of the episode it knows: said too, and not asked here.
+    said = [(str(one.code), one.params["season"]) for one in result.reasons if "part" not in one.params]
     assert said == ([] if status == 404 else [("step.scrape.season_unread", 0)])
 
 

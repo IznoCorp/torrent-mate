@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from personalscraper.i18n import has_text, t, t_code
-from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+from personalscraper.reports.reasons import QUESTION_UNWRITTEN, ReasonParam, StepReason, StepReasonCode
 
 #: The namespace of :class:`StepReasonCode`'s words (a code set of ``tests/unit/i18n/test_catalogue.py``).
 NAMESPACE = "cli_reasons"
@@ -25,7 +25,14 @@ _CAUSE_GROUPS = {
     StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED: "identityCause",
     StepReasonCode.SCRAPE_NFO_FAILED: "sheetCause",
     StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",
+    StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
+    StepReasonCode.SCRAPE_IMAGE_STAND_IN: "imageCause",
 }
+
+#: The codes naming one image, by its part.
+_IMAGE_CODES = frozenset(
+    {StepReasonCode.SCRAPE_IMAGE_MISSING, StepReasonCode.SCRAPE_IMAGE_STAND_IN, StepReasonCode.SCRAPE_IMAGE_UNREAD}
+)
 
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})
@@ -100,6 +107,8 @@ def reason_in_words(reason: StepReason) -> str:
     Returns:
         The sentence, without markup.
     """
+    if reason.code is StepReasonCode.SCRAPE_FAILED and reason.params.get("cause") == QUESTION_UNWRITTEN:
+        return t(f"{NAMESPACE}.{reason.code}QuestionUnwritten", name=str(reason.params["name"]))
     values: dict[str, Any] = {}  # Any: a ``**`` of mixed texts and counts is not a ``language`` for the checker
     for name, value in reason.params.items():
         if isinstance(value, list):
@@ -112,6 +121,8 @@ def reason_in_words(reason: StepReason) -> str:
             values[f"{name}Said"] = str(value)
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
+    if reason.code in _IMAGE_CODES:
+        values["partSaid"] = t(f"{NAMESPACE}.part.{reason.params.get('part')}", **values)
     if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:

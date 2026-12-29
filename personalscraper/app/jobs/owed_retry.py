@@ -48,12 +48,14 @@ def run(
         Code 0 with the pass's figures; no figure before the library has an index.
     """
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when the job runs
-    from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — idem
+    from personalscraper.app.composition import build_app_services, build_engine_ports  # noqa: PLC0415 — idem
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — idem
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
+    from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
     from personalscraper.app.owed.work import OwedWork  # noqa: PLC0415 — idem
     from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.owed import OwedKindId  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     if index_db is None or not index_db.exists():
@@ -67,6 +69,7 @@ def run(
             step_boundary, config, settings, event_bus=event_bus, build_torrent_client=False
         ) as app_context:
             writer = hold.reader(services.app_store)
+            started = clock()
             counts = OwedWork(
                 owed=services.app_store.owed,
                 index=LibraryIndex(index_db),
@@ -78,12 +81,16 @@ def run(
                     ask_rescrape=lambda item: services.runs.ask_rescrape(
                         services.credentials.system_actor(), item_id=item
                     ),
+                    journal=build_engine_ports(config).destruction,
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
                 told_plex=plex.refresh if plex is not None else lambda _folder: None,
                 clock=clock,
                 sleep=sleep,
             ).run()
+            looked = services.app_store.owed.looked_at(OwedKindId.TRAILER)
+            if counts["obtained"] or (looked is not None and looked >= started):
+                say_trailers_came(services.app_store.tunnels)
     finally:
         services.close()
     if row is not None:

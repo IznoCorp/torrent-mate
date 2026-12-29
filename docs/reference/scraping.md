@@ -82,8 +82,9 @@ language are numbered. Two outcomes are said, as reasons of the scrape:
 A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
 with it.
 Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
-A journey keeps these reasons, with every other problem a scrape that passed said, for its line in Système's history
-(`app/tunnels/remarks.py`).
+A journey keeps these reasons, with every other problem a scrape that passed said, until its next scrape
+(`app/tunnels/remarks.py`): its card says them in few words while it has one, its sheet names the files, and its line in
+Système's history keeps them.
 
 **A filed film's correction that fails** gives the folder, the video and the subtitles their former names back until the
 new sheet is written, the seeding records with the folder. The library lists a film by the sheet bearing its folder's
@@ -156,9 +157,55 @@ decision to the library folder, settles it and sends its correction to the scrap
 refused. One an earlier version re-opened on opening, never answered or left as it was, is given its verdict back by the
 watch cycle (`DecisionService.end_left_corrections`). The settled decision keeps the chosen title in `scrape_decision.resolution_json`; one settled before says the provider and its id.
 
+## Images: where they come from
+
+One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper/image_sources.py`):
+
+1. the images the medium's own details carry;
+2. each `ArtworkProvider` of the settings, in their order, asked once and only when needed. TVDB finds a film by the TMDB
+   or IMDb id it bears (`TVDBClient.find_movie_id`); a sheet with an IMDb id alone is resolved by TMDB. An image in a language of the settings, or with no text, at any
+   provider comes before one in another language;
+   This holds for a medium's poster and landscape. A season's poster and an episode's image are asked only to the
+   provider its details come from: no other is tried for them;
+3. a frame of the video (`scraper/video_frame.py`, ffmpeg), which carries the application's mark in a JPEG comment: a real
+   image replaces it at the next scrape or repair.
+
+- An image is judged, written beside its place, then renamed onto it (`core/image_file.py`, no imaging library). A reader of
+  many (a sheet, the fast check of an existing folder) reads the structure alone: signature, size, end. One about to be
+  written, replaced or carried is decoded by `ffmpeg` too, which alone would accept a JPEG cut short. One in place that is
+  broken is replaced; a real one never is. When `ffmpeg` cannot run, or the format is not JPEG, PNG or WebP, the image is
+  unknown: nothing is replaced on a doubt. One of more than 200 million pixels, or 64 MiB, is refused or left unknown.
+  A JPEG that lacks only its end marker is real when `ffmpeg` decodes its data whole, broken when it was cut in it. A GIF
+  and an animated WebP are unknown whatever the `ffmpeg` installed can show.
+- Every write to an image's place goes through `take_place` (`core/image_file.py`), which judges the place again right
+  before the rename: a real image that came during the download or the reading of the video, a symbolic link (its disk may
+  be unplugged) and what cannot be judged are left, and the reason says which. `ArtworkDownloader(holding=...)` holds the
+  medium's folder for that write alone, and raises `FolderBusy` when it cannot.
+- An image written over is journaled first (`destructive_op`, `overwrite`, actor `scrape`). When the journal does not
+  answer, the image in place stays and the cause is `untraced`.
+- An image is of its place's shape: never a banner as a poster, never an upright image as a landscape or an episode's.
+  One of the wrong shape already in place is replaced only when the application wrote it.
+- An episode's sheet carries the plot and the air date the provider gives.
+- What is not there is one reason an image: `step.scrape.image_missing` or `step.scrape.image_stand_in`, with its `part`
+  (`MissingPart`), its `season` and `episode`, and its `cause`: `none` is said only when a provider answered, `unasked`
+  when none could be. One that is there and cannot be judged is `step.scrape.image_unread`, never complete. The journey keeps them (`tunnel.lacks_json`, `QueueCard.lacks`);
+  the medium's sheet reads the library folder itself (`app/library/lacks.py`, `MediaSheet.lacks`), so a repair clears it, and says a folder it cannot
+  read. Once filed, a journey keeps only what its library folder still lacks (`still_lacking`).
+- What a folder holds is found by what it shows (`scraper/held_images.py`): every name Plex reads a poster under, a season
+  and an episode by their numbers, whatever the title. Season 0's poster is looked for as any
+  season's and written `season-specials-poster.jpg`, the name Plex documents for it
+  (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
+- A medium with no poster is filed: `poster_present` is a warning.
+- A filing never loses a real image to one of the video (`dispatch/real_images.py`): a film's follows its new copy, a
+  show's stays, and an episode's takes the place of the frame in the staged season. An image of the library that
+  cannot be read stays where it is: the staged one of its name is not merged. Before a merge's backup is removed, a real
+  image it holds that nothing real replaces is put back; when it cannot be, the backup stays.
+- `scraper.missing_images.repair_missing_image(folder, part, ...)` tries one image of a filed medium again, and answers
+  `None` only when the disk then holds a real one. Its caller holds the folder's lock and decides when.
+
 ## Artwork Recovery
 
-When the NFO is valid and the artwork is missing, the scraper reads the provider id from the NFO and downloads the
+When the NFO is valid and the artwork is missing, broken or only the video's, the scraper reads the provider id from the NFO and downloads the
 artwork again, **without scraping again** (the step's `artwork_recovered` outcome).
 
 ## TMDB /videos Endpoint
@@ -232,6 +279,8 @@ On the next run a resolved folder holds a valid NFO and reads `skipped_already_d
 Each enqueued item emits `ItemProgressed(step="scrape", status="queued_for_decision", details={trigger, confidence,
 candidates_count})` on the bus. The `StepReport` counts `queued_for_decision` apart and lists the enqueued paths with the
 unmatched ones.
+An item whose question could not be written waits for nobody: its event is `failed`, and the report counts it as an error,
+with the reason `step.scrape.failed` whose `cause` is `question_unwritten`. The next run asks it again.
 
 ## The category of a series
 

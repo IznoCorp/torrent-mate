@@ -25,6 +25,7 @@ from pathlib import Path
 from personalscraper.conf.models.config import Config
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.verify.checker import MediaChecker
+from tests._images import jpeg
 
 
 def _verify_says_poster_present(media_dir: Path, media_type: str, config: Config) -> bool:
@@ -81,7 +82,7 @@ def test_movie_folder_jpg_poster_verify_and_rescraper_agree(tmp_path: Path, test
     (movie / "Le Robot sauvage.mkv").write_bytes(b"\x00" * 1000)
     # Kodi ``folder.jpg`` — a legitimate poster spelling the strict verify check
     # did not recognise (``{Title}-poster.jpg`` is what it looked for).
-    (movie / "folder.jpg").write_bytes(b"\xff")
+    (movie / "folder.jpg").write_bytes(jpeg())
 
     verify_present = _verify_says_poster_present(movie, "movie", test_config)
     rescraper_present = _rescraper_says_poster_present(movie, "movie")
@@ -106,7 +107,7 @@ def test_tvshow_mediaelch_poster_verify_and_rescraper_agree(tmp_path: Path, test
     (season / "S01E01 - Pilot.mkv").write_bytes(b"\x00" * 1000)
     # MediaElch folder-name-prefixed poster — the union recognises it, the strict
     # ``poster.jpg`` tvshow check did not.
-    (show / "Robot Chicken (2005)-poster.jpg").write_bytes(b"\xff")
+    (show / "Robot Chicken (2005)-poster.jpg").write_bytes(jpeg())
 
     verify_present = _verify_says_poster_present(show, "tvshow", test_config)
     rescraper_present = _rescraper_says_poster_present(show, "tvshow")

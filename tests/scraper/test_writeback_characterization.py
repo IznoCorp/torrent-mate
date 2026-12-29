@@ -108,7 +108,7 @@ _SHOW_TMDB_XREF = 66732
 # ---------------------------------------------------------------------------
 
 
-def _fake_download_image(url: str, dest: Path) -> bool:
+def _fake_download_image(url: str, dest: Path, *, upright: bool | None = None) -> bool:
     """Stand in for ``ArtworkDownloader.download_image`` without any network.
 
     Writes deterministic placeholder bytes to *dest* (creating parents) so the
@@ -119,6 +119,7 @@ def _fake_download_image(url: str, dest: Path) -> bool:
     Args:
         url: Source URL (ignored; kept for signature parity).
         dest: Destination path the downloader computed via ``NamingPatterns``.
+        upright: The shape asked (ignored).
 
     Returns:
         Always ``True`` (a successful "download"), matching the contract the

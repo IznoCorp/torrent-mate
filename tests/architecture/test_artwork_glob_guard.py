@@ -104,12 +104,6 @@ _ALLOWLIST: dict[str, str] = {
     "personalscraper/enforce/structure_validator.py": (
         "structure/dedup via -kind suffix tuple, not presence detection"
     ),
-    # `seasonNN-poster.jpg` is a per-SEASON fact (SeasonRecord.has_poster) that
-    # core.artwork_naming deliberately EXCLUDES from item-level detection; the
-    # item-level artwork_json is delegated to artwork_inventory (INDEXER-03).
-    "personalscraper/indexer/scanner/_modes/_item_stage.py": (
-        "season-poster (per-season) presence; item-level artwork_json delegated to core"
-    ),
     # NamingPatterns holds artwork FILENAME formatting templates (the strings the
     # scraper WRITES); formatting, not on-disk presence. The season-dir re.compile
     # is unrelated to artwork presence.

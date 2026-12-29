@@ -39,10 +39,11 @@ import { identityTarget } from "../../lib/held-identity";
 import { filingDetails, filingLine } from "../../lib/filing-progress";
 import { withheldSentences } from "../../lib/replacement-withheld";
 import { closureWords } from "./closure-markup";
-import { failureInWords, isStop, asksAudio, asksYear, folderLost, mayLookAgain } from "../../lib/reasons";
+import { failureInWords, isStop, asksAudio, asksYear, folderLost, mayLookAgain, reasonInWords } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
 import { unansweredSentence } from "../../lib/follow-outcome";
+import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 import { tracksSaid } from "../../lib/real-tracks";
 
@@ -480,6 +481,11 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: own.folderHolds.join(", ") }),
       }]),
+      // WHAT ITS SCRAPE COULD NOT PUT IN PLACE: said, and no failure.
+      ...lacksSentences(own?.lacks, stages.some((stage) => stage.rung === "shelved" && stage.state === "done"))
+        .map((text) => ({ type: "note" as const, text })),
+      // WHAT ITS SCRAPE LEFT FOR A PERSON, each in its whole sentence: the files are named here.
+      ...(own?.remarks ?? []).map((one) => ({ type: "note" as const, text: reasonInWords(one) })),
       // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
       ...(own?.releaseCost === undefined ? [] : [{
         type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),

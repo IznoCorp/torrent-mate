@@ -125,9 +125,12 @@ error, a write error) is recorded in its record and counted, never raised.
 `episode_nfo_regenerated`, `artwork_downloaded`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
 `nfo` or `api_match`, the confidence and a timestamp). It is also the shape of `library_rescrape.json`.
 A rescrape of one item records on its run why each part failed, with the scrape's reason codes. An item that names no
-folder ends in one of three ways: deleted by the application meanwhile, it is a success with nothing done
-(`step.scrape.medium_gone`, known by the tombstone its deletion leaves); still in the index with its folder or its disk out of
-reach, a failure that says so (`step.scrape.folder_unreadable`); otherwise a failure without a cause.
+folder ends in one of these ways, each said on its run and by the message its ask leaves: deleted by the application
+meanwhile, a success with nothing done (`step.scrape.medium_gone`, known by the tombstone its deletion leaves); still in
+the index with its folder or its disk out of reach, a failure (`step.scrape.folder_unreadable`); out of the index since
+its folder left the disks, a failure (`step.scrape.folder_removed`, the tombstone of a scan); its row removed for another's,
+merged or identified again, a failure (`step.scrape.row_replaced`); no trace of it, a failure that gives its number
+(`step.scrape.row_unknown`).
 
 **What is destructive.** The cleaner deletes, irreversibly on `--apply`. The rescraper deletes no medium, but it
 overwrites an existing NFO and renames video files, which is why the interface counts it among the destructive actions.
@@ -304,7 +307,10 @@ comes or its tries end.
   before it is found is of the backlog.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
   folder is held as a filing holds it (tunnel lock, then library lock); nothing is tried while a writer runs or the folder is
-  in use, nor when the folder's own sheet names another medium. Nothing there is ever replaced.
+  in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
+- **Refused by its disk** (`BLOCKED`: no room, no right, folder or disk away): the medium waits an hour, no try is spent and its
+  place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
+  that went away during a try is never taken for one that lacks nothing.
 - **Kept** by the medium's provider id: a restart and a renamed folder change nothing; a medium deleted, or corrected into
   another, is owed nothing any more. An index that lists nothing, or a disk away, drops nothing.
 - **A failure** goes along the kind's ladder; **nothing exists** has its own, longer one; **an outage** is a wait of an hour and
@@ -313,9 +319,30 @@ comes or its tries end.
 - **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again. The health check reports what
   has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.
 
+A trailer that comes also closes its line of the journeys that filed the medium without it, read on their folders after a
+pass that obtained something, and once a day for one a person put there.
 The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, the same days and 8 at least, the finder
 remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
 asked; it renames the episodes of a show owed its titles, which no other rescrape does.
+
+**Before the first pass** the sheet reads the folder itself: what it lacks is said to come, at the date the retry will keep.
+
+**The daily look opens no image that did not change** (`image_marks.py`, table `image_mark`, migration 047): each is remembered
+by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
+that changed is read whole.
+
+**An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
+says nothing on the stream: the new date shows at the next read.
+
+The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
+sheet shows (`app/library/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
+stands in for a real one is still owed. An episode's image is found by its numbers, whatever title it bears, and judged by its
+content as the others are. A missing episode sheet asks the show's rescrape, which writes it; a special's is not asked for,
+since no rescrape writes one. One try asks for twelve images at most, and begins none after two minutes; the next pass goes on
+after the last one (`owed.progress`, migration 047) and the ladder counts the whole round as one try. A provider lists a
+season once a try. The providers are asked and the video is read without the folder's locks, which each write takes for
+itself: when a filing has the folder, the try stops there and goes on at the next pass. The library block of the sheet says
+when each is asked for again.
 
 **A follow's poster** is remembered in the same table (`follow_poster`, `app/acquisition/follow_poster_asks.py`) but is no kind
 of the pass: reading the follows has a missing one asked outside the request, once, and shows the follow meanwhile. The page is told

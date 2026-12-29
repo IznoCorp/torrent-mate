@@ -36,6 +36,7 @@ import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
 import type { Schemas } from "../../lib/contract-schemas";
+import { lacksSentences } from "../../lib/lacks";
 import { asksAudio, isStop, namesFolderTaken, reasonInWords, shortReasonInWords, stopInWords } from "../../lib/reasons";
 import type { TriggerHold } from "./trigger-wait";
 
@@ -110,12 +111,16 @@ export type MediumCard = {
   folderHolds?: string[];
   /** What its files really hold, where that differs from what was asked or announced. */
   tracksRead?: Schemas["TracksRead"];
+  /** What its scrape, though it passed, left for a person. */
+  remarks?: Schemas["StepReason"][];
   /** Who launched it: a person's ask, or the engine's own rule — null when not known. */
   trigger?: "manual" | "automatic" | null;
   /** The pipeline step a tunnel error stopped on. */
   failedStep?: string;
   /** That step's own reason and its facts, where its refusal said one (row 949). */
   failedReason?: Schemas["StepReason"] | null;
+  /** What its scrape could not put in place, or put for want of better: no failure. */
+  lacks?: Schemas["StepReason"][];
   /** Its last search concluded and nothing is being grabbed: none found, or none passes the profile (row 585, 616). */
   foundNothing?: boolean;
   /** Releases exist and his profile rejects every one (with `foundNothing`): the card says it in words (row 616). */
@@ -683,6 +688,36 @@ function afterNotAsked(medium: MediumCard, reason: string | undefined): string |
 }
 
 /**
+ * A card's reason line, followed by what its medium lacks once scraped.
+ *
+ * A CARD THAT STOPPED, CLOSED OR WAITS FOR AN ANSWER SAYS THAT ALONE: its journey says the rest.
+ *
+ * @param medium The medium.
+ * @param reason The card's reason, as markup.
+ * @returns The line, as markup.
+ */
+function beforeLacks(medium: MediumCard, reason: string | undefined): string | undefined {
+  if (medium.closure || medium.plexMatch || medium.failedReason != null || medium.failedStep) return reason;
+  const filed = medium.ladder?.some((rung) => rung.rung === "shelved" && rung.state === "done") === true;
+  return [reason, ...lacksSentences(medium.lacks, filed).map(escapeMarkup)].filter(Boolean).join(" ") || undefined;
+}
+
+/**
+ * A card's reason line, followed by what its scrape left for a person: a subtitle whose video cannot be told.
+ *
+ * IT ADDS TO THE REASON, never replaces it, and says it in few words: the journey's sheet names the files.
+ *
+ * @param medium The medium.
+ * @param reason The card's reason, as markup.
+ * @returns The line, as markup.
+ */
+function withRemarks(medium: MediumCard, reason: string | undefined): string | undefined {
+  if (medium.closure || !medium.remarks?.length) return reason;
+  const said = [...new Set(medium.remarks.map((one) => shortReasonInWords(one) ?? reasonInWords(one)))].join(", ");
+  return [reason, escapeMarkup(i18next.t("surfaces.card.remarks", { said }))].filter(Boolean).join(" ");
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -748,7 +783,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     subtitle: line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
-    reason: afterNotAsked(medium, medium.closure
+    reason: beforeLacks(medium, withRemarks(medium, afterNotAsked(medium, medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
       ? escapeMarkup(plexSaid(medium.plexMatch, title))
@@ -783,7 +818,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(i18next.t("surfaces.card.awaitedUndated"))
       : medium.foundNothing
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
-      : undefined),
+      : undefined))),
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
     // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.

@@ -166,7 +166,7 @@ def test_validate_missing_nfo_reported(tmp_path, test_config) -> None:
 
 
 def test_validate_missing_poster_reported(tmp_path, test_config) -> None:
-    """Item with NFO but no poster → flagged as issue."""
+    """Item with NFO but no poster → said, as a warning."""
     db_path = make_synthetic_db(tmp_path)
     cfg = make_test_config_with_db(test_config, db_path)
 
@@ -181,9 +181,8 @@ def test_validate_missing_poster_reported(tmp_path, test_config) -> None:
 
     assert result.exit_code == 0, result.output
     data = _read_validate_json(tmp_path)
-    assert data["issues_count"] >= 1, f"Expected >=1 issue, got: {data}"
     item = data["items"][0]
-    assert "poster_present" in item["errors"], f"Expected poster_present error, got: {item['errors']}"
+    assert "poster_present" in item["warnings"], f"Expected poster_present warning, got: {item}"
 
 
 # ── 5. --from-index ──────────────────────────────────────────────────────────────

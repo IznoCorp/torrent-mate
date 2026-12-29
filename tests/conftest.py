@@ -69,6 +69,7 @@ _os.environ["PERSONALSCRAPER_ENV"] = "prod"
 import inspect
 import logging
 import os
+import shutil
 import socket
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -645,6 +646,16 @@ def _provider_credentials_for_the_suite() -> None:
 #     with dummy credentials that boot ProviderRegistry cleanly (Phase 9.1).
 #   - TVDBClient deferred bootstrap (Phase 14) — no HTTP call at __init__.
 # Real ProviderRegistry boots silently end-to-end on every CLI test.
+
+
+@pytest.fixture
+def ffmpeg() -> None:
+    """Require ``ffmpeg``: a test that asks it never passes unrun in CI, and is skipped on a machine without it."""
+    if shutil.which("ffmpeg") is not None:
+        return
+    if os.environ.get("CI"):
+        pytest.fail("ffmpeg is not installed: ci.yml's apt-install step of the shards installs it")
+    pytest.skip("ffmpeg is not installed")
 
 
 @pytest.fixture(autouse=True)

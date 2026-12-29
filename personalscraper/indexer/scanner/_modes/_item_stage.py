@@ -367,6 +367,7 @@ def _detect_issues(
 
 
 from personalscraper.core.artwork_naming import artwork_inventory as _artwork_inventory  # noqa: E402
+from personalscraper.core.artwork_naming import season_of_poster as _season_of_poster  # noqa: E402
 
 
 def _artwork_inventory_movie(movie_dir: Path, title: str) -> ArtworkInventory:
@@ -436,6 +437,8 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
         List of ``(season_dir, SeasonRow)`` tuples, sorted by directory name.
     """
     seasons: list[tuple[Path, SeasonRow]] = []
+    # A season's poster lives beside the show's, and not in the season's folder.
+    posters = {_season_of_poster(one.name) for one in show_dir.iterdir()}
     for subdir in sorted(show_dir.iterdir()):
         if not subdir.is_dir() or not SEASON_DIR_RE.match(subdir.name):
             continue
@@ -448,10 +451,6 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
 
         nfo_count = sum(1 for f in subdir.iterdir() if f.is_file() and f.suffix.lower() == ".nfo")
 
-        # Check season poster (lives at the show-dir level, not in the season dir).
-        poster_name = f"season{season_num:02d}-poster.jpg"
-        has_poster = (show_dir / poster_name).exists()
-
         seasons.append(
             (
                 subdir,
@@ -460,7 +459,7 @@ def _scan_seasons(show_dir: Path) -> list[tuple[Path, SeasonRow]]:
                     item_id=0,
                     number=season_num,
                     episode_count=0,  # the index's triggers count the rows
-                    has_poster=int(has_poster),
+                    has_poster=int(season_num in posters),
                     episodes_with_nfo=nfo_count,
                 ),
             )

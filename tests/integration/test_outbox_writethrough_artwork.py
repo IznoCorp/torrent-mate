@@ -21,12 +21,13 @@ from personalscraper.indexer.outbox._drain import drain_if_present
 from personalscraper.indexer.repos import disk_repo
 from personalscraper.indexer.schema import DiskRow
 from personalscraper.scraper.artwork import ArtworkDownloader
+from tests._images import jpeg
 from tests.commands._e2e_helpers import seed_owned_folder
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
-# A minimal PNG byte sequence (header + 100 zero bytes) — non-empty, passes check.
-_FAKE_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
+# A whole image: what does not decode is never written.
+_IMAGE = jpeg()
 
 
 # ---------------------------------------------------------------------------
@@ -74,14 +75,14 @@ def _insert_mounted_disk(conn: sqlite3.Connection, mount_path: str, label: str =
 
 
 def _make_fake_session() -> MagicMock:
-    """Build a mock requests session whose .get() returns fake PNG bytes.
+    """Build a mock requests session whose .get() returns an image.
 
     Returns:
         A :class:`MagicMock` that behaves like ``requests.Session``.
     """
     mock_session = MagicMock()
     mock_resp = MagicMock()
-    mock_resp.content = _FAKE_PNG
+    mock_resp.content = _IMAGE
     mock_resp.raise_for_status = MagicMock()
     mock_session.get.return_value = mock_resp
     return mock_session

@@ -40,12 +40,6 @@ What is done, read or attached less than the person was given to expect, however
 - A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
   or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
   asks the index and Plex to follow.
-- What a scrape that passed left for a person (a subtitle whose video cannot be told, one whose language is unknown) is
-  said on the journey's line in Système's history, and neither on its card nor by a notification
-  (`app/tunnels/remarks.py`).
-- A rescrape of a medium whose folder was removed by hand, once the index has dropped its row, is a failed run in Système
-  without its cause: only a deletion made by the application leaves the trace that tells it (`_nothing_to_rescrape`,
-  `app/supervisor/execution.py`).
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
   the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
   decomposed whatever form is written, so a video and its subtitle never differ there.
@@ -61,6 +55,10 @@ Nothing is lost by it: it comes late, or shows nowhere.
   time. Seen on dev, 2026-12-28.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
+- A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
+  trailer that comes sends an event (`TrailerDownloaded`). The new date, or the image, shows at the next read. It takes one
+  event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
+  rule in `features/media/live.ts`.
 
 ## 6. Not defects: not built
 

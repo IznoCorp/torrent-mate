@@ -246,3 +246,13 @@ def test_a_reason_stored_without_its_cause_says_the_plain_fact(language: Languag
 
     assert "{{" not in said and "no_such_cause" not in said
     assert said.endswith(i18n.t("cli_reasons.identityCause.unknown", language=language))
+
+
+@pytest.mark.parametrize("language", [Language.FR, Language.EN])
+def test_a_question_not_written_says_the_next_run_asks_again(language: Language) -> None:
+    """The failed identification of a medium nobody was asked about says so, never « failed ({{errorClass}}) »."""
+    reason = StepReason(StepReasonCode.SCRAPE_FAILED, {"name": "Heat", "cause": "question_unwritten"})
+    with use_language(language):
+        said = reason_in_words(reason)
+    assert said == i18n.t("cli_reasons.step.scrape.failedQuestionUnwritten", language=language, name="Heat")
+    assert "{{" not in said and said.startswith("Heat")

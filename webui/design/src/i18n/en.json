@@ -1031,6 +1031,9 @@
       "trailer": "Trailer",
       "noTrailer": "No trailer supplied by the provider.",
       "trailerFiled": "Trailer filed in the library.",
+      "lacks": "Missing",
+      "standsIn": "Image of the video, for want of better",
+      "unchecked": "There, but not checked",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis unknown — the provider does not supply one.",
       "castHeadingFilm": "Direction and cast",
@@ -1901,8 +1904,8 @@
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
         "unrecorded": "This run did not record which: it predates their keeping.",
-        "media_owed_one": "{{count}} missing item (trailer, titles) has not come for more than a day.",
-        "media_owed_other": "{{count}} missing items (trailers, titles) have not come for more than a day."
+        "media_owed_one": "{{count}} missing item (trailer, titles, images) has not come for more than a day.",
+        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -3567,6 +3570,7 @@
     "card": {
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
+      "remarks": "Note: {{said}}.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
       "tracks": {
         "asked": {
@@ -3581,6 +3585,22 @@
         "absent": "Without the audio asked for ({{asked}}): the file holds {{found}}.",
         "absentEpisodes": "Without the audio asked for ({{asked}}) for {{episodes}}: the files hold {{found}}.",
         "lower": "Announced as {{announced}}, received as {{real}}."
+      },
+      "lacks": {
+        "filedMissing": "Filed, still missing: {{what}}.",
+        "missing": "Still missing: {{what}}.",
+        "standIn": "For want of better, an image of the video replaces {{what}}.",
+        "unread": "There, but could not be checked: {{what}}.",
+        "part": {
+          "poster": "the poster",
+          "landscape": "the background image",
+          "season_poster_one": "the poster of season {{list}}",
+          "season_poster_other": "the posters of seasons {{list}}",
+          "episode_image_one": "the image of episode {{list}}",
+          "episode_image_other": "the image of {{count}} episodes",
+          "episode_nfo_one": "the sheet of episode {{list}}",
+          "episode_nfo_other": "the sheet of {{count}} episodes"
+        }
       },
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
@@ -5828,7 +5848,7 @@
         },
         "media_owed": {
           "title": "Some media stay incomplete",
-          "body": "A trailer or titles have not come for more than a day. See Maintenance."
+          "body": "A trailer, titles or images have not come for more than a day. See Maintenance."
         }
       },
       "supervisor_down": {
@@ -5940,7 +5960,7 @@
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
-        "media_owed": "Incomplete media: a trailer or titles had not come for more than a day."
+        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
@@ -6000,6 +6020,25 @@
       "disk": "The disk answered with an error: check it in System, then run the step again.",
       "content": "What was received does not allow composing it: run the step again later, or choose another identity.",
       "unknown": "Check its disk in System, then run the step again."
+    },
+    "part": {
+      "poster": "the poster",
+      "landscape": "the background image",
+      "season_poster": "the poster of season {{season}}",
+      "episode_image": "the image of episode {{season}}×{{episode}}",
+      "episode_nfo": "the sheet of episode {{season}}×{{episode}}"
+    },
+    "imageCause": {
+      "none": "No provider has one.",
+      "failed": "Its download failed.",
+      "unasked": "No provider could be asked: check its identity and your providers.",
+      "unjudged": "The image received could not be checked, it replaced nothing.",
+      "untraced": "The library change log does not answer: nothing was replaced.",
+      "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected.",
+      "full": "Its disk is full: free some space.",
+      "gone": "Its folder or its file cannot be found: check that its disk is plugged in.",
+      "disk": "The disk answered with an error: check it in System.",
+      "unknown": "The cause was not recorded."
     },
     "found": {
       "nfo": "sheet written",
@@ -6103,6 +6142,7 @@
         "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
         "former_left": "{{name}}: the files of the former title could not be removed from its folder. {{causeSaid}}",
         "failed": "{{name}}: identification failed ({{errorClass}})",
+        "failedQuestionUnwritten": "{{name}}: its identity is yours to settle, but the question could not be recorded. The next run asks it again.",
         "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
         "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
         "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
@@ -6116,6 +6156,9 @@
         "join_name_taken": "{{name}}: not joined to {{newName}}, nothing was moved. Both folders hold a file of the same name: {{filesSaid}}",
         "artwork_failed": "{{name}}: artwork not downloaded ({{errorClass}})",
         "artwork_recovery_failed": "{{name}}: artwork not recovered ({{errorClass}})",
+        "image_missing": "{{name}}: {{partSaid}} is missing. {{causeSaid}}",
+        "image_stand_in": "{{name}}: an image of the video replaces {{partSaid}}. {{causeSaid}}",
+        "image_unread": "{{name}}: {{partSaid}} is there, but could not be checked. It was left as it is.",
         "episode_nfo_failed": "{{name}}: sheet of episode {{season}}×{{episode}} not written ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}}: sheet of episode {{season}}×{{episode}} unreadable, kept as it is ({{errorClass}})",
         "episode_exists": "{{name}}: {{file}} already exists in {{destination}}",
@@ -6124,7 +6167,10 @@
         "episodes_unmatched": "{{name}}: episodes not recognised — {{filesSaid}}",
         "episode_coverage_unknown": "{{name}}: file(s) kept under their name — the episodes they hold could not be read from that name: {{filesSaid}}",
         "medium_gone": "{{name}}: deleted from the library in the meantime, there was nothing left to rescrape",
-        "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed."
+        "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
+        "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
+        "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
+        "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun."
       },
       "cleanup": {
         "removed": "Removed: {{path}}",
@@ -6227,6 +6273,18 @@
             "gone": "files of the former title not removed, folder not found; check its disk, then run it again",
             "disk": "files of the former title not removed, disk error; check it, then run it again",
             "unknown": "files of the former title not removed; check their disk, then run it again"
+          },
+          "category_defaulted": {
+            "unknown": "genres unread at TVDB and TMDB, filed by default"
+          },
+          "season_unread": {
+            "unknown": "season unread at its provider, its episodes wait for the next scan"
+          },
+          "subtitle_left": {
+            "unknown": "subtitle left aside, its video is not recognised"
+          },
+          "subtitle_language_unknown": {
+            "unknown": "subtitle attached without a language, it could not be read"
           },
           "rename_failed": {
             "unknown": "folder not renamed; check its disk, then run it again"

@@ -18,6 +18,20 @@ from pathlib import Path
 
 
 @unique
+class MissingPart(StrEnum):
+    """What a filed medium can lack without its filing having failed: the ``part`` of the reasons that say it.
+
+    A stable name: with the ``season`` and ``episode`` beside it, it is all a later try needs to know.
+    """
+
+    POSTER = "poster"
+    LANDSCAPE = "landscape"
+    SEASON_POSTER = "season_poster"
+    EPISODE_IMAGE = "episode_image"
+    EPISODE_NFO = "episode_nfo"
+
+
+@unique
 class StepReasonCode(StrEnum):
     """Every reason a step gives, ``step.<step>.<reason>``; the comment names its parameters."""
 
@@ -113,7 +127,15 @@ class StepReasonCode(StrEnum):
     SCRAPE_LIBRARY_FOLDER_TAKEN = "step.scrape.library_folder_taken"  # folder: another library folder, nothing moved
     SCRAPE_ARTWORK_FAILED = "step.scrape.artwork_failed"  # name, errorClass
     SCRAPE_ARTWORK_RECOVERY_FAILED = "step.scrape.artwork_recovery_failed"  # name, errorClass
-    SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, season, episode, errorClass
+    # The part is a MissingPart. The cause: ``none`` (a provider answered, none has one), ``unasked`` (no provider could
+    # be asked), ``failed`` (the download or a provider did), ``unjudged`` (nothing could check what was received),
+    # ``untraced`` (the destructive journal does not answer), or the disk's: ``denied``, ``full``, ``gone``, ``disk``.
+    SCRAPE_IMAGE_MISSING = "step.scrape.image_missing"  # name, part, cause, season, episode, errorClass
+    # An image of the video is there meanwhile.
+    SCRAPE_IMAGE_STAND_IN = "step.scrape.image_stand_in"  # name, part, cause, season, episode, errorClass
+    # Something is there that nothing could judge: left as it is.
+    SCRAPE_IMAGE_UNREAD = "step.scrape.image_unread"  # name, part, season, episode
+    SCRAPE_EPISODE_NFO_FAILED = "step.scrape.episode_nfo_failed"  # name, part, season, episode, errorClass
     SCRAPE_EPISODE_NFO_UNREADABLE = "step.scrape.episode_nfo_unreadable"  # name, season, episode, errorClass: kept
     SCRAPE_EPISODE_EXISTS = "step.scrape.episode_exists"  # name, file, destination
     SCRAPE_EPISODES_NOT_RENAMED = "step.scrape.episodes_not_renamed"  # name, count
@@ -121,6 +143,10 @@ class StepReasonCode(StrEnum):
     SCRAPE_EPISODE_COVERAGE_UNKNOWN = "step.scrape.episode_coverage_unknown"  # name, files: list, kept as named
     SCRAPE_MEDIUM_GONE = "step.scrape.medium_gone"  # name: deleted from the library meanwhile. Nothing failed.
     SCRAPE_FOLDER_UNREADABLE = "step.scrape.folder_unreadable"  # name: in the library, its folder not on the disks
+
+    SCRAPE_FOLDER_REMOVED = "step.scrape.folder_removed"  # name: out of the index since its folder left the disks
+    SCRAPE_ROW_REPLACED = "step.scrape.row_replaced"  # name: its row went for another's: merged, identified again
+    SCRAPE_ROW_UNKNOWN = "step.scrape.row_unknown"  # id: the library holds no such row, and no trace says why
 
     CLEANUP_REMOVED = "step.cleanup.removed"  # path
     CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path
@@ -244,6 +270,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN,
         StepReasonCode.SCRAPE_ARTWORK_FAILED,
         StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
+        StepReasonCode.SCRAPE_IMAGE_MISSING,
+        StepReasonCode.SCRAPE_IMAGE_UNREAD,
         StepReasonCode.SCRAPE_EPISODE_NFO_FAILED,
         StepReasonCode.SCRAPE_EPISODE_NFO_UNREADABLE,
         StepReasonCode.SCRAPE_EPISODE_EXISTS,
@@ -251,6 +279,9 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_EPISODES_UNMATCHED,
         StepReasonCode.SCRAPE_EPISODE_COVERAGE_UNKNOWN,
         StepReasonCode.SCRAPE_FOLDER_UNREADABLE,
+        StepReasonCode.SCRAPE_FOLDER_REMOVED,
+        StepReasonCode.SCRAPE_ROW_REPLACED,
+        StepReasonCode.SCRAPE_ROW_UNKNOWN,
         StepReasonCode.CLEANUP_REMOVE_FAILED,
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,
@@ -301,6 +332,9 @@ def staging_relative(path: Path, staging_dir: Path) -> str:
         return path.relative_to(staging_dir).as_posix()
     return str(path)
 
+
+#: The ``cause`` of a ``SCRAPE_FAILED`` whose question for a person could not be recorded: the next run asks it again.
+QUESTION_UNWRITTEN = "question_unwritten"
 
 #: A parameter: a string, a number or a list of names.
 ReasonParam = str | int | float | list[str]

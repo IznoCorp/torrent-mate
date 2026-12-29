@@ -21,8 +21,11 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.core.image_file import ImageState
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
+from personalscraper.reports.reasons import StepReasonCode
+from tests._images import SAMPLES, jpeg, stand_in
 from tests.unit.app.library.world import World, catalogued
 
 
@@ -571,19 +574,169 @@ def test_a_sheet_says_what_the_medium_misses_until_its_trailer_is_there(world: W
     folder = tmp_path / "disk1" / "films" / "Solaris"
     folder.mkdir(parents=True)
     trailer = OwedThing(OwedKindId.TRAILER, Cause.FAILED, 1_798_974_000.0)
-    asked: list[tuple[str, ...]] = []
+    poster = OwedThing(OwedKindId.POSTER, Cause.FAILED, 1_798_974_000.0)
+    (folder / "poster.jpg").write_bytes(jpeg())
+    landscape = OwedThing(OwedKindId.LANDSCAPE, Cause.FAILED, 1_798_974_000.0)
+    asked: list[tuple[str, set[str] | None]] = []
+
+    def owed(held: IndexItem, lacking: set[str] | None) -> tuple[OwedThing, ...]:
+        asked.append((held.title, lacking))
+        return tuple(one for one in (landscape, poster, trailer) if lacking is None or one.kind.value in lacking)
+
     world.tmdb.movies["593"] = MediaDetails(**{**_show_details().__dict__, "external_ids": {}})
     sheets = MediaSheets(
         index=LibraryIndex(world.index.path),
         view=world.view,
         providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
-        owed=lambda keys: (asked.append(keys), (trailer,))[1],  # type: ignore[func-returns-value]
+        owed=owed,
     )
 
-    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (trailer,)
-    assert asked == [("movie:tmdb:593",)]
+    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (landscape, trailer)
+    assert asked == [("Solaris", {"landscape", "trailer"})]
     (folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
-    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == ()
+    assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (landscape,)
+
+
+def test_a_held_show_says_what_its_folder_lacks(world: World, tmp_path: Path) -> None:
+    """Read on the disk: the poster of the video, no landscape, the season's poster, one episode's image and sheet."""
+    world.index.mount(1, tmp_path / "disk1")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101")
+    world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+    folder = tmp_path / "disk1" / "series" / "Outer Range (2022)"
+    season = folder / "Saison 01"
+    season.mkdir(parents=True)
+    (folder / "poster.jpg").write_bytes(stand_in())
+    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E02 - B.mkv"):
+        (season / name).write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(jpeg())
+    details = _show_details()
+    world.tvdb.shows["391101"] = MediaDetails(**{**details.__dict__, "external_ids": {}})
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [(one.code.value.rpartition(".")[2], one.params["part"], one.params.get("episode")) for one in lacks] == [
+        ("image_stand_in", "poster", None),
+        ("image_missing", "landscape", None),
+        ("image_missing", "season_poster", None),
+        ("image_missing", "episode_image", 2),
+        ("image_missing", "episode_nfo", 2),
+    ]
+
+
+def test_a_sheet_judges_an_episode_s_image_by_its_content(world: World, tmp_path: Path) -> None:
+    """One of the video, a cut one, one under the episode's former title: found and judged as the repair does.
+
+    Contract: an episode's image is lacking by what it holds, never by its exact name.
+    """
+    season = _held_show(world, tmp_path) / "Saison 01"
+    season.mkdir(parents=True)
+    images = {"S01E01 - A": stand_in(), "S01E02 - B": b"<html>", "S01E03 - Former": jpeg(), "S01E04 - D": jpeg()}
+    for name, content in images.items():
+        (season / f"{name}-thumb.jpg").write_bytes(content)
+    for name in ("S01E01 - A", "S01E02 - B", "S01E03 - C", "S01E04 - D"):
+        (season / f"{name}.mkv").write_bytes(b"x")
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    said = [one for one in lacks if one.params["part"] == "episode_image"]
+    assert [(one.code.value.rpartition(".")[2], one.params["episode"]) for one in said] == [
+        ("image_stand_in", 1),
+        ("image_missing", 2),
+    ]
+
+
+def test_a_sheet_asks_its_images_to_the_judge_it_is_given(world: World, tmp_path: Path) -> None:
+    """A show has one an episode: the application's remembers what it judged, and opens none unchanged."""
+    season = _held_show(world, tmp_path) / "Saison 01"
+    season.mkdir(parents=True)
+    (season / "S01E01 - A.mkv").write_bytes(b"x")
+    (season / "S01E01 - A-thumb.jpg").write_bytes(b"not read")
+    asked: list[str] = []
+
+    def judge(image: Path) -> ImageState:
+        """Remember it real."""
+        asked.append(image.name)
+        return ImageState.REAL
+
+    sheets = MediaSheets(
+        index=LibraryIndex(world.index.path),
+        view=world.view,
+        providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
+        judging=lambda: judge,
+    )
+
+    lacks = sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert (asked, [one for one in lacks if one.params["part"] == "episode_image"]) == (["S01E01 - A-thumb.jpg"], [])
+
+
+def _held_show(world: World, tmp_path: Path) -> Path:
+    """Hold a show on a mounted disk.
+
+    Args:
+        world: The world.
+        tmp_path: Pytest's temporary directory.
+
+    Returns:
+        Its folder, to make.
+    """
+    world.index.mount(1, tmp_path / "disk1")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101")
+    world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+    world.tvdb.shows["391101"] = MediaDetails(**{**_show_details().__dict__, "external_ids": {}})
+    return tmp_path / "disk1" / "series" / "Outer Range (2022)"
+
+
+@pytest.mark.parametrize(
+    ("poster", "lacking"),
+    [(None, [0]), ("season00-poster.jpg", []), ("season-specials-poster.jpg", [])],
+    ids=["none", "numbered", "specials"],
+)
+def test_the_specials_poster_is_looked_for_under_both_its_names(
+    world: World, tmp_path: Path, poster: str | None, lacking: list[int]
+) -> None:
+    """Season 0 lacks its poster as any season does, and it never passes for the show's own."""
+    folder = _held_show(world, tmp_path)
+    (folder / "Saison 00").mkdir(parents=True)
+    if poster is not None:
+        (folder / poster).write_bytes(jpeg())
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [one.params["season"] for one in lacks if one.params["part"] == "season_poster"] == lacking
+    assert "poster" in [one.params["part"] for one in lacks], "the show's own is still missing"
+
+
+def test_an_image_nothing_could_judge_does_not_pass_for_a_good_one(world: World, tmp_path: Path) -> None:
+    """It is there, and could not be checked: the sheet says so."""
+    folder = _held_show(world, tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "poster.jpg").write_bytes(SAMPLES["other.gif"])
+    (folder / "landscape.jpg").write_bytes(jpeg(size=(160, 90)))
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [(one.code.value, one.params["part"]) for one in lacks] == [("step.scrape.image_unread", "poster")]
+
+
+def test_a_folder_that_cannot_be_read_does_not_pass_for_a_complete_one(world: World, tmp_path: Path) -> None:
+    """The index knows the show, its folder is not there: nothing is known of what it lacks."""
+    _held_show(world, tmp_path)
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [one.code for one in lacks] == [StepReasonCode.SCRAPE_FOLDER_UNREADABLE]
+
+
+def test_a_real_poster_beside_the_video_s_is_the_one_that_counts(world: World, tmp_path: Path) -> None:
+    """A person's ``poster.jpg`` beside an image of the video: nothing lacks."""
+    folder = _held_show(world, tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "Outer Range-poster.jpg").write_bytes(stand_in())
+    (folder / "poster.jpg").write_bytes(jpeg())
+    (folder / "landscape.jpg").write_bytes(jpeg(size=(160, 90)))
+
+    assert world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks == ()
 
 
 def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: World) -> None:

@@ -5,11 +5,11 @@ from __future__ import annotations
 import importlib
 from dataclasses import fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.core import MediaType
-from personalscraper.core.completeness import media_completeness
+from personalscraper.core.completeness import trailer_present
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.owed import OwedKindId
@@ -18,9 +18,10 @@ from personalscraper.trailers.scanner import ScanItem
 from personalscraper.trailers.state import TrailerStateLocked, TrailerStateStore, make_state_key
 
 if TYPE_CHECKING:
+    from personalscraper.app.tunnels.repository import TunnelRepository
     from personalscraper.conf.models.config import Config
 
-__all__ = ["TRAILER"]
+__all__ = ["TRAILER", "say_trailers_came"]
 
 log = get_logger("app.owed.trailer")
 
@@ -45,9 +46,37 @@ def _lacks(config: Config, medium: OwedMedium) -> bool | None:
     """
     try:
         next(medium.folder.iterdir(), None)
-        return not media_completeness(medium.folder, "tvshow" if medium.item.kind == "show" else "movie").has_trailer
+        return not trailer_present(medium.folder, "tvshow" if medium.item.kind == "show" else "movie")
     except OSError:
         return None
+
+
+def say_trailers_came(tunnels: TunnelRepository) -> int:
+    """Close the trailer's line of the journeys that filed their medium without it, where the folder now holds one.
+
+    The folder is asked, not the retry: a person may have put it there.
+
+    Args:
+        tunnels: The journeys.
+
+    Returns:
+        How many were closed.
+    """
+    came = 0
+    for tunnel in tunnels.ended_without_trailer():
+        folder = Path(str(tunnel.filed_path))
+        kind: Literal["movie", "tvshow"] = "tvshow" if (folder / "tvshow.nfo").is_file() else "movie"
+        try:
+            there = trailer_present(folder, kind)
+        except OSError:
+            # A disk away says nothing: the next look will.
+            continue
+        if there:
+            tunnels.trailer_came(tunnel.id)
+            came += 1
+    if came:
+        log.info("owed.trailers_said", journeys=came)
+    return came
 
 
 def _scan_item(medium: OwedMedium) -> ScanItem:
@@ -135,8 +164,10 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         return Attempt(Outcome.REFUSED, detail, until=_paused_until(state_file))
     if said == "no_trailer":
         return Attempt(Outcome.NOTHING)
-    # A search that failed says nothing of the trailer, and a disk without room refuses every one.
-    if said == "skipped_by_filter" or (said is None and "error" in failures):
+    if said == "skipped_by_filter":
+        return Attempt(Outcome.BLOCKED, "the disk has no room for a trailer", disk_full=True)
+    # A search that failed says nothing of the trailer.
+    if said is None and "error" in failures:
         return Attempt(Outcome.UNANSWERED, detail)
     return Attempt(Outcome.FAILED, detail or "the download said nothing")
 

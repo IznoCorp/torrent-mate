@@ -66,6 +66,7 @@ from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
 from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 ALICE = AccountId("account-alice")
 BOB = AccountId("account-bob")
@@ -1854,6 +1855,22 @@ def test_the_card_of_a_shared_folder_names_the_show_and_everything_it_holds(
         ("S01E01", "S01E02"),
         media_id_for("001-TV Shows/Silo"),
     )
+
+
+def test_a_card_says_what_its_scrape_left_for_a_person(reads: CardReads, repository: TunnelRepository) -> None:
+    """A subtitle left aside was said in Système's history alone; another journey's card says nothing of it."""
+    left = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"name": "Silo", "files": ["Subs/eng.srt"]})
+    told = _tunnel("t-told", info_hash=None, wanted_id=None, media_key=None, release_name="Silo.S01E01")
+    repository.save(told)
+    repository.save(_beside(told, "Dune.2021"))
+    reads._remarks = lambda tunnel_id: (left,) if tunnel_id == "t-told" else ()
+
+    cards = {card.journey_id: card for card in reads.queue(_actor(ALICE, Right.ACQUISITION_SEE_OTHERS)).arrivals}
+
+    assert {one: card.remarks for one, card in cards.items()} == {"t-told": (left,), "t-late": ()}
+    served = QueueCardModel.from_card(cards["t-told"]).model_dump(by_alias=True, exclude_none=True)
+    assert served["remarks"] == [{"code": "step.scrape.subtitle_left", "params": left.params}]
+    assert "remarks" not in QueueCardModel.from_card(cards["t-late"]).model_dump(by_alias=True, exclude_unset=True)
 
 
 @pytest.mark.parametrize("episode", [1, None], ids=["an-episode", "a-whole-season"])

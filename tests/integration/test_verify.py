@@ -120,12 +120,10 @@ def test_verify_accepts_complete_folder(staging_tree: Path, integration_config: 
     )
 
 
-def test_verify_blocks_missing_poster(staging_tree: Path, integration_config: Config) -> None:
-    """A movie folder missing its poster should verify as 'blocked'.
+def test_verify_lets_a_movie_without_a_poster_through(staging_tree: Path, integration_config: Config) -> None:
+    """A movie folder missing its poster is filed: a film no provider has a poster for could never be.
 
-    Catalogue #10b — poster-absent gate invariant. Poster presence is a
-    blocking (ERROR-severity) check in checker.py, so omitting it must
-    produce status 'blocked'.
+    Catalogue #10b — the absent poster is a warning; what is missing is asked for again once the film is filed.
 
     Args:
         staging_tree: Staging root fixture (tmp_path/staging).
@@ -135,7 +133,7 @@ def test_verify_blocks_missing_poster(staging_tree: Path, integration_config: Co
 
     _build_movie_dir(movies_dir, title="NoPosterFilm", year=2024, with_poster=False, with_landscape=True)
 
-    _report, _dispatchable = run_verify(
+    report, dispatchable = run_verify(
         _make_settings(),
         integration_config,
         dry_run=False,
@@ -144,13 +142,8 @@ def test_verify_blocks_missing_poster(staging_tree: Path, integration_config: Co
         event_bus=EventBus(),
     )
 
-    # Blocked folders do NOT appear in the dispatchable list — verify via report.
-    blocked = [r for r in _report.reasons if r.code == StepReasonCode.VERIFY_BLOCKED]
-    assert [r.params["name"] for r in blocked] == ["NoPosterFilm (2024)"], (
-        f"Expected one VERIFY_BLOCKED for NoPosterFilm (2024). Got: {_report.reasons}"
-    )
-    # A blocked item is a SKIP (not a run error) — it is excluded from dispatch
-    # and surfaced as a reason, but must not fail the run (watcher_run_failed fix).
-    assert _report.skip_count >= 1, f"Expected the blocked item counted as a skip. Got skip_count={_report.skip_count}"
-    assert _report.error_count == 0, f"A blocked item must not be a run error. Got error_count={_report.error_count}"
-    assert _report.warnings == []  # the block is a reason, not a sentence
+    assert [one.params["name"] for one in report.reasons if one.code == StepReasonCode.VERIFY_VALID] == [
+        "NoPosterFilm (2024)"
+    ]
+    assert len(dispatchable) == 1
+    assert (report.skip_count, report.error_count) == (0, 0)

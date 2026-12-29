@@ -33,6 +33,7 @@ from personalscraper.app.library.rescrape import RescrapeAccepted
 from personalscraper.app.owed.model import Cause, OwedKindId
 from personalscraper.app.owed.reads import OwedThing
 from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
+from personalscraper.http_v1.models.reason import StepReason
 
 #: One provider id: an integer (TVDB, TMDB) or a string (IMDb). The contract's ``ProviderIds``
 #: writes the union as a ``oneOf`` — the two are disjoint — where pydantic writes an ``anyOf``.
@@ -264,6 +265,7 @@ class MediaSheet(ContractModel):
         provider_refusal: Why the provider gave nothing of a medium the library holds; unassigned
             when it answered.
         owed: What the filed medium still misses; unassigned when nothing.
+        lacks: What the library folder still lacks, or holds for want of better; unassigned when nothing lacks.
     """
 
     title: str
@@ -292,6 +294,7 @@ class MediaSheet(ContractModel):
     trailer_filed: bool = False
     provider_refusal: ProviderSilence | None = None
     owed: list[OwedThingModel] | None = None
+    lacks: list[StepReason] | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:
@@ -332,6 +335,8 @@ class MediaSheet(ContractModel):
             show_block["provider_refusal"] = facts.provider_refusal
         if facts.owed:
             show_block["owed"] = [OwedThingModel.of(thing) for thing in facts.owed]
+        if facts.lacks:
+            show_block["lacks"] = [StepReason(code=one.code, params=one.params) for one in facts.lacks]
         return cls(
             title=facts.title,
             kind=facts.kind,

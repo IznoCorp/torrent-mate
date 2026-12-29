@@ -63,15 +63,15 @@
     {
       "category": "movies",
       "disk": "corpus_disk",
-      "errors": [
-        "poster_present"
-      ],
+      "errors": [],
       "fixes_applied": [],
       "media_type": "movie",
       "path": "/tmp/corpus/DB Movie NoPoster (2021)",
       "status": "issues",
       "title": "DB Movie NoPoster",
-      "warnings": [],
+      "warnings": [
+        "poster_present"
+      ],
       "year": 2021
     },
     {

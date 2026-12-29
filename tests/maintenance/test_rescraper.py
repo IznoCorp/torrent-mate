@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
+from personalscraper.api.metadata._base import EpisodeInfo
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.api.metadata.tvdb import TVDBClient
@@ -19,6 +20,7 @@ from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.scraper import ScraperConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._images import jpeg
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -69,7 +71,7 @@ class TestDetectNeeds:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(movie, "movie", None)
         assert needs_nfo is False
@@ -192,7 +194,7 @@ class TestRescrapeItem:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
 
         result = _rescrape_item(
             media_dir=movie,
@@ -509,7 +511,7 @@ class TestDetectNeedsAdditional:
         season.mkdir()
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
         (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">10</uniqueid></tvshow>')
-        (show / "poster.jpg").write_bytes(b"\x00" * 10)
+        (show / "poster.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(show, "tvshow", None)
         assert needs_nfo is False
@@ -1156,9 +1158,7 @@ def _season_catalogue(episodes_by_season: dict[int, dict[int, str]]) -> MagicMoc
     def season(_show_id: int, number: int) -> SimpleNamespace:
         return SimpleNamespace(
             episodes=[
-                SimpleNamespace(
-                    episode_number=episode, title=title, title_fallback=False, title_unread=False, external_ids={}
-                )
+                EpisodeInfo(episode_number=episode, title=title)
                 for episode, title in episodes_by_season.get(number, {}).items()
             ]
         )
@@ -2221,7 +2221,7 @@ class TestRescrapeLibraryItemIdThreading:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">42</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
         return movie
 
     def _run_item(
@@ -2527,7 +2527,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         # A file with no episode marker: the rescrape renames the season's episodes.
         (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
         (show / "tvshow.nfo").write_text("<tvshow/>")
-        (show / "poster.jpg").write_bytes(b"jpg")
+        (show / "poster.jpg").write_bytes(jpeg())
 
         nfo_gen = MagicMock()
         nfo_gen.generate_episode_nfo.return_value = "<episodedetails><title>Pilot</title></episodedetails>"
@@ -2589,7 +2589,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         (season / "Show.S01E01.1080p-thumb.jpg").write_bytes(b"still")
         (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
         (show / "tvshow.nfo").write_text("<tvshow/>")
-        (show / "poster.jpg").write_bytes(b"jpg")
+        (show / "poster.jpg").write_bytes(jpeg())
         journal = RecordingJournal()
 
         with (
@@ -2808,6 +2808,42 @@ class TestRescrapeKeepsAMergedPacksSeason:
         )
 
         assert actions == ["episode_nfo_regenerated: Show.S02E02.nfo"]
+
+
+def test_a_repaired_episode_nfo_has_its_plot_and_air_date(tmp_path: Path) -> None:
+    """A sheet written again says all the provider knows of the episode, as the first one does."""
+    from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
+    from personalscraper.maintenance.rescraper import _rescrape_episode_nfos
+    from personalscraper.scraper.nfo_generator import NFOGenerator
+
+    show = tmp_path / "Show (2025)"
+    show.mkdir()
+    video = show / "Show.S01E01.mkv"
+    video.write_bytes(b"x")
+    tvdb = create_autospec(TVDBClient, instance=True)
+    known = EpisodeInfo(episode_number=1, title="Pilot", overview="A pilot crashes.", air_date="2025-01-31")
+    tvdb.get_series_episodes.side_effect = lambda _series, season: SeasonDetails(
+        provider="tvdb", tv_id="451177", season_number=season, episodes=[known]
+    )
+    errors: list[str] = []
+
+    with patch("personalscraper.scraper.mediainfo.extract_stream_info", return_value=None):
+        _rescrape_episode_nfos(
+            [video],
+            show,
+            _TWO_SEASONS,
+            "tvdb",
+            451177,
+            _mock_registry(tvdb=tvdb),
+            NFOGenerator(),
+            dry_run=False,
+            actions=[],
+            errors=errors,
+        )
+
+    assert errors == []
+    sheet = ET.parse(video.with_suffix(".nfo")).getroot()  # noqa: S314
+    assert (sheet.findtext("plot"), sheet.findtext("aired")) == ("A pilot crashes.", "2025-01-31")
 
 
 class TestRescrapeRequestsOnlySeasonsTheProviderLists:

@@ -36,6 +36,30 @@ def _atomic_write_bytes(path: Path, payload: bytes, *, mode: int = 0o644) -> Non
             looser permissions. Default ``0o644`` preserves prior behaviour.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = write_beside(path, payload, mode=mode)
+    try:
+        os.replace(tmp_path, path)
+    except OSError:
+        # The target refused it (a directory has its name): nothing stays beside it either.
+        tmp_path.unlink(missing_ok=True)
+        raise
+    sync_folder(path.parent)
+
+
+def write_beside(path: Path, payload: bytes, *, mode: int = 0o644) -> Path:
+    """Write bytes beside a file, whole and on the disk: its caller renames them onto it.
+
+    Args:
+        path: The file they are for; its folder is there.
+        payload: The bytes.
+        mode: Permission bits, as :func:`_atomic_write_bytes` takes them.
+
+    Returns:
+        Where they are.
+
+    Raises:
+        OSError: The disk refused them: nothing half-written stays.
+    """
     tmp_path = path.with_suffix(path.suffix + ".tmp")
 
     fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
@@ -59,18 +83,17 @@ def _atomic_write_bytes(path: Path, payload: bytes, *, mode: int = 0o644) -> Non
         raise
     finally:
         os.close(fd)
+    return tmp_path
 
-    try:
-        os.replace(tmp_path, path)
-    except OSError:
-        # The target refused it (a directory has its name): nothing stays beside it either.
-        tmp_path.unlink(missing_ok=True)
-        raise
 
-    # Fsync the parent dir so the rename is durable; ignore on platforms
-    # where directory fds are not openable for fsync (rare on POSIX).
+def sync_folder(folder: Path) -> None:
+    """Have a rename survive a crash; ignored where a folder cannot be opened for it (rare on POSIX).
+
+    Args:
+        folder: The folder of the file renamed.
+    """
     try:
-        dir_fd = os.open(str(path.parent), os.O_RDONLY)
+        dir_fd = os.open(str(folder), os.O_RDONLY)
         try:
             os.fsync(dir_fd)
         finally:
@@ -92,6 +115,19 @@ def atomic_write_json(path: Path, data: Any, *, indent: int | None = 2) -> None:
     """
     payload = json.dumps(data, indent=indent, ensure_ascii=False)
     _atomic_write_bytes(path, payload.encode("utf-8"))
+
+
+def atomic_write_bytes(path: Path, content: bytes) -> None:
+    """Atomically write bytes, whole or not at all.
+
+    Args:
+        path: Destination file.
+        content: The bytes.
+
+    Raises:
+        OSError: The disk refused them: what was at ``path`` stays.
+    """
+    _atomic_write_bytes(path, content)
 
 
 def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8", mode: int = 0o644) -> None:

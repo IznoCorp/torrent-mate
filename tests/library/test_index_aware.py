@@ -502,8 +502,8 @@ def test_validate_from_index_invalid_nfo_is_error(conn: sqlite3.Connection) -> N
     assert "nfo_valid" in result.items[0].errors
 
 
-def test_validate_from_index_missing_poster_is_error(conn: sqlite3.Connection) -> None:
-    """artwork_json poster=0 → errors=['poster_present']."""
+def test_validate_from_index_missing_poster_is_warning(conn: sqlite3.Connection) -> None:
+    """artwork_json poster=0 → warnings=['poster_present']."""
     _seed_item(
         conn,
         kind="movie",
@@ -514,7 +514,7 @@ def test_validate_from_index_missing_poster_is_error(conn: sqlite3.Connection) -
         artwork_json=json.dumps({"poster": 0, "landscape": 1}),
     )
     result = validate_from_index(conn)
-    assert "poster_present" in result.items[0].errors
+    assert "poster_present" in result.items[0].warnings
 
 
 def test_validate_from_index_movie_missing_landscape_is_warning(conn: sqlite3.Connection) -> None:

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import Final
@@ -19,19 +19,22 @@ from personalscraper.app.library.listing import resolve_media_folder
 from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
+    NEW_FOR_S,
     Attempt,
     Cause,
     Outcome,
     OwedContext,
     OwedKind,
     OwedMedium,
+    first_try,
     medium_keys,
 )
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
 from personalscraper.core.sqlite import SqliteLockError
-from personalscraper.indexer.library_view import IndexItem, LibraryIndex, LibraryReader
+from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH, IndexItem, LibraryIndex, LibraryReader
 from personalscraper.lock import acquire_tunnel_lock, library_folder_lock, release_tunnel_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
+from personalscraper.scraper.artwork import FolderBusy
 from personalscraper.written_files import media_named_by
 
 __all__ = ["OwedWork"]
@@ -40,18 +43,39 @@ log = get_logger("app.owed")
 
 #: How often the whole library is looked at; what was just filed is looked at by every pass.
 _LOOK_EVERY_S: Final = DAY_S
-#: How long after its filing a medium found without something is new, and not of the backlog.
-_NEW_FOR_S: Final = 2 * DAY_S
 #: How long what a filing noted waits for its medium to be in the library.
 _FILED_WITHIN_S: Final = 7 * DAY_S
-#: The wait before the first try of what was just filed: its filing asked a moment ago.
-_FIRST_TRY_S: Final = HOUR_S
 #: How long a refused lane stays closed, by the refusals in a row.
 _LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
 #: No try starts later in a pass, so that a pass ends before the next one's time.
 _PASS_S: Final = 30 * 60.0
 
 _Media = Mapping[str, IndexItem]
+
+
+def _disk_of(folder: Path) -> Path:
+    """The disk a medium's folder is on.
+
+    Args:
+        folder: It.
+
+    Returns:
+        The disk's root: the folder's name is the category's and its own.
+    """
+    return folder.parents[MEDIA_FOLDER_DEPTH - 1]
+
+
+def _names_another(medium: OwedMedium) -> bool:
+    """Whether a folder was corrected into another medium since the index read it: its own sheet says whose it is.
+
+    Args:
+        medium: The medium the index gives it to.
+
+    Returns:
+        Whether it was.
+    """
+    named = media_named_by(medium.folder)
+    return bool(named) and named.isdisjoint(medium.keys)
 
 
 class OwedWork:
@@ -167,11 +191,9 @@ class OwedWork:
                 for row in rows:
                     self._owed.forget(row.medium, row.kind)
             elif lacks and not rows:
-                backlog = now - item.date_created > _NEW_FOR_S
+                backlog = now - item.date_created > NEW_FOR_S
                 self._owed.save(
-                    OwedRow(
-                        medium.keys[0], kind.id, now, backlog=backlog, next_try=now if backlog else now + _FIRST_TRY_S
-                    )
+                    OwedRow(medium.keys[0], kind.id, now, backlog=backlog, next_try=first_try(item.date_created, now))
                 )
                 found += 1
         if whole:
@@ -208,47 +230,74 @@ class OwedWork:
             started: When the pass started.
             tally: The pass's figures.
         """
-        lane = self._owed.lanes().get(kind.lane)
-        if lane is not None and lane.closed_until > self._clock():
-            log.info("owed.lane_closed", lane=kind.lane, until=lane.closed_until)
-            return
-        made = of_backlog = 0
-        for row in self._in_turn(lane):
-            now = self._clock()
-            if made >= kind.per_run or now - started > _PASS_S:
+        made = of_backlog = tried = 0
+        full: set[Path] = set()
+        for row in self._in_turn(kind):
+            if made >= kind.per_run or self._clock() - started > _PASS_S:
                 return
-            if row.kind != kind.id or row.next_try is None or row.next_try > now:
-                continue
             if row.backlog and of_backlog >= kind.backlog_per_run:
                 continue
-            item = media.get(row.medium)
-            medium = self._filed(reader, item) if item is not None else None
+            medium = self._due(kind, row, reader, media, full)
             if medium is None:
                 continue
-            if made:
+            if tried:
                 self._sleep(kind.pause_s)
             attempt = self._try(kind, medium)
             log.info("owed.tried", medium=row.medium, kind=row.kind, outcome=attempt.outcome, detail=attempt.detail)
             if attempt.outcome is Outcome.BUSY:
                 continue
-            made += 1
-            of_backlog += row.backlog
+            tried += 1
+            if attempt.outcome is not Outcome.BLOCKED:
+                # One its own disk refuses gives its place to the next.
+                made += 1
+                of_backlog += row.backlog
+            elif attempt.disk_full:
+                full.add(_disk_of(medium.folder))
             tally["tried"] += 1
             tally["obtained"] += attempt.outcome is Outcome.OBTAINED
             self._settle(kind, row, attempt)
             if attempt.outcome is Outcome.REFUSED:
                 return
 
-    def _in_turn(self, lane: ClosedLane | None) -> list[OwedRow]:
+    def _due(
+        self, kind: OwedKind, row: OwedRow, reader: LibraryReader, media: _Media, full: Collection[Path]
+    ) -> OwedMedium | None:
+        """The medium of a row whose time has come.
+
+        Args:
+            kind: What is tried.
+            row: The row, of any kind.
+            reader: The open index.
+            media: The library's media.
+            full: The disks that had no room in this pass.
+
+        Returns:
+            It, going on where its last try stopped; ``None`` when it is of another kind, not due, on a full disk, or
+            its folder cannot be reached.
+        """
+        if row.kind != kind.id or row.next_try is None or row.next_try > self._clock():
+            return None
+        item = media.get(row.medium)
+        medium = self._filed(reader, item) if item is not None else None
+        if medium is None or _disk_of(medium.folder) in full:
+            return None
+        return replace(medium, progress=row.progress)
+
+    def _in_turn(self, kind: OwedKind) -> list[OwedRow]:
         """What is owed, in the order it is tried.
 
         Args:
-            lane: The refusal a lane just reopened from; ``None`` when its source answers.
+            kind: What is tried.
 
         Returns:
-            Every row, the media just filed first. After a refusal, the media that met it come last: one that its source
-            always refuses (an age limit reads as a bot check) never keeps the lane closed for the others.
+            Every row, the media just filed first; none while the kind's source refuses. After a refusal, the media that
+            met it come last: one that its source always refuses (an age limit reads as a bot check) never keeps the
+            lane closed for the others.
         """
+        lane = self._owed.lanes().get(kind.lane)
+        if lane is not None and lane.closed_until > self._clock():
+            log.info("owed.lane_closed", lane=kind.lane, until=lane.closed_until)
+            return []
         rows = self._owed.rows()
         if lane is not None:
             since = lane.refused_since
@@ -256,7 +305,7 @@ class OwedWork:
         return rows
 
     def _try(self, kind: OwedKind, medium: OwedMedium) -> Attempt:
-        """Try one thing, the medium's folder held.
+        """Try one thing, the medium's folder held, or held by the kind itself for each of its writes.
 
         Args:
             kind: What.
@@ -265,24 +314,49 @@ class OwedWork:
         Returns:
             What it gave; an error of the kind's own is a failed try, never the end of the pass.
         """
-        with self._holding(medium.folder) as held:
+        if not kind.holds_folder:
+            # Nothing is asked of a provider for a folder a filing is at work on.
+            try:
+                with self._held_for(medium):
+                    pass
+            except FolderBusy as exc:
+                return Attempt(Outcome.BUSY, str(exc))
+        with self._holding(medium.folder) if kind.holds_folder else nullcontext(True) as held:
             if not held:
                 return Attempt(Outcome.BUSY, "the folder is in use")
-            # The folder may have been corrected since the index read it: its own sheet says whose it is.
-            named = media_named_by(medium.folder)
-            if named and named.isdisjoint(medium.keys):
+            if _names_another(medium):
                 return Attempt(Outcome.BUSY, "the folder names another medium")
             # One medium's error must not stop the others.
             try:
                 if kind.lacks is not None and kind.lacks(self._config, medium) is False:
                     return Attempt(Outcome.OBTAINED)
-                attempt = kind.obtain(self._context, medium)
+                attempt = kind.obtain(replace(self._context, holding=lambda: self._held_for(medium)), medium)
             except Exception as exc:
                 log.warning("owed.try_failed", medium=medium.keys[0], kind=kind.id, exc_info=True)
                 return Attempt(Outcome.FAILED, f"{type(exc).__name__}: {exc}")
-        if attempt.outcome is Outcome.OBTAINED:
+        if attempt.outcome is Outcome.OBTAINED or attempt.came:
             self._told_plex(medium.folder)
         return attempt
+
+    @contextmanager
+    def _held_for(self, medium: OwedMedium) -> Iterator[None]:
+        """Hold a medium's folder for one write, without waiting for it.
+
+        Args:
+            medium: The medium.
+
+        Yields:
+            Nothing: the folder is held, and still the medium's.
+
+        Raises:
+            FolderBusy: Another work holds it, or it names another medium now.
+        """
+        with self._holding(medium.folder) as held:
+            if not held:
+                raise FolderBusy("the folder is in use")
+            if _names_another(medium):
+                raise FolderBusy("the folder names another medium")
+            yield
 
     @contextmanager
     def _holding(self, folder: Path) -> Iterator[bool]:
@@ -326,7 +400,11 @@ class OwedWork:
             self._owed.save(replace(row, last_try=now))
             self._close(kind.lane, attempt, now)
             return
-        if outcome is Outcome.UNANSWERED:
+        if outcome is Outcome.MORE:
+            self._owed.open_lane(kind.lane)
+            self._owed.save(replace(row, last_try=now, next_try=now, progress=attempt.progress))
+            return
+        if outcome in (Outcome.UNANSWERED, Outcome.BLOCKED):
             # No try is spent, but the medium waits: past a day the health check says so.
             self._owed.save(
                 replace(
@@ -336,6 +414,7 @@ class OwedWork:
                     last_try=now,
                     next_try=now + HOUR_S,
                     failing_since=row.failing_since or now,
+                    progress=attempt.progress,
                 )
             )
             return
@@ -357,6 +436,7 @@ class OwedWork:
                 last_try=now,
                 next_try=now + waits[attempts - 1] if attempts <= len(waits) else None,
                 failing_since=None if nothing else row.failing_since or now,
+                progress=None,
             )
         )
 

@@ -26,6 +26,7 @@ from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode,
 from personalscraper.core import ApiError
 from personalscraper.indexer.library_view import fold
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason
 
 if TYPE_CHECKING:
     from personalscraper.app.owed.reads import OwedThing
@@ -262,6 +263,7 @@ class MediaSheetFacts:
             NFO's write), or ``None`` when the library holds none.
         trailer_filed: Whether the library folder holds a trailer file while the provider
             answered none — the engine found it where the sheet's read does not look.
+        lacks: What the library folder still lacks (an image, an episode's sheet), or holds for want of better.
         held_ids: The ids of the library row holding the medium, as the library's listing names it
             (empty when the library does not hold it): the identity the folder's poster is asked at,
             so the sheet and the tile ask the same address. ``ids`` also carries what the provider filled.
@@ -299,6 +301,7 @@ class MediaSheetFacts:
     hero_url: str | None
     metadata_refreshed_at: date | None
     trailer_filed: bool = False
+    lacks: tuple[StepReason, ...] = ()
     held_ids: Mapping[str, int | str] = field(default_factory=dict)
     language_poster_url: str | None = None
     provider_refusal: RefusalCode | None = None

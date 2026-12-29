@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
+from tests._images import jpeg
 from tests.commands._e2e_helpers import fs_snapshot, run_cli
 
 _PATCH_LOAD_CONFIG = "personalscraper.conf.loader.load_config"
@@ -41,7 +42,7 @@ def _make_rescrape_item_dir(base: Path, title: str, nfo: bool = False, poster: b
     if poster:
         parsed_title = title.split(" (")[0]
         poster_path = item_dir / f"{parsed_title}-poster.jpg"
-        poster_path.write_bytes(b"\xff\xd8\xff\xe0")
+        poster_path.write_bytes(jpeg())
     return item_dir
 
 

@@ -1,4 +1,4 @@
-"""What each filed medium still misses and when it is tried again, in ``app.db`` (migration 041)."""
+"""What each filed medium still misses and when it is tried again, in ``app.db`` (migrations 045 and 047)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from personalscraper.core.sqlite import serialised
 
 __all__ = ["ClosedLane", "OwedRepository", "OwedRow"]
 
-_COLUMNS = "medium, kind, since, backlog, cause, detail, attempts, last_try, next_try, failing_since"
+_COLUMNS = "medium, kind, since, backlog, cause, detail, attempts, last_try, next_try, failing_since, progress"
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +29,7 @@ class OwedRow:
         last_try: When the last one was.
         next_try: When the next one is; ``None`` when none is left.
         failing_since: Since when every try failed; ``None`` when the last one found that nothing exists.
+        progress: Where a try that goes on over several passes stopped, in its kind's own words.
     """
 
     medium: str
@@ -41,6 +42,7 @@ class OwedRow:
     last_try: float | None = None
     next_try: float | None = None
     failing_since: float | None = None
+    progress: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +120,7 @@ class OwedRepository:
             row: It.
         """
         self._conn.execute(
-            f"INSERT OR REPLACE INTO owed ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — the module's own columns
+            f"INSERT OR REPLACE INTO owed ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608 — the module's own columns
             (
                 row.medium,
                 row.kind,
@@ -130,6 +132,7 @@ class OwedRepository:
                 row.last_try,
                 row.next_try,
                 row.failing_since,
+                row.progress,
             ),
         )
 

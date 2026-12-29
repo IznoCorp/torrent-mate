@@ -1,6 +1,6 @@
 """What a filed medium still misses, tried again by itself where the medium is filed, until it is there.
 
-One mechanism for every kind of thing (migration 041): :mod:`.model` says what a kind is, :mod:`.kinds` lists them,
+One mechanism for every kind of thing (migration 045): :mod:`.model` says what a kind is, :mod:`.kinds` lists them,
 :mod:`.work` finds what is missing, tries it under the folder's locks and keeps the dates, and :mod:`.reads` answers
 the sheet, the maintenance page and the health check. The ``owed-retry`` job runs it every hour.
 

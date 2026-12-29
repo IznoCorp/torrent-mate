@@ -32,6 +32,13 @@ const DETAILS_FAILED = "step.scrape.details_failed";
 /** The codes of a medium's files that could not be written, or removed, whose `cause` words what to do. */
 const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.former_left"];
 
+/** The codes of one image not in place, or taken from the video: its `part` and its `cause` are worded. */
+const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
+
+/** The code of a failed identification, and its `cause` when the question for a person could not be recorded. */
+const IDENTIFICATION_FAILED = "step.scrape.failed";
+const QUESTION_UNWRITTEN = "question_unwritten";
+
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
 
@@ -84,6 +91,10 @@ function found(params: StepReason["params"]): string {
  * @returns The sentence; the code itself for one the interface has no word for.
  */
 export function reasonInWords(reason: StepReason): string {
+  // NOBODY WAS ASKED: the sentence says so, and that the next run asks again.
+  if (reason.code === IDENTIFICATION_FAILED && reason.params.cause === QUESTION_UNWRITTEN) {
+    return i18next.t(`reasons.${IDENTIFICATION_FAILED}QuestionUnwritten`, reason.params);
+  }
   const values: Record<string, unknown> = { ...reason.params };
   for (const [name, value] of Object.entries(reason.params)) {
     const said = worded(name, value);
@@ -101,6 +112,12 @@ export function reasonInWords(reason: StepReason): string {
   if (UNWRITTEN.includes(reason.code)) {
     const own = `reasons.sheetCause.${String(reason.params.cause)}`;
     values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.sheetCause.unknown");
+  }
+  // AN IMAGE NOT IN PLACE says which one, and what kept it from being.
+  if (IMAGES.includes(reason.code)) {
+    const own = `reasons.imageCause.${String(reason.params.cause)}`;
+    values.partSaid = i18next.t(`reasons.part.${String(reason.params.part)}`, values);
+    values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.imageCause.unknown");
   }
   // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
   // placeholder.

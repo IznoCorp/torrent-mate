@@ -8,8 +8,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper._fs_utils import name_key
+from personalscraper.core.image_file import image_state
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing, season_number_from_dir
+from personalscraper.naming_patterns import (
+    SEASON_DIR_RE,
+    NamingPatterns,
+    is_merge_landing,
+    season_number_from_dir,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,6 +85,7 @@ from personalscraper.scraper.existing_validator_repair import (
     _fetch_season_episodes,
     _fetch_season_episodes_tvdb,
 )
+from personalscraper.scraper.held_images import best_of, season_posters
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.text_utils import sanitize_filename
 
@@ -244,7 +251,8 @@ class ExistingValidatorMixin:
         Args:
             show_dir: Path to the TV show directory.
             organized: Set of already-organised ``(season, episode)`` tuples.
-            reasons: When given, receives each season the provider did not answer for.
+            reasons: When given, receives each season the provider did not answer for, and what could not be done for
+                the episodes filed.
 
         Returns:
             True if any repair was applied.
@@ -353,7 +361,7 @@ class ExistingValidatorMixin:
             # An episode the repair could not file is still at the root: no sheet in its season for it.
             root_moved = {dest: info for dest, info in root_moved.items() if (info["season"], info["episode"]) in filed}
             if root_moved and not self.dry_run:
-                self._generate_episode_nfos(root_moved, show_dir, show_data)
+                self._generate_episode_nfos(root_moved, show_dir, show_data, reasons=reasons)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
             log.warning("repair_root_episodes_failed", show=show_dir.name, exc_info=True, error=str(e))
 
@@ -369,7 +377,8 @@ class ExistingValidatorMixin:
 
         Args:
             show_dir: Path to the TV show directory.
-            reasons: When given, receives each season the provider did not answer for.
+            reasons: When given, receives each season the provider did not answer for, and what could not be done for
+                the episodes filed.
 
         Returns:
             True if any repair was applied.
@@ -487,14 +496,14 @@ class ExistingValidatorMixin:
             )
             if count > 0:
                 log.info("repair_episodes_organized", count=count, show=show_dir.name)
-            self._generate_episode_nfos(matched, show_dir, show_data)
+            self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
             return count > 0
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
             log.warning("repair_organize_episodes_failed", show=show_dir.name, exc_info=True, error=str(e))
             return False
 
     def _check_missing_movie_artwork(self, movie_dir: Path, title: str) -> list[str]:
-        """List missing essential artwork for a movie directory.
+        """List the essential artwork a movie directory has no real image of.
 
         Checks poster and landscape only (the two files required by
         the fast-skip gate in _has_unscraped_items).
@@ -508,15 +517,15 @@ class ExistingValidatorMixin:
         """
         missing = []
         poster = self.patterns.format("movie_poster", Title=title)
-        if not (movie_dir / poster).exists():
+        if image_state(movie_dir / poster).replaceable:
             missing.append(poster)
         landscape = self.patterns.format("movie_landscape", Title=title)
-        if not (movie_dir / landscape).exists():
+        if image_state(movie_dir / landscape).replaceable:
             missing.append(landscape)
         return missing
 
     def _check_missing_tvshow_artwork(self, show_dir: Path) -> list[str]:
-        """List missing essential artwork for a TV show directory.
+        """List the essential artwork a TV show directory has no real image of.
 
         Checks show-level poster/landscape and season posters for seasons
         already present on disk.
@@ -528,17 +537,18 @@ class ExistingValidatorMixin:
             List of missing artwork filenames. Empty if both present.
         """
         missing = []
-        if not (show_dir / self.patterns.tvshow_poster).exists():
+        if image_state(show_dir / self.patterns.tvshow_poster).replaceable:
             missing.append(self.patterns.tvshow_poster)
-        if not (show_dir / self.patterns.tvshow_landscape).exists():
+        if image_state(show_dir / self.patterns.tvshow_landscape).replaceable:
             missing.append(self.patterns.tvshow_landscape)
         for season_dir in show_dir.iterdir():
             season_num = season_number_from_dir(season_dir.name) if season_dir.is_dir() else None
             if season_num is None:
                 continue
-            names = self.patterns.season_poster_names(season_num)
-            if not any((show_dir / name).exists() for name in names):
-                missing.append(names[0])
+            season = season_number_from_dir(season_dir.name) or 0
+            poster_name = self.patterns.format("season_poster", Season=season)
+            if best_of(season_posters(show_dir, season))[1].replaceable:
+                missing.append(poster_name)
         return missing
 
     @staticmethod
@@ -652,8 +662,9 @@ class ExistingValidatorMixin:
 
         Args:
             show_dir: Path to the TV show directory.
-            result: The scrape's result, given each season the provider did not answer for and what is to be said of
-                the subtitles; without one, the subtitles are not looked at.
+            result: The scrape's result, given each season the provider did not answer for, what could not be done for
+                the episodes filed and what is to be said of the subtitles; without one, the subtitles are not looked
+                at.
 
         Returns:
             True if any repair was applied.

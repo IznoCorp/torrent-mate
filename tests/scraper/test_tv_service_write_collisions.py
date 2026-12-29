@@ -141,7 +141,7 @@ def test_the_subtitles_of_a_season_pack_go_with_their_episodes(scraper: Scraper,
     assert (season / "S01E01 - The End.en.srt").read_text() == "lines 1"
     assert (season / "S01E02 - The Target.en.srt").read_text() == "lines 2"
     assert not (result.media_path / "Subs").exists()
-    assert result.reasons == []
+    assert [one for one in result.reasons if "part" not in one.params] == [], "no subtitle is left aside"
 
 
 def test_a_subtitle_brought_later_goes_with_an_episode_placed_already(scraper: Scraper, tmp_path: Path) -> None:

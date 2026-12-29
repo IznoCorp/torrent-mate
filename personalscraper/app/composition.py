@@ -45,6 +45,7 @@ from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor.model import Lane
 from personalscraper.app.supervisor.requesters import AcquireRequesters
 from personalscraper.app.supervisor.service import RunService
+from personalscraper.app.tunnels.remarks import remarks_of
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staged_contents import videos_in
 from personalscraper.conf.environment import StoreName, store_path
@@ -1148,6 +1149,7 @@ def _build_tunnel_services(
             held_title=held_title,
             held_key=held_key,
             sheet_medium=sheet_medium,
+            remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
         )
 
     return TunnelServices(
@@ -1823,6 +1825,7 @@ def _build_library_services(
     from personalscraper.app.library.sheets import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         MediaSheets,
     )
+    from personalscraper.app.owed.image_marks import ImageMarks  # noqa: PLC0415 — the library tree loads here
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.indexer.library_view import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         LibraryIndex,
@@ -1859,6 +1862,7 @@ def _build_library_services(
         language_posters=language_posters,
         language_synopses=language_synopses,
         owed=owed.of,
+        judging=lambda: ImageMarks(config.app_db_path).state,
     )
     return (
         view,

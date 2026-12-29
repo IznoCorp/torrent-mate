@@ -36,6 +36,12 @@ export const mediaLiveRules: readonly LiveRule[] = [
       + "so a sheet's owned counts do not move",
   },
   {
+    types: ["TrailerDownloaded"],
+    keys: [SHEETS_KEY],
+    because:
+      "the retry of what a filed medium misses obtained its trailer: a sheet left open says it was still to come",
+  },
+  {
     types: ["LibraryEpisodesCorrected"],
     keys: [SHEETS_KEY],
     because:

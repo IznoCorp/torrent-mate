@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -45,7 +46,7 @@ def _context(library: Library, registry: Any = None) -> OwedContext:
     Returns:
         It.
     """
-    return OwedContext(library.config, registry, EventBus(), library.rescrapes.append)
+    return OwedContext(library.config, registry, EventBus(), library.rescrapes.append, MagicMock())
 
 
 @pytest.mark.parametrize(
@@ -59,7 +60,7 @@ def _context(library: Library, registry: Any = None) -> OwedContext:
         ([("error", "circuit_open")], [("circuit_open", "open")], Outcome.REFUSED),
         ([("error", "http_error")], [("http_error", "403")], Outcome.FAILED),
         ([("error", "ytdlp_error")], [("ytdlp_error", "gone")], Outcome.FAILED),
-        ([("skipped", "skipped_by_filter")], [], Outcome.UNANSWERED),
+        ([("skipped", "skipped_by_filter")], [], Outcome.BLOCKED),
         ([], [("error", "TMDB 503")], Outcome.UNANSWERED),
         ([], [], Outcome.FAILED),
     ],

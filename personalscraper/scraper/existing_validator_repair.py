@@ -12,7 +12,8 @@ from personalscraper.core._contracts import ApiError
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _provider_id_fields, episode_file_stem, episode_name_span
+from personalscraper.scraper.episode_manager import _episode_facts, episode_file_stem, episode_name_span
+from personalscraper.scraper.image_sources import told_of, whole_still
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
@@ -39,16 +40,17 @@ def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
         ep: Episode parsed from a TMDB / TVDB season response.
 
     Returns:
-        Dict with the display title, the still-path placeholder, and the
+        Dict with the display title, the still image's address, and the
         per-provider episode IDs surfaced by the parser.
     """
     payload: dict[str, Any] = {
         "title": ep.title or f"Episode {ep.episode_number}",
-        "still_path": "",
+        "still_path": whole_still(ep.still_url),
         # Not in the client's language: never a name to rename an already filed episode to.
         "title_fallback": ep.title_fallback or not ep.title,
         # The client's language did not answer: the show is owed its titles.
         "title_unread": ep.title_unread,
+        **told_of(ep),
     }
     for provider, value in ep.external_ids.items():
         if not value:
@@ -334,8 +336,8 @@ def _build_root_moved_map(
             **episode_range,
             # Carry the per-episode provider IDs through to _generate_episode_nfos
             # so the root-moved repair path also emits <uniqueid> (the artwork-repair
-            # path gets these via match_episode_files / _provider_id_fields; this path
+            # path gets these via match_episode_files / _episode_facts; this path
             # builds the dict directly and would otherwise drop them — RF-1).
-            **_provider_id_fields(ep_info),
+            **_episode_facts(ep_info),
         }
     return root_moved

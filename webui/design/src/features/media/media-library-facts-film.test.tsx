@@ -94,3 +94,52 @@ describe("a film's « Fichier » row", () => {
     expect(fileRow(unread, rows.audio)).toBe(fr.screens.media.unread);
   });
 });
+
+describe("what a held medium's folder lacks", () => {
+  /**
+   * The text of a film's library block.
+   *
+   * @param lacks What its sheet serves.
+   * @param owed What it is still asked for.
+   * @returns The words.
+   */
+  function said(lacks: unknown[] | undefined, owed: unknown[] = []): string {
+    void i18next.changeLanguage("fr");
+    const sheet = { ...FILM.sheet, ...(lacks === undefined ? {} : { lacks }), owed } as unknown as Props["sheet"];
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() },
+      createElement(MediaLibraryFacts, { ...FILM, sheet, files: landed([]) }))).replace(/<[^>]*>/g, "|").replace(/&#x27;/g, "'");
+  }
+
+  it("is a line of its own, and what stands in for want of better another", () => {
+    const shown = said([
+      { code: "step.scrape.image_missing", params: { name: "Nosferatu", part: "landscape" } },
+      { code: "step.scrape.image_stand_in", params: { name: "Nosferatu", part: "poster" } },
+    ]).replace(/\|+/g, "|");
+
+    expect(shown).toContain(`|${fr.screens.media.lacks}|${fr.surfaces.card.lacks.part.landscape}|`);
+    expect(shown).toContain(`|${fr.screens.media.standsIn}|${fr.surfaces.card.lacks.part.poster}|`);
+  });
+
+  it("says when an image is asked for again, and leaves the trailer to the top of the sheet", () => {
+    const shown = said(undefined, [
+      { kind: "poster", cause: "none_found", nextTryAt: null },
+      { kind: "trailer", cause: "none_found", nextTryAt: null },
+    ]);
+
+    expect(shown).toContain(fr.owed.poster.noneFoundEnded);
+    expect(shown).not.toContain(fr.owed.trailer.noneFoundEnded);
+  });
+
+  it("says what could not be checked, and a folder that could not be read, never « nothing lacks »", () => {
+    const unread = said([{ code: "step.scrape.image_unread", params: { name: "Nosferatu", part: "poster" } }]);
+    const folder = said([{ code: "step.scrape.folder_unreadable", params: { name: "Nosferatu" } }]);
+
+    expect(unread.replace(/\|+/g, "|")).toContain(`|${fr.screens.media.unchecked}|${fr.surfaces.card.lacks.part.poster}|`);
+    expect(unread).not.toContain(fr.screens.media.lacks);
+    expect(folder.replace(/\|+/g, "|")).toContain(`|${fr.screens.media.lacks}|${fr.screens.media.unread}|`);
+  });
+
+  it("is not drawn when nothing lacks", () => {
+    expect(said(undefined)).not.toContain(fr.screens.media.lacks);
+  });
+});

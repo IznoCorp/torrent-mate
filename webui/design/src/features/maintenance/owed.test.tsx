@@ -84,6 +84,10 @@ describe("the medium's sheet", () => {
     expect(drawn({ owed: [trailer()] }, { key: "abcdef", name: "Trailer" })).toContain("Bande-annonce à venir"); // french-ok: idem
   });
 
+  it("leaves the images to the library block, which names them", () => {
+    expect(drawn({ owed: [{ kind: "poster", cause: "failed", nextTryAt: at(72) }] })).not.toContain("Affiche"); // french-ok: idem
+  });
+
   it("says what it said where nothing is owed", () => {
     expect(drawn({})).toContain(NONE);
   });

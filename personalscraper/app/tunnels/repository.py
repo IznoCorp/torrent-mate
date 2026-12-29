@@ -41,6 +41,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.core.sqlite import safe_rollback, serialised
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = ["TunnelRepository"]
 
@@ -48,7 +49,7 @@ _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
     " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path,"
-    " carried_json, folder_mark, tracks_read_json, brought_files_json"
+    " carried_json, folder_mark, tracks_read_json, brought_files_json, lacks_json"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -106,6 +107,7 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.folder_mark,
         None if tunnel.tracks_read is None else json.dumps(asdict(tunnel.tracks_read)),
         json.dumps(tunnel.brought_files) if tunnel.brought_files else None,
+        json.dumps([{"code": one.code, "params": one.params} for one in tunnel.lacks]) if tunnel.lacks else None,
     )
 
 
@@ -128,6 +130,23 @@ def _tracks_read(raw: str | None) -> TracksRead | None:
         episodes=tuple(kept["episodes"]),
         announced_resolution=kept["announced_resolution"],
         real_resolution=kept["real_resolution"],
+    )
+
+
+def _lacks(kept: str | None) -> tuple[StepReason, ...]:
+    """Read what a journey lacks.
+
+    Args:
+        kept: The stored reasons, or ``None``.
+
+    Returns:
+        Them; a code this version does not know (another version wrote it) is left out, never a journey unread.
+    """
+    known = {code.value for code in StepReasonCode}
+    return tuple(
+        StepReason(StepReasonCode(one["code"]), one["params"])
+        for one in json.loads(kept or "[]")
+        if one["code"] in known
     )
 
 
@@ -235,6 +254,7 @@ class TunnelRepository:
             folder_mark,
             tracks_read_json,
             brought_files_json,
+            lacks_json,
         ) = row
         rungs = [
             RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
@@ -283,6 +303,7 @@ class TunnelRepository:
             folder_mark=folder_mark,
             tracks_read=_tracks_read(tracks_read_json),
             brought_files=tuple(json.loads(brought_files_json or "[]")),
+            lacks=_lacks(lacks_json),
             rungs=rungs,
             blocks=blocks,
         )
@@ -400,6 +421,50 @@ class TunnelRepository:
             (TunnelState.CLOSED, ClosureReason.FILES_ABSENT, Rung.SCRAPE),
         ).fetchall()
         return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+
+    @serialised
+    def ended_without_trailer(self) -> list[Tunnel]:
+        """Read the ended tunnels that filed their medium without its trailer.
+
+        Returns:
+            Them, the oldest first (:attr:`Tunnel.without_trailer`).
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state IN (?, ?) AND filed_path IS NOT NULL AND EXISTS (SELECT 1 FROM tunnel_rung"  # noqa: S608 — fixed names
+            " WHERE tunnel_rung.tunnel_id = tunnel.id AND tunnel_rung.rung = ? AND tunnel_rung.state = ?"
+            " AND left_at IS NOT NULL) ORDER BY created_at, rowid",
+            (TunnelState.DONE, TunnelState.CLOSED, Rung.TRAILERS, RungState.RUNNING),
+        ).fetchall()
+        tunnels = [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+        return [tunnel for tunnel in tunnels if tunnel.without_trailer]
+
+    @serialised
+    def trailer_came(self, tunnel_id: TunnelId) -> None:
+        """Record that an ended tunnel's medium holds its trailer now: its last stay on that rung is done.
+
+        That stay alone is written, and only while the tunnel is ended: one a person opened again keeps its own.
+
+        Args:
+            tunnel_id: The tunnel.
+        """
+        with self._writer():
+            self._conn.execute(
+                "UPDATE tunnel_rung SET state = ? WHERE tunnel_id = ? AND rung = ? AND state = ?"
+                " AND left_at IS NOT NULL"
+                " AND entered_at = (SELECT max(entered_at) FROM tunnel_rung WHERE tunnel_id = ? AND rung = ?)"
+                " AND EXISTS (SELECT 1 FROM tunnel WHERE id = ? AND state IN (?, ?))",
+                (
+                    RungState.DONE,
+                    tunnel_id,
+                    Rung.TRAILERS,
+                    RungState.RUNNING,
+                    tunnel_id,
+                    Rung.TRAILERS,
+                    tunnel_id,
+                    TunnelState.DONE,
+                    TunnelState.CLOSED,
+                ),
+            )
 
     @serialised
     def blocked_by_hand(self) -> list[Tunnel]:

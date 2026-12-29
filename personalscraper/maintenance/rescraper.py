@@ -55,7 +55,7 @@ from personalscraper.nfo_utils import (
     parse_title_year,
 )
 from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
     identity_mismatch,
@@ -213,14 +213,19 @@ def _detect_needs(
     # Artwork check — flag missing poster regardless of NFO state
     # (ID resolution is handled separately by _resolve_tmdb_id). Presence comes
     # from the ONE canonical detector (core.artwork_naming.artwork_status), the
-    # same union verify's PosterPresent gate consults — so the repair loop and
-    # the dispatch gate agree on whether a poster is on disk (F5 / DESIGN §9).
-    # The trigger keys on the (blocking) poster, mirroring verify's ERROR-level
-    # poster check; a folder.jpg-postered item is thus NOT re-fetched by
+    # same union verify's PosterPresent check consults — so the repair loop and
+    # that check agree on whether a poster is on disk (F5 / DESIGN §9).
+    # The trigger keys on the poster alone; a folder.jpg-postered item is thus NOT re-fetched by
     # `rescrape --only artwork`.
     from personalscraper.core.artwork_naming import artwork_status  # noqa: PLC0415
+    from personalscraper.scraper.held_images import held_state  # noqa: PLC0415
 
-    needs_artwork = not artwork_status(media_dir, media_type).poster
+    try:
+        held = held_state(media_dir, MissingPart.POSTER)
+    except OSError:
+        held = None
+    # An image of the video stands in for the poster nobody had that day: it is asked again.
+    needs_artwork = not artwork_status(media_dir, media_type).poster or (held is not None and held.replaceable)
 
     # Episode check (TV shows only)
     needs_episodes = False
@@ -898,6 +903,7 @@ def _rescrape_item(
     if needs_artwork:
         try:
             downloaded: list[Path] = []
+            lacking: list[StepReason] = []
             if not dry_run:
                 from personalscraper.scraper._movie_convert import (
                     _coerce_to_movie_data,
@@ -905,9 +911,14 @@ def _rescrape_item(
                 )
 
                 if media_type == "movie":
-                    downloaded = artwork_dl.download_movie_artwork(_coerce_to_movie_data(api_data), media_dir, patterns)
+                    downloaded = artwork_dl.download_movie_artwork(
+                        _coerce_to_movie_data(api_data), media_dir, patterns, reasons=lacking
+                    )
                 else:
-                    downloaded = artwork_dl.download_tvshow_artwork(_coerce_to_show_data(api_data), media_dir, patterns)
+                    downloaded = artwork_dl.download_tvshow_artwork(
+                        _coerce_to_show_data(api_data), media_dir, patterns, reasons=lacking
+                    )
+                failures.extend(StepReason(one.code, {"name": title, **one.params}) for one in lacking)
             # Only report success when files actually landed — an empty
             # download (provider has no artwork for this ID, e.g. a wrong
             # legacy NFO id) must surface as an error, not a false "fixed".
@@ -1156,7 +1167,8 @@ def _rescrape_episode_nfos(
                 "imdb_id": info.get("imdb_episode_id", ""),
                 "season_number": info["season"],
                 "episode_number": info["episode"],
-                "overview": "",
+                "overview": info.get("overview", ""),
+                "air_date": info.get("air_date", ""),
                 "mpaa": mpaa,
                 "studio": studio,
                 "crew": [],
@@ -1703,6 +1715,8 @@ def rescrape_library(
         artwork_language=scraper_config.artwork_language,
         db_path=config.indexer.db_path,
         written=written,
+        registry=registry,
+        journal=journal,
     )
     patterns = NamingPatterns()
 

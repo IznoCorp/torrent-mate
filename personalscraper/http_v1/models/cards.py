@@ -38,8 +38,8 @@ from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, Se
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.filing import FilingProgressModel
 from personalscraper.http_v1.models.media import ProviderIdValue
-from personalscraper.http_v1.models.pipeline import StepReason
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
+from personalscraper.http_v1.models.reason import StepReason
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -521,6 +521,7 @@ class QueueCardModel(ContractModel):
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
         failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
             veto names its cause); left out when the step said nothing, the card then names the step alone.
+        lacks: What its scrape could not put in place, or put for want of better; left out when nothing lacks.
         typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
         tracks_read: What its files really hold, once its verification read them, where it differs from what was asked
             or announced; left out otherwise.
@@ -558,6 +559,7 @@ class QueueCardModel(ContractModel):
         tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.
         folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's
             release; left out otherwise.
+        remarks: What its scrape, though it passed, left for a person; left out when it left nothing.
     """
 
     journey_id: str | None
@@ -573,6 +575,7 @@ class QueueCardModel(ContractModel):
     ladder: list[JourneyStageModel] | None = None
     failed_step: _FailedStep | None = None
     failed_reason: StepReason | None = None
+    lacks: list[StepReason] | None = None
     typed_year: int | None = None
     tracks_read: TracksReadModel | None = None
     plex_match: PlexMatchModel | None = None
@@ -601,6 +604,7 @@ class QueueCardModel(ContractModel):
     search_queued: bool | None = None
     tracker_key_refused: bool | None = None
     folder_holds: list[str] | None = None
+    remarks: list[StepReason] | None = None
 
     @classmethod
     def from_card(cls, card: Card) -> QueueCardModel:
@@ -656,6 +660,8 @@ class QueueCardModel(ContractModel):
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
             "tracks_read": TracksReadModel.worth_saying(card.tracks_read),
+            "lacks": [StepReason(code=one.code, params=one.params) for one in card.lacks] or None,
+            "remarks": [StepReason(code=one.code, params=one.params) for one in card.remarks] or None,
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),
         }
         values.update({name: value for name, value in optional.items() if value is not None})
