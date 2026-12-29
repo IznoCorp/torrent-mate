@@ -85,17 +85,12 @@ class _Library:
         return decision
 
     def file_again(self) -> int:
-        """File another release after the first one's decision last moved.
+        """File another release of the medium.
 
         Returns:
             Its decision.
         """
-        decision = self.file("filed-2", "Second")
-        journey = self.store.tunnels.get(TunnelId("filed-2"))
-        assert journey is not None
-        journey.created_at = int(time.time()) + 60
-        self.store.tunnels.save(journey)
-        return decision
+        return self.file("filed-2", "Second")
 
     def correct(self, decision: int) -> None:
         """« Corriger »: choose another medium for a filed one.
@@ -184,7 +179,11 @@ def test_the_history_still_says_where_the_deleted_medium_was(library: _Library) 
     before = library.history(library.former)
     library.delete()
     library.service.library_folders_deleted([str(library.folder)])
-    library.file_again()
+    library.correct(library.file_again())
+    later = library.store.tunnels.get(TunnelId("opened-2"))
+    assert later is not None and later.staging_path == str(library.folder)
+    later.created_at = int(time.time()) + 60
+    library.store.tunnels.save(later)
 
     assert library.history(library.former) == before
     assert (before["folder"], before["journey_id"]) == (str(library.folder), "opened-1")
