@@ -670,7 +670,12 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
         with suppress(_PassFailed), run_row(config, PASS_COMMANDS[job.kind]) as recorder:
 
             def _record(
-                command: str, counts: dict[str, int], status: str = "success", *, wanted_ids: Sequence[int] = ()
+                command: str,
+                counts: dict[str, int],
+                status: str = "success",
+                *,
+                wanted_ids: Sequence[int] = (),
+                reasons: Sequence[StepReason] = (),
             ) -> None:
                 """Append one pass's numbers to the row, when there is one.
 
@@ -679,9 +684,10 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
                     counts: Its numbers.
                     status: What became of the pass.
                     wanted_ids: The wanted rows a detection opened.
+                    reasons: What the pass has to say beside its numbers.
                 """
                 if recorder is not None:
-                    recorder.record_counts(counts, step=command, status=status, wanted_ids=wanted_ids)
+                    recorder.record_counts(counts, step=command, status=status, wanted_ids=wanted_ids, reasons=reasons)
 
             causes: list[RunErrorCode] = []
             with opener(config, settings, job) as engine:
@@ -848,6 +854,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 lambda: build_acquire_store(config.acquire),
                 FilmJourneys(config.app_db_path).on_their_way,
                 EndedShows.for_environment(config, settings),
+                data_dir,
             ).subscribe(bus)
             blank = TunnelRunContext(
                 tunnels=store.tunnels,
@@ -1182,7 +1189,7 @@ class _RequestRunRecorder:
             step: The entry's name; the row's command when ``None``.
             status: The entry's outcome.
             wanted_ids: The wanted rows a detection opened.
-            reasons: Why what failed did; none is said by leaving them out.
+            reasons: Why what failed did, or what the pass has to say; none is said by leaving them out.
         """
         started_at, self._started_at = self._started_at, time.time()
         self._writer.update_step(

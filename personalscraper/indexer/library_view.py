@@ -906,6 +906,25 @@ class LibraryReader:
         ).fetchall()
         return [_to_item(row) for row in rows]
 
+    def items_removed(self) -> list[tuple[str, dict[str, str], float]]:
+        """The media whose row left the index, as their tombstones keep them.
+
+        Returns:
+            Each one's kind, its id at each provider, and when it left, epoch seconds.
+        """
+        removed: list[tuple[str, dict[str, str], float]] = []
+        for payload, at in self._conn.execute(
+            "SELECT payload_json, deleted_at FROM deleted_item WHERE kind = 'item' AND payload_json IS NOT NULL"
+        ):
+            held = json.loads(payload)
+            row = held.get("snapshot", held)
+            ids = json.loads(row.get("external_ids_json") or "{}")
+            named = {
+                str(provider): str(one["series_id"]) for provider, one in ids.items() if one and one.get("series_id")
+            }
+            removed.append((str(row.get("kind")), named, float(at)))
+        return removed
+
     def typical_sizes(self) -> tuple[int | None, int | None]:
         """Read what one film and one episode of the library usually weigh: the median of the live releases.
 

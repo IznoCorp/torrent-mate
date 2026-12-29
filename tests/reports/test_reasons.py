@@ -15,12 +15,20 @@ from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.event_decoder import event_from_envelope
 
-#: The codes that belong to no one step.
-_ANY_STEP = {"step.more", "step.crashed", "step.skipped", "step.stopped", "step.folder_lost"}
+#: The codes that belong to no one step: any may give the first five, the detection and the Plex check the last two.
+_ANY_STEP = {
+    "step.more",
+    "step.crashed",
+    "step.skipped",
+    "step.stopped",
+    "step.folder_lost",
+    "step.follow.film_ended",
+    "step.follow.show_ended",
+}
 
 
 def test_every_code_names_its_step() -> None:
-    """A code is ``step.<step>.<reason>``, save the five any step may give."""
+    """A code is ``step.<step>.<reason>``, save those that belong to no one step."""
     steps = {step.value for step in StepCode}
     for code in StepReasonCode:
         if code.value in _ANY_STEP:

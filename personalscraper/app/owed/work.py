@@ -1,5 +1,8 @@
 """One pass over what the library's media miss: find it, try what is due, keep the dates.
 
+It also gives a filed film whose poster Plex cannot find by its name one it can
+(:mod:`~personalscraper.scraper.found_poster`).
+
 A pass never works beside a filing, a correction or a deletion of the same folder: it holds the folder's tunnel lock
 and its library lock during a try, and makes none while a writer of the library runs. A source that refuses this
 machine closes its lane for every medium and no try is spent.
@@ -12,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Final
 
@@ -20,6 +24,7 @@ from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
     NEW_FOR_S,
+    TAKEN_EARLY_S,
     Attempt,
     Cause,
     Outcome,
@@ -30,6 +35,8 @@ from personalscraper.app.owed.model import (
     medium_keys,
 )
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
+from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
+from personalscraper.core.image_file import PlaceKept
 from personalscraper.core.sqlite import SqliteLockError
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH, IndexItem, LibraryIndex, LibraryReader
 from personalscraper.lock import (
@@ -40,6 +47,8 @@ from personalscraper.lock import (
     tunnel_locks_dir_for,
 )
 from personalscraper.logger import get_logger
+from personalscraper.owed import POSTER_UNTOLD
+from personalscraper.scraper.found_poster import give_found_poster, misses_poster
 from personalscraper.written_files import media_named_by
 
 __all__ = ["OwedWork"]
@@ -54,6 +63,13 @@ _FILED_WITHIN_S: Final = 7 * DAY_S
 _LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
 #: No try starts later in a pass, so that a pass ends before the next one's time.
 _PASS_S: Final = 30 * 60.0
+#: The name the daily look at the films' posters is remembered under, beside those of the kinds.
+_POSTER_NAMES: Final = "poster_names"
+#: How many posters a pass names for Plex, and the wait after each: Plex reads the film again, and asks its own sources.
+_POSTERS_A_PASS: Final = 20
+_POSTER_PAUSE_S: Final = 5.0
+#: How long Plex is left before it is told again of a poster it did not take the word of; the last one for good.
+_UNTOLD_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 12 * HOUR_S, DAY_S)
 
 _Media = Mapping[str, IndexItem]
 
@@ -94,7 +110,8 @@ class OwedWork:
         kinds: Sequence[OwedKind],
         context: OwedContext,
         writer_runs: Callable[[], bool],
-        told_plex: Callable[[Path], object],
+        told_plex: Callable[[Path], bool],
+        plex_answers: Callable[[], bool] = lambda: True,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -106,7 +123,8 @@ class OwedWork:
             kinds: The kinds known.
             context: What a try may use.
             writer_runs: Whether a writer of the library runs now.
-            told_plex: Tells Plex that a folder changed.
+            told_plex: Tells Plex that a folder changed, and says whether it took it.
+            plex_answers: Whether there is a Plex, and it can be told now.
             clock: The epoch clock.
             sleep: Waits between two tries.
         """
@@ -119,26 +137,31 @@ class OwedWork:
         self._data_dir = Path(config.paths.data_dir)
         self._writer_runs = writer_runs
         self._told_plex = told_plex
+        self._plex_answers = plex_answers
         self._clock = clock
         self._sleep = sleep
+        self._started = 0.0
 
     def run(self) -> dict[str, int]:
         """Make one pass.
 
         Returns:
-            How many things were found missing, tried, obtained, and are still owed.
+            How many things were found missing, tried, obtained, and are still owed; of how many films Plex was
+            told that it can read their poster, when it was.
 
         Raises:
             IndexUnavailable: The library's index cannot be read.
         """
-        started = self._clock()
+        started = self._started = self._clock()
         tally: Counter[str] = Counter(found=0, tried=0, obtained=0)
         with self._index.reader() as reader:
             media: dict[str, IndexItem] = {}
             for item in reader.live_items():
                 for key in medium_keys(item.kind, dict(item.ids)):
                     media.setdefault(key, item)
-            self._drop_the_gone(media)
+            self._drop_the_gone(media, reader)
+            if told := self._show_posters(reader, media):
+                tally["posters_for_plex"] = told
             for kind in self._kinds:
                 tally["found"] += self._look(kind, reader, media)
             for kind in self._kinds:
@@ -150,19 +173,28 @@ class OwedWork:
 
     # ------------------------------------------------------------------ what is missing
 
-    def _drop_the_gone(self, media: _Media) -> None:
+    def _drop_the_gone(self, media: _Media, reader: LibraryReader) -> None:
         """Forget what is owed to a medium the library holds no more: deleted, or corrected into another.
 
-        An index that lists nothing proves nothing. What a filing just noted waits for its medium.
+        An index that lists nothing proves nothing. What a filing just noted waits for its medium, unless the medium
+        left the index since: what it was owed goes with it.
 
         Args:
             media: The library's media.
+            reader: The open index.
         """
         if not media:
             return
+        gone = [row for row in self._owed.rows() if row.medium not in media]
+        if not gone:
+            return
         filed_since = self._clock() - _FILED_WITHIN_S
-        for row in self._owed.rows():
-            if row.medium not in media and row.since < filed_since:
+        left: dict[str, float] = {}
+        for kind, ids, at in reader.items_removed():
+            for key in medium_keys("show" if kind == "show" else "movie", dict(ids)):
+                left[key] = max(at, left.get(key, 0.0))
+        for row in gone:
+            if row.since < filed_since or left.get(row.medium, -1.0) >= row.since:
                 self._owed.forget(row.medium, row.kind)
                 log.info("owed.medium_gone", medium=row.medium, kind=row.kind)
 
@@ -204,6 +236,123 @@ class OwedWork:
         if whole:
             self._owed.looked(kind.id, now)
         return found
+
+    def _show_posters(self, reader: LibraryReader, media: _Media) -> int:
+        """Give the films whose poster Plex cannot find one it can, a few a pass, and tell Plex of each.
+
+        THE WORD TO PLEX IS OWED BEFORE THE POSTER IS WRITTEN: the folder shows nothing missing any more after it, and
+        Plex may go away, or the process stop, before it is told. It is owed until Plex takes it.
+
+        Args:
+            reader: The open index.
+            media: The library's media.
+
+        Returns:
+            How many Plex was told of.
+        """
+        if not self._plex_answers():
+            log.info("owed.posters_wait_for_plex")
+            return 0
+        room = _POSTERS_A_PASS - len(self._untold())
+        if room > 0:
+            self._name_posters(reader, media, room)
+        told = 0
+        for row in self._untold()[:_POSTERS_A_PASS]:
+            item = media.get(row.medium)
+            medium = self._filed(reader, item) if item is not None else None
+            if medium is None:
+                continue
+            try:
+                if misses_poster(medium.folder):
+                    # The disk refused it after the word was owed, or a person took it away.
+                    self._owed.forget(row.medium, row.kind)
+                    continue
+            except OSError as exc:
+                log.warning("owed.poster_unread", folder=medium.folder.name, error=str(exc))
+                continue
+            if self._told_plex(medium.folder):
+                self._owed.forget(row.medium, row.kind)
+                told += 1
+                self._sleep(_POSTER_PAUSE_S)
+                continue
+            wait = _UNTOLD_WAITS_S[min(row.attempts, len(_UNTOLD_WAITS_S) - 1)]
+            now = self._clock()
+            self._owed.save(
+                replace(
+                    row,
+                    attempts=row.attempts + 1,
+                    last_try=now,
+                    next_try=self._started + wait,
+                    failing_since=row.failing_since or now,
+                )
+            )
+            log.warning("owed.poster_untold", folder=medium.folder.name, attempts=row.attempts + 1)
+        return told
+
+    def _untold(self) -> list[OwedRow]:
+        """The films whose poster Plex is to be told of now.
+
+        Returns:
+            Their rows, the one that waited longest first.
+        """
+        due = self._clock() + TAKEN_EARLY_S
+        return [
+            row
+            for row in self._owed.rows()
+            if row.kind == POSTER_UNTOLD and row.next_try is not None and row.next_try <= due
+        ]
+
+    def _name_posters(self, reader: LibraryReader, media: _Media, most: int) -> None:
+        """Write the posters Plex can find, what it is told of them being owed first.
+
+        Every film is looked at once a day, one just filed by every pass; a look cut short goes on at the next one.
+
+        Args:
+            reader: The open index.
+            media: The library's media.
+            most: How many are written.
+        """
+        now = self._clock()
+        looked = self._owed.looked_at(_POSTER_NAMES)
+        whole = looked is None or now - looked >= _LOOK_EVERY_S
+        named, ended = 0, True
+        for item in {item.item_id: item for item in media.values()}.values():
+            if item.kind == "show" or (not whole and item.date_created < now - _LOOK_EVERY_S):
+                continue
+            medium = self._filed(reader, item)
+            if medium is None:
+                continue
+            if named >= most:
+                ended = False
+                break
+            try:
+                assert_all_within_sandbox(self._config, medium.folder)
+                named += give_found_poster(medium.folder, holding=partial(self._owing_the_word, medium)) is not None
+            except FolderBusy:
+                # One corrected since into another film waits for the index, not for this pass.
+                ended = ended and _names_another(medium)
+            except (OSError, PlaceKept, SandboxGuardError) as exc:
+                log.warning("owed.poster_not_named", folder=medium.folder.name, error=str(exc))
+        if whole and ended:
+            self._owed.looked(_POSTER_NAMES, now)
+
+    @contextmanager
+    def _owing_the_word(self, medium: OwedMedium) -> Iterator[None]:
+        """Hold a film's folder for its poster, Plex being owed the word of it from before it is written.
+
+        Args:
+            medium: The film.
+
+        Yields:
+            Nothing.
+
+        Raises:
+            FolderBusy: As :meth:`_held_for` does.
+        """
+        with self._held_for(medium):
+            now = self._clock()
+            self._owed.save(OwedRow(medium.keys[0], POSTER_UNTOLD, now, next_try=now))
+            yield
 
     def _filed(self, reader: LibraryReader, item: IndexItem) -> OwedMedium | None:
         """Where a medium is filed.
@@ -280,7 +429,7 @@ class OwedWork:
             It, going on where its last try stopped; ``None`` when it is of another kind, not due, on a full disk, or
             its folder cannot be reached.
         """
-        if row.kind != kind.id or row.next_try is None or row.next_try > self._clock():
+        if row.kind != kind.id or row.next_try is None or row.next_try - TAKEN_EARLY_S > self._clock():
             return None
         item = media.get(row.medium)
         medium = self._filed(reader, item) if item is not None else None
@@ -395,7 +544,9 @@ class OwedWork:
             release_tunnel_lock(claim)
 
     def _settle(self, kind: OwedKind, row: OwedRow, attempt: Attempt) -> None:
-        """Keep what a try gave, and the date of the next one.
+        """Keep what a try gave, and the date of the next one, counted from the start of the pass.
+
+        Counted from the end of the try, each wait would drift past the minute of the pass meant for it.
 
         Args:
             kind: What was tried.
@@ -406,7 +557,7 @@ class OwedWork:
         outcome = attempt.outcome
         if outcome is Outcome.REFUSED:
             self._owed.save(replace(row, last_try=now))
-            self._close(kind.lane, attempt, now)
+            self._close(kind.lane, attempt)
             return
         if outcome is Outcome.MORE:
             self._owed.open_lane(kind.lane)
@@ -420,7 +571,7 @@ class OwedWork:
                     cause=Cause.UNANSWERED if outcome is Outcome.UNANSWERED else Cause.BLOCKED,
                     detail=attempt.detail,
                     last_try=now,
-                    next_try=now + HOUR_S,
+                    next_try=self._started + HOUR_S,
                     failing_since=row.failing_since or now,
                     progress=attempt.progress,
                 )
@@ -442,24 +593,26 @@ class OwedWork:
                 detail=attempt.detail,
                 attempts=attempts,
                 last_try=now,
-                next_try=now + waits[attempts - 1] if attempts <= len(waits) else None,
+                next_try=self._started + waits[attempts - 1] if attempts <= len(waits) else None,
                 failing_since=None if nothing else row.failing_since or now,
                 progress=None,
             )
         )
 
-    def _close(self, name: str, attempt: Attempt, now: float) -> None:
+    def _close(self, name: str, attempt: Attempt) -> None:
         """Close a lane: longer at each refusal in a row, and at least as long as its source says.
+
+        Its own wait ends early enough for the pass it is meant for, which starts a few seconds sooner or later than
+        this one; what the source says is kept to the second.
 
         Args:
             name: The lane.
             attempt: The refusal.
-            now: The time.
         """
         before = self._owed.lanes().get(name)
         refusals = before.refusals + 1 if before is not None else 1
         wait = _LANE_WAITS_S[min(refusals, len(_LANE_WAITS_S)) - 1]
-        until = max(now + wait, attempt.until or 0.0)
-        since = before.refused_since if before is not None else now
+        until = max(self._started + wait - TAKEN_EARLY_S, attempt.until or 0.0)
+        since = before.refused_since if before is not None else self._started
         self._owed.close_lane(ClosedLane(name, since, refusals, until, attempt.detail))
         log.warning("owed.lane_refused", lane=name, refusals=refusals, until=until, detail=attempt.detail)

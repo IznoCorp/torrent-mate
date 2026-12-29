@@ -1900,7 +1900,8 @@
         "still_owed": "still awaited",
         "plex_told_again": "told to Plex again",
         "plex_still_lists": "still shown by Plex",
-        "plex_disks_unread": "disks still to be read again"
+        "plex_disks_unread": "disks still to be read again",
+        "posters_for_plex": "posters Plex can now read"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
@@ -6348,6 +6349,10 @@
         "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
         "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
         "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
+      },
+      "follow": {
+        "film_ended": "“{{name}}” is in your library: this film leaves your follows.",
+        "show_ended": "“{{name}}” is over and complete in your library: this show leaves your follows."
       },
       "trailers": {
         "missing": "{{name}}: no trailer yet. {{causeSaid}} Next try {{whenSaid}}.",

@@ -160,7 +160,30 @@ parameter is what makes this cheap enough to fire on every dispatched item.
 A scan finds videos. An item Plex already knows keeps the images it read, whatever the folder now holds: a poster kept or
 repaired on the disk never showed. `read_again(folder)` asks the item under a folder to read its sheets and images again;
 `changed(folder)` scans, then does so. It is asked after each filing (once the match is right), after a rescrape that wrote
-something, and after the hourly retry obtained something. A medium Plex is still finding reads its images by itself.
+something, after the hourly retry obtained something, and once « Rendre au dossier » put files back. A medium Plex is still finding reads its images by itself.
+
+### A name with an accent
+
+Plex keeps the path of a file composed (NFC) and finds the image beside it by comparing its name, byte for byte, with
+what the disk lists. HFS+ lists every name decomposed, whatever form was written: the driver leaves no choice. So
+`Title-poster.jpg` is never read for an accented title. Read on the real server (1.43.5, 2026-12-29):
+
+| Beside the video | Without an accent | With one |
+| --- | --- | --- |
+| A film's `Title-poster.jpg` | read | never read |
+| A film's `poster.jpg`, `folder.jpg` | read | read, beside a `Title-poster.jpg` that is not |
+| An episode's `S01E01 - Title-thumb.jpg` | read | never read |
+| A show's and a season's poster, the folder's own name accented | read | read |
+| A film's trailer | read | read |
+| A subtitle and its language | read | read |
+
+So the poster of an accented film is named `poster.jpg` from its scrape on. One filed under its title is written a second
+time under that name (`scraper/found_poster.py`) by the hourly retry, twenty films a pass, and Plex is told; the run
+counts them (`posters_for_plex`). That Plex is to be told is kept in `app.db` (`owed`, « poster_untold ») from before the
+poster is written, by the retry and by a rescrape alike: Plex away, or a process killed, leaves it to a later pass, after
+an hour, three, twelve, then a day each time. Only a film Plex took the word of is counted. The copy is `poster.jpg`
+whatever the first one's ending. Nothing is renamed nor removed: a torrent may seed from the folder. Every film is
+looked at once a day, so one that comes back is repaired. The poster a person chose in Plex stays the one it shows.
 
 ### What left the disks
 
@@ -170,6 +193,14 @@ is only emptied while every location of the section is there and every disk is m
 - **A category folder is never removed when it empties**: it is a location of a section, and its absence kept the trash
   for ever. One that lacks is made again before the scan, only on a disk really mounted, for a category the settings give
   it, when the index holds nothing in it (`app/library/category_folders.py`).
+- **A location that is there and empty is a disk away to Plex**
+  ([support](https://support.plex.tv/articles/201447966-why-does-content-i-deleted-on-my-drive-still-show-up/)): its scan
+  marks nothing deleted in it, and an emptied trash then takes nothing out. So an emptied category folder holds an empty
+  hidden file, `.tmp_plex_scan`, from just before its scan until the section is read idle. It is put on the proofs that
+  let a folder be made again, the disk asked last. Every walk skips it (`core/dispatch_marks.py`); one left behind (a
+  process stopped, a scan that outlasts the wait) is swept by the hourly job once it is ten minutes old.
+  Measured on the server: without the file a scan of the category or of the vanished folder marks nothing; with it, the
+  medium is marked and the trash takes it, while the section's other empty locations keep theirs, whole scan included.
 - **Each deletion is written down before Plex is told** (`plex_gone`, migration 048) and forgotten only once Plex, asked,
   lists nothing under the folder. The `owed-retry` job tells it again after 1, 3, 6, 12 then 24 h, without end. A
   medium filed again is dropped at the next pass, and no screen says it deleted meanwhile.

@@ -43,6 +43,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
+from itertools import count
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
@@ -263,6 +264,9 @@ def _film_part(name: str, stems: frozenset[str], patterns: NamingPatterns) -> Fo
     if is_trailer_filename(name) and Path(name).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS:
         return FormerPart.TRAILER if fold_text(Path(name).stem)[: -len("-trailer")] in stems else None
     folded = fold_text(name)
+    if folded == fold_text(patterns.accented_movie_poster):
+        # Whatever the title is now: it may have had an accent when the poster was written, and Plex reads that name.
+        return FormerPart.POSTER
     for pattern, part in (
         (patterns.movie_nfo, FormerPart.SHEET),
         (patterns.movie_poster, FormerPart.POSTER),
@@ -844,6 +848,10 @@ class KeptAside:
     def give_back(self, folder: Path, kind: str, written: WrittenFiles, journal: DestructionPort) -> GivenBack:
         """Put its files back in their folder, each under the name its medium bears today.
 
+        TWO THAT WOULD BEAR ONE NAME BOTH RETURN: a poster and its copy under the name Plex finds. One takes it, the
+        other the poster's second name, or the one it had (:func:`_places_today`): exchanged for each other, one would
+        stay kept at every return.
+
         A NAME TAKEN IS EXCHANGED: what bears it now is the image the correction fetched, removed when the
         application wrote it, else kept here in its stead. A sheet goes back only to the medium it was of: in a
         folder corrected since, it would name the medium the person said it is not.
@@ -872,29 +880,43 @@ class KeptAside:
         same = bool(self.named & media_named_by(folder))
         back: list[str] = []
         kept: list[tuple[str, LeftKept]] = []
+        going: list[str] = []
         for name in names:
             if _part_of(name, kind) in _NAMING and not same:
                 kept.append((name, LeftKept.NAMES_ANOTHER))
-                continue
-            try:
-                today = _name_today(name, kind, folder)
-                journaled(
-                    journal,
-                    op=OP_MOVE,
-                    path=self.place / name,
-                    actor="web",
-                    detail=f"{GIVEN_BACK_DETAIL}{folder / today}",
-                    act=partial(self._exchange, name, folder / today, today),
-                )
-            except OSError as exc:
-                log.error("former_files.not_given_back", path=str(self.place / name), error=str(exc))
-                kept.append((name, LeftKept.NOT_MOVED))
-                continue
-            back.append(today)
-            try:
-                self._end_exchanges(folder, written, journal)
-            except OSError as exc:  # what it replaced waits in the place: the next act on it ends the exchange
-                log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
+            else:
+                going.append(name)
+        try:
+            groups = _places_today(going, kind, folder)
+        except OSError as exc:
+            log.error("former_files.folder_unread", folder=str(folder), error=str(exc))
+            return GivenBack((), (*kept, *((name, LeftKept.NOT_MOVED) for name in going)))
+        for group in groups:
+            waits = False
+            for name, today in group:
+                if waits:
+                    # The one that takes the name goes last: alone at the next return, the other would take it from it.
+                    kept.append((name, LeftKept.NOT_MOVED))
+                    continue
+                try:
+                    journaled(
+                        journal,
+                        op=OP_MOVE,
+                        path=self.place / name,
+                        actor="web",
+                        detail=f"{GIVEN_BACK_DETAIL}{folder / today}",
+                        act=partial(self._exchange, name, folder / today, today),
+                    )
+                except OSError as exc:
+                    log.error("former_files.not_given_back", path=str(self.place / name), error=str(exc))
+                    kept.append((name, LeftKept.NOT_MOVED))
+                    waits = True
+                    continue
+                back.append(today)
+                try:
+                    self._end_exchanges(folder, written, journal)
+                except OSError as exc:  # what it replaced waits in the place: the next act on it ends the exchange
+                    log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
         clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))
@@ -1018,6 +1040,70 @@ def _part_of(name: str, kind: str) -> FormerPart | None:
     return FormerPart.SHEET if len(path.parts) == 1 else FormerPart.EPISODE_SHEET
 
 
+def _places_today(names: Iterable[str], kind: str, folder: Path) -> list[list[tuple[str, str]]]:
+    """Where each kept file goes in its folder today, no two at one place.
+
+    Args:
+        names: The names they had.
+        kind: ``movie`` or ``tvshow``.
+        folder: The media folder now.
+
+    Returns:
+        Each with its place, those that would bear one name together, the one that takes it last.
+
+    Raises:
+        OSError: The folder cannot be read.
+    """
+    bare = PATTERNS.accented_movie_poster
+    alike: dict[str, list[tuple[str, str]]] = {}
+    for name in names:
+        today = _name_today(name, kind, folder)
+        alike.setdefault(fold_text(today), []).append((name, today))
+    taken = set(alike)
+    places: list[list[tuple[str, str]]] = []
+    for group in alike.values():
+        # The one that had this very name takes it, else the poster Plex found.
+        group.sort(key=lambda one: (fold_text(one[0]) == fold_text(one[1]), one[0].lower() == bare))
+        placed: list[tuple[str, str]] = []
+        for name, today in group[:-1]:
+            here = next(
+                one
+                for one in _other_places(name, today, kind, folder)
+                if fold_text(one) not in taken and not os.path.lexists(folder / one)
+            )
+            taken.add(fold_text(here))
+            placed.append((name, here))
+        places.append([*placed, group[-1]])
+    return places
+
+
+def _other_places(name: str, today: str, kind: str, folder: Path) -> Iterator[str]:
+    """Where a kept file may go when another takes its name of today.
+
+    Args:
+        name: The name it had.
+        today: The name the other takes.
+        kind: ``movie`` or ``tvshow``.
+        folder: The media folder now.
+
+    Yields:
+        The other name of a film's poster, the name the file had, then its name of today with a number.
+    """
+    if kind == "movie":
+        bare, titled = (
+            PATTERNS.accented_movie_poster,
+            PATTERNS.movie_poster.format(Title=parse_title_year(folder.name)[0]),
+        )
+        if fold_text(today) in (bare, fold_text(titled)):
+            yield titled if fold_text(today) == bare else bare
+    yield name
+    path = PurePosixPath(today)
+    # A trailer is known by the end of its name: numbered after it, it would be a second film.
+    ending = "-trailer" if is_trailer_filename(path.name) else ""
+    for number in count(1):
+        yield str(path.with_name(f"{path.stem.removesuffix(ending)} ({number}){ending}{path.suffix}"))
+
+
 def _name_today(name: str, kind: str, folder: Path) -> str:
     """The name a kept file has in its folder today: its medium's, or its episode's, renamed since.
 
@@ -1033,12 +1119,14 @@ def _name_today(name: str, kind: str, folder: Path) -> str:
     if kind == "movie":
         if len(path.parts) > 1 or path.name == _PLEX_HINT:
             return name
-        title = sanitize_filename(parse_title_year(folder.name)[0])
+        title = parse_title_year(folder.name)[0]
         if is_trailer_filename(path.name):
             return f"{folder.name}-trailer{path.suffix}"
-        for ending in (".nfo", "-poster.jpg", "-landscape.jpg"):
-            if path.name.lower().endswith(ending):
-                return f"{title}{ending}"
+        for pattern in ("movie_nfo", "movie_poster", "movie_landscape"):
+            if path.name.lower().endswith(getattr(PATTERNS, pattern).removeprefix("{Title}")):
+                return PATTERNS.format(pattern, Title=title)
+        if path.name.lower() == PATTERNS.accented_movie_poster:
+            return PATTERNS.format("movie_poster", Title=title)
         return name
     if len(path.parts) > 1 and _is_trailers(path.parts[-2]):
         season = "" if len(path.parts) == 2 else f" - {path.parts[0]}"

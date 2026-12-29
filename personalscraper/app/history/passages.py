@@ -22,12 +22,13 @@ from __future__ import annotations
 import dataclasses
 import json
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
-from personalscraper.app.owed.model import DAY_S, HOUR_S, NAMED_BY, TRAILER_LANE, Cause, medium_keys
+from personalscraper.app.owed.model import DAY_S, HOUR_S, NAMED_BY, TAKEN_EARLY_S, TRAILER_LANE, Cause, medium_keys
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
@@ -49,7 +50,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
-from personalscraper.app.tunnels.remarks import remarks_of, trailer_remark_of
+from personalscraper.app.tunnels.remarks import follow_remark_of, remarks_of, trailer_remark_of
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
@@ -253,10 +254,8 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
             "name": name,
             "started_at": entries[0].entered_at,
             "ended_at": request.settled_at if last.left_at is None else last.left_at,
-            # An empty list says none, not that they were lost: only a scrape that passed keeps its remarks.
-            "reason_codes": [dataclasses.asdict(one) for one in remarks_of(config.paths.data_dir, tunnel.id)]
-            if name == Rung.SCRAPE.value and last.state is RungState.DONE
-            else [],
+            # An empty list says none, not that they were lost.
+            "reason_codes": [dataclasses.asdict(one) for one in _said_by(config.paths.data_dir, tunnel.id, last)],
         }
         if last.state is RungState.DONE:
             step.update(status="success", success_count=1)
@@ -298,6 +297,24 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
     }
 
 
+def _said_by(data_dir: Path, tunnel_id: TunnelId, stay: RungEntry) -> tuple[StepReason, ...]:
+    """What a stay that passed left to say: a scrape its remarks, a Plex check the follow it ended.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+        stay: The stay.
+
+    Returns:
+        The reasons; none for any other stay.
+    """
+    if stay.state is not RungState.DONE:
+        return ()
+    if stay.rung is Rung.SCRAPE:
+        return remarks_of(data_dir, tunnel_id)
+    return follow_remark_of(data_dir, tunnel_id) if stay.rung is Rung.PLEX else ()
+
+
 def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
     """The tunnel requests climbing now, each as a running line on the rung its tunnel is on.
 
@@ -337,7 +354,14 @@ def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
     return tuple(lines)
 
 
-def completed_steps(store: AppStore, row: RunRow, *, now: float | None = None) -> RunRow:
+def completed_steps(
+    store: AppStore,
+    row: RunRow,
+    *,
+    now: float | None = None,
+    data_dir: Path | None = None,
+    next_pass: Callable[[float], float | None] | None = None,
+) -> RunRow:
     """A passage's row with each step it recorded unfinished read from the stay that step was (row 882).
 
     So is a trailers step recorded without its trailer: it says why and when it is asked for again, and nothing any
@@ -353,11 +377,17 @@ def completed_steps(store: AppStore, row: RunRow, *, now: float | None = None) -
         store: The environment's ``app.db``.
         row: A run as ``pipeline_run`` holds it.
         now: The present, epoch seconds; ``None`` reads the clock.
+        data_dir: Where a journey keeps the follow its Plex check ended, which that step then says; ``None`` says none.
+        next_pass: The first retry pass at or after an instant (:meth:`ScheduledPasses.first_from
+            <personalscraper.app.acquisition.search_schedule.ScheduledPasses.first_from>`), ``None`` where none is
+            scheduled; without it, a pass is taken to run at any time.
 
     Returns:
         The row, its unfinished steps completed where the tunnel tells how they ended.
     """
-    if row.command != TUNNEL_COMMAND or not any(step.status == _UNFINISHED or _no_trailer(step) for step in row.steps):
+    if row.command != TUNNEL_COMMAND or not any(
+        step.status == _UNFINISHED or _no_trailer(step) or _held_at_plex(step) for step in row.steps
+    ):
         return row
     request = store.runs.get(RunUid(row.run_uid))
     tunnel = (
@@ -369,10 +399,32 @@ def completed_steps(store: AppStore, row: RunRow, *, now: float | None = None) -
         return row
     read_at = time.time() if now is None else now
     steps = tuple(
-        _trailer_since(store, tunnel, step, read_at) if _no_trailer(step) else _completed(tunnel, step, row.ended_at)
+        _trailer_since(store, tunnel, step, read_at, next_pass)
+        if _no_trailer(step)
+        else _completed(tunnel, step, row.ended_at)
         for step in row.steps
     )
+    if data_dir is not None and (ended := follow_remark_of(data_dir, tunnel.id)):
+        # The check passed after the passage was recorded, by itself or confirmed by hand: the follow ended then.
+        steps = tuple(
+            dataclasses.replace(step, reasons=(*(step.reasons or ()), *ended))
+            if step.name == Rung.PLEX.value and not any(one in (step.reasons or ()) for one in ended)
+            else step
+            for step in steps
+        )
     return dataclasses.replace(row, steps=steps)
+
+
+def _held_at_plex(step: PipelineStepRecord) -> bool:
+    """Whether a step is a Plex check recorded blocked: confirmed since, it may have ended a follow.
+
+    Args:
+        step: The recorded step.
+
+    Returns:
+        Whether it is.
+    """
+    return step.name == Rung.PLEX.value and step.status == "blocked"
 
 
 def _no_trailer(step: PipelineStepRecord) -> bool:
@@ -387,7 +439,31 @@ def _no_trailer(step: PipelineStepRecord) -> bool:
     return step.name == Rung.TRAILERS.value and step.status == _SKIPPED
 
 
-def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, now: float) -> PipelineStepRecord:
+def _tried_at(due: float, opens: float, now: float, next_pass: Callable[[float], float | None] | None) -> int:
+    """When what falls due is really asked for: by the pass nearest to it, once its source is open.
+
+    Args:
+        due: When it falls due.
+        opens: When its source answers again.
+        now: The present: a time gone by is the next pass's.
+        next_pass: The first retry pass at or after an instant.
+
+    Returns:
+        That pass's time. Where none is scheduled, the due time, or the hour that follows once it is gone by.
+    """
+    fires = next_pass(max(due - TAKEN_EARLY_S, opens, now)) if next_pass is not None else None
+    if fires is not None:
+        return int(fires)
+    return int(due + max(0, (now - due) // HOUR_S + 1) * HOUR_S)
+
+
+def _trailer_since(
+    store: AppStore,
+    tunnel: Tunnel,
+    step: PipelineStepRecord,
+    now: float,
+    next_pass: Callable[[float], float | None] | None,
+) -> PipelineStepRecord:
     """A trailers step recorded without its trailer, as it stands now.
 
     Args:
@@ -395,6 +471,7 @@ def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, no
         tunnel: The passage's tunnel.
         step: The recorded step.
         now: The present.
+        next_pass: The first retry pass at or after an instant.
 
     Returns:
         The step done, with no reason, once the medium holds its trailer (:func:`say_trailers_came
@@ -414,8 +491,7 @@ def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, no
     row, unowed = _owed_trailer(store, tunnel)
     if row is None or row.cause is None:
         next_try = max((step.ended_at or 0.0) + HOUR_S, opens, float(str(params.get("at", 0))))
-        # Asked hourly: a time gone by is the next hour's.
-        params["at"] = int(next_try + max(0, (now - next_try) // HOUR_S + 1) * HOUR_S)
+        params["at"] = int(next_try)
         if unowed and now > next_try + DAY_S:
             # The library is looked at every day: a medium still not owed is gone from it, or asks for no trailer.
             params.pop("at")
@@ -425,6 +501,8 @@ def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, no
         params["ended"] = 1
     else:
         params["at"] = int(max(row.next_try, opens))
+    if "at" in params:
+        params["at"] = _tried_at(float(str(params["at"])), opens, now, next_pass)
     if row is not None and row.cause is not None:
         params["cause"] = _SAID.get(row.cause, "failed")
     if lane is not None and "ended" not in params and params.get("cause") != "none":

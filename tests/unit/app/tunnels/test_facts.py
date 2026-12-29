@@ -20,7 +20,7 @@ from personalscraper.acquire.desired import cadence_from_config
 from personalscraper.acquire.domain import CHOSEN_RELEASE_GONE, FollowedSeries, FollowRequester, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, _FollowSubStore, build_acquire_store
 from personalscraper.app.accounts.ids import AccountId
-from personalscraper.app.acquisition.search_schedule import SearchFires
+from personalscraper.app.acquisition.search_schedule import ScheduledPasses
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, Lane, RunKind, RunRequest, RunTrigger
 from personalscraper.app.tunnels.facts import (
     AcquireFacts,
@@ -250,7 +250,7 @@ class TestNextSearch:
         schedules = SchedulesConfig(
             enabled=True, jobs={JobId.SEARCH: JobScheduleConfig(enabled=True, cron="10 3,15 * * *")}
         )
-        fires = SearchFires(lambda: schedules, environment=lambda: Environment.PROD, clock=lambda: now)
+        fires = ScheduledPasses(lambda: schedules, environment=lambda: Environment.PROD, clock=lambda: now)
         with _store(test_config) as store:
             wanted = self._waiting(
                 store, enqueued_at=int(created.timestamp()), last_search_at=int(searched.timestamp())

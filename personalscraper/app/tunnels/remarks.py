@@ -3,7 +3,8 @@
 A rung that does not pass blocks, and its block says why. One that passes with something left for a person (a subtitle
 whose video cannot be told, an episode kept under its name) had no place to say it: a journey records its rungs alone.
 Its remarks are kept in a file of the data directory, one a journey, which its next scrape replaces; why its trailer
-did not come is kept in one beside it, which its next look for a trailer replaces.
+did not come is kept in one beside it, which its next look for a trailer replaces; the follow its passed Plex check
+ended, in a third.
 """
 
 from __future__ import annotations
@@ -19,7 +20,14 @@ from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import capped_reason_codes
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
-__all__ = ["keep_remarks", "keep_trailer_remark", "remarks_of", "trailer_remark_of"]
+__all__ = [
+    "follow_remark_of",
+    "keep_follow_remark",
+    "keep_remarks",
+    "keep_trailer_remark",
+    "remarks_of",
+    "trailer_remark_of",
+]
 
 log = get_logger("app.tunnels.remarks")
 
@@ -28,6 +36,9 @@ _DIR: Final = "tunnel_remarks"
 
 #: What the name of a trailer's file adds to its journey's.
 _TRAILER: Final = ".trailer"
+
+#: What the name of a follow's file adds to its journey's.
+_FOLLOW: Final = ".follow"
 
 
 def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterable[StepReason]) -> None:
@@ -72,6 +83,30 @@ def trailer_remark_of(data_dir: Path, tunnel_id: TunnelId) -> tuple[StepReason, 
         The reasons; none when none is kept, or none that can be read.
     """
     return _kept(data_dir, f"{tunnel_id}{_TRAILER}")
+
+
+def keep_follow_remark(data_dir: Path, tunnel_id: TunnelId, reason: StepReason) -> None:
+    """Keep the follow a journey ended.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+        reason: Whose follow ended.
+    """
+    _keep(data_dir, f"{tunnel_id}{_FOLLOW}", [reason])
+
+
+def follow_remark_of(data_dir: Path, tunnel_id: TunnelId) -> tuple[StepReason, ...]:
+    """Read the follow a journey ended.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+
+    Returns:
+        The reason; none when it ended none, or none that can be read.
+    """
+    return _kept(data_dir, f"{tunnel_id}{_FOLLOW}")
 
 
 def _keep(data_dir: Path, name: str, said: list[StepReason]) -> None:

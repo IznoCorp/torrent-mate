@@ -1900,7 +1900,8 @@
         "still_owed": "encore attendus",
         "plex_told_again": "signalés de nouveau à Plex",
         "plex_still_lists": "encore affichés par Plex",
-        "plex_disks_unread": "disques encore à relire"
+        "plex_disks_unread": "disques encore à relire",
+        "posters_for_plex": "affiches que Plex peut maintenant lire"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",
@@ -6348,6 +6349,10 @@
         "audio_missingEpisodesShared": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Plusieurs versions sont dans ce dossier et rien ne dit laquelle a apporté ces fichiers, aucune ne peut donc être écartée seule : gardez-les tels quels, ou abandonnez-les.",
         "audio_missingEpisodesGivenUp": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. L'un de ces épisodes n'est plus attendu, aucune autre version ne sera donc cherchée : gardez ces fichiers tels quels, ou abandonnez-les.",
         "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
+      },
+      "follow": {
+        "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
+        "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
       },
       "trailers": {
         "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",
