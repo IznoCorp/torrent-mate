@@ -4,7 +4,7 @@ Verifies the full write-through path introduced in sub-phase 5.3e:
   1. On DownloadStatus.SUCCESS the orchestrator calls disk_id_for_path + publish_event
      which inserts one row in ``index_outbox`` with op='trailer_download'.
   2. The payload contains the correct ``rel_path`` derived from the trailer file path.
-  3. drain_if_present drains the row (best-effort — status != 'pending').
+  3. drain_if_present drains the row and marks it 'done'.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from personalscraper.indexer.schema import DiskRow
 from personalscraper.trailers.discovery.ytdlp_downloader import DownloadResult, DownloadStatus
 from personalscraper.trailers.orchestrator import TrailersOrchestrator
 from personalscraper.trailers.scanner import ScanItem
+from tests.commands._e2e_helpers import seed_owned_folder
 
 MIGRATIONS_DIR = Path(__file__).parent.parent.parent / "personalscraper" / "indexer" / "migrations"
 
@@ -123,7 +124,7 @@ def test_trailer_download_publishes_outbox_row_and_drains(tmp_path: Path) -> Non
     - Assert exactly one index_outbox row with op='trailer_download'.
     - Assert payload contains 'rel_path' and 'trailer_path'.
     - Drain the outbox.
-    - Assert the row status is no longer 'pending'.
+    - Assert the row status is 'done'.
     """
     db_path = tmp_path / "library.db"
     conn = _open_db(db_path)
@@ -190,15 +191,16 @@ def test_trailer_download_publishes_outbox_row_and_drains(tmp_path: Path) -> Non
     assert "Test (2024)" in payload["rel_path"], f"rel_path {payload['rel_path']!r} should reference 'Test (2024)'"
 
     # Drain the outbox.
+    seed_owned_folder(conn, media_dir)
     drain_if_present(conn)
 
-    # After drain the row status must no longer be 'pending'.
+    # After drain the row status is 'done'.
     conn.row_factory = sqlite3.Row
     row_after = conn.execute(
         "SELECT status FROM index_outbox WHERE op = 'trailer_download'",
     ).fetchone()
     assert row_after is not None
-    assert row_after["status"] != "pending", "Expected outbox row to be drained, but status is still 'pending'"
+    assert row_after["status"] == "done"
 
     conn.close()
 

@@ -29,7 +29,7 @@ role of each table.
 | `media_file` | Physical file; drift signal via `(size_bytes, mtime_ns, ctime_ns, oshash)`. |
 | `media_stream` | One row per video, audio or subtitle stream inside a `media_file` (from pymediainfo). |
 | `item_issue` | Scanner-detected quality issues per item (`junk_files`, `ntfs_unsafe`, …). |
-| `index_outbox` | Write-through events from dispatch, the scraper and trailers; drained by the indexer. A failed row is retried by every drain for 24 h after it was written; a failed row that a later row for the same file supersedes is marked done instead, whatever its age. Past the 24 h, `library-doctor` counts the rows not superseded (`index_outbox_failed`) until a full `library-index` whose walk of their disk goes to its end, started after they were written, retires them. A walk retires only the ops whose facts it rewrites (`move`, `nfo_write`, `artwork_write`); a lost `trailer_download` row (only the enrich pass writes `trailer_found`) and a row naming no disk stay counted. A retired « file gone » change is then only at its first miss strike: the index lists the file until its strikes reach the soft-delete threshold. |
+| `index_outbox` | Write-through events from dispatch, the scraper and trailers; drained by the indexer. An `nfo_write`, `artwork_write` or `trailer_download` row whose medium the index does not hold yet stays pending until it does, for 24 h, then fails; one whose file is gone from its disk is done. A failed row is retried by every drain for 24 h after it was written; a failed row that a later row for the same file supersedes is marked done instead, whatever its age. Past the 24 h, `library-doctor` counts the rows not superseded (`index_outbox_failed`) until a full `library-index` whose walk of their disk goes to its end, started after they were written, retires them. A walk retires only the ops whose facts it rewrites (`move`, `nfo_write`, `artwork_write`); a lost `trailer_download` row (only the enrich pass writes `trailer_found`) and a row naming no disk stay counted. A retired « file gone » change is then only at its first miss strike: the index lists the file until its strikes reach the soft-delete threshold. |
 | `pending_op` | Hinted-handoff writes for unmounted disks; replayed on remount. |
 | `repair_queue` | Drift discovered during a scan is enqueued here; drained by the repair worker. |
 | `scan_run` | Audit log of every scan invocation: mode, generation, `stats_json`. |
@@ -182,11 +182,24 @@ open-repair guards are the same; there is no cap, since a failing disk never giv
 A deletion retires a folder's files and leaves their rows, and with them the folder's own `path` row, which no walk
 visits again: `library-doctor` counted it missing (`phantom_paths`) for good. A `library-index --mode full` that walked
 to the end takes such rows out (`repair.settle_gone_folders`), after the strikes, the ghosts and the pending deletions,
-when the disk is mounted and verified, before the listings and again after them, the folder is positively absent from
+and so does the supervisor every hour, once no scan holds the index (`app/tunnels/corrected_index.py`): when the disk
+is mounted and verified, before the listings and again after them, the folder is positively absent from
 its parent's listing, none of its files is live (a file the walks stopped finding keeps its folder until the N strikes
 retire it) and no open repair waits on one of them. A disk whose ghosts were over the cap keeps its folders too. Each
 retired file leaves a `deleted_item` record (`subtree_pruned`). The summary counts the folders under `gone_folders`;
 with `--dry-run` it counts those that would go.
+
+### What a filing is owed
+
+Four things follow a filing, each apart from the others: the index scan of what it touched, the show's catalogue, the
+end of the acquisition it answers, the reading of its files' quality (`app/tunnels/filed_index.py`, for the tunnel, the
+batch and `personalscraper dispatch`). They are written down in `<data_dir>/filed-refreshes/` before the first starts
+and leave it once done. The supervisor does what is left, that folder alone, at growing intervals (one minute, up to
+six hours, then once a day after 12 failures), also after a restart; an index held by a scan counts for no failure.
+`library-doctor` counts what has waited for more than a day (`filings_unindexed`), corrections included.
+
+Once a day, and each hour while some are left, the supervisor also reads the files no pass has read
+(`read_unread_files`): 30 s at most, no lock held, never while a filing or a pipeline runs.
 
 ### Hard-delete exceptions
 

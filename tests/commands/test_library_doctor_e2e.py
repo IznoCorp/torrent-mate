@@ -80,6 +80,7 @@ def test_doctor_clean_db_overall_ok(tmp_path, test_config) -> None:
         "repair_queue_backlog",
         "index_outbox_lag",
         "index_outbox_failed",
+        "filings_unindexed",
         "merkle_drift",
         "canonical_provider_populated",
         "phantom_paths",

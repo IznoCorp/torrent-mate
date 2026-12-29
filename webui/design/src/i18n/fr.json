@@ -4185,6 +4185,10 @@
             "name": "Changements perdus",
             "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
           },
+          "filings_unindexed": {
+            "name": "Médias rangés portés à la médiathèque",
+            "found": "médias rangés ou corrigés que la médiathèque n'a pas fini de lire depuis plus d'un jour : {{count}}. De nouveaux essais ont lieu tout seuls"
+          },
           "merkle_drift": {
             "name": "Index inchangé depuis la dernière indexation",
             "found": "disques dont l'index a changé depuis leur dernière indexation : {{count}}. Une indexation complète les remet d'accord"
@@ -4195,7 +4199,7 @@
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
-            "found": "dossiers absents des disques : {{count}}. Une indexation complète les retire de l'index ; ceux dont des fichiers y comptent encore, après plusieurs passages sans les revoir"
+            "found": "dossiers absents des disques : {{count}}. Ils quittent l'index dans l'heure ; ceux dont des fichiers y comptent encore, après plusieurs indexations sans les revoir"
           },
           "nfo_missing": {
             "name": "NFO des médias",

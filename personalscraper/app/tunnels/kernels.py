@@ -1340,8 +1340,9 @@ class EngineKernels:
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
         After the filing: the records of what it placed, the post-dispatch maintenance and the
-        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
-        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them. The medium
+        is filed, so the rung has passed whatever they raise: what fails is owed and tried again
+        (:mod:`.filed_index`).
 
         The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
         reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
@@ -1363,14 +1364,9 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
+        from personalscraper.app.tunnels.filed_index import settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
-            collect_touched_destinations,
-            maybe_run_post_dispatch_maintenance,
-            read_filed_files,
-        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1446,16 +1442,13 @@ class EngineKernels:
             # when it raises, never a block. No kill interrupts it either: the moves announce it at their
             # commit, and this says it again for whatever filed without one of them.
             announce_filed()
-            try:
-                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
-                # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-                fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
-                if reconcile is not None:
-                    reconcile.settle()
-                # Last: nothing waits on the quality of what was filed.
-                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
-            except Exception:  # the batch's next maintenance and reconcile catch up
-                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
+            settle_filing(
+                self.config,
+                [result],
+                event_bus=self.event_bus,
+                registry=self.registry,
+                reconcile=reconcile.settle if reconcile is not None else None,
+            )
         finally:
             if reconcile is not None:
                 reconcile.close()

@@ -17,6 +17,8 @@ Health checks implemented (SH-8 / BD-Y / CL-M):
   (default 3600 s).
 - **index_outbox_failed** — no ``index_outbox`` row failed past its retry window
   (a failed row is retried by every drain for 24 h after it was written).
+- **filings_unindexed** — no filed or corrected folder has waited more than a day to be fully
+  read by the library (:mod:`personalscraper.app.tunnels.filed_index`).
 - **merkle_drift** — live-recomputed merkle root matches stored value for all disks
   (zero drifted disks).
 - **canonical_provider_populated** — ``canonical_provider`` set on > 50 % of items
@@ -473,6 +475,34 @@ def _check_index_outbox_failed(conn: sqlite3.Connection) -> CheckResult:
     )
 
 
+def _check_filings_unindexed(data_dir: Path | None) -> CheckResult:
+    """Count the filed or corrected folders the library has been owed something of for more than a day.
+
+    The supervisor tries each again by itself; past a day the library page still shows it wrong or not at all.
+
+    Args:
+        data_dir: The environment's data directory, which holds the records; ``None`` when none is given.
+
+    Returns:
+        :class:`CheckResult` with status ``ok`` when there is none, ``warn`` naming them, ``skip`` without a directory.
+    """
+    from personalscraper.app.tunnels.filed_index import overdue  # noqa: PLC0415 — keeps --help light
+
+    name = "filings_unindexed"
+    if data_dir is None:
+        return CheckResult(name=name, status=CheckStatus.SKIP, message=t("cli_library.doctor.filings.skip"))
+    waiting = overdue(data_dir, time.time())
+    if not waiting:
+        return CheckResult(name=name, status=CheckStatus.OK, message=t("cli_library.doctor.filings.ok"))
+    return CheckResult(
+        name=name,
+        status=CheckStatus.WARN,
+        message=t("cli_library.doctor.filings.found", number=len(waiting)),
+        count=len(waiting),
+        detail=", ".join(waiting[:10]),
+    )
+
+
 def _check_merkle_drift(
     conn: sqlite3.Connection,
     fs_type_overrides: dict[str, str] | None = None,
@@ -745,6 +775,7 @@ def run_doctor(
     stuck_scan_threshold_s: int = 3600,
     fs_type_overrides: dict[str, str] | None = None,
     acquire_db_path: Path | None = None,
+    data_dir: Path | None = None,
 ) -> DoctorReport:
     """Run all health checks and return a :class:`DoctorReport`.
 
@@ -761,6 +792,8 @@ def run_doctor(
             means per-disk auto-detection.
         acquire_db_path: The environment's ``acquire.db``, whose quarantined copies the last check
             looks for; ``None`` skips that check.
+        data_dir: The environment's data directory, which holds what the library is owed of the filings;
+            ``None`` skips that check.
 
     Returns:
         Populated :class:`DoctorReport` with one :class:`CheckResult` per check.
@@ -775,6 +808,7 @@ def run_doctor(
         _check_repair_queue_backlog(conn, threshold=repair_queue_threshold),
         _check_index_outbox_lag(conn, lag_threshold_s=outbox_lag_threshold_s),
         _check_index_outbox_failed(conn),
+        _check_filings_unindexed(data_dir),
         _check_merkle_drift(conn, fs_type_overrides),
         _check_canonical_provider_populated(conn, threshold_pct=canonical_provider_threshold_pct),
         _check_phantom_paths(conn),
@@ -872,6 +906,7 @@ def library_doctor(
                 stuck_scan_threshold_s=stuck_scan_threshold_s,
                 fs_type_overrides=fs_type_overrides,
                 acquire_db_path=cfg.acquire.db_path,
+                data_dir=cfg.paths.data_dir,
             )
     finally:
         conn.close()

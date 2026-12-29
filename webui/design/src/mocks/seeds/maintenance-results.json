@@ -56,6 +56,11 @@
           "count": null
         },
         {
+          "check": "filings_unindexed",
+          "status": "ok",
+          "count": null
+        },
+        {
           "check": "merkle_drift",
           "status": "ok",
           "count": null

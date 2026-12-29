@@ -142,7 +142,7 @@ def _scope_abs_sql(scopes: list[_Scope], column: str) -> tuple[str, list[object]
     return "(" + " OR ".join(clauses) + ")", params
 
 
-def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[Path]]) -> int:
+def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[Path]]) -> int | None:
     """Force the next scan to re-walk every dispatched destination subtree.
 
     The incremental scan short-circuits a subtree whose recorded ``dir_mtime``
@@ -154,7 +154,7 @@ def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[
     subtree AND its ancestors (and clearing the disk merkle root) removes
     every short-circuit on the exact branches dispatch just touched.
 
-    Fail-soft: any error is logged and 0 is returned — the scans still run.
+    Fail-soft: any error is logged and ``None`` is returned — the scans still run, and may skip what was filed.
 
     Args:
         config: Validated application Config.
@@ -162,7 +162,7 @@ def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[
             :func:`collect_touched_destinations`.
 
     Returns:
-        Number of ``path`` rows invalidated.
+        Number of ``path`` rows invalidated; ``None`` when the index could not be written.
     """
     from personalscraper.indexer.db import _apply_pragmas
 
@@ -175,7 +175,7 @@ def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[
         conn = sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)
     except sqlite3.Error as exc:
         _log.warning("post_maintenance_invalidate_open_failed", error=str(exc))
-        return 0
+        return None
     try:
         _apply_pragmas(conn)
         refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
@@ -231,6 +231,7 @@ def _invalidate_dispatched_subtrees(config: Config, destinations: dict[str, set[
         except sqlite3.Error:
             pass
         _log.warning("post_maintenance_invalidate_failed", error=str(exc))
+        return None
     finally:
         conn.close()
     return invalidated
@@ -270,7 +271,8 @@ def _scan_disk_incremental(config: Config, disk: str, *, event_bus: EventBus) ->
         # wait_for_lock: 0 means fail immediately if locked — consistent
         # with the CLI default. Nothing here excludes an indexer: the scheduled index jobs (the jobs
         # lane) take no hold on the staging and the library, so the scan may find the indexer's lock
-        # held and fail soft (the warning below), to be done by the next index job.
+        # held and fail soft (the warning below): the filing is then owed to the index, and the
+        # supervisor settles it once the index is free (app/tunnels/filed_index.py).
     )
     if rc != 0:
         _log.warning("post_maintenance_scan_failed", disk=disk, exit_code=rc)
@@ -761,13 +763,13 @@ def read_filed_files(
     *,
     event_bus: EventBus,
     budget_seconds: float = FILED_READ_BUDGET_S,
-) -> None:
+) -> bool:
     """Read the quality, the NFO and the artwork of the files just filed, and of them alone.
 
     The scan of a filing records its files without opening them: their quality stayed unread until the weekly
     enrichment. Only the files' headers are read, once the medium is filed, within a small budget, holding no
-    lock while a file is read: a filing that runs beside it is never refused for it. What the budget leaves is the
-    weekly enrichment's.
+    lock while a file is read: a filing that runs beside it is never refused for it. What the budget leaves is
+    read later (``app/tunnels/filed_index.py``).
 
     Fail-soft: a failure is logged, and the filing stands.
 
@@ -776,25 +778,72 @@ def read_filed_files(
         destinations: The filed folders per disk (:func:`collect_touched_destinations`).
         event_bus: Where the pages that show the library are told to read it again.
         budget_seconds: The most wall-clock seconds spent, looked at between two files.
+
+    Returns:
+        ``True`` once no file of them is left to read.
     """
     try:
-        read = _read_filed(config, destinations, budget_seconds)
-        if read:
-            event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=read))
-    except Exception:  # noqa: BLE001 — the weekly enrichment reads them
+        scopes = _scopes_of(config, destinations)
+        left = _read_and_tell(config, scopes, event_bus, budget_seconds).left if scopes else 0
+    except Exception:  # noqa: BLE001 — read again later
         _log.warning("post_maintenance_filed_read_failed", exc_info=True)
+        return False
+    return left == 0
 
 
-def _read_filed(config: Config, destinations: dict[str, set[Path]], budget_seconds: float) -> int:
-    """Enrich the live files below the filed folders (:func:`read_filed_files`).
+def read_unread_files(config: Config, *, event_bus: EventBus, budget_seconds: float = FILED_READ_BUDGET_S) -> bool:
+    """Read the files of the whole library no pass has read yet, those of the latest media first.
+
+    Files a filing could not read, or an earlier version never did, waited for the weekly enrichment. Bounded and
+    lock-free as :func:`read_filed_files`.
 
     Args:
         config: Validated application Config.
-        destinations: The filed folders per disk.
+        event_bus: Where the pages that show the library are told to read it again.
+        budget_seconds: The most wall-clock seconds spent, looked at between two files.
+
+    Returns:
+        ``True`` when the budget left files that another pass would read.
+
+    Raises:
+        sqlite3.Error: The index cannot be read or written.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None, "indexer.db_path must be resolved"
+    if not db_path.exists():
+        return False
+    with closing(connect_read_only(db_path)) as conn:
+        disks = conn.execute("SELECT id, mount_path FROM disk WHERE is_mounted = 1 AND mount_path IS NOT NULL")
+        there = [_Scope(disk_id, mount, frozenset()) for disk_id, mount in disks if is_mounted(mount)]
+    return _read_and_tell(config, there, event_bus, budget_seconds).stopped if there else False
+
+
+@dataclass(frozen=True)
+class _FilesRead:
+    """What one bounded read did.
+
+    Attributes:
+        read: How many files were read.
+        left: How many are still unread.
+        stopped: The budget ended it.
+    """
+
+    read: int
+    left: int
+    stopped: bool
+
+
+def _read_and_tell(config: Config, scopes: list[_Scope], event_bus: EventBus, budget_seconds: float) -> _FilesRead:
+    """Enrich the live unread files of *scopes*, then tell the pages that show them.
+
+    Args:
+        config: Validated application Config.
+        scopes: The subtrees; one with no folder is its whole disk. Must not be empty.
+        event_bus: Where the pages that show the library are told to read it again.
         budget_seconds: The most wall-clock seconds spent.
 
     Returns:
-        How many files were read.
+        What it did.
     """
     from personalscraper.indexer.db import _apply_pragmas
     from personalscraper.indexer.repos import disk_repo
@@ -802,9 +851,6 @@ def _read_filed(config: Config, destinations: dict[str, set[Path]], budget_secon
 
     db_path = config.indexer.db_path
     assert db_path is not None, "indexer.db_path must be resolved"
-    scopes = _scopes_of(config, destinations)
-    if not scopes:
-        return 0
     started = time.monotonic()
     exhausted = [False]
     # Each statement commits on its own: no write is held open while the next file is read.
@@ -812,25 +858,54 @@ def _read_filed(config: Config, destinations: dict[str, set[Path]], budget_secon
     try:
         refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
         _apply_pragmas(conn)
-        unread_sql, unread_params = _scope_sql(scopes)
+        whole = [scope.disk_id for scope in scopes if not scope.rel_variants]
+        within = [scope for scope in scopes if scope.rel_variants]
+        clauses, unread_params = _scope_sql(within) if within else ("0", [])
+        marks = ",".join("?" * len(whole))
         unread = (
             "SELECT COUNT(*) FROM media_file mf JOIN path p ON p.id = mf.path_id "  # noqa: S608 — placeholders alone
-            f"WHERE mf.deleted_at IS NULL AND {unread_sql} "
+            f"WHERE mf.deleted_at IS NULL AND ({clauses} OR p.disk_id IN ({marks})) "
             "AND (mf.enriched_at IS NULL OR mf.enriched_at < (mf.mtime_ns / 1000000000))"
         )
-        waiting = int(conn.execute(unread, unread_params).fetchone()[0])
-        for disk_id in sorted({scope.disk_id for scope in scopes}):
+        waiting = int(conn.execute(unread, [*unread_params, *whole]).fetchone()[0])
+        for disk_id in sorted({scope.disk_id for scope in scopes}) if waiting else ():
             disk = disk_repo.get_by_id(conn, disk_id)
             if disk is not None and not exhausted[0]:
-                within = _scope_sql([scope for scope in scopes if scope.disk_id == disk_id])
+                own = None if disk_id in whole else _scope_sql([scope for scope in within if scope.disk_id == disk_id])
                 # No scan run stands behind it: the budget's figures are written on no row.
-                _scan_disk_enrich(conn, disk, budget_seconds, started, exhausted, 0, quick_enrich=True, within=within)
-        left = int(conn.execute(unread, unread_params).fetchone()[0])
+                _scan_disk_enrich(conn, disk, budget_seconds, started, exhausted, 0, quick_enrich=True, within=own)
+        left = int(conn.execute(unread, [*unread_params, *whole]).fetchone()[0])
     finally:
         conn.close()
-    seconds = round(time.monotonic() - started, 1)
-    _log.info("post_maintenance_filed_read", files=waiting - left, left=left, seconds=seconds)
-    return waiting - left
+    read = waiting - left
+    if waiting:
+        seconds = round(time.monotonic() - started, 1)
+        _log.info("post_maintenance_filed_read", files=read, left=left, seconds=seconds)
+    if read > 0:
+        event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=read))
+    return _FilesRead(read, left, exhausted[0])
+
+
+def drain_outbox(config: Config) -> None:
+    """Apply the changes still waiting for the index, when some do: those of a medium it has just learnt.
+
+    Args:
+        config: Validated application Config.
+
+    Raises:
+        sqlite3.Error: The index cannot be read or written.
+    """
+    from personalscraper.indexer.db import _apply_pragmas
+    from personalscraper.indexer.outbox._drain import drain_if_present
+
+    db_path = config.indexer.db_path
+    if not isinstance(db_path, Path) or not db_path.exists():
+        return
+    with closing(sqlite3.connect(str(db_path), isolation_level=None, check_same_thread=False)) as conn:
+        refuse_newer_schema(conn, LIBRARY_MIGRATIONS_DIR)
+        _apply_pragmas(conn)
+        if conn.execute("SELECT 1 FROM index_outbox WHERE status = 'pending' LIMIT 1").fetchone() is not None:
+            drain_if_present(conn, config.indexer)
 
 
 def _announce_scan_skipped(event_bus: EventBus, disks: set[str], reason: ScanSkipReason) -> None:
@@ -858,7 +933,7 @@ def run_post_dispatch_maintenance(
     event_bus: EventBus,
     destinations: dict[str, set[Path]] | None = None,
     enabled: bool = True,
-) -> None:
+) -> bool:
     """Run post-dispatch index maintenance for disks touched by dispatch.
 
     Sequentially scans each touched disk (incremental mode), then runs
@@ -886,16 +961,19 @@ def run_post_dispatch_maintenance(
             touched disk.
             Callers should resolve ``flag > config > default(true)`` before
             passing this parameter.
+
+    Returns:
+        ``False`` when a part of it failed: the index does not hold all that was filed.
     """
     if not enabled:
         _log.info("post_maintenance_disabled")
         # The touched disks' index is NOT refreshed: say so, per disk.
         _announce_scan_skipped(event_bus, touched_disks, ScanSkipReason.DISABLED)
-        return
+        return True
 
     if not touched_disks:
         _log.info("post_maintenance_no_touched_disks")
-        return
+        return True
 
     _log.info("post_maintenance_start", disks=sorted(touched_disks))
 
@@ -903,8 +981,7 @@ def run_post_dispatch_maintenance(
     # show folder does not reliably bump parent mtimes on NTFS/macFUSE, so the
     # incremental short-circuit would skip exactly the branches dispatch just
     # wrote (prod: AD S22E10/E11 invisible 11 days; HotD S03E04 missed in-run).
-    if destinations:
-        _invalidate_dispatched_subtrees(config, destinations)
+    incomplete = bool(destinations) and _invalidate_dispatched_subtrees(config, destinations or {}) is None
 
     # Per-disk incremental scan — sequential (parallel dies on SQLite writer lock).
     # Fallback: if items remain unlinked after incremental, the fail-soft
@@ -928,6 +1005,7 @@ def run_post_dispatch_maintenance(
         if retired := _retire_replaced(config, disks=scanned, scopes=_scopes_of(config, destinations or {})):
             event_bus.emit(LibraryEpisodesCorrected(source="dispatch.post_maintenance", files=retired))
     except Exception as exc:  # noqa: BLE001 — the rows stay until the full scans have missed them
+        incomplete = True
         _log.warning("post_maintenance_retire_replaced_exception", error=str(exc))
 
     # Global relink — fast, DB-only.
@@ -942,7 +1020,8 @@ def run_post_dispatch_maintenance(
     # The spans of what was just filed: an index written before may hold one release for two of its files.
     try:
         _run_settle_spans(config, scopes=_scopes_of(config, destinations or {}))
-    except Exception as exc:  # noqa: BLE001 — a file keeps the release it had; the next full scan settles it
+    except Exception as exc:  # noqa: BLE001 — a file keeps the release it had
+        incomplete = True
         _log.warning("post_maintenance_settle_spans_exception", error=str(exc))
 
     # Global fix-season-counts — fast, DB-only.
@@ -954,6 +1033,12 @@ def run_post_dispatch_maintenance(
         fix_failed = True
         _log.warning("post_maintenance_fix_season_counts_exception", error=str(exc))
 
+    # The NFO and the artwork of a new medium were published before the relink above gave it its files.
+    try:
+        drain_outbox(config)
+    except Exception as exc:  # noqa: BLE001 — the rows stay pending for the next drain
+        _log.warning("post_maintenance_outbox_drain_exception", error=str(exc))
+
     # Repair-queue drain — the scans above are what enqueue content repairs;
     # drain them here so the queue never silently accumulates (fail-soft).
     try:
@@ -964,7 +1049,8 @@ def run_post_dispatch_maintenance(
     # Print manual fallback if anything failed.
     # DESIGN Decision #2: surface manual fallback on ANY maintenance error,
     # including total _run_relink or _run_fix_season_counts exceptions.
-    if scan_failures or relink_failed or fix_failed or relink_counts.get("errors", 0) > 0:
+    failed = bool(scan_failures) or relink_failed or fix_failed or relink_counts.get("errors", 0) > 0
+    if failed:
         if scan_failures:
             disks_str = " ".join("--disk " + d for d in scan_failures)
             manual_fallback = (
@@ -987,6 +1073,7 @@ def run_post_dispatch_maintenance(
         relinked=relink_counts.get("linked", 0),
         seasons_fixed=fixed_seasons,
     )
+    return not (failed or incomplete)
 
 
 def maybe_run_post_dispatch_maintenance(
@@ -996,7 +1083,7 @@ def maybe_run_post_dispatch_maintenance(
     dry_run: bool,
     event_bus: EventBus,
     no_post_maintenance: bool = False,
-) -> None:
+) -> bool:
     """Resolve the post-dispatch maintenance policy from *results*, then run it.
 
     Single owner of the trigger/guard logic that was duplicated in the full-run
@@ -1026,20 +1113,24 @@ def maybe_run_post_dispatch_maintenance(
             ``LibraryScanCompleted`` reaches live subscribers. Required (D4).
         no_post_maintenance: Operator opt-out flag (``--no-post-maintenance`` /
             ``ctx.extras['no_post_maintenance']``). Defaults to False.
+
+    Returns:
+        ``False`` when a part of the maintenance failed; ``True`` when it did all it was asked, which may be nothing.
     """
     maintenance_enabled = not no_post_maintenance
     if maintenance_enabled:
         maintenance_enabled = config.indexer.post_dispatch_maintenance.enabled
 
     touched_disks = collect_touched_disks(results)
-    if touched_disks and not dry_run:
-        run_post_dispatch_maintenance(
-            config,
-            touched_disks,
-            event_bus=event_bus,
-            destinations=collect_touched_destinations(results),
-            enabled=maintenance_enabled,
-        )
+    if not touched_disks or dry_run:
+        return True
+    return run_post_dispatch_maintenance(
+        config,
+        touched_disks,
+        event_bus=event_bus,
+        destinations=collect_touched_destinations(results),
+        enabled=maintenance_enabled,
+    )
 
 
 class ScopedRefreshIncomplete(RuntimeError):

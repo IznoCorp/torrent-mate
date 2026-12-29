@@ -21,6 +21,7 @@ import time
 import unicodedata
 from dataclasses import asdict
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -355,6 +356,30 @@ def test_upsert_same_id_other_explicit_year_stays_two_rows(
     assert events[0]["item_id"] == misdated_id
     assert events[0]["stored_year"] == 2006
     assert events[0]["incoming_year"] == 2013
+
+
+@pytest.mark.parametrize("became", ["the folder written", "gone"])
+def test_a_corrected_folder_that_gets_a_new_row_is_no_second_folder(
+    conn: sqlite3.Connection, caplog: pytest.LogCaptureFixture, tmp_path: Path, became: str
+) -> None:
+    """« The Virtues (2019) » corrected into « Maid (2021) »: said as what it is, and not as a warning.
+
+    Killed by: the eight warnings of 2026-12-28, which named two folders where the disk held one.
+    """
+    films = tmp_path / "series"
+    new = films / "Maid (2021)"
+    new.mkdir(parents=True)
+    conn.execute("INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'Disk1', ?, 1)", (str(tmp_path),))
+    ids = {"external_ids_json": _ids_json(tvdb="362696"), "canonical_provider": "tvdb"}
+    stored = item_repo.upsert(conn, _make_item("The Virtues", year=2019, **ids))
+    old = new if became == "the folder written" else films / "The Virtues (2019)"
+    item_repo.upsert_attr(conn, ItemAttributeRow(stored, item_repo._ATTR_DISPATCH_PATH, str(old)))
+
+    with patch.object(item_repo, "is_mounted", return_value=True), caplog.at_level(logging.INFO):
+        item_repo.upsert(conn, _make_item("Maid", year=2021, **ids), dispatch_path=str(new))
+
+    assert _events(caplog, "indexer.upsert.external_id_year_mismatch") == []
+    assert _events(caplog, "indexer.upsert.corrected_folder_new_row")
 
 
 def test_upsert_by_id_keeps_the_stored_title(conn: sqlite3.Connection) -> None:

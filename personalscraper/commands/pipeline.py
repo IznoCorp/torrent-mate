@@ -486,31 +486,20 @@ def dispatch(
         # indexes the freshly dispatched files, so its LibraryScanCompleted is the
         # one the reconcile subscriber must hear. Running it after the ``finally``
         # closed that subscriber is half of why owned wanted rows stayed 'grabbed'.
-        from personalscraper.dispatch.post_maintenance import maybe_run_post_dispatch_maintenance
+        from personalscraper.app.tunnels.filed_index import settle_filing
 
-        maybe_run_post_dispatch_maintenance(
+        # The catalogue, the reconcile (§14.3: once the whole maintenance has returned, the library is
+        # settled by construction) and the read of the files' quality follow. What fails is owed.
+        settle_filing(
             config,
             results,
-            dry_run=dry_run,
             # D4 — the process bus: a fresh EventBus() reaches nobody.
             event_bus=app_context.event_bus,
+            registry=app_context.provider_registry,
+            reconcile=reconcile_sub.settle if reconcile_sub is not None else None,
+            dry_run=dry_run,
             no_post_maintenance=no_post_maintenance,
         )
-
-        # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch
-
-        fill_after_dispatch(config, app_context.provider_registry, results, dry_run=dry_run)
-
-        # §14.3 — « la fermeture suit la médiathèque, pas une horloge ». Le balayage
-        # déclenché par LibraryScanCompleted part du ``finally`` du scan lui-même : il
-        # peut donc tomber pendant que la médiathèque est encore réécrite (un dispatch
-        # qui FUSIONNE une série renomme tous les épisodes en conflit, et la réponse de
-        # possession d'une saison est tout-ou-rien). Ce second passage est
-        # DÉTERMINISTE : toute la maintenance post-dispatch a rendu la main, la
-        # médiathèque est stable par construction et non par chance.
-        if reconcile_sub is not None:
-            reconcile_sub.settle()
     finally:
         if reconcile_sub is not None:
             reconcile_sub.close()
