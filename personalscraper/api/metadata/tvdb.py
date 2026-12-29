@@ -21,7 +21,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import cached_property
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal
 
 import requests
 from rapidfuzz import fuzz
@@ -630,6 +630,28 @@ class TVDBClient(
                 message=f"Non-numeric TVDB id rejected: {provider_id!r}",
             ) from exc
         return self.get_series(numeric_id, include_episodes=True)
+
+    def titles_of(self, media_type: Literal["movie", "tv"], provider_id: int) -> tuple[str, ...]:
+        """Read every title TVDB knows a medium by, in one call, as :meth:`TMDBClient.titles_of` does.
+
+        Args:
+            media_type: ``"movie"`` or ``"tv"``.
+            provider_id: Its TVDB id.
+
+        Returns:
+            Its default name, its translations' and its aliases, each once.
+
+        Raises:
+            ApiError: TVDB failed or does not know the id.
+        """
+        record = "series" if media_type == "tv" else "movies"
+        raw = self._get_dict(f"/{record}/{provider_id}/extended", params={"meta": "translations"})
+        translations = raw.get("translations")
+        rows = [*(raw.get("aliases") or [])]
+        if isinstance(translations, dict):
+            rows = [*(translations.get("nameTranslations") or []), *rows]
+        names = [raw.get("name"), *(row.get("name") for row in rows if isinstance(row, dict))]
+        return tuple(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
 
     def validate_id(
         self,

@@ -22,6 +22,7 @@ import json
 import os
 import sqlite3
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,12 +30,20 @@ from typing import TYPE_CHECKING
 from personalscraper.core.image_file import PlaceKept, place_image
 from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
-from personalscraper.scraper._film_identity import RESTORE_YEAR_TOLERANCE, identity_mismatch
+from personalscraper.scraper._film_identity import (
+    RESTORE_YEAR_TOLERANCE,
+    IdentityMismatch,
+    identity_mismatch,
+    same_under_another_title,
+)
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
 
 log = get_logger("scraper")
+
+#: Reads every title TMDB knows a film by, from its id.
+KnownTitles = Callable[[int], Sequence[str]]
 
 #: Provider families read from a staged NFO and compared with ``media_item.external_ids_json``.
 _ID_PROVIDERS = ("tmdb", "imdb", "tvdb")
@@ -299,7 +308,38 @@ def _nfo_year(text: str | None) -> int | None:
     return int(stripped) if len(stripped) == 4 and stripped.isascii() and stripped.isdigit() else None
 
 
-def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Path, title: str) -> RestoreOutcome | None:
+def _titled_otherwise(
+    mismatch: IdentityMismatch, row: sqlite3.Row, tmdb_id: str | None, known_titles: KnownTitles | None
+) -> bool:
+    """Tell whether the filed sheet names its row's film by another of its titles, both holding the same TMDB id.
+
+    Args:
+        mismatch: The refusal of the two titles.
+        row: The row (``title``, ``media_year``).
+        tmdb_id: The id the sheet and the row share.
+        known_titles: Every title TMDB knows a film by, ``None`` when TMDB is not to be asked.
+
+    Returns:
+        ``True`` when TMDB knows that film under the row's title. ``False`` when it does not, or did not answer.
+    """
+    if known_titles is None or not (tmdb_id or "").isdigit():
+        return False
+    try:
+        return same_under_another_title(
+            mismatch, row["title"], row["media_year"], lambda: known_titles(int(tmdb_id or 0))
+        )
+    except Exception as exc:  # noqa: BLE001 — nothing proven: the refusal stands, and the film waits for a person
+        log.warning("movie_db_restore_titles_unread", title=row["title"], error_class=type(exc).__name__)
+        return False
+
+
+def _check_library_nfo(
+    conn: sqlite3.Connection,
+    row: sqlite3.Row,
+    nfo_path: Path,
+    title: str,
+    known_titles: KnownTitles | None = None,
+) -> RestoreOutcome | None:
     """Read the filed NFO before it is copied and refuse it unless it is its row's own film.
 
     The restore hands the staged film whatever ids this NFO holds, and the dispatch then finds
@@ -312,6 +352,7 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         row: The single matched row (``id``, ``external_ids_json``).
         nfo_path: The single NFO of the row's dispatch folder.
         title: The staged title, for the log.
+        known_titles: Every title TMDB knows a film by, asked when the two titles differ.
 
     Returns:
         ``None`` when the NFO proves its row's identity, else the refusal outcome.
@@ -365,7 +406,8 @@ def _check_library_nfo(conn: sqlite3.Connection, row: sqlite3.Row, nfo_path: Pat
         year_tolerance=RESTORE_YEAR_TOLERANCE,
         year_required=True,
     )
-    if mismatch is not None:
+    shared_tmdb = nfo_ids.get("tmdb_id") if row_ids.get("tmdb_id") else None
+    if mismatch is not None and not _titled_otherwise(mismatch, row, shared_tmdb, known_titles):
         reason = f"nfo_{mismatch.field} {mismatch.found} != row {mismatch.expected}"
         log.warning("movie_db_restore_refused_nfo_mismatch", title=title, nfo=str(nfo_path), reason=reason)
         return LibraryNfoMismatch(item_id=item_id, nfo_path=str(nfo_path), reason=reason)
@@ -378,6 +420,7 @@ def _restore_from_db(
     movie_dir: Path,
     title: str,
     year: int | None,
+    known_titles: KnownTitles | None = None,
 ) -> RestoreOutcome:
     """Restore NFO and artwork from BDD when a re-ingested movie has a valid DB entry.
 
@@ -396,6 +439,8 @@ def _restore_from_db(
         title: Parsed movie title for the DB lookup.
         year: Release year parsed from the staging folder name; with no provider id in the
             folder's NFO files, the lookup needs it (title AND year).
+        known_titles: Every title TMDB knows a film by, asked only when the filed sheet and its row name
+            one id under two titles (a translation is the same film); ``None`` refuses them.
 
     Returns:
         A ``RestoreOutcome`` variant (``Restored`` on success, or a
@@ -491,7 +536,7 @@ def _restore_from_db(
             )
 
         dispatch_nfo = nfo_files[0]
-        refused = _check_library_nfo(conn, row, dispatch_nfo, title)
+        refused = _check_library_nfo(conn, row, dispatch_nfo, title, known_titles)
         if refused is not None:
             return refused
         dest_nfo = movie_dir / dispatch_nfo.name

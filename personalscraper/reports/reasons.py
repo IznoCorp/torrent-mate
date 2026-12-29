@@ -148,6 +148,9 @@ class StepReasonCode(StrEnum):
     SCRAPE_ROW_REPLACED = "step.scrape.row_replaced"  # name: its row went for another's: merged, identified again
     SCRAPE_ROW_UNKNOWN = "step.scrape.row_unknown"  # id: the library holds no such row, and no trace says why
 
+    SCRAPE_IDENTITY_MISMATCH = "step.scrape.identity_mismatch"  # name, fetched: what its recorded id names instead
+    SCRAPE_LOW_CONFIDENCE = "step.scrape.low_confidence"  # name: a match was found, none sure enough to be written
+
     CLEANUP_REMOVED = "step.cleanup.removed"  # path
     CLEANUP_WOULD_REMOVE = "step.cleanup.would_remove"  # path
     CLEANUP_REMOVE_FAILED = "step.cleanup.remove_failed"  # path, errorClass
@@ -282,6 +285,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_FOLDER_REMOVED,
         StepReasonCode.SCRAPE_ROW_REPLACED,
         StepReasonCode.SCRAPE_ROW_UNKNOWN,
+        StepReasonCode.SCRAPE_IDENTITY_MISMATCH,
+        StepReasonCode.SCRAPE_LOW_CONFIDENCE,
         StepReasonCode.CLEANUP_REMOVE_FAILED,
         StepReasonCode.ENFORCE_SANITIZE_FAILED,
         StepReasonCode.ENFORCE_NAME_COLLISION,

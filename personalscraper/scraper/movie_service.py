@@ -111,6 +111,17 @@ class MovieServiceMixin:
     _check_missing_movie_artwork: Callable[..., list[str]]
     _repair_movie_dir: Callable[..., bool]
 
+    def _titles_known_to_tmdb(self, tmdb_id: int) -> tuple[str, ...]:
+        """Read every title TMDB knows a film by, for a restore whose sheet and row name it differently.
+
+        Args:
+            tmdb_id: The film's TMDB id.
+
+        Returns:
+            Its titles, its translations' and its alternative ones.
+        """
+        return cast("TMDBClient", self._registry.get("tmdb")).titles_of("movie", tmdb_id)
+
     def _match_movie_candidates(
         self,
         title: str,
@@ -389,7 +400,9 @@ class MovieServiceMixin:
             # below_threshold → try db restore (existing behavior), then
             # additively set decision_candidates so the item lands in the
             # decision queue even when restoration fails.
-            outcome = _restore_from_db(self.config, self.dry_run, movie_dir, title, year)
+            outcome = _restore_from_db(
+                self.config, self.dry_run, movie_dir, title, year, known_titles=self._titles_known_to_tmdb
+            )
             if isinstance(outcome, Restored):
                 result.action = "restored_from_db"
                 # A successful restore recovered a valid NFO (identity already

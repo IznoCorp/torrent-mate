@@ -914,6 +914,33 @@ class TestRestoreReadsLibraryNfo:
         assert outcome.reason == reason
 
     @pytest.mark.parametrize(
+        ("known", "restored"),
+        [
+            pytest.param(("Port-Brask", "Mikado"), True, id="translation"),
+            pytest.param(("Port-Brask", "Mikado 2"), False, id="sequel"),
+            pytest.param(TimeoutError("slow"), False, id="unread"),
+        ],
+    )
+    def test_a_filed_nfo_in_another_language_is_its_rows_film(
+        self, tmp_path: Path, known: tuple[str, ...] | Exception, restored: bool
+    ) -> None:
+        """Sheet and row hold one TMDB id under two titles: restored when TMDB knows the film by the row's."""
+        db_path, conn = self._db(tmp_path)
+        nfo = (
+            f'<movie><title>Port-Brask</title><year>2024</year><uniqueid type="tmdb">{_AGREEING_ID}</uniqueid></movie>'
+        )
+        _seed_movie(conn, "Mikado", str(self._filed(tmp_path, "Mikado (2024)", nfo)), tmdb_id=_AGREEING_ID)
+        conn.close()
+        known_titles = MagicMock(side_effect=known if isinstance(known, Exception) else [known])
+
+        outcome = _restore_from_db(
+            _make_config(db_path), False, self._staged(tmp_path), "Mikado", 2024, known_titles=known_titles
+        )
+
+        known_titles.assert_called_once_with(int(_AGREEING_ID))
+        assert isinstance(outcome, Restored if restored else LibraryNfoMismatch)
+
+    @pytest.mark.parametrize(
         ("nfo_title", "row_title"),
         [
             pytest.param("Mikado (2024)", "Mikado", id="nfo-title-holds-the-year"),

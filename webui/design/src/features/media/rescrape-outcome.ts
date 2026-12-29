@@ -46,7 +46,7 @@ function outcomeOf(run: Schemas["RunDetail"]): RescrapeOutcome {
 }
 
 /**
- * What an ended rescrape is said to have come to, a failure with its cause.
+ * What an ended rescrape is said to have come to, a failure or a medium left as it was with its cause.
  *
  * @param run The run, ended.
  * @param title The medium, as the surfaces know it.
@@ -55,10 +55,12 @@ function outcomeOf(run: Schemas["RunDetail"]): RescrapeOutcome {
 function outcomeWords(run: Schemas["RunDetail"], title: string): string {
   const say = (key: string, facts?: Record<string, string>) => i18next.t(`verbs.media.${key}`, { title, ...facts });
   const came = outcomeOf(run);
-  if (came !== "failed") return say(SAID[came]);
-  // WHY ITS FIRST PART FAILED, in the few words a card says it with; else its whole sentence, else the run's own error.
+  // WHY ITS FIRST PART FAILED, or why the medium was left, in the few words a card says it with; else, for a failure,
+  // its whole sentence, else the run's own error.
   const [why] = run.steps.flatMap((step) => step.reasons ?? []);
   const short = why === undefined ? null : shortReasonInWords(why);
+  if (came === "unchanged" && short !== null) return say("rescrapeUnchangedFor", { reason: short });
+  if (came !== "failed") return say(SAID[came]);
   if (short !== null) return say("rescrapeFailedFor", { reason: short });
   const whole = (why === undefined ? null : knownReasonInWords(why)) ?? runErrorInWords(run);
   return whole === null ? say("rescrapeFailed") : say("rescrapeFailedSaid", { reason: whole });

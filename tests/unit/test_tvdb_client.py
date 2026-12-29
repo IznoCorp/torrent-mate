@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -388,6 +388,40 @@ class TestGetSeriesAndMovie:
             "/series/81189/extended",
             "/series/81189/translations/fra",
         ]
+
+    @pytest.mark.parametrize(("media_type", "record"), [("tv", "series"), ("movie", "movies")])
+    def test_titles_of_reads_every_name_in_one_call(
+        self, client: TVDBClient, transport: MagicMock, media_type: Literal["tv", "movie"], record: str
+    ) -> None:
+        """The default name, the translations and the aliases, each once; an entry with no name says nothing."""
+        transport.get.return_value = {
+            "status": "success",
+            "data": {
+                "name": "Planet Earth II",
+                "aliases": [{"language": "deu", "name": "Eine Erde"}, {"language": "spa", "name": None}],
+                "translations": {
+                    "nameTranslations": [
+                        {"language": "eng", "name": "Planet Earth II"},
+                        {"language": "deu", "name": "Planet Erde II"},
+                    ]
+                },
+            },
+        }
+
+        assert client.titles_of(media_type, 318408) == ("Planet Earth II", "Planet Erde II", "Eine Erde")
+        transport.get.assert_called_once_with(f"/{record}/318408/extended", params={"meta": "translations"})
+
+    @pytest.mark.parametrize("translations", [None, {}, {"nameTranslations": None}])
+    def test_titles_of_a_record_with_no_translation_is_its_name(
+        self, client: TVDBClient, transport: MagicMock, translations: object
+    ) -> None:
+        """TVDB serves ``null`` for what a record lacks."""
+        transport.get.return_value = {
+            "status": "success",
+            "data": {"name": "Planet Earth II", "aliases": None, "translations": translations},
+        }
+
+        assert client.titles_of("tv", 318408) == ("Planet Earth II",)
 
     def test_get_movie_endpoint(self, client: TVDBClient, transport: MagicMock) -> None:
         """get_movie → /movies/{id}/extended, then the fra translation overlay."""

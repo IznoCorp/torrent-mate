@@ -308,7 +308,7 @@ export function shortReasonInWords(reason: StepReason): string | null {
   if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", ") });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
-  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;
+  return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { ...reason.params, checksSaid }) : null;
 }
 
 /**

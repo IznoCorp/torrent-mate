@@ -4885,6 +4885,7 @@
       "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
       "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
       "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeUnchangedFor": "Re-scrape de « {{title}} » terminé, rien n'a été modifié : {{reason}}.",
       "rescrapeGone": "« {{title}} » n'est plus dans la médiathèque : il a été supprimé avant son re-scrape, il n'y avait plus rien à re-scraper.",
       "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
       "rescrapeFailedFor": "Le re-scrape de « {{title}} » a échoué : {{reason}}.",
@@ -6174,7 +6175,9 @@
         "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié.",
         "folder_removed": "{{name}} : son dossier n'est plus sur les disques, et la médiathèque l'a donc retiré de sa liste. Rien n'a été modifié.",
         "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
-        "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez."
+        "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez.",
+        "identity_mismatch": "{{name}} : laissé tel quel, rien n'a été modifié. L'identifiant enregistré désigne « {{fetched}} », pas ce dossier. Corrigez son identification depuis sa fiche.",
+        "low_confidence": "{{name}} : laissé tel quel, aucune correspondance n'est assez sûre. Choisissez son identité depuis sa fiche."
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",
@@ -6263,6 +6266,15 @@
           "unknown": "dossier introuvable depuis une étape coupée"
         },
         "scrape": {
+          "identity_mismatch": {
+            "unknown": "l'identifiant enregistré désigne « {{fetched}} », pas ce dossier ; corrigez son identification"
+          },
+          "low_confidence": {
+            "unknown": "aucune correspondance n'est assez sûre ; choisissez son identité"
+          },
+          "unmatched": {
+            "unknown": "aucune correspondance chez les fournisseurs"
+          },
           "nfo_failed": {
             "denied": "fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez",
             "full": "fiche non écrite, le disque est plein ; libérez de la place, puis relancez",

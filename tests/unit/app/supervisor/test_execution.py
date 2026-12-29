@@ -32,6 +32,7 @@ from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.indexer.reidentify import RETIRED_REASON
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
+from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
@@ -457,6 +458,53 @@ def test_a_medium_deleted_meanwhile_ends_its_rescrape_done_and_says_so(
     assert (code, outcome, error) == (0, "success", None)
     [step] = steps
     assert step["reason_codes"] == [{"code": "step.scrape.medium_gone", "params": {"name": "Primer"}}]
+
+
+def test_a_medium_left_as_it_is_says_why_in_its_run_and_its_output(
+    test_config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused rescrape is no failure: the run succeeds, and names what the recorded id designates."""
+    monkeypatch.delenv("PERSONALSCRAPER_RUN_UID", raising=False)
+    _db_path, item_id, _folder = _held_item(test_config)
+    why = StepReason(StepReasonCode.SCRAPE_IDENTITY_MISMATCH, {"name": "Primer", "fetched": "Brask Harbor (2011)"})
+    action = RescrapeAction(
+        path="Primer (2004)",
+        title="Primer",
+        media_type="movie",
+        disk="drive_a",
+        category="movies",
+        actions_taken=[],
+        actions_skipped=["id_mismatch"],
+        errors=[],
+        tmdb_id="14337",
+        id_source="nfo",
+        match_confidence=None,
+        failures=[why],
+    )
+    result = LibraryRescrapeResult(
+        rescraped_at="2026",
+        disk_filter=None,
+        category_filter=None,
+        only_filter=None,
+        dry_run=False,
+        fixed_count=0,
+        skipped_count=1,
+        error_count=0,
+        items=[action],
+        candidate_count=1,
+    )
+    monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", lambda *_a, **_k: result)
+
+    code = rescrape_item(
+        test_config, MagicMock(), item_id, console=Console(), run_row=cli_run_row, step_boundary=_step_boundary
+    )
+
+    with sqlite3.connect(test_config.app_db_path) as conn:
+        [(outcome, steps)] = conn.execute("SELECT outcome, steps_json FROM pipeline_run").fetchall()
+    [step] = json.loads(steps)
+    assert (code, outcome, step["counts"]["skipped"]) == (0, "success", 1)
+    assert step["reason_codes"] == [{"code": why.code.value, "params": why.params}]
+    assert reason_in_words(why) in capsys.readouterr().out.replace("\n", " ")
 
 
 @pytest.mark.parametrize(

@@ -106,6 +106,14 @@ LibraryRescrapeResult`.
 4. Apply the fixes independently: regenerate the NFO (and the episodes' NFOs), download the missing artwork, rename the
    episodes to the canonical `SxxExx` form (season folders are created only for a season that receives a file).
 
+**A recorded id must name the folder** (`scraper/_film_identity.py`). What the id of the sheet or of the index answers
+must carry the folder's title, word for word and numbers included, and its year (±1), or nothing is written
+(`id_mismatch`). The provider answers one title, in one language: when the title alone differs, it is asked every title
+it knows under that id (`titles_of`, TMDB or TVDB, one request), and one that names the folder is the same medium. A
+sequel, another film, another year, and a sheet and an index holding two ids stay refused; titles that cannot be read are
+a failure to read (`step.scrape.details_failed`), never a wrong id. The film restore asks TMDB the same of a filed sheet
+and its row.
+
 **A rescrape never removes information** (`scraper/nfo_carry_over.py`). The regenerated NFO says what the provider
 answered; what the NFO it replaces held and the provider does not answer is carried into it: the trailer's address, the
 category, the watched state, a set, an element another tool wrote, and every entry of a list (genres, actors, pictures)
@@ -130,7 +138,10 @@ meanwhile, a success with nothing done (`step.scrape.medium_gone`, known by the 
 the index with its folder or its disk out of reach, a failure (`step.scrape.folder_unreadable`); out of the index since
 its folder left the disks, a failure (`step.scrape.folder_removed`, the tombstone of a scan); its row removed for another's,
 merged or identified again, a failure (`step.scrape.row_replaced`); no trace of it, a failure that gives its number
-(`step.scrape.row_unknown`).
+(`step.scrape.row_unknown`). A medium left as it is is a success that says its cause, on the run and in the message:
+its recorded id names another title (`step.scrape.identity_mismatch`), no match is sure enough
+(`step.scrape.low_confidence`), none was found (`step.scrape.unmatched`), or no provider answered
+(`step.scrape.providers_unavailable`).
 
 **What is destructive.** The cleaner deletes, irreversibly on `--apply`. The rescraper deletes no medium, but it
 overwrites an existing NFO and renames video files, which is why the interface counts it among the destructive actions.

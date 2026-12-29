@@ -19,6 +19,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.scraper import ScraperConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.unread import Unread, UnreadReason
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests._images import jpeg
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -356,7 +357,6 @@ class TestRescrapeItem:
 
         # mutant: ``AS_SERVED`` made the default mode (the show would be rescraped under the corrupted title).
         """
-        from personalscraper.core.unread import Unread, UnreadReason
         from personalscraper.maintenance.rescraper import _rescrape_item
         from personalscraper.naming_patterns import NamingPatterns
         from personalscraper.scraper.confidence import MatchResult
@@ -2631,7 +2631,6 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
 
     def test_an_episode_whose_nfo_cannot_be_copied_stays_whole(self, tmp_path: Path) -> None:
         """The video moved first: its subtitles and its NFO were left behind, and the next episode was not renamed."""
-        from personalscraper.core.unread import Unread, UnreadReason
         from personalscraper.maintenance.rescraper import _rescrape_episodes
         from personalscraper.naming_patterns import NamingPatterns
 
@@ -2878,7 +2877,14 @@ class TestStoredIdMustNameTheFolder:
     _DB_IDS = '{"tmdb": {"series_id": "910001"}}'
 
     def _rescrape_movie(
-        self, tmp_path: Path, fetched: dict[str, object], *, folder: str = "Mikado (2024)", nfo_id: bool = False
+        self,
+        tmp_path: Path,
+        fetched: dict[str, object],
+        *,
+        folder: str = "Mikado (2024)",
+        nfo_id: bool = False,
+        known_titles: tuple[str, ...] | Exception = (),
+        index_ids: str | None = None,
     ) -> tuple[object, MagicMock, MagicMock]:
         """Rescrape a movie folder with no poster whose stored id fetches *fetched*, for real (no dry run).
 
@@ -2887,6 +2893,8 @@ class TestStoredIdMustNameTheFolder:
             fetched: What ``tmdb.get_movie`` answers.
             folder: The folder name; its title and year are parsed from it.
             nfo_id: ``True`` to carry the id in the folder's NFO, ``False`` to take it from the index.
+            known_titles: Every title TMDB knows the stored id by, or what asking them raises.
+            index_ids: The index's ids beside an NFO's, ``None`` when it holds none.
 
         Returns:
             ``(result, nfo_gen, artwork_dl)``.
@@ -2903,6 +2911,7 @@ class TestStoredIdMustNameTheFolder:
             (movie / f"{title}.nfo").write_text('<movie><uniqueid type="tmdb">910001</uniqueid></movie>')
         tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_movie.return_value = fetched
+        tmdb.titles_of.side_effect = known_titles if isinstance(known_titles, Exception) else lambda *_: known_titles
         nfo_gen = MagicMock()
         nfo_gen.generate_movie_nfo.return_value = "<movie/>"
         artwork_dl = MagicMock()
@@ -2925,7 +2934,7 @@ class TestStoredIdMustNameTheFolder:
                 only=None,
                 interactive=False,
                 dry_run=False,
-                external_ids_json=None if nfo_id else self._DB_IDS,
+                external_ids_json=index_ids if nfo_id else self._DB_IDS,
                 force=True,
             )
         match_movie.assert_not_called()  # the stored id is used, no re-match
@@ -3038,6 +3047,161 @@ class TestStoredIdMustNameTheFolder:
 
         other = {"id": 910001, "title": "Brask Harbor", "release_date": "1999-01-01"}
         self._assert_nothing_written(*self._rescrape_movie(tmp_path / "other", other, folder="Mikado"))
+
+    @pytest.mark.parametrize("nfo_id", [True, False], ids=["sheet", "index"])
+    def test_a_film_under_its_title_in_another_language_is_written(self, tmp_path: Path, nfo_id: bool) -> None:
+        """A folder in English of a Japanese film TMDB answers in French: one of the film's titles, it is written."""
+        fetched = {
+            "id": 910001,
+            "title": "Le Voyage de Mikado",
+            "original_title": "ミカドの旅",
+            "release_date": "2024-05-01",
+        }
+
+        result, nfo_gen, _ = self._rescrape_movie(
+            tmp_path,
+            fetched,
+            folder="Mikado's Journey (2024)",
+            nfo_id=nfo_id,
+            index_ids=self._DB_IDS,
+            known_titles=("Mikado's Journey", "Le Voyage de Mikado"),
+        )
+
+        nfo_gen.write_nfo.assert_called_once()
+        assert result is not None
+        assert "id_mismatch" not in result.actions_skipped  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        ("folder", "known_titles", "date", "index_ids"),
+        [
+            pytest.param("Mikado (2024)", ("Mikado 2", "Mikado Deux"), "2024-05-01", None, id="sequel"),
+            pytest.param("Mikado (2024)", ("Brask Harbor", "Port-Brask"), "2024-05-01", None, id="other-film"),
+            pytest.param("Mikado (2024)", ("Mikado",), "2020-05-01", None, id="year-apart"),
+            pytest.param(
+                "Mikado (2024)",
+                ("Mikado",),
+                "2024-05-01",
+                '{"tmdb": {"series_id": "910002"}}',
+                id="sheet-and-index-hold-two-ids",
+            ),
+        ],
+    )
+    def test_no_known_title_forgives_a_change_of_identity(
+        self, tmp_path: Path, folder: str, known_titles: tuple[str, ...], date: str, index_ids: str | None
+    ) -> None:
+        """Another film, a sequel, another year, or two ids recorded: refused, and the refusal names its cause."""
+        fetched = {"id": 910001, "title": "Le Titre", "release_date": date}
+
+        refused = self._rescrape_movie(
+            tmp_path, fetched, folder=folder, nfo_id=True, index_ids=index_ids, known_titles=known_titles
+        )
+
+        self._assert_nothing_written(*refused)
+        assert (
+            refused[0].failures
+            == [  # type: ignore[attr-defined]
+                StepReason(
+                    StepReasonCode.SCRAPE_IDENTITY_MISMATCH, {"name": "Mikado", "fetched": f"Le Titre ({date[:4]})"}
+                )
+            ]
+        )
+
+    def test_titles_that_cannot_be_read_accuse_no_identity(self, tmp_path: Path) -> None:
+        """TMDB fails when asked the film's other titles: nothing written, the failure said, no wrong id accused."""
+        fetched = {"id": 910001, "title": "Le Titre", "release_date": "2024-05-01"}
+
+        result, nfo_gen, _ = self._rescrape_movie(tmp_path, fetched, known_titles=TimeoutError("slow"))
+
+        nfo_gen.write_nfo.assert_not_called()
+        assert result is not None
+        assert result.actions_skipped == []  # type: ignore[attr-defined]
+        assert [one.code for one in result.failures] == [StepReasonCode.SCRAPE_DETAILS_FAILED]  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        ("confidence", "unanswered", "code"),
+        [
+            (None, False, StepReasonCode.SCRAPE_UNMATCHED),
+            (0.5, False, StepReasonCode.SCRAPE_LOW_CONFIDENCE),
+            (None, True, StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE),
+        ],
+        ids=["no-match", "unsure", "nobody-answered"],
+    )
+    def test_a_medium_left_with_no_identity_says_why(
+        self, tmp_path: Path, confidence: float | None, unanswered: bool, code: StepReasonCode
+    ) -> None:
+        """No id recorded and no sure match: left as it is, with its cause."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+
+        movie = tmp_path / "Mikado (2024)"
+        movie.mkdir()
+
+        def resolve(media_dir: Path, *_: object, unread: list[Unread], **__: object) -> tuple[object, ...]:
+            """Find no identity, as asked."""
+            if unanswered:
+                unread.append(Unread(str(media_dir), UnreadReason.CATALOGUE))
+            return None, None, confidence, None
+
+        with patch("personalscraper.maintenance.rescraper._resolve_tmdb_id", side_effect=resolve):
+            result = _rescrape_item(
+                media_dir=movie,
+                media_type="movie",
+                disk="Disk1",
+                category="films",
+                title="Mikado",
+                year=2024,
+                registry=MagicMock(),
+                nfo_gen=MagicMock(),
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only=None,
+                interactive=False,
+                dry_run=False,
+                force=True,
+            )
+
+        assert result is not None
+        assert result.errors == []
+        assert result.failures == [StepReason(code, {"name": "Mikado"})]
+
+    @pytest.mark.parametrize("written", [True, False], ids=["another-language", "another-show"])
+    def test_a_show_filed_under_its_default_name_is_rescraped(self, tmp_path: Path, written: bool) -> None:
+        """Dev, 2026-12-29: a folder « Planet Earth II », TVDB answering « Planète Terre II » for the id it holds."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+
+        show = tmp_path / "Planet Earth II (2016)"
+        show.mkdir()
+        (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tvdb" default="true">777001</uniqueid></tvshow>')
+        tvdb = create_autospec(TVDBClient, instance=True)
+        tvdb.titles_of.return_value = ("Planet Earth II", "Planète Terre II") if written else ("Planète Terre II",)
+        nfo_gen = MagicMock()
+        nfo_gen.generate_tvshow_nfo.return_value = "<tvshow/>"
+        # french-ok: the title TVDB gives in the reader's language
+        french = {"name": "Planète Terre II", "original_name": "Planète Terre II", "first_air_date": "2016-11-06"}
+        with patch("personalscraper.scraper._tvdb_convert.fetch_show_data", return_value=(french, None)):
+            result = _rescrape_item(
+                media_dir=show,
+                media_type="tvshow",
+                disk="Disk1",
+                category="tv_shows",
+                title="Planet Earth II",
+                year=2016,
+                registry=_mock_registry(tmdb=MagicMock(), tvdb=tvdb),
+                nfo_gen=nfo_gen,
+                artwork_dl=MagicMock(),
+                patterns=NamingPatterns(),
+                only="nfo",
+                interactive=False,
+                dry_run=False,
+                external_ids_json='{"tvdb": {"series_id": "777001"}}',
+                force=True,
+            )
+
+        tvdb.titles_of.assert_called_once_with("tv", 777001)
+        assert nfo_gen.write_nfo.called is written
+        assert result is not None
+        assert result.actions_skipped == ([] if written else ["id_mismatch"])
 
     def test_db_id_of_another_show_renames_no_episode(self, tmp_path: Path) -> None:
         """A show's stored TVDB id fetching another show: no tvshow.nfo, no episode renamed, no artwork."""

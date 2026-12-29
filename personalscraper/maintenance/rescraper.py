@@ -14,7 +14,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.tmdb import TMDBClient
@@ -58,8 +58,10 @@ from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
+    IdentityMismatch,
     identity_mismatch,
     parse_year,
+    same_under_another_title,
 )
 from personalscraper.scraper._shared import unwritten_sheet
 from personalscraper.scraper.confidence import (
@@ -115,7 +117,8 @@ class RescrapeAction:
         episodes_kept: The show's videos the episode pass left as they are, each relative to the
             show folder: the catalogue has no episode for them, so they got no name, and their
             sidecars stay.
-        failures: Why each of ``errors`` happened, as the interface words it; an error with no such reason has none.
+        failures: Why each of ``errors`` happened, or why the item was left as it is, as the interface words it; an
+            error with no such reason has none.
     """
 
     path: str
@@ -590,6 +593,29 @@ def _inject_db_external_ids(
     # the NFO generator reads it from there.
 
 
+def _index_names_another_id(external_ids_json: str | None, source: str | None, provider_id: str) -> bool:
+    """Tell whether the index holds, for the provider an id came from, another id than that one.
+
+    Args:
+        external_ids_json: The item's row, as stored; ``None`` when it was not read.
+        source: The provider the id is from.
+        provider_id: The id.
+
+    Returns:
+        ``True`` when both are known and differ. An unreadable row says nothing.
+    """
+    from personalscraper.indexer.external_ids import ExternalIds  # noqa: PLC0415
+
+    try:
+        held = ExternalIds.model_validate_json(external_ids_json) if external_ids_json else None
+    except ValueError:
+        return False
+    if held is None:
+        return False
+    recorded = held.tvdb.series_id if source == "tvdb" else held.tmdb.series_id
+    return bool(recorded) and str(recorded) != provider_id
+
+
 def _failure(code: StepReasonCode, title: str, exc: Exception, **facts: int) -> StepReason:
     """Say why a part of a rescrape failed, without the exception's text: it can carry an address with a key.
 
@@ -695,6 +721,7 @@ def _rescrape_item(
         )
 
     # Resolve TMDB ID
+    unread_before = len(unread)
     provider_id, id_source, confidence, source = _resolve_tmdb_id(
         media_dir,
         media_type,
@@ -708,6 +735,9 @@ def _rescrape_item(
 
     if provider_id is None:
         skip_reason = SKIP_LOW_CONFIDENCE if confidence is not None else SKIP_NO_MATCH
+        why = StepReasonCode.SCRAPE_LOW_CONFIDENCE if confidence is not None else StepReasonCode.SCRAPE_UNMATCHED
+        if confidence is None and len(unread) > unread_before:
+            why = StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE  # nobody answered: not « no match »
         return RescrapeAction(
             path=str(media_dir),
             title=title,
@@ -721,6 +751,7 @@ def _rescrape_item(
             id_source=None,
             match_confidence=confidence,
             rescraped_at=datetime.now(tz=UTC).isoformat(),
+            failures=[StepReason(why, {"name": title})],
         )
 
     # Fetch API data once, honouring the source-of-match invariant via the
@@ -732,6 +763,9 @@ def _rescrape_item(
     tmdb = cast("TMDBClient", registry.get("tmdb"))
     report_tmdb_id: str | None = provider_id if media_type == "movie" else None
     api_data: Any
+    mismatch: IdentityMismatch | None = None
+    fetched_titles: list[str | None] = []
+    fetched_year: int | None = None
     try:
         if media_type == "movie":
             api_data = tmdb.get_movie(api_id)
@@ -747,6 +781,26 @@ def _rescrape_item(
                 fallback_language="en-US",
             )
             report_tmdb_id = str(xref_tmdb) if xref_tmdb else None
+        # A stored id is trusted by nothing but itself: before anything is written for it (NFO,
+        # episode renames, episode NFOs, artwork), what it fetched must name the folder's film.
+        # An id found by the API re-match already passed title and year in the matcher.
+        if id_source in ("db", "nfo"):
+            fetched_titles, fetched_year = _fetched_identity(api_data, media_type)
+            mismatch = identity_mismatch(
+                title,
+                year,
+                fetched_titles,
+                fetched_year,
+                year_tolerance=RESCRAPE_YEAR_TOLERANCE,
+                year_required=False,
+            )
+            # The provider answers one title, in one language: the folder may bear another title of the same medium.
+            # A sheet and an index that disagree on the id prove nothing, whatever the titles.
+            if mismatch is not None and not _index_names_another_id(external_ids_json, source, provider_id):
+                titled = cast("TVDBClient", registry.get("tvdb")) if source == "tvdb" else tmdb
+                kind: Literal["movie", "tv"] = "movie" if media_type == "movie" else "tv"
+                if same_under_another_title(mismatch, title, year, lambda: titled.titles_of(kind, api_id)):
+                    mismatch = None
     except Exception as exc:
         unread.append(Unread(str(media_dir), UnreadReason.CATALOGUE))
         return RescrapeAction(
@@ -765,47 +819,42 @@ def _rescrape_item(
             failures=[_failure(StepReasonCode.SCRAPE_DETAILS_FAILED, title, exc)],
         )
 
-    # A stored id is trusted by nothing but itself: before anything is written for it (NFO,
-    # episode renames, episode NFOs, artwork), what it fetched must name the folder's film.
-    # An id found by the API re-match already passed title and year in the matcher.
-    if id_source in ("db", "nfo"):
-        fetched_titles, fetched_year = _fetched_identity(api_data, media_type)
-        mismatch = identity_mismatch(
-            title,
-            year,
-            fetched_titles,
-            fetched_year,
-            year_tolerance=RESCRAPE_YEAR_TOLERANCE,
-            year_required=False,
+    if mismatch is not None:
+        log.warning(
+            "library_rescrape_id_mismatch",
+            path=str(media_dir),
+            id_source=id_source,
+            api_id=api_id,
+            field=mismatch.field,
+            fetched=mismatch.found,
+            folder=mismatch.expected,
+            folder_title=title,
+            folder_year=year,
         )
-        if mismatch is not None:
-            log.warning(
-                "library_rescrape_id_mismatch",
-                path=str(media_dir),
-                id_source=id_source,
-                api_id=api_id,
-                field=mismatch.field,
-                fetched=mismatch.found,
-                folder=mismatch.expected,
-                folder_title=title,
-                folder_year=year,
-            )
-            return RescrapeAction(
-                path=str(media_dir),
-                title=title,
-                media_type=media_type,
-                disk=disk,
-                category=category,
-                actions_taken=[],
-                actions_skipped=[SKIP_ID_MISMATCH],
-                errors=[],
-                tmdb_id=report_tmdb_id,
-                id_source=id_source,
-                match_confidence=confidence,
-                rescraped_at=datetime.now(tz=UTC).isoformat(),
-                fetched_title=next((name for name in fetched_titles if name), None),
-                fetched_year=fetched_year,
-            )
+        fetched_title = next((name for name in fetched_titles if name), None)
+        named = fetched_title or f"{(source or 'tmdb').upper()} {api_id}"
+        return RescrapeAction(
+            path=str(media_dir),
+            title=title,
+            media_type=media_type,
+            disk=disk,
+            category=category,
+            actions_taken=[],
+            actions_skipped=[SKIP_ID_MISMATCH],
+            errors=[],
+            tmdb_id=report_tmdb_id,
+            id_source=id_source,
+            match_confidence=confidence,
+            rescraped_at=datetime.now(tz=UTC).isoformat(),
+            fetched_title=fetched_title,
+            fetched_year=fetched_year,
+            failures=[
+                StepReason(
+                    StepReasonCode.SCRAPE_IDENTITY_MISMATCH,
+                    {"name": title, "fetched": named if fetched_year is None else f"{named} ({fetched_year})"},
+                )
+            ],
+        )
 
     actions: list[str] = []
     errors: list[str] = []

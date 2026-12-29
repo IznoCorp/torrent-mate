@@ -4885,6 +4885,7 @@
       "rescrapeTaken": "Rescrape of “{{title}}” taken: the request is leaving.",
       "rescrapeRefreshed": "Rescrape of “{{title}}” done: its metadata is refreshed.",
       "rescrapeUnchanged": "Rescrape of “{{title}}” done: nothing was changed, the medium was left as it is.",
+      "rescrapeUnchangedFor": "Rescrape of “{{title}}” done, nothing was changed: {{reason}}.",
       "rescrapeGone": "“{{title}}” is no longer in the library: it was deleted before its rescrape, there was nothing left to rescrape.",
       "rescrapeFailed": "The rescrape of “{{title}}” failed. Its run is in System's history.",
       "rescrapeFailedFor": "The rescrape of “{{title}}” failed: {{reason}}.",
@@ -6174,7 +6175,9 @@
         "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
         "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
         "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
-        "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun."
+        "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun.",
+        "identity_mismatch": "{{name}}: left as it was, nothing was changed. Its recorded id names “{{fetched}}”, not this folder. Correct its identification from its sheet.",
+        "low_confidence": "{{name}}: left as it was, no match is sure enough. Choose its identity from its sheet."
       },
       "cleanup": {
         "removed": "Removed: {{path}}",
@@ -6263,6 +6266,15 @@
           "unknown": "folder not found since a step was cut short"
         },
         "scrape": {
+          "identity_mismatch": {
+            "unknown": "its recorded id names “{{fetched}}”, not this folder; correct its identification"
+          },
+          "low_confidence": {
+            "unknown": "no match is sure enough; choose its identity"
+          },
+          "unmatched": {
+            "unknown": "no match at the providers"
+          },
           "nfo_failed": {
             "denied": "sheet not written, the disk refuses writing; check it, then run it again",
             "full": "sheet not written, the disk is full; free some space, then run it again",
