@@ -187,6 +187,30 @@ describe("a scheduled job", () => {
     expect(row.secondaryLine).toBe(`à 03 h 20 et 15 h 20 · dernier passage entier : ${momentOf(SINCE)}`); // french-ok: the rendered line
   });
 
+  describe("a refresh of the suggestions", () => {
+    const refresh = (extra: Partial<Schemas["SchedulerFact"]> = {}) => job({ id: "suggestions-refresh", command: "acquisition-suggestions-refresh", ...extra });
+    const source = (at: number | null): Schemas["RecommendationSource"] => ({ provider: "trakt", outcome: at === null ? "never_asked" : "answered", httpStatus: null, at });
+    const line = (fact: Schemas["SchedulerFact"], sources?: Schemas["RecommendationSource"][]) => schedulerRow(fact, SINCE * 1000, sources).secondaryLine;
+    const NOTHING = "sans rien à demander aux sources"; // french-ok: the rendered words
+
+    it("says that it had nothing to ask when no source was asked since it began", () => {
+      expect(line(refresh(), [source(SINCE - AGO_3_DAYS), source(null)])).toContain(`${momentOf(SINCE)}, ${NOTHING}`);
+    });
+
+    it("says a whole pass when it asked one, or when nobody can tell", () => {
+      // THE ASK IS STAMPED IN WHOLE SECONDS, the pass's beginning is not.
+      for (const said of [line(refresh({ lastAt: SINCE + 0.7 }), [source(SINCE)]), line(refresh())]) {
+        expect(said).toContain("dernier passage entier"); // french-ok: the rendered words
+        expect(said).not.toContain(NOTHING);
+      }
+    });
+
+    it("says it of no failed pass, nor of another job", () => {
+      expect(line(refresh({ lastOutcome: "error" }), [source(null)])).not.toContain(NOTHING);
+      expect(line(job({}), [source(null)])).not.toContain(NOTHING);
+    });
+  });
+
   it("says how long ago a late job last ran, and that a failed pass failed", () => {
     const now = (SINCE + AGO_3_DAYS) * 1000;
     expect(schedulerRow(job({ state: "late" }), now).secondaryLine)

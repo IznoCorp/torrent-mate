@@ -2,9 +2,9 @@
 //
 // TWO KINDS OF NOTICE, ONE LIST. An account's own notice (a sign-in, the engine's refused start) has a line of
 // its own under `notices`. A machine's alert kept from its push (`system.*`: a full disk, a service down, a
-// failed step or scheduled job) carries the push's code and parameters, and is worded FROM THE PUSH'S OWN
-// WORDS (`push.<code>`), the ones the device showed: the phone and « Avis » say the same thing, and no sentence
-// is written twice.
+// failed step or scheduled job) carries the push's code and parameters. AN EVENT is worded FROM THE PUSH'S OWN WORDS
+// (`push.<code>`), the ones the device showed. A STATE (a disk full, a service down) is not: the push speaks in the
+// present as it rings, and the notice is read long after, so it has a line of its own in the past (`notices.<code>`).
 import i18next from "i18next";
 import type { components } from "../../contract/types";
 
@@ -32,9 +32,12 @@ function pushPath(code: string): string | null {
  * @returns Its line: the notice's own words, else its push's title and body, else the catalogue's generic line.
  */
 export function noticeInWords(notice: Notice): string {
-  const own = `notices.${notice.code}`;
-  // A code the catalogue words as a LINE: a node that only groups variants (`notices.system`) is no line.
-  if (i18next.exists(own) && typeof i18next.t(own, { returnObjects: true }) === "string") return i18next.t(own, notice.params);
+  // A code the catalogue words as a LINE: a node that only groups variants (`notices.system`) is no line, and a code
+  // that has both carries its own as `line`.
+  const own = [`notices.${notice.code}`, `notices.${notice.code}.line`].find(
+    (path) => i18next.exists(path) && typeof i18next.t(path, { returnObjects: true }) === "string",
+  );
+  if (own !== undefined) return i18next.t(own, notice.params);
   const path = pushPath(notice.code);
   if (path === null) return i18next.t("push.generic.body");
   const job = notice.params[JOB];

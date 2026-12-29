@@ -86,16 +86,17 @@ export const SystemPage = memo(function SystemPage(): ReactElement | null {
   const dependencies = useDependencies();
   // THE RECOMMENDATION SOURCES, beside the dependencies: a source that refuses our key is named so (row 916).
   const sources = useRecommendationSources();
+  const settledSources = sources.isFetching || sources.isError ? undefined : sources.data;
   // The errors are an OBJECT, not a list: nothing is drawn of them before they
   // are read, and « aucune » is never said over an unread tally.
   const errors = useSystemErrors();
   const lines = {
     services: useLines(services, (facts) => facts.map(serviceRow), t),
-    // The schedulers' section draws what it holds, refused or not.
-    schedulers: useLines(
-      { data: schedulers.data, dataUpdatedAt: schedulers.dataUpdatedAt },
-      (jobs) => jobs.map((job) => schedulerRow(job)),
-      t,
+    // The schedulers' section draws what it holds, refused or not. THE SOURCES SAY WHETHER THE LAST REFRESH ASKED
+    // ANYTHING, and only once read after it: an answer being read again may be the one before that pass.
+    schedulers: useMemo(
+      () => (schedulers.data ?? []).map((job) => schedulerRow(job, undefined, settledSources)),
+      [schedulers.data, schedulers.dataUpdatedAt, settledSources, t],
     ),
     disks: useLines(disks, (facts) => facts.map(diskRow), t),
     index: useLines(index, (facts) => facts.map(indexRow), t),

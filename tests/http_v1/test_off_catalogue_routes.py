@@ -169,7 +169,7 @@ def test_a_file_said_right_leaves_the_queue_and_comes_back(v1_client: Callable[.
     said = client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": True})
     assert said.json() == {"episodes": 1}
     answered = client.get(_QUEUE).json()
-    assert (answered["shows"], answered["uncompared"]) == ([], 0)
+    assert (answered["shows"], answered["compared"], answered["uncompared"]) == ([], 1, 0)
     assert [(one["ref"], one["files"][0]["episode"]) for one in answered["accepted"]] == [(_REF, 12)]
     client.post(f"{_QUEUE}/accept", json={"episodes": [episode], "accepted": False})
 

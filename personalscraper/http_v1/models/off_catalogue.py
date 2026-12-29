@@ -299,6 +299,7 @@ class OffCatalogueAnswer(ContractModel):
     Attributes:
         shows: The shows with a file nobody answered.
         accepted: The shows with a file somebody said is right, and those files.
+        compared: How many shows with files were compared with their catalogue; none, and an empty queue says nothing.
         uncompared: How many shows have no provider id, or no catalogue read or filled: none of their files is listed.
         unplaced: The shows with a video no episode holds.
         corrections: The corrections made lately that stand: those that stopped, then the latest first.
@@ -306,6 +307,7 @@ class OffCatalogueAnswer(ContractModel):
 
     shows: list[OffCatalogueShowModel]
     accepted: list[OffCatalogueShowModel]
+    compared: int
     uncompared: int
     unplaced: list[UnplacedShowModel]
     corrections: list[EpisodeCorrectionModel]
@@ -324,6 +326,7 @@ class OffCatalogueAnswer(ContractModel):
         return cls(
             shows=[OffCatalogueShowModel.of(show) for show in queue.shows],
             accepted=[OffCatalogueShowModel.of(show) for show in queue.accepted],
+            compared=queue.compared,
             uncompared=queue.uncompared,
             unplaced=[UnplacedShowModel.of(show) for show in queue.unplaced],
             corrections=[EpisodeCorrectionModel.of(one) for one in corrections],

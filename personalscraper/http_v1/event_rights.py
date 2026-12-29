@@ -127,6 +127,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readSchedulers",
             "readPipelineHistory",
             "readErrors",
+            # A suggestions refresh that ended asked the sources, or had nothing to ask them.
+            "readRecommendationSources",
             "readDeletionJournal",
             "readPipeline",
             "readMediaSheet",

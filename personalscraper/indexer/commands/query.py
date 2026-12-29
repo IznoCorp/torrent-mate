@@ -160,9 +160,10 @@ def library_status_command(
                 )
 
             # --- Query latest successful scan ---
+            # A ``repair`` run is the outbox's drain, not a scan (``LibraryReader.last_scan``).
             row = conn.execute(
                 "SELECT id, finished_at, status, generation, disk_filter FROM scan_run "
-                "WHERE status = 'ok' ORDER BY finished_at DESC LIMIT 1"
+                "WHERE status = 'ok' AND mode <> 'repair' ORDER BY finished_at DESC LIMIT 1"
             ).fetchone()
 
             latest_scan: dict[str, object] | None = None

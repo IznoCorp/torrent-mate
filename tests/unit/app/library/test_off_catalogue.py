@@ -239,7 +239,7 @@ def test_what_was_said_right_is_listed_and_so_is_how_many_are_not_compared(desk:
 
     queue = desk.queue.read(desk.shelf.actor)
 
-    assert (queue.shows, queue.uncompared) == ((), 3)
+    assert (queue.shows, queue.compared, queue.uncompared) == ((), 1, 3)
     [show] = queue.accepted
     assert (show.title, [one.file.file_id for one in show.files]) == ("Orbit", [orbit])
 

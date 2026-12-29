@@ -1559,6 +1559,7 @@
         "repair": "repair"
       },
       "lastPass": "last whole pass: {{when}}",
+      "lastPassNothingToAsk": "last pass: {{when}}, with nothing to ask the sources",
       "lastPassFailed": "last pass failed: {{when}}",
       "lastPassIncomplete": "last pass incomplete: {{when}}",
       "lastPassWarned": "last pass with warnings: {{when}}",
@@ -2753,6 +2754,7 @@
         "guidance": "The provider's catalogue does not know these numbers. A file may be right (the catalogue is late, or counts otherwise) or misnumbered: only you can tell. Nothing is renamed before the new names are shown to you, and nothing is ever deleted.",
         "errorSubject": "the episodes outside the catalogue",
         "empty": "No episode to check: every number compared is known to the catalogue, or confirmed.",
+        "nothingCompared": "Nothing was compared: the library has no episode to compare with a catalogue.",
         "showLine_one": "{{title}} · {{count}} file",
         "showLine_other": "{{title}} · {{count}} files",
         "catalogueHolds": "The {{provider}} catalogue knows: {{seasons}}.",
@@ -5727,9 +5729,32 @@
     },
     "system": {
       "supervisor": {
-        "boot_refused": "The supervisor did not start: its library or its acquisition database was refused and it stays stopped. The cause is in the server log."
-      }
+        "boot_refused": "The supervisor did not start that day: its library or its acquisition database had been refused. The cause is in the server log."
+      },
+      "disk_full": {
+        "line": "Disk almost full: {{disk}} was below its free-space threshold.",
+        "followed": "Disk almost full: {{disk}} was below its free-space threshold, {{item}} was waiting for room.",
+        "unreadable": "Free space unreadable: that of {{disk}} could not be read, {{item}} was waiting."
+      },
+      "service_down": {
+        "line": "Service unreachable: {{service}} was no longer answering.",
+        "key_refused": "Key refused: {{service}} was refusing the key it was given.",
+        "log_errors": "Errors found in the log: {{count}}.",
+        "log_unreadable": "Unreadable log: the health check could not read it.",
+        "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
+        "disks_unmounted": "Disks not mounted: {{disk}} were not mounted."
+      },
+      "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }
+  },
+  "noticeEnded": {
+    "system_supervisor_boot_refused": "It has started again since.",
+    "system_supervisor_down": "It has been running again since.",
+    "system_service_down": "It has answered again since.",
+    "system_service_down_key_refused": "The key has been accepted since.",
+    "system_disk_full": "It has room again.",
+    "system_service_down_disk_unmounted": "It is mounted again.",
+    "system_service_down_disks_unmounted": "They are mounted again."
   },
   "shell": {
     "splash": {

@@ -32,6 +32,7 @@ import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
 import { AwaitedRoom } from "../../ui/state-surfaces";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
+import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
 import { forgetEndings, SESSIONS_KEY, useEndings, WORDS } from "./session-end";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
@@ -180,6 +181,7 @@ export function NoticesList(): ReactElement {
   const notices = useNotices();
   const [marking, setMarking] = useState<"rest" | "marking" | "failed" | "held">("rest");
   const list = notices.data?.notices ?? [];
+  const facts = useStateFacts(list);
   const unread = list.filter((one) => one.readAt === undefined);
   const state = notices.isError ? "failed"
     : notices.data === undefined ? "loading"
@@ -227,16 +229,21 @@ export function NoticesList(): ReactElement {
       ) : null}
       {list.length > 0 ? (
         <div className={factsPanel()} data-part="panel">
-          {list.map((notice) => (
+          {list.map((notice) => {
+            // A NOTICE OF A STATE OUTLIVES IT: where the application reads that it ended, the row says so.
+            const ended = endedSince(notice, facts);
+            return (
             <div key={notice.id} className={`${keyValueRow()} ${noticeRow({ unread: notice.readAt === undefined })}`}
               data-part="profile/notice" data-notice-code={notice.code} data-unread={notice.readAt === undefined || undefined}>
               <div className="min-w-0">
                 <div>{noticeInWords(notice)}</div>
                 <div className={qualityHint()}>{momentOf(notice.createdAt)}</div>
+                {ended === null ? null : <div className={qualityHint()} data-part="profile/notice-ended">{ended}</div>}
               </div>
               {notice.readAt === undefined ? <Chip tone="info" label={t(`${WORDS}.notices.new`)} /> : null}
             </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
       {state === "mark-failed" ? (

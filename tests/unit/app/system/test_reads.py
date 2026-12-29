@@ -649,6 +649,19 @@ def test_a_freeze_of_an_older_scan_does_not_freeze_the_last_one(config: Config, 
     assert facts["last_scan"].parts is None
 
 
+def test_the_last_scan_is_the_one_that_walked_the_library_not_the_drain_after_it(
+    config: Config, store: AppStore, clock: _Clock
+) -> None:
+    """A full scan applies the waiting writes at its end, under a ``repair`` run nobody launched."""
+    at = int(clock.now) - 60
+    for mode in ("full", "repair"):
+        _sql(config, "INSERT INTO scan_run (mode, status, started_at, generation) VALUES (?, 'ok', ?, 1)", mode, at)
+
+    facts = {fact.id: fact for fact in _reads(config, store, clock).index_health()}
+
+    assert (facts["last_scan"].mode, facts["last_scan"].at) == ("full", at)
+
+
 def test_an_index_never_scanned_has_no_last_scan(config: Config, store: AppStore, clock: _Clock) -> None:
     """A null state means « still running »: a scan that never was is not listed."""
     assert "last_scan" not in [fact.id for fact in _reads(config, store, clock).index_health()]

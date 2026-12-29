@@ -352,10 +352,10 @@ export function OffCatalogue(): ReactElement {
       ? <SurfaceError subject={say("errorSubject")} failure={queue.error ?? undefined} />
       : <Skeletons count={3} shape="card" />;
   }
-  const { shows, accepted, uncompared, unplaced, corrections } = queue.data;
+  const { shows, accepted, compared, uncompared, unplaced, corrections } = queue.data;
   return (
     <>
-      {shows.length === 0 && unplaced.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say("empty")}</p> : null}
+      {shows.length === 0 && unplaced.length === 0 ? <p className={factDetail()} data-part="off-catalogue/empty">{say(compared === 0 ? "nothingCompared" : "empty")}</p> : null}
       {uncompared === 0 ? null : <p className={factDetail()} data-part="off-catalogue/uncompared">{say("uncompared", { count: uncompared })}</p>}
       {shows.map((show) => <ShowFiles key={`${show.ref.provider}:${show.ref.providerId}`} show={show} open={shows.length === 1} />)}
       {unplaced.length === 0 ? null : (

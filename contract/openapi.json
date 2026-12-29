@@ -10229,6 +10229,11 @@
                       "type": "array",
                       "description": "the shows with a file somebody said is right, and those files alone: `acceptOffCatalogue` takes that back"
                     },
+                    "compared": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "how many shows with files were compared with their catalogue: at 0 the empty queue establishes nothing, and the interface says that nothing was compared"
+                    },
                     "uncompared": {
                       "type": "integer",
                       "minimum": 0,
@@ -10252,6 +10257,7 @@
                   "required": [
                     "shows",
                     "accepted",
+                    "compared",
                     "uncompared",
                     "corrections",
                     "unplaced"

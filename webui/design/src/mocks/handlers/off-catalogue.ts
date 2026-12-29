@@ -4,6 +4,7 @@
 // does, refuses a number the catalogue lacks, and is undone; an accepted file leaves the queue and comes back when that
 // is taken back.
 import { GET, POST, field, route } from "./shared";
+import INCOMPLETE_SHOWS from "../seeds/incomplete-shows.json";
 import { mockState } from "../state";
 import { queueAct } from "./queued-acts";
 import { refused, type MockRequest, type MockRoute } from "../router";
@@ -140,7 +141,7 @@ function correct(request: MockRequest): unknown {
 export function offCatalogueRoutes(): MockRoute[] {
   return [
     route("readOffCatalogue", GET, "/library/off-catalogue", () => ({
-      shows: waiting(), accepted: saidRight(), uncompared: 0, unplaced: mockState().offCatalogue.unplaced,
+      shows: waiting(), accepted: saidRight(), compared: INCOMPLETE_SHOWS.length, uncompared: 0, unplaced: mockState().offCatalogue.unplaced,
       corrections: mockState().offCatalogue.corrected.map((one) => one.view).reverse(),
     })),
     route("acceptOffCatalogue", POST, "/library/off-catalogue/accept", (request) => {
