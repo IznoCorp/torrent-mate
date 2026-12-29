@@ -102,7 +102,8 @@ _LISTED_SQL: Final[str] = f"{_LIVE_SQL} AND tm_has_ids(m.external_ids_json)"
 _TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
 
 _COLUMNS: Final[str] = (
-    f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title, m.year,"
+    f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title,"
+    f" {item_repo.shown_year_sql('m')} AS year,"
     " m.category_id, m.overview, m.external_ids_json, m.canonical_provider, m.poster_url, m.artwork_json,"
     " m.date_created, m.date_provider_read"
 )

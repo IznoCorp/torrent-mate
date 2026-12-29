@@ -772,10 +772,103 @@ def test_a_correction_not_visible_yet_waits_then_blocks(world: _World) -> None:
     world.service.resolve_plex(_ADMIN, _ID, correction=AcquisitionKey.of(MediaRef(tmdb_id=27205), "movie"))
 
     assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.WAITING
 
     world.clock.now += PLEX_WAIT_S
     assert world.run() is TunnelRunOutcome.BLOCKED
     assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+
+
+@pytest.mark.parametrize("in_place", [False, True], ids=["filed", "corrected_in_place"])
+def test_a_check_asked_again_of_an_unchanged_item_reads_it_once_more(world: _World, in_place: bool) -> None:
+    """« Revérifier » alone, on the item it was blocked on: one more look, not the wait of a correction."""
+    if in_place:
+        _corrected_in_place(world)
+        world.plex.scan(world.folder, _WRONG)
+        assert _check_correction(world) is TunnelRunOutcome.WAITING
+        world.clock.now += PLEX_WAIT_S
+        assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+    else:
+        _blocked_on_a_mismatch(world)
+    world.service.requeue(_ADMIN, _ID)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["cause"] == "guid_mismatch"
+
+
+def test_a_check_asked_again_of_an_item_plex_is_changing_waits_for_it_to_settle(world: _World) -> None:
+    """Changed a moment ago, the item is not its answer yet: the check waits past the short bound."""
+    _blocked_on_a_mismatch(world)
+    world.service.requeue(_ADMIN, _ID)
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    world.plex.items["42"].updated_at = int(world.clock.now) - 10
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
+
+
+def test_a_check_asked_again_of_another_item_waits_for_plex(world: _World) -> None:
+    """The item Plex shows now is another than the one blocked on: Plex read the folder again, and it waits."""
+    _blocked_on_a_mismatch(world)
+    del world.plex.items["42"]
+    world.plex.scan(world.folder, _WRONG, key="43")
+    world.service.requeue(_ADMIN, _ID)
+    assert world.run() is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.WAITING
+
+
+def test_a_medium_scraped_again_since_the_block_waits_as_a_correction(world: _World) -> None:
+    """Its scrape ran since: Plex is asked to read a folder that changed, never a check asked again alone."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG)
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+    world.clock.now += PLEX_WAIT_S
+    assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+    tunnel = world.tunnel()
+    tunnel.resume(int(world.clock.now) + 5)
+    tunnel.advance(Rung.SCRAPE, int(world.clock.now) + 5)
+    world.store.tunnels.save(tunnel)
+    world.clock.now += 10
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+
+def test_a_mismatch_names_the_years_that_tell_two_films_of_one_title_apart(world: _World) -> None:
+    """The year Plex displays and the year held, beside the two titles."""
+    nfo = world.folder / "Inception.nfo"
+    nfo.write_text(nfo.read_text(encoding="utf-8").replace("<movie>", "<movie><year>2010</year>"), encoding="utf-8")
+    world.plex.scan(world.folder, _WRONG)
+    [world.plex.items["42"]] = _parse_items(
+        {
+            "MediaContainer": {
+                "Metadata": [
+                    {
+                        "ratingKey": "42",
+                        "title": "Inception",
+                        "year": 1998,
+                        "Guid": [{"id": _WRONG}],
+                        "Media": [{"Part": [{"file": str(world.folder / "Inception.mkv")}]}],
+                    }
+                ]
+            }
+        }
+    )
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+
+    details = world.tunnel().block_details
+    assert (details["match_year"], details["held_year"]) == (1998, 2010)
 
 
 @pytest.mark.parametrize(

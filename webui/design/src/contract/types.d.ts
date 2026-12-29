@@ -1680,7 +1680,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm or correct the match Plex made for a medium — the Plex match's CORRECTION VERB, OPEN 9's fifth demand; the disagreement is POSED in the maquette (RULINGS 24), the backend compares Plex's real match with the identity held
-         * @description Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card stays in « À traiter », its last rung not done, until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.
+         * @description Demand E (OPEN 9, ruled B), the Plex match's correction verb: only a match that DISAGREES with the identity held waits in « À traiter ». « Confirmer » says the match is the medium: the card leaves « À traiter » and « vérifié dans Plex » is done. « Corriger » sends the correction carrying the identity HELD — no candidates screen — and the card goes to « En cours », its check under way (`plexCheck`), until Plex's corrected match is checked. Another identity than the one held is refused: its check could never pass. A correction Plex cannot take is refused 409, the match left to answer, with one code per cause: `plex_correction.no_match` (no item to correct), `plex_correction.plex_unreachable`, `plex_correction.identity_not_held`, `plex_correction.ambiguous` (several candidates for the identity held), `plex_correction.no_candidate` or `plex_correction.match_refused`. When Plex shows no item for the folder after the wait, the match is served with `found` false: there is nothing to confirm, and a confirmation is refused 409 `journey.nothing_to_confirm` (no correction's code: it is no correction); « Corriger » looks the item up again, and `requeueJourney` checks it again. IN THE MAQUETTE THE DISAGREEMENT IS POSED, NOT READ (RULINGS 24): the backend compares Plex's real match with the identity held.
          */
         post: operations["resolvePlexMatch"];
         delete?: never;
@@ -2674,8 +2674,10 @@ export interface components {
             typedYear?: number;
             /** @description why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check */
             failedReason?: components["schemas"]["StepReason"];
-            /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it */
+            /** @description the match Plex made, when it waits for the operator's confirmation — the card sits in « À traiter » until he gives it. Left out while the check runs again (`plexCheck`): nothing is asked then */
             plexMatch?: components["schemas"]["PlexMatch"];
+            /** @description the Plex check under way of a filed medium, a first one as one asked again (« Revérifier », « Corriger »): the card is in « En cours », no `plexMatch` beside it. Left out otherwise */
+            plexCheck?: components["schemas"]["PlexCheck"];
             /** @description the folder was put in the staging area by hand: no acquisition asked for it, so it carries no requester, and its ladder starts where its own row does — at « arrivé » */
             droppedByHand?: boolean;
             /** @description WHO ASKED for this acquisition — PLURAL (round 9 Q16): a follow keeps a table of requesters, each piloting it. The lists an account reads are filtered on membership in it unless the account holds `acquisition.see.others`. */
@@ -3800,6 +3802,13 @@ export interface components {
             /** @description ONE CARD PER TRACKER THAT DOES NOT ANSWER, in « À traiter » (ruling A of 2026-12-10: « Une seule carte pour la panne (« C411 injoignable — 9 recherches en attente »), avec sa cause, où la régler, et la reprise automatique ; les médias touchés restent dans « En cours » avec la raison sur leur carte. »). Each acquisition its outage holds stays where it is, its reason `tracker_unreachable` on its card: a search it left inconclusive in `inFlight`, its « searched » rung waiting, a tunnel it blocked in `arrivals`; the card leaves once the engine sees the tracker answer. */
             outages: components["schemas"]["TrackerOutage"][];
         };
+        /** @description a Plex check under way: what the card says of it while nothing can be answered */
+        PlexCheck: {
+            /** @description when it began, or was asked for while it waits its turn, epoch seconds */
+            since: number;
+            /** @description when its answer comes at the latest, epoch seconds: under two minutes for a check asked again of a match nothing changed, about a quarter of an hour where Plex has something to read or to apply first. Absent while it waits its turn */
+            until?: number;
+        };
         /** @description the medium Plex matched a shelved folder to — what « Confirmer » and « Corriger » act on */
         PlexMatch: {
             title: string;
@@ -3811,6 +3820,12 @@ export interface components {
             recognised?: boolean;
             /** @description true beside `found` false when NO SECTION OF PLEX covers the filed folder: no scan will ever show it, and a correction has nothing to match. The way on is a section over that folder, then the check run again. Absent otherwise */
             noSection?: boolean;
+            /** @description the year Plex displays for its match: what tells two media of one title apart. Absent when unknown, and beside a match that is no other medium */
+            year?: number;
+            /** @description the year of the medium HELD, beside `year`. Absent when its sheet says none */
+            heldYear?: number;
+            /** @description the medium HELD, at the provider the match was compared on: what tells two media of one title and one year apart. Absent beside a match that is no other medium */
+            heldIds?: components["schemas"]["ProviderIds"];
             ids?: components["schemas"]["ProviderIds"] | null;
         };
         /** @description a seeding obligation a grab owes the tracker it came from — the backend's `ObligationItem`, field for field; its three terminal instants are the MARKS a torrent's own row carries, never a second list */

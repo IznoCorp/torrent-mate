@@ -70,6 +70,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
+from personalscraper.app.tunnels.plex_wait import PlexCheck, plex_check
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.app.tunnels.staged_contents import journeys_on, on_its_folder, same_stop, units_of
 from personalscraper.app.tunnels.typed_year import correctable_year
@@ -529,8 +530,6 @@ class Stage:
         replacement_withheld: On « téléchargement » while it runs: why the reswitch holds back the replacement of
             this download judged dead, and since when (row 954); ``None`` on every other rung and download.
         filing: On « rangé » while the dispatch runs: where the copy stands; ``None`` otherwise.
-        answered: On « vérifié », a match a person already answered, shown blocked until its new check passes:
-            nobody is waited for.
     """
 
     rung: LadderRung
@@ -545,7 +544,6 @@ class Stage:
     steps: tuple[Stage, ...] = ()
     replacement_withheld: ReplacementWithheld | None = None
     filing: FilingProgress | None = None
-    answered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -582,6 +580,9 @@ class PlexMatch:
         recognised: ``False`` when Plex lists the item and matched it to nothing: there is nothing to confirm,
             only the held medium to match it to.
         no_section: ``True`` beside ``found`` ``False`` when no section of Plex covers the filed folder.
+        year: The year Plex displays for the match, when known.
+        held_year: The year of the medium held, when its sheet says one.
+        held_key: The key of the medium held, at the provider the match was compared on.
     """
 
     title: str
@@ -590,6 +591,9 @@ class PlexMatch:
     title_suspect: bool = False
     recognised: bool = True
     no_section: bool = False
+    year: int | None = None
+    held_year: int | None = None
+    held_key: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -664,6 +668,8 @@ class Card:
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
+    #: The Plex check under way: since when, and until when at the latest.
+    plex_check: PlexCheck | None = None
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
     typed_year: int | None = None
@@ -1116,47 +1122,6 @@ def _laid(
     if passed is not None or behind:
         return Stage(token, StageState.DONE, at=passed, blocks=lifted)
     return Stage(token, StageState.PENDING, blocks=lifted)
-
-
-def _match_under_check(tunnel: Tunnel) -> LiftedBlock | None:
-    """The Plex match whose corrected (or relaunched) check is not passed yet.
-
-    Until Plex's match is checked, the card stays in « À traiter », its last rung not done.
-
-    Args:
-        tunnel: The tunnel.
-
-    Returns:
-        The lifted ``plex_match`` block while the tunnel waits or runs on its Plex check, else ``None``.
-    """
-    if tunnel.rung is not Rung.PLEX or tunnel.state not in (TunnelState.QUEUED, TunnelState.RUNNING):
-        return None
-    return tunnel.lifted_match
-
-
-def _verified(tunnel: Tunnel) -> Stage:
-    """Lay « vérifié »: the Plex check, kept blocked on a match whose check is not passed yet.
-
-    Args:
-        tunnel: The tunnel.
-
-    Returns:
-        The rung.
-    """
-    laid = _laid(LadderRung.VERIFIED, tunnel, _VERIFIED)
-    pending = _match_under_check(tunnel)
-    if pending is None:
-        return laid
-    return Stage(
-        LadderRung.VERIFIED,
-        StageState.BLOCKED,
-        reason=pending.reason,
-        resumes=pending.reason.resumes,
-        blocked_since=pending.blocked_at,
-        details=dict(pending.details),
-        blocks=laid.blocks,
-        answered=True,
-    )
 
 
 def _carrying(token: LadderRung, steps: tuple[Stage, ...], kept_newer: tuple[FilingUnit, ...] = ()) -> Stage:
@@ -1911,8 +1876,7 @@ class CardReads:
         """Read the cards of « À traiter » a person alone can lift: what its push announces.
 
         A rung blocked whose block a hand lifts (:class:`Resumes`): never an outage or a full disk, which the
-        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits, nor a
-        Plex match already answered, while it is checked again.
+        engine resumes itself, a closure, a folder set aside, a download kept for seeding, which only waits.
 
         Args:
             actor: The reader.
@@ -1926,11 +1890,7 @@ class CardReads:
             if key is None or card.closure is not None:
                 continue
             stopped = next(
-                (
-                    one
-                    for one in card.ladder
-                    if one.state is StageState.BLOCKED and one.resumes is Resumes.HAND and not one.answered
-                ),
+                (one for one in card.ladder if one.state is StageState.BLOCKED and one.resumes is Resumes.HAND),
                 None,
             )
             if stopped is None or any(one.state is StageState.ASIDE for one in card.ladder):
@@ -2125,6 +2085,7 @@ class CardReads:
                 None,
             ),
             plex_match=self._plex_match(tunnel),
+            plex_check=plex_check(tunnel),
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             failed_reason=_failed_reason(tunnel),
@@ -2368,7 +2329,7 @@ class CardReads:
 
     @staticmethod
     def _plex_match(tunnel: Tunnel) -> PlexMatch | None:
-        """Plex's match, while the tunnel is blocked on it or its check of it is not passed yet.
+        """Plex's match, while the tunnel is blocked on it; one under check asks nothing.
 
         Args:
             tunnel: The tunnel.
@@ -2377,13 +2338,9 @@ class CardReads:
             The match its block names — not found or not recognised, under the title held, when Plex showed no
             item or matched it to nothing — or ``None``.
         """
-        if tunnel.state is TunnelState.BLOCKED and tunnel.block_reason is BlockReason.PLEX_MATCH:
-            details = tunnel.block_details
-        else:
-            pending = _match_under_check(tunnel)
-            if pending is None:
-                return None
-            details = pending.details
+        if tunnel.state is not TunnelState.BLOCKED or tunnel.block_reason is not BlockReason.PLEX_MATCH:
+            return None
+        details = tunnel.block_details
         cause = details.get(_CAUSE)
         if cause in (_CAUSE_NOT_FOUND, _CAUSE_NO_SECTION, _CAUSE_UNRECOGNISED):
             held = details.get(_HELD_TITLE)
@@ -2396,7 +2353,15 @@ class CardReads:
         if not isinstance(title, str):
             return None
         key = details.get(_MATCH_KEY)
-        return PlexMatch(title, key if isinstance(key, str) else None, title_suspect=cause == _CAUSE_TITLE_SUSPECT)
+        year, held_year, held_key = details.get("match_year"), details.get("held_year"), details.get("held_key")
+        return PlexMatch(
+            title,
+            key if isinstance(key, str) else None,
+            title_suspect=cause == _CAUSE_TITLE_SUSPECT,
+            year=year if isinstance(year, int) else None,
+            held_year=held_year if isinstance(held_year, int) else None,
+            held_key=held_key if isinstance(held_key, str) else None,
+        )
 
     def _tunnel_ladder(
         self, tunnel: Tunnel, acquisition: Acquisition | None, carried: Sequence[Acquisition] = ()
@@ -2455,7 +2420,7 @@ class CardReads:
             _arrived(tunnel),
             _laid(LadderRung.IDENTIFIED, tunnel, _IDENTIFIED),
             replace(_carrying(LadderRung.SHELVED, steps, self._kept_newer(tunnel)), filing=self._filing_of(tunnel)),
-            _verified(tunnel),
+            _laid(LadderRung.VERIFIED, tunnel, _VERIFIED),
         )
         if tunnel.state in _ENDED:
             # An ended journey goes no further: what it never reached will not come (row 866). A closed one keeps

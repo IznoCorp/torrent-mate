@@ -320,7 +320,8 @@ def analyze_from_index(
     conn.row_factory = sqlite3.Row
 
     item_query = f"""
-        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title, mi.year, mi.category_id,
+        SELECT mi.id, mi.kind, {item_repo.shown_title_sql("mi")} AS title,
+               {item_repo.shown_year_sql("mi")} AS year, mi.category_id,
                ia_disk.value AS disk_label,
                ia_path.value AS dispatch_path
         FROM media_item mi

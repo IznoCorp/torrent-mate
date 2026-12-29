@@ -7508,6 +7508,32 @@
         "title": "PipelineStep",
         "type": "object"
       },
+      "PlexCheckModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``PlexCheck``: the Plex check under way of a filed medium.\n\nAttributes:\n    since: When it began, or was asked for while it waits its turn, epoch seconds.\n    until: When its answer comes at the latest, epoch seconds; left out while it waits its turn.",
+        "properties": {
+          "since": {
+            "title": "Since",
+            "type": "number"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          }
+        },
+        "required": [
+          "since"
+        ],
+        "title": "PlexCheckModel",
+        "type": "object"
+      },
       "PlexMatchAnswered": {
         "additionalProperties": false,
         "description": "``resolvePlexMatch``'s answer.\n\nAttributes:\n    ok: True.\n    outcome: The outcome answered.",
@@ -7563,12 +7589,44 @@
       },
       "PlexMatchModel": {
         "additionalProperties": false,
-        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.",
+        "description": "The contract's ``PlexMatch``: the medium Plex matched a filed folder to.\n\nAttributes:\n    title: Its title; the title held when nothing was found or recognised.\n    ids: Its provider identity, ``None`` when the match names no key the providers know.\n    found: ``False`` when Plex showed no item for the filed folder; left out otherwise.\n    no_section: ``True`` beside it when no section of Plex covers that folder; left out otherwise.\n    title_suspect: ``True`` when Plex holds the identifier held under another title: the match is\n        the right one, to confirm, and no correction would change it; left out otherwise.\n    recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.\n    year: The year Plex displays for the match; left out when unknown.\n    held_year: The year of the medium held; left out when unknown.\n    held_ids: The medium held, at the provider compared: what tells two of one title and year apart. Left out\n        beside a match that is not another medium.",
         "properties": {
           "found": {
             "default": true,
             "title": "Found",
             "type": "boolean"
+          },
+          "heldIds": {
+            "oneOf": [
+              {
+                "additionalProperties": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heldids"
+          },
+          "heldYear": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heldyear"
           },
           "ids": {
             "oneOf": [
@@ -7609,6 +7667,17 @@
             "default": false,
             "title": "Titlesuspect",
             "type": "boolean"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
           }
         },
         "required": [
@@ -8359,7 +8428,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -8604,6 +8673,16 @@
               }
             ],
             "title": "Pickheld"
+          },
+          "plexCheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlexCheckModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "plexMatch": {
             "anyOf": [

@@ -83,7 +83,9 @@ export type MediumCard = {
    * The match Plex made, when it waits for the operator's confirmation — or, `found` false, the title
    * held and searched, Plex showing no item for the folder.
    */
-  plexMatch?: { title: string; found?: boolean; titleSuspect?: boolean; recognised?: boolean; noSection?: boolean };
+  plexMatch?: Omit<Schemas["PlexMatch"], "ids"> & { ids?: Schemas["PlexMatch"]["ids"] };
+  /** The Plex check under way: since when, and until when at the latest. */
+  plexCheck?: Schemas["PlexCheck"];
   /** Who asked for it, and where: a follow of theirs, or a direct add. */
   requester?: { name: string; via: string };
   /** EVERY account that asked for it (round 9 Q16), each with where IT asked — the line names them all. */
@@ -593,18 +595,54 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
 }
 
 /**
+ * What tells the medium Plex matched from the one held: its title, else its year, else its number.
+ *
+ * « RECONNU COMME « REBELLE », PAS COMME CE TITRE » on the card of « Rebelle » said nothing: two films bear it.
+ *
+ * @param match The match.
+ * @param title The title the card says.
+ * @returns The sentence.
+ */
+function otherMediumSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): string {
+  if (match.title.localeCompare(title, undefined, { sensitivity: "base" }) !== 0)
+    return i18next.t("surfaces.card.plexMatch", { title: match.title });
+  if (match.year !== undefined && match.heldYear !== undefined && match.year !== match.heldYear)
+    return i18next.t("surfaces.card.plexMatchYear", { title: match.title, year: match.year, held: match.heldYear });
+  const [matched, held] = [match.ids ?? {}, match.heldIds ?? {}] as Record<string, unknown>[];
+  const provider = Object.keys(held).find((name) => held[name] != null && matched[name] != null);
+  if (provider === undefined) return i18next.t("surfaces.card.plexMatchOther");
+  const numbered = (ids: Record<string, unknown>) => `${provider.toUpperCase()} ${String(ids[provider])}`;
+  return i18next.t("surfaces.card.plexMatchNumber",
+    { title: match.title, number: numbered(matched), held: numbered(held) });
+}
+
+/**
  * What a card waiting on Plex's match says of it.
  *
  * @param match The match.
+ * @param title The title the card says.
  * @returns The sentence.
  */
-function plexSaid(match: NonNullable<MediumCard["plexMatch"]>): string {
-  return i18next.t(
-    plexUnrecognised(match) ? "surfaces.card.plexUnrecognised"
-      : plexNoSection(match) ? "surfaces.card.plexNoSection"
-      : plexFoundNothing(match) ? "surfaces.card.plexNotFound"
-      : plexTitleSuspect(match) ? "surfaces.card.plexTitleSuspect" : "surfaces.card.plexMatch",
-    { title: match.title });
+function plexSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): string {
+  const sentence = plexUnrecognised(match) ? "surfaces.card.plexUnrecognised"
+    : plexNoSection(match) ? "surfaces.card.plexNoSection"
+    : plexFoundNothing(match) ? "surfaces.card.plexNotFound"
+    : plexTitleSuspect(match) ? "surfaces.card.plexTitleSuspect" : undefined;
+  return sentence === undefined ? otherMediumSaid(match, title) : i18next.t(sentence, { title: match.title });
+}
+
+/**
+ * What a card says of its Plex check under way: since when, and when its answer comes at the latest.
+ *
+ * @param check The check, where the card serves one.
+ * @returns The sentence.
+ */
+function plexCheckSaid(check: Schemas["PlexCheck"] | undefined): string {
+  if (check === undefined) return i18next.t("surfaces.card.plexChecking");
+  const since = timeOfDay(check.since);
+  return check.until === undefined
+    ? i18next.t("surfaces.card.plexCheckingWaits", { since })
+    : i18next.t("surfaces.card.plexCheckingUntil", { since, until: timeOfDay(check.until) });
 }
 
 /**
@@ -615,7 +653,7 @@ function plexSaid(match: NonNullable<MediumCard["plexMatch"]>): string {
  * @returns The sentence.
  */
 export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
-  if (card.plexMatch) return plexSaid(card.plexMatch);
+  if (card.plexMatch) return plexSaid(card.plexMatch, card.title);
   return card.failedStep ? failedStepSaid(card.failedStep, card.failedReason) : causeSentence(rung);
 }
 
@@ -688,7 +726,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     reason: medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
-      ? escapeMarkup(plexSaid(medium.plexMatch))
+      ? escapeMarkup(plexSaid(medium.plexMatch, title))
       // ANOTHER FILM WAS TAKEN: « Téléchargé » under the asked title said it was that one.
       : medium.takenInstead
       ? escapeMarkup(i18next.t("surfaces.card.takenInstead", { taken: medium.takenInstead }))
@@ -706,7 +744,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.pickHeld ? escapeMarkup(heldPickSentence(medium.pickHeld, i18next.t) ?? "")
       : onLadder?.reason ? escapeMarkup(onLadder.reason)
       // FILED, AND PLEX HAS NOT AGREED YET: the card stays on « En cours » and says what it waits on.
-      : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(i18next.t("surfaces.card.plexChecking"))
+      : medium.ladder && plexCheckOwed(medium) ? escapeMarkup(plexCheckSaid(medium.plexCheck))
       // A REFUSED IDENTIFIER IS THE BLOCK'S CAUSE ([888]): the card stood in « À traiter » with no word.
       : medium.trackerKeyRefused === true ? escapeMarkup(i18next.t("surfaces.card.trackerKeyRefused"))
       // FOUND AND NOT TAKEN, or taken and lost: what stopped it, until a search says its own verdict.

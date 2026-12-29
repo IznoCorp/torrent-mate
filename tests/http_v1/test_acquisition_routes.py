@@ -390,6 +390,9 @@ def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
     v1_client: ClientFactory, test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``nextSearchAt`` is the pass that finds the row due: composed with the cadence and the schedule, on the wire."""
+    # ONE INSTANT for the server and the expected date: a scheduled fire between two readings of the clock split them.
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     monkeypatch.setattr(LiveSchedules, "read", lambda _self: SchedulesConfig(enabled=True))
     client = v1_client()
     _follow(client)
@@ -399,7 +402,7 @@ def test_a_follow_waiting_on_a_search_serves_the_date_its_own_back_off_ends(
 
     due = next_search_at(
         cadence_from_config(test_config.acquire.cadence),
-        now=int(time.time()),
+        now=int(now),
         enqueued_at=enqueued_at,
         last_search_at=last_search_at,
     )

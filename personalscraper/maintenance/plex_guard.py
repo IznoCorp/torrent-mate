@@ -175,6 +175,7 @@ class PlexGuardFinding:
         plex_files: The media files Plex lists for the item, a show's being its episodes': what tells
             an episode Plex shows from one it has not scanned.
         plex_updated_at: When Plex last changed the item, epoch seconds; ``None`` when it was not read or gives none.
+        plex_year: The year Plex displays for the item, on the same terms.
     """
 
     item_id: int
@@ -190,6 +191,7 @@ class PlexGuardFinding:
     title_suspect: bool = False
     plex_files: tuple[str, ...] = field(default=(), repr=False)
     plex_updated_at: int | None = field(default=None, repr=False)
+    plex_year: int | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -583,6 +585,7 @@ def _check_target(
     base.plex_own_guid = full_item.own_guid
     base.plex_title = full_item.title or None
     base.plex_updated_at = full_item.updated_at
+    base.plex_year = full_item.year
 
     expected_guid = f"{provider}://{canonical_id}"
     guid_aligned = any(guid == expected_guid for guid in full_item.guids)

@@ -25,6 +25,7 @@ from personalscraper.app.accounts.ids import AccountId, RoleId
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.store.store import _MIGRATIONS_DIR
 from personalscraper.app.tunnels.model import (
+    BlockDetails,
     BlockReason,
     ClosureReason,
     FiledRelease,
@@ -40,6 +41,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
     TunnelState,
 )
+from personalscraper.app.tunnels.plex_wait import PlexCheck
 from personalscraper.app.tunnels.read_model import (
     Acquisition,
     Card,
@@ -851,7 +853,7 @@ def test_a_match_already_corrected_waits_for_nobody_while_it_is_checked_again(
     assert waiting() == []
     tunnel.advance(Rung.PLEX, 210)
     assert waiting() == []
-    assert _rung(_only(reads.queue(_actor(ALICE)).arrivals).ladder, LadderRung.VERIFIED).state is StageState.BLOCKED
+    assert _rung(_only(reads.queue(_actor(ALICE)).arrivals).ladder, LadderRung.VERIFIED).state is StageState.NOW
     tunnel.block(BlockReason.PLEX_MATCH, {"match_title": "Other"}, 1100)
     assert waiting() == [1100]
 
@@ -3126,33 +3128,110 @@ _PENDING_MATCH = LiftedBlock(
 _BLIP = LiftedBlock(Rung.PLEX, BlockReason.PLEX_UNREACHABLE, {}, 310, 320)
 
 
+def _on_plex(tunnel_id: str, *, state: TunnelState, updated_at: int, blocks: list[LiftedBlock]) -> Tunnel:
+    """A tunnel inside its Plex check since 300.
+
+    Args:
+        tunnel_id: Its id.
+        state: Whether it waits or runs.
+        updated_at: When it last moved.
+        blocks: The blocks it was lifted from.
+
+    Returns:
+        It.
+    """
+    return _tunnel(
+        tunnel_id,
+        rung=Rung.PLEX,
+        state=state,
+        updated_at=updated_at,
+        rungs=[*_passed(Rung.DISPATCH), RungEntry(Rung.PLEX, RungState.RUNNING, 300)],
+        blocks=blocks,
+    )
+
+
+_SENT = replace(_PENDING_MATCH, details={**_PENDING_MATCH.details, "rating_key": "42", "match_sent": 1})
+_ASKED_AGAIN = replace(_PENDING_MATCH, details={**_PENDING_MATCH.details, "rating_key": "42"})
+_NOT_FOUND = replace(_PENDING_MATCH, details={"cause": "not_found", "held_title": "Silo", "rating_key": "42"})
+
+
 @pytest.mark.parametrize("state", [TunnelState.QUEUED, TunnelState.RUNNING])
-@pytest.mark.parametrize("lifted", [[_PENDING_MATCH], [_PENDING_MATCH, _BLIP]], ids=["corrected", "after_a_blip"])
-def test_a_corrected_match_keeps_the_card_blocked_until_it_is_checked(
+@pytest.mark.parametrize(
+    ("lifted", "updated_at", "until"),
+    [
+        ([], 310, 300 + 900 + 60),
+        ([_SENT], 310, 300 + 900 + 60),
+        ([_SENT, _BLIP], 310, 300 + 900 + 60),
+        ([_NOT_FOUND], 310, 300 + 900 + 60),
+        ([_ASKED_AGAIN], 310, 300 + 45 + 60),
+    ],
+    ids=["first_check", "corrected", "after_a_blip", "not_found", "asked_again"],
+)
+def test_a_plex_check_under_way_says_since_when_and_until_when_and_asks_nothing(
     reads: CardReads,
     repository: TunnelRepository,
     acquisitions: FakeAcquisitions,
     state: TunnelState,
     lifted: list[LiftedBlock],
+    updated_at: int,
+    until: int,
 ) -> None:
-    """Corrected, not checked yet: « vérifié » stays blocked ``plex_match`` with the match it was blocked on."""
+    """Under check, « vérifié » is not blocked and no match is served to answer again: its dates are."""
     acquisitions.add(_acquisition(1, ALICE))
-    repository.save(
-        _tunnel(
-            "t-match", rung=Rung.PLEX, state=state, rungs=[RungEntry(Rung.PLEX, RungState.RUNNING, 300)], blocks=lifted
-        )
-    )
+    repository.save(_on_plex("t-match", state=state, updated_at=updated_at, blocks=lifted))
 
     card = _only(reads.queue(_actor(ALICE)).arrivals)
 
-    verified = _rung(card.ladder, LadderRung.VERIFIED)
-    assert (verified.state, verified.reason, verified.resumes, verified.blocked_since) == (
-        StageState.BLOCKED,
-        BlockReason.PLEX_MATCH,
-        Resumes.HAND,
-        200,
-    )
-    assert card.plex_match == PlexMatch("Silo (2023)", "tvdb:403245")
+    expected = StageState.NOW if state is TunnelState.RUNNING else StageState.WAITING
+    assert _rung(card.ladder, LadderRung.VERIFIED).state is expected
+    assert card.plex_match is None
+    assert card.plex_check == PlexCheck(since=300, until=until)
+
+
+def test_a_check_asked_again_that_outlives_its_short_bound_says_the_long_one(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Plex moved the item since: the rung waits on, and the card says until when at the latest."""
+    acquisitions.add(_acquisition(1, ALICE))
+    repository.save(_on_plex("t-match", state=TunnelState.QUEUED, updated_at=360, blocks=[_ASKED_AGAIN]))
+
+    assert _only(reads.queue(_actor(ALICE)).arrivals).plex_check == PlexCheck(since=300, until=300 + 900 + 60)
+
+
+def test_a_check_asked_and_not_begun_promises_no_time(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Behind another run, nothing says when it begins: only when it was asked."""
+    acquisitions.add(_acquisition(1, ALICE))
+    tunnel = _on_plex("t-match", state=TunnelState.RUNNING, updated_at=300, blocks=[])
+    tunnel.block(BlockReason.PLEX_MATCH, {"cause": "guid_mismatch", "match_title": "Other"}, 310)
+    tunnel.resume(400)
+    repository.save(tunnel)
+
+    assert _only(reads.queue(_actor(ALICE)).arrivals).plex_check == PlexCheck(since=400, until=None)
+
+
+def test_a_stopped_plex_match_is_not_under_check(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Blocked, it waits for the answer: the match with its years and numbers, no check."""
+    acquisitions.add(_acquisition(1, ALICE))
+    tunnel = _on_plex("t-match", state=TunnelState.RUNNING, updated_at=300, blocks=[])
+    details: BlockDetails = {
+        "cause": "guid_mismatch",
+        "match_title": "Silo",
+        "match_key": "tvdb:1",
+        "match_year": 1998,
+        "held_key": "tvdb:2",
+        "held_year": 2023,
+    }
+    tunnel.block(BlockReason.PLEX_MATCH, details, 310)
+    repository.save(tunnel)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert card.plex_check is None
+    assert card.plex_match == PlexMatch("Silo", "tvdb:1", year=1998, held_year=2023, held_key="tvdb:2")
 
 
 @pytest.mark.parametrize(

@@ -30,6 +30,7 @@ from personalscraper.app.acquisition.follows import RefusedSearch
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.tunnels.model import BlockDetails, FilingUnit, LiftedBlock, TunnelKind
+from personalscraper.app.tunnels.plex_wait import PlexCheck
 from personalscraper.app.tunnels.read_model import Card, CardRequester, Closure, PlexMatch, Stage, was_stopped
 from personalscraper.http_v1.contract import ContractModel
 from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, SearchRefusalsModel
@@ -324,6 +325,10 @@ class PlexMatchModel(ContractModel):
         title_suspect: ``True`` when Plex holds the identifier held under another title: the match is
             the right one, to confirm, and no correction would change it; left out otherwise.
         recognised: ``False`` when Plex lists the item and matched it to nothing; left out otherwise.
+        year: The year Plex displays for the match; left out when unknown.
+        held_year: The year of the medium held; left out when unknown.
+        held_ids: The medium held, at the provider compared: what tells two of one title and year apart. Left out
+            beside a match that is not another medium.
     """
 
     title: str
@@ -332,6 +337,9 @@ class PlexMatchModel(ContractModel):
     title_suspect: bool = False
     recognised: bool = True
     no_section: bool = False
+    year: int | None = None
+    held_year: int | None = None
+    held_ids: ProviderIdsOrNull = None
 
     @classmethod
     def from_match(cls, match: PlexMatch) -> PlexMatchModel:
@@ -351,7 +359,37 @@ class PlexMatchModel(ContractModel):
             return cls(title=match.title, ids=None, recognised=False)
         if match.title_suspect:
             return cls(title=match.title, ids=_ids_of_key(match.media_key), title_suspect=True)
-        return cls(title=match.title, ids=_ids_of_key(match.media_key))
+        known: dict[str, Any] = {
+            "year": match.year,
+            "held_year": match.held_year,
+            "held_ids": _ids_of_key(match.held_key),
+        }
+        said = {name: value for name, value in known.items() if value is not None}
+        return cls(title=match.title, ids=_ids_of_key(match.media_key), **said)
+
+
+class PlexCheckModel(ContractModel):
+    """The contract's ``PlexCheck``: the Plex check under way of a filed medium.
+
+    Attributes:
+        since: When it began, or was asked for while it waits its turn, epoch seconds.
+        until: When its answer comes at the latest, epoch seconds; left out while it waits its turn.
+    """
+
+    since: float
+    until: float | None = None
+
+    @classmethod
+    def from_check(cls, check: PlexCheck) -> PlexCheckModel:
+        """Map one check.
+
+        Args:
+            check: The read model's check.
+
+        Returns:
+            The body.
+        """
+        return cls(since=check.since) if check.until is None else cls(since=check.since, until=check.until)
 
 
 class RequesterModel(ContractModel):
@@ -419,6 +457,7 @@ class QueueCardModel(ContractModel):
             veto names its cause); left out when the step said nothing, the card then names the step alone.
         typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
         plex_match: Plex's match, while it waits for the operator.
+        plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.
         dropped_by_hand: The folder was put in the staging by hand.
         requesters: Who asked for it.
         season: Its season, if any.
@@ -466,6 +505,7 @@ class QueueCardModel(ContractModel):
     failed_reason: StepReason | None = None
     typed_year: int | None = None
     plex_match: PlexMatchModel | None = None
+    plex_check: PlexCheckModel | None = None
     dropped_by_hand: bool | None = None
     requesters: list[CardAccountModel] | None = None
     season: int | None = None
@@ -542,6 +582,7 @@ class QueueCardModel(ContractModel):
             "release_date": card.release_date,
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
+            "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),
         }
         values.update({name: value for name, value in optional.items() if value is not None})
         if card.search_refusals is not None:

@@ -24,6 +24,7 @@ import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt, stoppedRung } from "./todo-order";
 import { stopSaid } from "./card-markup";
+import { watchPlexCheck } from "./plex-check-watch";
 import { rungName } from "../../lib/current-rung";
 import { shortReasonInWords } from "../../lib/reasons";
 import { ladderIdOf } from "../../lib/arrival-slots";
@@ -46,12 +47,13 @@ type Verb = "requeue" | "rescrape" | "year";
  * THE STOP'S DATE SAYS ONLY THAT IT STOPPED: a relaunch can pass the step it was asked for and stop on a later one,
  * which « a échoué de nouveau à la même étape » denied.
  *
- * @param title The medium, as the card relaunched named it.
  * @param before The card relaunched, if one was served.
  * @param now The card as it is stopped now.
  * @returns The sentence.
  */
-function stoppedAgain(title: string, before: QueueCard | undefined, now: QueueCard): string {
+function stoppedAgain(before: QueueCard | undefined, now: QueueCard): string {
+  // AS ITS CARD NAMES IT NOW: relaunched before it was identified, the card named the release.
+  const { title } = now;
   const [was, rung] = [before === undefined ? undefined : stoppedRung(before), stoppedRung(now)];
   const same = rung === undefined
     || (was?.rung === rung.rung && was.reason === rung.reason && before?.failedStep === now.failedStep);
@@ -110,13 +112,17 @@ async function resumeJourney(
       return;
     }
     const outcome = answered as JourneyAnswer | undefined;
-    toast?.show({
-      message: outcome?.queued ? say(verb + "Queued") : say(verb + "Asked"),
-    });
+    const plexCheck = verb === "requeue" && before?.plexMatch !== undefined;
+    const said = plexCheck ? i18next.t("verbs.journey.plexCheckBegun", { title: before.title }) : say(verb + "Asked");
+    toast?.show({ message: outcome?.queued ? say(verb + "Queued") : said });
     // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was. WITH ITS
     // CAUSE, where the card re-read serves one: « a échoué de nouveau » alone left nothing to do but relaunch again.
     let stopped: QueueCard | undefined;
-    watchForReblock({
+    if (plexCheck) {
+      watchPlexCheck(client, journeyId, after, before.title);
+      // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when.
+      await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+    } else watchForReblock({
       key: journeyId,
       after,
       reread: async () => {
@@ -126,7 +132,7 @@ async function resumeJourney(
         return card === undefined || card.closure != null ? null : stoppedAt(card);
       },
       said: () => {
-        if (stopped !== undefined) toast?.show({ message: stoppedAgain(before?.title ?? subject, before, stopped) });
+        if (stopped !== undefined) toast?.show({ message: stoppedAgain(before, stopped) });
       },
     });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —

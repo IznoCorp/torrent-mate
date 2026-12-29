@@ -7,7 +7,7 @@ import { FROM_BLOCKED, SOURCE_LISTS, arrivedOnly, asShown, contentsOf, takeOutOf
 import { scenario } from "../scenario";
 import { refused, type MockRequest, type MockRoute } from "../router";
 import { confirmInPlex, forgetLadder, ladderOf, rungIndex, stripPosition, ownTimeOf, withCause, type Origin, type Position } from "./ladder";
-import { SETTLED_LISTS, correctionRefusal, disagrees, served } from "./plex-question";
+import { SETTLED_LISTS, beginCheck, checkedSince, correctionRefusal, disagrees, served } from "./plex-question";
 import { accountName } from "../account";
 import { backToSearch } from "./follow-errors";
 import { continueMedia } from "./continued";
@@ -51,7 +51,10 @@ const TO_CONFIRM: NonNullable<Position["reason"]> = "plex_match";
 const MATCH_TO_CONFIRM: Position = { current: rungIndex("verified"), state: BLOCKED, reason: TO_CONFIRM };
 // The rung state of a folder the operator set aside: the contract's own token.
 const ASIDE = "aside";
-const settled = (card: QueueCard) => (disagrees(card) ? MATCH_TO_CONFIRM : SETTLED_AT);
+// Its check asked again: the rung waits, and asks nothing.
+const UNDER_CHECK: Position = { current: rungIndex("verified"), state: WAITING };
+const settled = (card: QueueCard) =>
+  (checkedSince(card) !== null ? UNDER_CHECK : disagrees(card) ? MATCH_TO_CONFIRM : SETTLED_AT);
 
 // The pipeline's state while a maintenance run holds the lock, and the reason
 // a card moving through it then gives — both the contract's own tokens.
@@ -341,8 +344,9 @@ export function stagingRoutes(): MockRoute[] {
           if (outcome === CORRECT) {
             const cause = correctionRefusal(found, identity ?? {});
             if (cause !== null) return refused(MATCH_CONFLICT, CORRECTION_REFUSED, cause);
-            // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the card waits in « À traiter » until the
-            // corrected match is checked, its last rung not done.
+            // « CORRIGER » ASKS PLEX TO MATCH IT TO WHAT WE HOLD: the corrected match is checked, and asks
+            // nothing meanwhile.
+            beginCheck(asked);
             return { ok: true, outcome };
           }
           // NOTHING FOUND, NOTHING TO CONFIRM: there is no match to say yes to. The journey's code,

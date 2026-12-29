@@ -14,6 +14,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.post_maintenance import run_scoped_refresh
 from personalscraper.indexer.db import indexer_lock
 from personalscraper.indexer.duplicates import find_provider_id_duplicates
+from personalscraper.indexer.library_view import LibraryIndex, ListingOrder
 from personalscraper.indexer.merkle import DiskMountStatus
 from personalscraper.indexer.repos.item_repo import _ATTR_DISPATCH_PATH
 from personalscraper.indexer.scanner import ScanMode, scan
@@ -164,6 +165,24 @@ def test_a_medium_in_one_folder_leaves_no_empty_row_behind(config: Config) -> No
     refresh_corrected(config, folder, scraped, "tvshow", event_bus=EventBus())
 
     assert _held(config) == {"70000": {"Joey (2004)/S01E01", "Joey (2004)/S01E02"}}
+
+
+def test_a_folder_named_after_another_show_is_shown_under_one_identity(config: Config) -> None:
+    """A correction that failed leaves the folder its name: the title and the year are both the sheet's."""
+    folder = _show(config, "Maid (2021)", "362696", (1,))
+    (folder / "tvshow.nfo").write_text(
+        '<?xml version="1.0"?><tvshow><title>The Virtues</title><year>2019</year>'
+        '<uniqueid type="tvdb" default="true">362696</uniqueid></tvshow>',
+        encoding="utf-8",
+    )
+    _index(config, folder)
+
+    db_path = config.indexer.db_path
+    assert db_path is not None
+    with LibraryIndex(db_path).reader() as reader:
+        page = reader.page(categories=frozenset(), query=None, order=ListingOrder.AZ, reversed_=False, page=0)
+
+    assert [(one.title, one.year) for one in page.items] == [("The Virtues", 2019)]
 
 
 def _records(config: Config) -> list[Path]:

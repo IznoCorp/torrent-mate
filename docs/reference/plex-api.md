@@ -166,6 +166,11 @@ Plex check (`app/tunnels/plex.py`) takes a disagreement as Plex's answer only on
 check's start, has not moved for 30 s, and every file the item lists is on the disk. Until then it waits, for 15
 minutes at most.
 
+A check asked again by hand (« Revérifier ») of the item it was blocked on, which Plex has left alone for 30 s, reads
+it once more and ends: 45 s, then the supervisor's next look, a minute later at most. What Plex does change shows
+within 10 to 35 s of the scan (read on the real server, 2026-12-29). A correction sent to Plex, a folder scraped
+again and an item Plex did not show yet keep the 15 minutes (`app/tunnels/plex_wait.py`).
+
 ---
 
 ## Section resolution — longest prefix

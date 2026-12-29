@@ -30,14 +30,13 @@ from personalscraper.indexer.repos.item_repo import (
     _ATTR_DISPATCH_DISK,
     _ATTR_DISPATCH_NORM_TITLE,
     _ATTR_DISPATCH_PATH,
-    _ATTR_DISPLAY_TITLE,
 )
 from personalscraper.indexer.scanner._modes._item_stage import (
     _nfo_metadata_for_dir,
     build_item_row,
     idless_reason,
     scan_and_stage_dir,
-    valid_nfo_title,
+    valid_nfo_identity,
 )
 from personalscraper.indexer.schema import ItemAttributeRow, MediaItemKind, MediaItemRow
 from personalscraper.logger import get_logger
@@ -547,9 +546,10 @@ class MediaIndex:
         row is inserted (or merged by title).
 
         Writes three ``item_attribute`` rows:
-        ``dispatch_normalized_title``, ``dispatch_disk``, and ``dispatch_path``; and the title the
-        folder's valid NFO names (``display_title``), as a scan does: without it the medium just
-        filed was called by its folder, which cannot hold a colon, until a later pass read it.
+        ``dispatch_normalized_title``, ``dispatch_disk``, and ``dispatch_path``; and the title and
+        the year the folder's valid NFO names (``display_title``, ``display_year``), as a scan does:
+        without them the medium just filed was called by its folder, which cannot hold a colon, until
+        a later pass read it.
 
         Args:
             entry: Index entry to add (must use current canonical IDs).
@@ -659,9 +659,8 @@ class MediaIndex:
             (_ATTR_DISPATCH_PATH, entry.path),
         ):
             item_repo.upsert_attr(self._conn, ItemAttributeRow(item_id=item_id, key=key, value=value))
-        shown = valid_nfo_title(Path(entry.path), kind == "show")
-        if shown is not None:
-            item_repo.upsert_attr(self._conn, ItemAttributeRow(item_id=item_id, key=_ATTR_DISPLAY_TITLE, value=shown))
+        for key, named in valid_nfo_identity(Path(entry.path), kind == "show").items():
+            item_repo.upsert_attr(self._conn, ItemAttributeRow(item_id=item_id, key=key, value=named))
 
     def rebuild(
         self,
