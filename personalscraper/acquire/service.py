@@ -140,6 +140,7 @@ class RunSummary:
         release_gone: Items whose NAMED release (K3 P9c, DESIGN O-14) was no longer offered at
             grab time: nothing was added and ``chosen_release_gone`` is on the row. Always 0 when no
             release was named.
+        refused_category: The torrent category that refusal is about; ``None`` when the pass ran.
         refused: Why the whole pass did not run: its torrent scope's category is not fit to receive adds
             (``category_missing``, ``category_save_path``) or the client could not be read
             (``category_check_failed``). ``None`` when the pass ran. Every count is then 0, and a zero
@@ -153,6 +154,7 @@ class RunSummary:
     absorbed: int = 0
     release_gone: int = 0
     refused: str | None = None
+    refused_category: str | None = None
 
 
 @dataclass(frozen=True)
@@ -389,7 +391,9 @@ class AcquisitionService(SearchPassMixin, GrabPassMixin):
                 self._hold_unasked(
                     self._picked_rows(release, followed_id=followed_id, wanted_id=wanted_id, now=now), now
                 )
-            return RunSummary(refused=self._orchestrator.scope_refusal)
+            return RunSummary(
+                refused=self._orchestrator.scope_refusal, refused_category=self._orchestrator.scope_category
+            )
         now = int(time.time())
         picked: list[WantedItem] = []
         keep: set[int] | None = None

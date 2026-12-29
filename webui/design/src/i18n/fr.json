@@ -1665,6 +1665,10 @@
         "follow_not_active": "le suivi n'est plus actif",
         "release_gone": "la release choisie n'est plus proposée",
         "release_not_taken": "la release choisie n'a pas été prise",
+        "torrent_category_missing": "la catégorie des téléchargements manque dans le client torrent",
+        "torrent_category_misplaced": "la catégorie des téléchargements range au mauvais endroit",
+        "torrent_client_unread": "le client torrent n'a pas répondu",
+        "library_unread": "la médiathèque n'a pas pu être lue",
         "no_torrent_client": "aucun client torrent n'est configuré",
         "provider_key_refused": "un fournisseur de métadonnées refuse sa clé"
       },
@@ -1890,7 +1894,11 @@
         "search_inconclusive": "La recherche n'a rien pu conclure : aucun tracker n'a donné de réponse vérifiable. Une panne n'est pas une absence ; relancez la recherche plus tard.",
         "follow_not_active": "Ce suivi n'existe plus ou n'est plus actif : rien n'a été cherché pour lui.",
         "release_gone": "La release choisie n'est plus proposée par son tracker : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
-        "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place."
+        "release_not_taken": "La release choisie n'a pas été prise : rien n'a été ajouté, et aucune autre n'a été prise à sa place.",
+        "torrent_category_missing": "La catégorie « {{category}} » n'existe pas dans le client torrent : rien n'a été téléchargé. Créez-la dans le client, puis relancez.",
+        "torrent_category_misplaced": "La catégorie « {{category}} » range ses téléchargements hors du dossier de cet environnement : rien n'a été téléchargé. Corrigez son emplacement dans le client torrent, puis relancez.",
+        "torrent_client_unread": "Le client torrent n'a pas répondu : rien n'a été téléchargé. Relancez quand il répond.",
+        "library_unread": "La médiathèque n'a pas pu être lue : rien n'a été cherché ni téléchargé, pour ne pas reprendre ce qu'elle contient déjà. Relancez une fois ses disques accessibles."
       },
       "health": {
         "found_one": "Le contrôle de santé a relevé {{count}} anomalie.",

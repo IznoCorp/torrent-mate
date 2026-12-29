@@ -51,6 +51,10 @@ const CODES: Record<Exclude<Code, typeof HEALTH>, Record<string, string | number
   follow_not_active: {},
   release_gone: {},
   release_not_taken: {},
+  torrent_category_missing: { category: "tm-play" },
+  torrent_category_misplaced: { category: "tm-play" },
+  torrent_client_unread: {},
+  library_unread: {},
 };
 
 /** The codes whose engine text is kept as a detail under their words. */
