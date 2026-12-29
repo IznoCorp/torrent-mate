@@ -17,13 +17,11 @@ from pathlib import Path
 from typing import Any, Final
 
 from personalscraper.api.metadata._tmdb_parsers import is_placeholder_episode_title
+from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 
 log = get_logger("episode_manager")
-
-# Subtitle extensions to rename alongside video files
-SUBTITLE_EXTENSIONS = frozenset({"srt", "sub", "vtt", "ass", "ssa", "idx"})
 
 # Spelled out, French or English, accented or not: "Saison 1 Épisode 4", "Season.01.Episode.04".
 # Some web releases name episodes this way only. It names the first episode alone: a double spelled
@@ -982,9 +980,9 @@ def _rename_subtitles(
             continue
 
         # Check if this subtitle belongs to the video file
-        # Handles: video.srt, video.en.srt, video.fra.srt
+        # Handles: video.srt, video.en.srt, video.fra.srt. « Show.1x10.en » is no subtitle of « Show.1x1 ».
         sub_stem = sub_file.stem
-        if not sub_stem.startswith(video_stem):
+        if not sub_stem.startswith(video_stem) or sub_stem[len(video_stem) :][:1].isalnum():
             continue
 
         # Preserve language suffix if present (e.g. ".en", ".fra")

@@ -64,6 +64,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
+from personalscraper.app.tunnels.remarks import keep_remarks
 from personalscraper.app.tunnels.renames import (
     Following,
     JourneysOnFolder,
@@ -833,6 +834,7 @@ class EngineKernels:
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
         tunnel.media_key = _media_key(result.media_type, result.media_path)
         self._record_chosen(tunnel, chosen, result)
+        keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
         return result.media_path
 
     def _refused(

@@ -1,0 +1,630 @@
+"""The subtitles a release puts elsewhere than beside its video: brought there, under the name Plex reads.
+
+``Subs/2_English.srt``, ``Subs/<episode's release>/3_French.srt``, ``French/<release>.srt``: Plex attaches none of them.
+Each is moved beside the video it goes with, named by :mod:`._film_subtitles`' rules, its language and its marks read in
+its name, in the folders it is in, then in the file. Two that say the same are numbered.
+
+NOTHING IS LOST: nothing is written over, no subtitle is deleted, and one whose video cannot be told stays where it is
+and is said. A folder emptied so is removed, being empty. Only a STAGED medium is touched: in the library, the files
+are the index's and their names another command's.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import unicodedata
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from personalscraper.core.media_types import (
+    EXTRAS_DIR_NAMES,
+    SAMPLE_DIR_NAMES,
+    VIDEO_EXTENSIONS,
+    is_sample_path,
+    is_trailer_filename,
+)
+from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing
+from personalscraper.scraper._film_subtitles import (
+    _FLAGS_NAMED,
+    _FRENCH_TAGS,
+    _KINDS,
+    _NAMED,
+    _NOT_THE_FEATURE,
+    _TECHNICAL,
+    _YEAR,
+    _cuts,
+    _Film,
+    _film_of,
+    _fold,
+    _folded,
+    _groups,
+    _is_given,
+    _is_named,
+    _key,
+    _Marks,
+    _marks_of,
+    _move_together,
+    _read_marks,
+    _words,
+    say_not_renamed,
+    say_subtitles,
+    with_language,
+)
+
+if TYPE_CHECKING:
+    from personalscraper.scraper._shared import ScrapeResult
+
+__all__ = ["attach_episode_subtitles", "attach_film_subtitles"]
+
+log = get_logger("scraper")
+
+#: The folders a release puts its subtitles in, folded.
+_SUBTITLE_DIRS: Final[frozenset[str]] = frozenset(
+    {"sub", "subs", "subtitle", "subtitles", "vobsub", "vobsubs", "srt", "st", "sous-titre", "sous-titres"}
+    | {"sous titre", "sous titres"}
+)
+#: An episode said without its season: « E04 », « Ep 4 », « Episode 4 ».
+_EPISODE_ALONE: Final = re.compile(r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,3})(?![^\W_])", re.IGNORECASE)
+_SEASON_AND_EPISODE: Final = re.compile(
+    r"s\d{1,4}[ ._-]?e\d{1,4}(?:-?e?\d{1,4})*(?![^\W_])|(?<!\d)\d{1,2}x\d{1,3}(?!\d)", re.IGNORECASE
+)
+
+
+@dataclass
+class _Group:
+    """One subtitle: its file, or its index and its images.
+
+    Attributes:
+        folder: The folder it is in.
+        parts: That folder's path below the medium's.
+        stem: Its name, without its extension.
+        files: Its files.
+    """
+
+    folder: Path
+    parts: tuple[str, ...]
+    stem: str
+    files: list[Path]
+
+    @property
+    def said(self) -> str:
+        """Its first file, by its path below the medium's folder.
+
+        Returns:
+            The path.
+        """
+        return "/".join((*self.parts, self.files[0].name))
+
+    @property
+    def linked(self) -> bool:
+        """Whether one of its files is a link, which a move would break.
+
+        Returns:
+            Whether it is.
+        """
+        return any(file.is_symlink() for file in self.files)
+
+
+@dataclass
+class _Tree:
+    """What a medium's folder holds, what is no part of the medium left out.
+
+    Attributes:
+        groups: Its subtitles, the ones of a folder in the order of their numbers.
+        videos: Its videos, by path below the folder.
+        unread: The folders that could not be listed, likewise.
+    """
+
+    groups: list[_Group]
+    videos: list[Path]
+    unread: list[str]
+
+
+def _in_order(stem: str) -> tuple[int, str]:
+    """What puts « 2_English » before « 10_English ».
+
+    Args:
+        stem: The name.
+
+    Returns:
+        The key.
+    """
+    return len(stem), stem
+
+
+def _read_tree(root: Path) -> _Tree:
+    """List a medium's subtitles and videos, an extra's and a sample's left out.
+
+    Args:
+        root: The medium's folder.
+
+    Returns:
+        Them.
+    """
+    tree = _Tree([], [], [])
+
+    def unread(exc: OSError) -> None:
+        log.warning("subtitles_folder_unread", directory=str(exc.filename), error=str(exc))
+        tree.unread.append(os.path.relpath(exc.filename, root))
+
+    for name, dirs, files in os.walk(root, onerror=unread):
+        folder = Path(name)
+        dirs[:] = sorted(
+            one for one in dirs if not one.startswith(".") and _fold(one) not in SAMPLE_DIR_NAMES | EXTRAS_DIR_NAMES
+        )
+        if is_merge_landing(folder):
+            continue
+        below = folder.relative_to(root)
+        tree.videos += [
+            below / one
+            for one in files
+            if Path(one).suffix.lstrip(".").lower() in VIDEO_EXTENSIONS
+            and not one.startswith(".")
+            and not is_sample_path(Path(one))
+            and not is_trailer_filename(one)
+        ]
+        try:
+            groups = _groups(folder)
+        except OSError as exc:
+            unread(exc)
+            continue
+        tree.groups += [_Group(folder, below.parts, stem, groups[stem]) for stem in sorted(groups, key=_in_order)]
+    return tree
+
+
+def _marks_of_folders(parts: Iterable[str]) -> _Marks:
+    """What the folders a subtitle is in say of it: « French », « Forced ».
+
+    Args:
+        parts: Their names.
+
+    Returns:
+        The marks of those that say nothing else.
+    """
+    found = _Marks()
+    for part in parts:
+        rest, marks = _read_marks(_words(part))
+        if not rest and _fold(part) not in _SUBTITLE_DIRS:
+            found = _Marks((), marks.languages or found.languages, tuple(dict.fromkeys(found.flags + marks.flags)))
+    return found
+
+
+def _is_subtitles_folder(parts: tuple[str, ...]) -> bool:
+    """Whether a folder is one a release puts its subtitles in, or below one, or bears a language's name.
+
+    Args:
+        parts: Its path below the medium's folder.
+
+    Returns:
+        Whether it is.
+    """
+    return any(_fold(part) in _SUBTITLE_DIRS for part in parts) or bool(
+        parts and _marks_of_folders(parts[-1:]).languages
+    )
+
+
+def _plain_marks(stem: str) -> _Marks:
+    """What a name says of a subtitle its place already gives a video.
+
+    A language and a mark are read wherever they stand (« 4_English_SDH_Track »), and what else it says is kept
+    (« Latin American »), unless it is a release's name.
+
+    Args:
+        stem: The name, without its extension; what follows the episode, for one that says it.
+
+    Returns:
+        The marks.
+    """
+    words = _words(stem)
+    rest, marks = _read_marks(words)
+    folded = [_FLAGS_NAMED.get(_fold(word), _fold(word)) for word in rest]
+    if any(_TECHNICAL.fullmatch(word) or _YEAR.fullmatch(word) for word in folded):
+        french = ("fr",) if any(word in _FRENCH_TAGS for word in folded) else ()
+        kinds = tuple(word for word, plain in zip(rest, folded, strict=True) if plain in _KINDS)
+        return _Marks(kinds, marks.languages or french, marks.flags)
+    inside = dict.fromkeys(_NAMED[word] for word in folded if word in _NAMED)
+    flags = tuple(word for word in folded if word in {"forced", "sdh", "cc"})
+    languages = marks.languages or (tuple(inside) if len(inside) == 1 else ())
+    kept = tuple(
+        word
+        for word, plain in zip(rest, folded, strict=True)
+        if plain not in flags and not (plain in _NAMED and _NAMED[plain] in languages) and not _is_rank(word)
+    )
+    return _Marks(kept, languages, tuple(dict.fromkeys(flags + marks.flags)))
+
+
+def _is_rank(word: str) -> bool:
+    """Whether a word is the number a release gives its subtitles.
+
+    Args:
+        word: The word.
+
+    Returns:
+        Whether it is.
+    """
+    return word.isdigit() and len(word) <= 2
+
+
+def _with_folders(marks: _Marks, parts: tuple[str, ...]) -> _Marks:
+    """What a subtitle's name says, completed by what its folders do.
+
+    Args:
+        marks: What its name says.
+        parts: Its folders.
+
+    Returns:
+        Both.
+    """
+    around = _marks_of_folders(parts)
+    flags = tuple(dict.fromkeys(marks.flags + around.flags))
+    return replace(marks, languages=marks.languages or around.languages, flags=flags)
+
+
+def _film_marks(group: _Group, film: _Film) -> _Marks | None:
+    """What a subtitle in a film's folder of subtitles says, when nothing says that it is another's.
+
+    Args:
+        group: The subtitle.
+        film: The film.
+
+    Returns:
+        Its marks; ``None`` for another cut's, another year's, a sample's.
+    """
+    named = _words(group.stem)
+    around = [word for part in group.parts for word in _words(part)]
+    here = _cuts(_words(film.former))
+    if _cuts([*named, *around]) - here or any(_fold(word) in _NOT_THE_FEATURE for word in named):
+        return None
+    marks = _marks_of(group.stem, film)
+    if marks is None:
+        years = {word for word in named if _YEAR.fullmatch(word)}
+        a_release = any(_TECHNICAL.fullmatch(_fold(word)) for word in named)
+        if (years and not years & film.years) or (a_release and here - _cuts(named)):
+            return None
+        marks = _plain_marks(group.stem)
+    return _with_folders(marks, group.parts)
+
+
+class _Attaching:
+    """Brings subtitles beside their videos, and gathers what is to be said of them."""
+
+    def __init__(self, root: Path, result: ScrapeResult) -> None:
+        """Start with nothing moved.
+
+        Args:
+            root: The medium's folder.
+            result: The scrape's result, given the reasons.
+        """
+        self._root = root
+        self._result = result
+        self._left: list[str] = []
+        self._unknown: list[str] = []
+        self._taken: dict[Path, set[str]] = {}
+        self.moved = False
+
+    def leave(self, said: str) -> None:
+        """Keep a subtitle where it is, and say so.
+
+        Args:
+            said: Its path below the medium's folder.
+        """
+        self._left.append(said)
+
+    def attach(self, group: _Group, video: Path, marks: _Marks) -> None:
+        """Bring a subtitle beside its video, under the name its marks make, unless it bears one already.
+
+        Args:
+            group: The subtitle.
+            video: The video.
+            marks: What the subtitle's name and folders say.
+        """
+        if group.linked:
+            self.leave(group.said)
+            return
+        silent = not marks.languages
+        marks, known = with_language(marks, group.files)
+        beside = group.folder == video.parent
+        if beside and _is_given(group.stem, video.stem, marks) and not (silent and marks.languages):
+            self._unknown.extend([] if known else [group.said])
+            return
+        name = ""
+        try:
+            taken = self._names_of(video.parent)
+            number = 1
+            while _key(marks.stem(video.stem, number)) in taken:
+                number += 1
+            name = marks.stem(video.stem, number)
+            moved = _move_together(group.files, video.parent, name)
+        except OSError as exc:
+            log.warning("subtitle_not_attached", source=group.said, dest=name, error=str(exc))
+            say_not_renamed(self._result, group.files[0].name, exc)
+            return
+        taken.add(_key(name))
+        self.moved = True
+        log.info("subtitle_attached", source=group.said, dest=moved[0][1].name)
+        self._unknown.extend([] if known else [moved[0][1].name])
+        self._remove_emptied(group.folder)
+
+    def say(self) -> None:
+        """Give the result what was left, and what has no language."""
+        say_subtitles(self._result, left=self._left, unknown=self._unknown)
+
+    def _names_of(self, folder: Path) -> set[str]:
+        """The names the subtitles of a folder hold.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Them, by their key; kept up to date by the caller.
+        """
+        if folder not in self._taken:
+            self._taken[folder] = {_key(stem) for stem in _groups(folder)}
+        return self._taken[folder]
+
+    def _remove_emptied(self, folder: Path) -> None:
+        """Remove a folder left empty, and each above it that is then empty too: ``rmdir`` refuses any other.
+
+        Args:
+            folder: The folder a subtitle left.
+        """
+        while folder != self._root and folder.is_relative_to(self._root):
+            try:
+                folder.rmdir()
+            except OSError:
+                return
+            log.info("subtitles_folder_emptied", directory=str(folder.relative_to(self._root)))
+            folder = folder.parent
+
+
+def attach_film_subtitles(
+    movie_dir: Path,
+    video: Path,
+    result: ScrapeResult,
+    *,
+    former: Path,
+    titles: Iterable[str | None],
+    years: Iterable[int | None],
+    dry_run: bool,
+) -> bool:
+    """Bring beside a staged film's video the subtitles its release put in folders of their own.
+
+    Run once the video bears its name, after :func:`._film_subtitles.name_film_subtitles`, which names those found
+    beside it. With two videos in the folder, whose they are would be a guess: they stay, and are said.
+
+    Args:
+        movie_dir: The film's folder.
+        video: The video, under its name now.
+        result: The scrape's result, given what is to be said.
+        former: The video where and as it was found.
+        titles: The titles the film is known by.
+        years: Its years, those known.
+        dry_run: Move nothing; log what is loose.
+
+    Returns:
+        Whether a subtitle was moved.
+    """
+    tree = _read_tree(movie_dir)
+    loose = [
+        group
+        for group in tree.groups
+        if group.folder != former.parent and not (group.folder == movie_dir and _is_named(group.stem, video.stem))
+    ]
+    if dry_run:
+        for group in loose:
+            log.info("subtitle_would_be_attached", source=group.said)
+        return False
+    attaching = _Attaching(movie_dir, result)
+    for folder in tree.unread:
+        attaching.leave(folder)
+    film = _film_of(former, titles, years)
+    # The video itself, or the one a refused rename left under its former name.
+    alone = len(tree.videos) <= 1
+    for group in loose:
+        marks = _film_marks(group, film) if alone and (not group.parts or _is_subtitles_folder(group.parts)) else None
+        if marks is None:
+            attaching.leave(group.said)
+        else:
+            attaching.attach(group, video, marks)
+    attaching.say()
+    return attaching.moved
+
+
+class _Episodes:
+    """The episodes of a staged show: those the scrape placed, and the videos it did not."""
+
+    def __init__(self, root: Path, videos: list[Path]) -> None:
+        """Read which video holds which episode.
+
+        Args:
+            root: The show's folder.
+            videos: Its videos, by path below it.
+        """
+        from personalscraper.scraper.episode_manager import episode_name_span  # noqa: PLC0415 — it imports the names
+
+        self.placed: dict[tuple[int, int], list[Path]] = {}
+        self.videos: list[Path] = []
+        self.unplaced: list[Path] = []
+        for below in videos:
+            span = episode_name_span(below.name) if _is_placed(below) else None
+            if span is None:
+                self.unplaced.append(below)
+                continue
+            season, first, last = span
+            self.videos.append(root / below)
+            for number in range(first, last + 1):
+                self.placed.setdefault((season, number), []).append(root / below)
+
+    def video_of(self, episodes: Iterable[tuple[int, int]]) -> Path | None:
+        """The one video that holds these episodes.
+
+        Args:
+            episodes: The episodes.
+
+        Returns:
+            It; ``None`` when none does, or several.
+        """
+        found = {video for one in episodes for video in self.placed.get(one, [])}
+        return found.pop() if len(found) == 1 and all(one in self.placed for one in episodes) else None
+
+    def beside(self, group: _Group) -> Path | None:
+        """The placed video whose name a subtitle beside it begins by, the longest one.
+
+        Args:
+            group: The subtitle.
+
+        Returns:
+            It, or ``None``.
+        """
+        near = [
+            video
+            for video in self.videos
+            if video.parent == group.folder and re.match(re.escape(_key(video.stem)) + r"(?![^\W_])", _key(group.stem))
+        ]
+        return max(near, key=lambda video: len(video.stem), default=None)
+
+    def waits(self, group: _Group, episodes: Iterable[tuple[int, int]]) -> bool:
+        """Whether a subtitle came with a video that was not placed: it waits with it, and that video is said.
+
+        Args:
+            group: The subtitle.
+            episodes: The episodes its name says.
+
+        Returns:
+            Whether it did.
+        """
+        from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
+
+        wanted = set(episodes)
+        for video in self.unplaced:
+            above = video.parent.parts
+            if above and SEASON_DIR_RE.match(above[-1]) is None and group.parts[: len(above)] == above:
+                return True
+            if wanted & set(covered_episodes(video.name) or ()) or _key(group.stem).startswith(_key(video.stem)):
+                return True
+        return False
+
+
+def _is_placed(below: Path) -> bool:
+    """Whether a video is an episode the scrape filed in its season.
+
+    Args:
+        below: Its path below the show's folder.
+
+    Returns:
+        Whether it is.
+    """
+    return (
+        len(below.parts) == 2
+        and SEASON_DIR_RE.match(below.parts[0]) is not None
+        and re.match(r"S\d{2,4}E\d{2,}", below.name, re.IGNORECASE) is not None
+    )
+
+
+def _episodes_said(group: _Group, seasons: set[int]) -> tuple[frozenset[tuple[int, int]], bool]:
+    """The episodes a subtitle is for, by its name, else by the nearest folder that says them.
+
+    Args:
+        group: The subtitle.
+        seasons: The seasons the show has here: with one alone, « E04 » says enough.
+
+    Returns:
+        Them, none when nothing says them; and whether the subtitle's own name does.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
+
+    for name, own in ((group.stem, True), *((part, False) for part in reversed(group.parts))):
+        if SEASON_DIR_RE.match(name) is not None:
+            continue
+        if covered := covered_episodes(name, marked_only=True) or covered_episodes(name):
+            return frozenset(covered), own
+        if len(seasons) == 1 and (alone := _EPISODE_ALONE.search(unicodedata.normalize("NFC", name))) is not None:
+            return frozenset({(next(iter(seasons)), int(alone.group(1)))}), own
+    return frozenset(), False
+
+
+def _after_episode(name: str) -> str:
+    """What a name says after its episode.
+
+    Args:
+        name: The name.
+
+    Returns:
+        It; nothing when the name says no episode.
+    """
+    name = unicodedata.normalize("NFC", name)
+    said = _SEASON_AND_EPISODE.search(name) or _EPISODE_ALONE.search(name)
+    return name[said.end() :] if said is not None else ""
+
+
+def _episode_marks(group: _Group, found: str) -> _Marks:
+    """What the name of a subtitle that says its episode says beside it.
+
+    The words it shares with its video's own name are that release's (« S01E05.The.Italian ») and name no language.
+
+    Args:
+        group: The subtitle.
+        found: The name its video was found under, or nothing.
+
+    Returns:
+        Its marks.
+    """
+    after, video = _words(_after_episode(group.stem)), _folded(_after_episode(found))
+    shared = 0
+    while shared < min(len(after), len(video)) and _fold(after[shared]) == video[shared]:
+        shared += 1
+    marks = _plain_marks(" ".join(after[shared:]))
+    if not marks.languages and any(_fold(word) in _FRENCH_TAGS for word in after):
+        marks = replace(marks, languages=("fr",))
+    # An episode's title is no word of its subtitle's.
+    return replace(marks, words=tuple(word for word in marks.words if _fold(word) in _KINDS))
+
+
+def attach_episode_subtitles(show_dir: Path, result: ScrapeResult, *, found: Iterable[Path]) -> bool:
+    """Bring each subtitle of a staged show beside its episode, under the name Plex reads.
+
+    Run once the episodes are placed. A subtitle goes with the episode its name says, else the one a folder of its
+    path says, else the only one there is. One already beside its video is given the code of the language it says in
+    full. One that came with a video the scrape did not place waits with it.
+
+    Args:
+        show_dir: The show's folder.
+        result: The scrape's result, given what is to be said.
+        found: The videos as this scrape found them.
+
+    Returns:
+        Whether a subtitle was moved.
+    """
+    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
+
+    tree = _read_tree(show_dir)
+    episodes = _Episodes(show_dir, tree.videos)
+    formers = {one: video.stem for video in found for one in covered_episodes(video.name) or ()}
+    attaching = _Attaching(show_dir, result)
+    for folder in tree.unread:
+        attaching.leave(folder)
+    seasons = {season for season, _number in episodes.placed}
+    # Those beside their video first: they keep the first names.
+    for group in sorted(tree.groups, key=lambda one: episodes.beside(one) is None):
+        if (video := episodes.beside(group)) is not None:
+            suffix = group.stem[len(video.stem) :]
+            if not (_is_named(group.stem, video.stem) and _read_marks(_words(suffix))[1].languages):
+                attaching.attach(group, video, _plain_marks(suffix))
+            continue
+        said, own = _episodes_said(group, seasons)
+        if episodes.waits(group, said):
+            continue
+        only = episodes.videos[0] if not said and len(episodes.videos) == 1 and not episodes.unplaced else None
+        video = episodes.video_of(said) if said else only
+        if video is None or any(_fold(word) in _NOT_THE_FEATURE for word in _words(group.stem)):
+            attaching.leave(group.said)
+            continue
+        former = next((formers[one] for one in sorted(said) if one in formers), "")
+        marks = _episode_marks(group, former) if own else _plain_marks(group.stem)
+        attaching.attach(group, video, _with_folders(marks, group.parts))
+    attaching.say()
+    return attaching.moved

@@ -15,13 +15,18 @@ from typing import TYPE_CHECKING
 
 from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.core.folder_renames import merging_folder, rename_folder
-from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filename, is_extras_path, is_sample_path
+from personalscraper.core.media_types import (
+    SUBTITLE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+    is_archive_filename,
+    is_extras_path,
+    is_sample_path,
+)
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
-from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 from personalscraper.text_utils import JUNK_FILE_NAMES
 
 if TYPE_CHECKING:

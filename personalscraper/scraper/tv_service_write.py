@@ -25,6 +25,7 @@ from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
+from personalscraper.scraper._loose_subtitles import attach_episode_subtitles
 from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
 from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import names_no_other, remove_former_medium, remove_sheets_aside
@@ -88,6 +89,22 @@ class TvServiceWriteMixin:
     _build_episode_map: Callable[..., dict[tuple[int, int], dict[str, Any]]]
     _xref_enrichment: Callable[..., None]
     _match_seasons: Callable[..., tuple[int, list[str]]]
+
+    def _attach_subtitles(self, show_dir: Path, result: ScrapeResult, found: list[Path]) -> bool:
+        """Bring beside its episode each subtitle a staged show's releases put elsewhere.
+
+        Args:
+            show_dir: The show's folder.
+            result: The scrape's result.
+            found: The videos as this scrape found them.
+
+        Returns:
+            Whether one was moved; never one of a library show, nor in a dry run.
+        """
+        staging = self.config.paths.staging_dir if self.config is not None else None
+        if self.dry_run or (staging is not None and not show_dir.is_relative_to(staging)):
+            return False
+        return attach_episode_subtitles(show_dir, result, found=found)
 
     def _write_confirmed_show(
         self,
@@ -321,6 +338,7 @@ class TvServiceWriteMixin:
             result.warnings.extend(episode_warnings)
             result.reasons.extend(episode_reasons)
 
+            self._attach_subtitles(show_dir, result, video_files)
             # Clean empty release-group subdirectories left after episode moves
             if not self.dry_run:
                 try:
@@ -357,6 +375,8 @@ class TvServiceWriteMixin:
                     show=show_dir.name,
                     files=loose,
                 )
+        else:
+            self._attach_subtitles(show_dir, result, [])
 
         # Download artwork (show-level + season posters). Runs after episode
         # processing so newly-created Saison NN/ dirs are visible to the

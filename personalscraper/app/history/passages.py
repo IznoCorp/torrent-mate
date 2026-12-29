@@ -39,12 +39,14 @@ from personalscraper.app.tunnels.blocks import (
 from personalscraper.app.tunnels.model import (
     BlockDetails,
     BlockReason,
+    Rung,
     RungEntry,
     RungState,
     Tunnel,
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.remarks import take_remarks
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -235,8 +237,8 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
             "name": name,
             "started_at": entries[0].entered_at,
             "ended_at": request.settled_at if last.left_at is None else last.left_at,
-            # No reason code is a tunnel's: an empty list says none, not that they were lost.
-            "reason_codes": [],
+            # An empty list says none, not that they were lost: only a scrape that passed keeps its remarks.
+            "reason_codes": take_remarks(config.paths.data_dir, tunnel.id) if name == Rung.SCRAPE.value else [],
         }
         if last.state is RungState.DONE:
             step.update(status="success", success_count=1)
