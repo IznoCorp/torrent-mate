@@ -69,7 +69,10 @@ rest to that pass too, by the same key. A sheet a person put there since the fil
 new one bears its name. A person's other files, the videos and the subtitles are never candidates; a film's are renamed
 after its new title. A season the provider says it does not have (404) stops nothing; one it does not answer for does.
 While something else works on the library the choice is taken and its scrape waits its turn. The one order of the locks of
-every act on a kept place is `former_files.py`'s docstring. The ways back: `maintenance.md`, « What a correction set
+every act on a kept place is `former_files.py`'s docstring.
+However it ends once the new sheet is written (refused, broken off, stopped by a person, killed then refused by the next
+pass), the library is told the medium the folder now is; a worker being stopped writes it down, and the supervisor tells
+it (`app/tunnels/corrected_index.py`). One broken off before that takes its former name back at once. The ways back: `maintenance.md`, « What a correction set
 aside ».
 
 A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then

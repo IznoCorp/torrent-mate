@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from personalscraper.core.event_bus import EventBus
     from personalscraper.indexer.schema import DiskRow
 
-__all__ = ["OwedIndex", "refresh_corrected", "tell_owed"]
+__all__ = ["OwedIndex", "owe_corrected", "refresh_corrected", "tell_owed"]
 
 log = get_logger("app.tunnels.corrected_index")
 
@@ -81,7 +81,8 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
     """Tell the index what a filed medium's in-place scrape changed: its identity, its folder, its files.
 
     The folder is given the row its new NFO names, the new path is scanned again and the old one retired, and a row
-    left holding nothing goes. It never raises: what the index could not be told is written down.
+    left holding nothing goes. It never raises: what the index could not be told is written down, and so is what a
+    stop of the process cut short.
 
     Args:
         config: The configuration.
@@ -94,17 +95,43 @@ def refresh_corrected(config: Config, folder: Path, scraped: Path, media_type: s
     if disk is None:
         log.warning("tunnel.correction_index_no_disk", folder=str(scraped))
         return
-    owed = _tell(config, disk, _Owed(str(folder), str(scraped), media_type), event_bus)
-    if owed is None:
-        return
+    correction = _Owed(str(folder), str(scraped), media_type)
+    try:
+        left = _tell(config, disk, correction, event_bus)
+    except BaseException:  # the worker is stopped, and nobody may relaunch the correction
+        _write_owed(config, correction)
+        raise
+    if left is not None:
+        _write_owed(config, left)
+
+
+def owe_corrected(config: Config, folder: Path, scraped: Path, media_type: str) -> None:
+    """Write down what the index is to be told of a correction, for the supervisor to tell; it never raises.
+
+    Args:
+        config: The configuration.
+        folder: The library folder before the scrape.
+        scraped: The folder after it.
+        media_type: ``movie`` or ``tvshow``.
+    """
+    _write_owed(config, _Owed(str(folder), str(scraped), media_type))
+
+
+def _write_owed(config: Config, owed: _Owed) -> None:
+    """Write down one correction the index is owed; a failure is logged.
+
+    Args:
+        config: The configuration.
+        owed: The correction.
+    """
     try:
         directory = config.paths.data_dir / _SUBDIR
         directory.mkdir(parents=True, exist_ok=True)
         atomic_write_json(directory / f"{uuid4().hex}.json", asdict(owed))
     except OSError:  # the disk's next scan catches the index up
-        log.error("tunnel.correction_index_refresh_lost", folder=str(scraped), exc_info=True)
+        log.error("tunnel.correction_index_refresh_lost", folder=owed.scraped, exc_info=True)
         return
-    log.info("tunnel.correction_index_refresh_owed", folder=str(scraped))
+    log.info("tunnel.correction_index_refresh_owed", folder=owed.scraped)
 
 
 def tell_owed(config: Config, *, event_bus: EventBus) -> int:
