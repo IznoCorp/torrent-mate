@@ -143,6 +143,9 @@ class StepReasonCode(StrEnum):
     VERIFY_VALID = "step.verify.valid"  # name, category
     VERIFY_FIXED = "step.verify.fixed"  # name, category, checks: list of check names
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
+    # name, release, accepted: the audio tiers asked, found: the languages held, episodes: those concerned (none for a
+    # film), request: why no other release can be looked for
+    VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
     TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
@@ -250,6 +253,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.ENFORCE_COLLISION_KEPT,
         StepReasonCode.ENFORCE_INCOHERENT,
         StepReasonCode.VERIFY_BLOCKED,
+        StepReasonCode.VERIFY_AUDIO_MISSING,
         StepReasonCode.TRAILERS_STATE_LOCKED,
         StepReasonCode.TRAILERS_STATE_WRITE_FAILED,
         StepReasonCode.DISPATCH_NO_CATEGORY,

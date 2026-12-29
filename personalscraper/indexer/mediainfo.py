@@ -37,7 +37,9 @@ import threading
 from pathlib import Path
 
 from personalscraper.indexer._container_fastpath import (
-    extract_via_enzyme,
+    extract_via_enzyme as extract_via_enzyme,  # public: the tags as the container writes them
+)
+from personalscraper.indexer._container_fastpath import (
     is_fastpath_supported,
     merge_hdr_atmos,
     needs_pymediainfo_fallback,

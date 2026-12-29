@@ -4403,7 +4403,8 @@
               "outbox",
               "nfo",
               "soft_deleted",
-              "unidentified"
+              "unidentified",
+              "without_french"
             ],
             "title": "Id",
             "type": "string"
@@ -4636,6 +4637,25 @@
           "runUid"
         ],
         "title": "JourneyAsked",
+        "type": "object"
+      },
+      "JourneyAudio": {
+        "additionalProperties": false,
+        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and look for another release.",
+        "properties": {
+          "answer": {
+            "enum": [
+              "keep",
+              "replace"
+            ],
+            "title": "Answer",
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer"
+        ],
+        "title": "JourneyAudio",
         "type": "object"
       },
       "JourneyStageModel": {
@@ -8473,7 +8493,7 @@
       },
       "QueueCardModel": {
         "additionalProperties": false,
-        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
+        "description": "The contract's ``QueueCard``: one acquisition's card, on its ladder.\n\nAttributes:\n    journey_id: The tunnel's opaque id; ``None`` before a tunnel carries it.\n    acquisition_id: The wanted row's opaque id; ``None`` where the card names none.\n    media_id: The staged medium's staging id; ``None`` where no staging folder backs the card.\n    title: The medium's title, else the release's name.\n    secondary_line: Never served: the contract carries the maquette's pre-formatted line verbatim\n        (D-L08-5), and a server sends facts.\n    kind: ``movie`` or ``show``; ``None`` when nothing says it.\n    without_poster: True when no poster is known; left out when one is.\n    ids: The medium's provider identity, ``None`` before it is identified.\n    poster: The poster's address; ``None`` when none is known.\n    requester: The first who asked, and where, when anyone did.\n    ladder: The eight rungs.\n    failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.\n    failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity\n        veto names its cause); left out when the step said nothing, the card then names the step alone.\n    typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.\n    tracks_read: What its files really hold, once its verification read them, where it differs from what was asked\n        or announced; left out otherwise.\n    plex_match: Plex's match, while it waits for the operator.\n    plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.\n    dropped_by_hand: The folder was put in the staging by hand.\n    requesters: Who asked for it.\n    season: Its season, if any.\n    episode: Its episode, if any.\n    absorbed_by: The season's journey that carries it, if any.\n    trigger: Who launched the acquisition, when known.\n    release: The release it follows, once one is taken.\n    asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the\n        poster are the medium identified's; left out else.\n    taken_instead: What that release names when it is another film than the one asked for; left out else.\n    release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.\n    closure: The tunnel's closure, until the reader saw it.\n    found_nothing: Its last search concluded and nothing is being grabbed (no release is there yet, or the\n        profile rejects every one there is); left out otherwise.\n    all_filtered: Releases exist and none passes the quality profile (with ``found_nothing``); left out otherwise.\n    release_date: Its film's release date while it is ahead and the request waits on a search (row 813): no\n        search runs before it; left out otherwise.\n    release_undated: Its film is announced with no date; left out otherwise.\n    next_search_at: The search pass that finds it due again, epoch seconds; left out when\n        the row is not waiting on one.\n    replacing: Its acquisition replaces the copy the library holds, from the ask until the replacement ends\n        (row 1012); left out otherwise.\n    subtitles_accepted: Its acquisition also takes a release subtitled in French; left out otherwise.\n    pick_held: Why the release a person picked for it was not taken, while its row is held for that pick;\n        left out for a row no pick holds.\n    grab_failed: Why it still waits after a grab; left out when no grab left a reason, or once searched since.\n    search_refusals: What this row's own last search found and which demand refused it, while the row waits\n        on a search that kept none (row 886); left out otherwise.\n    search_queued: The pass asked for its follow waits in the supervisor's queue; left out otherwise.\n    tracker_key_refused: Every tracker refused its last search for the identifier given; left out otherwise.\n    folder_holds: Every episode or video of its staged folder, when the folder holds more than this card's\n        release; left out otherwise.",
         "properties": {
           "absorbedBy": {
             "anyOf": [
@@ -8918,6 +8938,16 @@
               }
             ],
             "title": "Trackerkeyrefused"
+          },
+          "tracksRead": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TracksReadModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "trigger": {
             "enum": [
@@ -9830,6 +9860,7 @@
           "journey.running",
           "journey.not_filed",
           "journey.year_not_awaited",
+          "journey.audio_not_awaited",
           "journey.nothing_to_confirm",
           "tunnel.medium_filed",
           "decision.not_found",
@@ -13141,6 +13172,7 @@
           "step.verify.valid",
           "step.verify.fixed",
           "step.verify.blocked",
+          "step.verify.audio_missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",
@@ -14324,6 +14356,72 @@
           "waiting"
         ],
         "title": "TrackerOutageModel",
+        "type": "object"
+      },
+      "TracksReadModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``TracksRead``: what a release's files really hold, where that has something to say.\n\nAttributes:\n    audio: ``present``, ``absent`` (certainly: every audio track names a language, none is the one asked) or\n        ``unknown`` (a track names none, or no file could be read).\n    accepted: The audio its request accepts.\n    found: The languages held by the files that verdict is about.\n    episodes: Those files' episodes; empty for a film.\n    announced_resolution: The resolution the release's name says, when its files' is lower; left out else.\n    real_resolution: Theirs; left out with it.",
+        "properties": {
+          "accepted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepted",
+            "type": "array"
+          },
+          "announcedResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announcedresolution"
+          },
+          "audio": {
+            "enum": [
+              "present",
+              "absent",
+              "unknown"
+            ],
+            "title": "Audio",
+            "type": "string"
+          },
+          "episodes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Episodes",
+            "type": "array"
+          },
+          "found": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Found",
+            "type": "array"
+          },
+          "realResolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realresolution"
+          }
+        },
+        "required": [
+          "audio",
+          "accepted",
+          "found",
+          "episodes"
+        ],
+        "title": "TracksReadModel",
         "type": "object"
       },
       "TrailerModel": {
@@ -17666,6 +17764,139 @@
           }
         },
         "summary": "Abandon Journey"
+      }
+    },
+    "/acquisition/journeys/{journeyId}/audio": {
+      "post": {
+        "description": "Answer a journey whose files hold none of the audio asked: keep them, or look for another release (\u00a7 6).\n\nArgs:\n    journey_id: The journey.\n    body: The answer.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Whether the request answering waits, and its uid.\n\nRaises:\n    AppBadRequest: ``request.invalid`` naming ``journeyId`` under ``acquisition.pilot.any``.\n    AppConflict: ``journey.ended`` or ``journey.audio_not_awaited``.\n    AppForbidden: ``right.missing`` for a journey not the actor's own without ``acquisition.pilot.any``,\n        an unknown one included.",
+        "operationId": "answerJourneyAudio",
+        "parameters": [
+          {
+            "description": "the journey: the tunnel's opaque id",
+            "in": "path",
+            "name": "journeyId",
+            "required": true,
+            "schema": {
+              "description": "the journey: the tunnel's opaque id",
+              "title": "Journeyid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JourneyAudio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JourneyAsked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Answer Journey Audio"
       }
     },
     "/acquisition/journeys/{journeyId}/closure/seen": {

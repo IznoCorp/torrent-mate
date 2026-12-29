@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.tunnels.audio_check import AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
@@ -86,6 +87,7 @@ from personalscraper.app.tunnels.typed_year import (
     last_year_typed,
     typed_year,
 )
+from personalscraper.app.tunnels.video_owners import placed_by, videos_brought
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
@@ -282,6 +284,12 @@ class EngineKernels:
     def _provenance(self) -> StagingProvenanceWriter | None:
         """The acquire store's advisory provenance writer, when there is one."""
         return getattr(getattr(self.acquire, "store", None), "provenance", None)
+
+    @property
+    def _audio(self) -> AudioCheck:
+        """The check of what the received files hold against the audio asked."""
+        store = getattr(self.acquire, "store", None)
+        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.
@@ -680,7 +688,7 @@ class EngineKernels:
             """
             return folder is None or media_root_for(destination, staging_dir) == folder
 
-        carried = _carried_by(medium)
+        carried, videos = _carried_by(medium), videos_brought(medium)
         result = sort_one(
             medium,
             self.config,
@@ -699,6 +707,7 @@ class EngineKernels:
                 params={"status": result.status, "detail": detail},
             )
         _learn_sorted(tunnel, carried)
+        tunnel.brought_files = videos
         return media_root_for(result.destination, staging_dir)
 
     def sort_placement(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
@@ -1211,12 +1220,15 @@ class EngineKernels:
             The folder after a fix renamed it.
 
         Raises:
-            RungRefused: No medium, or it is blocked.
+            RungRefused: No medium, or it is blocked; or it lacks the audio asked, which a person answers.
+            RungOwned: A person asked for another release: its files are set aside.
         """
         from personalscraper.verify.film_year import lacks_only_its_year  # noqa: PLC0415
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        folder = self._dated(tunnel, self._staged(tunnel, medium))
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged)
+        folder = self._dated(tunnel, staged)
         with following_renames(self._following(tunnel, self._renamed)):
             result = verify_one(folder, self.settings, self.config, event_bus=self.event_bus)
         if result.status not in _DISPATCHABLE:
@@ -1379,9 +1391,10 @@ class EngineKernels:
         )
         from personalscraper.verify.run import verify_one  # noqa: PLC0415
 
-        verified = verify_one(
-            self._staged(tunnel, medium), self.settings, self.config, fix=False, event_bus=self.event_bus
-        )
+        staged = self._staged(tunnel, medium)
+        self._audio.judge(tunnel, staged, code=RunErrorCode.VERIFY_BLOCKED_AT_DISPATCH)
+        self._audio.part_others(tunnel, staged)
+        verified = verify_one(staged, self.settings, self.config, fix=False, event_bus=self.event_bus)
         if verified.status not in _DISPATCHABLE:
             checks = "; ".join(verified.error_codes)
             raise RungRefused(
@@ -1576,6 +1589,10 @@ class EngineKernels:
             for key in covered:
                 if key not in brought or brought[key].chosen_at < other.chosen_at:
                     brought[key] = EpisodeOwner(other, other.chosen_at)
+        # The file itself says whose it is, where its journey kept what the disk knows it by.
+        for key, one in placed_by(Path(tunnel.staging_path), list(sharing.values())).items():
+            if one.chosen_at is not None:
+                brought[key] = EpisodeOwner(one, one.chosen_at)
         return brought, min(candidates, key=lambda candidate: candidate.chosen_at)
 
     def _record_filed_soft(

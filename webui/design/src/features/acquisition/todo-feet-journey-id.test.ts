@@ -114,3 +114,19 @@ describe("the foot of a film no source dates", () => {
     expect(markup).not.toContain("data-journey-requeue");
   });
 });
+
+describe("the foot of a medium without the audio asked", () => {
+  it("opens the journey the choice is made in, in place of « Relancer »", async () => {
+    held.blocked = [{
+      ...card(6, "tunnel-6"), failedStep: "verify",
+      failedReason: { code: "step.verify.audio_missing", params: { name: TITLE, release: TITLE, accepted: ["VF"], found: ["en"], episodes: [] } },
+    }];
+    const { TodoTab } = await import("./todo-tab");
+    await i18next.changeLanguage("fr");
+    const markup = renderToStaticMarkup(createElement(TodoTab));
+
+    expect(markup).toContain('data-journey="wanted-6"');
+    expect(markup).toContain(i18next.t("screens.acquisition.todoAudioFoot"));
+    expect(markup).not.toContain("data-journey-requeue");
+  });
+});

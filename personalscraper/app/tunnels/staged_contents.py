@@ -29,6 +29,7 @@ __all__ = [
     "StagedVideo",
     "TorrentHolder",
     "copies_of",
+    "episodes_covered",
     "journeys_on",
     "label_of",
     "left_by_filing",
@@ -221,7 +222,7 @@ def _episodes(name: str) -> frozenset[tuple[int, int]]:
     return frozenset(covered_episodes(PurePosixPath(name).name, marked_only=True))
 
 
-def _covered(tunnel: Tunnel) -> frozenset[tuple[int, int]]:
+def episodes_covered(tunnel: Tunnel) -> frozenset[tuple[int, int]]:
     """The episodes a journey's release covers, as the filing reads them (``EngineKernels._owners_in_folder``).
 
     Args:
@@ -247,7 +248,7 @@ def unclaimed(on_folder: Sequence[Tunnel], names: Sequence[str]) -> bool:
     """
     if len(names) < 2:
         return False
-    claimed = frozenset[tuple[int, int]]().union(*(_covered(one) for one in on_folder))
+    claimed = frozenset[tuple[int, int]]().union(*(episodes_covered(one) for one in on_folder))
     return any(not episodes <= claimed or bool(claimed and not episodes) for episodes in map(_episodes, names))
 
 
@@ -269,9 +270,9 @@ def _own_releases(tunnel: Tunnel, staged: Mapping[str, Episodes], on_folder: Seq
     others = [one for one in on_folder if one.id != tunnel.id]
     named = {release_key(one.release_name or "") for one in others}
     unnamed = {key: there for key, there in staged.items() if key not in named}
-    if episodes := _covered(tunnel):
+    if episodes := episodes_covered(tunnel):
         return frozenset(key for key, there in unnamed.items() if episodes & there)
-    covered = frozenset[tuple[int, int]]().union(*map(_covered, others))
+    covered = frozenset[tuple[int, int]]().union(*map(episodes_covered, others))
     return frozenset(key for key, there in unnamed.items() if not there or not there <= covered)
 
 
@@ -292,7 +293,7 @@ def brought_to(folder: Path, on_folder: Sequence[Tunnel]) -> dict[str, Episodes]
 
     staged = staged_releases(folder)
     return {
-        key: frozenset(one.carried) or _covered(one)
+        key: frozenset(one.carried) or episodes_covered(one)
         for one in reversed(on_folder)
         # Its own name too: its files may lie under it, deeper than the show's entries.
         for key in _own_releases(one, staged, on_folder) | {release_key(one.release_name or "")}
@@ -320,10 +321,10 @@ def _placed_of_its_own(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]
     """
     from personalscraper.verify.unplaced import episodes_at, placed_videos  # noqa: PLC0415 — idem
 
-    if tunnel.info_hash is not None or _covered(tunnel):
+    if tunnel.info_hash is not None or episodes_covered(tunnel):
         return False
     # A journey that filed the folder before took its files along: one of the same number there now is not its own.
-    others = [_covered(one) for one in journeys_on(on_folder) if one.id != tunnel.id]
+    others = [episodes_covered(one) for one in journeys_on(on_folder) if one.id != tunnel.id]
     if not all(others):
         return False
     claimed = frozenset[tuple[int, int]]().union(*others)
@@ -354,7 +355,10 @@ def left_by_filing(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) ->
     journeys = [tunnel, *(one for one in on_folder if one.id != tunnel.id)]
     own = _own_releases(tunnel, staged_releases(folder), journeys)
     # Several journeys may share an entry that bears none of their names: each is answered by its own episodes.
-    brought = {**brought_to(folder, journeys), **dict.fromkeys(own, frozenset(tunnel.carried) or _covered(tunnel))}
+    brought = {
+        **brought_to(folder, journeys),
+        **dict.fromkeys(own, frozenset(tunnel.carried) or episodes_covered(tunnel)),
+    }
     if not own & releases_left(folder, brought):
         return False
     return not _placed_of_its_own(tunnel, folder, on_folder)
@@ -393,11 +397,11 @@ def surely_filed(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> b
         return True
     there = [episodes_at(video) for video in strays]
     placed = frozenset[tuple[int, int]]().union(*map(episodes_at, placed_videos(folder)))
-    taken = ((_covered(tunnel) | frozenset(tunnel.carried)) & placed).difference(*there)
+    taken = ((episodes_covered(tunnel) | frozenset(tunnel.carried)) & placed).difference(*there)
     if all(there):
         return bool(taken)
     # A video whose episode nothing says may be this journey's copy of one that another journey brought too.
-    return bool(taken.difference(*map(_covered, others)))
+    return bool(taken.difference(*map(episodes_covered, others)))
 
 
 def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bool:
@@ -415,7 +419,7 @@ def still_holds(tunnel: Tunnel, folder: Path, on_folder: Sequence[Tunnel]) -> bo
 
     if not folder.exists():
         return False
-    own = _covered(tunnel)
+    own = episodes_covered(tunnel)
     try:
         return bool(_own_releases(tunnel, staged_releases(folder), on_folder)) or any(
             own & episodes_at(video) for video in placed_videos(folder)

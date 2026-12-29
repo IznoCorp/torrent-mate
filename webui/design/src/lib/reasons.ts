@@ -8,6 +8,7 @@ import i18next from "i18next";
 
 import { commandName } from "./command-name";
 import type { Schemas } from "./contract-schemas";
+import { audioAskedInWords, languagesInWords } from "./real-tracks";
 
 type StepReason = Schemas["StepReason"];
 type RunDetail = Schemas["RunDetail"];
@@ -113,8 +114,14 @@ export function reasonInWords(reason: StepReason): string {
   if (Array.isArray(reason.params.disks)) values.disksSaid = reason.params.disks.map(diskName).join(", ");
   const beside = besideYear(reason);
   values.othersSaid = worded("checks", beside);
+  // THE LANGUAGES ARE NAMED, the ones asked and the ones held, never by their codes.
+  if (asksAudio(reason)) {
+    values.acceptedSaid = audioAskedInWords(listOf(reason.params.accepted));
+    values.foundSaid = languagesInWords(listOf(reason.params.found));
+  }
   // STOPPED BY A HAND, named where the server knows whose. REFUSED FOR A YEAR NO SOURCE GIVES: it asks for it.
   const key = isStop(reason) && typeof reason.params.by === "string" ? `${reason.code}By`
+    : asksAudio(reason) ? `${reason.code}${listOf(reason.params.episodes).length > 0 ? "Episodes" : ""}${NO_OTHER[String(reason.params.request)] ?? ""}`
     : !asksYear(reason) ? reason.code : beside.length > 0 ? `${reason.code}UndatedAmong` : `${reason.code}Undated`;
   return i18next.t(`reasons.${key}`, { ...values, defaultValue: reason.code });
 }
@@ -149,6 +156,36 @@ const MISSING_YEAR = "year";
 export function asksYear(reason: StepReason | null | undefined): boolean {
   return reason?.params?.missing === MISSING_YEAR;
 }
+
+/** What a verification asks when the files hold, for certain, none of the audio their request accepts. */
+const AUDIO_MISSING = "step.verify.audio_missing";
+
+/** Why no other release can be looked for, by what the server says of it: the ending of the sentence that says so. */
+const NO_OTHER: Record<string, string> = { closed: "Closed", shared: "Shared", given_up: "GivenUp", unnumbered: "Unnumbered" };
+
+/**
+ * Whether a journey waits on a choice about its audio: kept as it is, or set aside for another release.
+ *
+ * @param reason The step's own reason, if it served one.
+ * @returns True where that is what is asked.
+ */
+export function asksAudio(reason: StepReason | null | undefined): boolean {
+  return reason?.code === AUDIO_MISSING;
+}
+
+/**
+ * Whether another release can be looked for: not where the question says why none can (`NO_OTHER`).
+ *
+ * @param reason The reason of a journey that waits on that choice.
+ * @returns True where it can.
+ */
+export function mayLookAgain(reason: StepReason | null | undefined): boolean {
+  return asksAudio(reason) && reason?.params.request === undefined;
+}
+
+/** A parameter that is a list, as one: empty for any other. */
+export const listOf = (value: StepReason["params"][string] | undefined): string[] =>
+  Array.isArray(value) ? value.map(String) : [];
 
 /** What a journey says when its folder is not found since a step was cut short. */
 const FOLDER_LOST = "step.folder_lost";
@@ -250,6 +287,8 @@ export function shortReasonInWords(reason: StepReason): string | null {
     const beside = besideYear(reason);
     return i18next.t(`${group}.${beside.length > 0 ? "undatedAmong" : "undated"}`, { othersSaid: worded("checks", beside) });
   }
+  const episodes = listOf(reason.params.episodes);
+  if (asksAudio(reason) && episodes.length > 0) return i18next.t(`${group}.episodes`, { episodesSaid: episodes.join(", ") });
   if (cause !== "" && i18next.exists(`${group}.${cause}`)) return i18next.t(`${group}.${cause}`);
   const checksSaid = worded("checks", reason.params.checks ?? []);
   return i18next.exists(`${group}.unknown`) ? i18next.t(`${group}.unknown`, { checksSaid }) : null;

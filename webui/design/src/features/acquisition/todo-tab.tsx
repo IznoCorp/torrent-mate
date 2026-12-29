@@ -12,7 +12,7 @@
 // hand but his, when he chooses; so it closes the tab, shut, and counts neither
 // in the tab's number nor in the bar's badge.
 import type { MediumCardFoot } from "./card-markup";
-import { asksYear, folderLost } from "../../lib/reasons";
+import { asksAudio, asksYear, folderLost } from "../../lib/reasons";
 import { costDoor, waitsForAPick } from "../../lib/follow-outcome";
 import { useTranslation } from "react-i18next";
 import type { ReactElement } from "react";
@@ -116,7 +116,10 @@ export function TodoTab(): ReactElement {
     if (cause === "step")
       return offeredFeet([
         // A FILM NO SOURCE DATES is unblocked by its year, typed in its journey: relaunched as it is, it is refused again.
-        ...ofJourney<MediumCardFoot>(card, asksYear(card.failedReason) && actOffered("journey-year", card, rights)
+        // THE AUDIO ASKED IS NOT THERE: the two answers are in its journey, under the sentence that says what the file holds.
+        ...ofJourney<MediumCardFoot>(card, asksAudio(card.failedReason) && actOffered("audio-keep", card, rights)
+          ? { label: t("screens.acquisition.todoAudioFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
+          : asksYear(card.failedReason) && actOffered("journey-year", card, rights)
           ? { label: t("screens.acquisition.todoYearFoot"), solid: true, attributes: { "data-journey": ladderIdOf(card) ?? "" } }
           : { label: t("screens.acquisition.todoRequeueFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
         // THE CARD KEEPS TWO FEET (row 949): a third, « Re-scraper ce passage », made the card of a folder to file with no

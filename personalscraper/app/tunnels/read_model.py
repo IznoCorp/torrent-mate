@@ -65,6 +65,7 @@ from personalscraper.app.tunnels.model import (
     Resumes,
     Rung,
     RungState,
+    TracksRead,
     Tunnel,
     TunnelId,
     TunnelKind,
@@ -643,6 +644,7 @@ class Card:
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
         typed_year: The year a person typed for its film, while it can still be corrected
             (:func:`~personalscraper.app.tunnels.typed_year.correctable_year`); ``None`` else.
+        tracks_read: What its files really hold, once its verification read them; ``None`` before.
         dropped_by_hand: The folder was put in the staging by hand.
         closure: The tunnel's closure, until the reader saw it.
         media_id: Its staging id, while it has a staging folder.
@@ -695,6 +697,7 @@ class Card:
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
     typed_year: int | None = None
+    tracks_read: TracksRead | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
     media_id: str | None = None
@@ -2197,6 +2200,7 @@ class CardReads:
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             failed_reason=_failed_reason(tunnel),
             typed_year=correctable_year(tunnel),
+            tracks_read=tunnel.tracks_read,
             dropped_by_hand=dropped,
             closure=closure,
             media_id=media_id if owns or shares else None,

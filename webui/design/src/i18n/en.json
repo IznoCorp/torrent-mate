@@ -1525,7 +1525,8 @@
         "outbox": "Pending writes",
         "nfo": "Sheets to look at",
         "soft_deleted": "Vanished files",
-        "unidentified": "Titles with no id"
+        "unidentified": "Titles with no id",
+        "without_french": "Files with no French track"
       },
       "indexTitles_one": "{{figure}} title",
       "indexTitles_other": "{{figure}} titles",
@@ -1539,14 +1540,17 @@
         "invalid_one": "{{figure}} invalid",
         "invalid_other": "{{figure}} invalid ones",
         "missing_one": "{{figure}} missing",
-        "missing_other": "{{figure}} missing ones"
+        "missing_other": "{{figure}} missing ones",
+        "unnamed_one": "{{figure}} file of unknown language",
+        "unnamed_other": "{{figure}} files of unknown language"
       },
       "indexNothing": {
         "repair_queue": "the queue is empty",
         "outbox": "nothing left to propagate",
         "nfo": "every sheet is in order",
         "soft_deleted": "no file marked absent",
-        "unidentified": "every title is identified"
+        "unidentified": "every title is identified",
+        "without_french": "every file whose language is known has a French track"
       },
       "indexSome": {
         "repair_queue_one": "{{figure}} repair to do",
@@ -1558,8 +1562,11 @@
         "soft_deleted_one": "{{figure}} file marked absent",
         "soft_deleted_other": "{{figure}} files marked absent",
         "unidentified_one": "{{figure}} title",
-        "unidentified_other": "{{figure}} titles"
+        "unidentified_other": "{{figure}} titles",
+        "without_french_one": "{{figure}} file",
+        "without_french_other": "{{figure}} files"
       },
+      "withoutFrenchRead": "Counted when the files were last read",
       "scanFrozen": "nothing was indexed: of {{asked}} files sampled, {{gone}} gone, {{changed}} changed, {{unreadable}} unreadable. Check the disk, then run the scan again from the command line with --confirm-bulk-change",
       "scanMode": {
         "quick": "quick scan",
@@ -2211,6 +2218,7 @@
       "todoEmptyBody": "What is moving is in “In progress”.",
       "todoSetAside": "Set aside",
       "todoYearFoot": "Enter the year",
+      "todoAudioFoot": "Choose",
       "todoRequeueFoot": "Rerun",
       "plexConfirmFoot": "Confirm",
       "plexCorrectFoot": "Correct",
@@ -3459,6 +3467,20 @@
       "subtitlesAccepted": "VOSTFR accepted",
       "takenInstead": "Downloaded: {{taken}}. This is not the film asked for.",
       "folderHolds": "Its folder holds: {{held}}. An act on this folder takes them all.",
+      "tracks": {
+        "asked": {
+          "VF": "French",
+          "VOSTFR": "French subtitles",
+          "VO": "original version"
+        },
+        "unknown": "Audio language unknown: the file does not say it.",
+        "unknownEpisodes": "Audio language unknown for {{episodes}}: the files do not say it.",
+        "unsure": "Audio asked for ({{asked}}) not confirmed: the file only says {{found}}.",
+        "unsureEpisodes": "Audio asked for ({{asked}}) not confirmed for {{episodes}}: the files only say {{found}}.",
+        "absent": "Without the audio asked for ({{asked}}): the file holds {{found}}.",
+        "absentEpisodes": "Without the audio asked for ({{asked}}) for {{episodes}}: the files hold {{found}}.",
+        "lower": "Announced as {{announced}}, received as {{real}}."
+      },
       "sheetOf": "Sheet for {{title}}",
       "folderActions": "Actions for the {{title}} folder",
       "folder": "Folder",
@@ -4326,6 +4348,8 @@
       "yearLabel": "Release year of the film",
       "yearSend": "Save the year",
       "yearCorrect": "Correct the year",
+      "audioKeep": "Keep as it is",
+      "audioReplace": "Look for another version",
       "provenanceNote": "A step not yet reached shows “upcoming”.",
       "noStage": "No stage is recorded for this journey.",
       "seeSheet": "See the sheet",
@@ -4760,6 +4784,22 @@
       "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",
       "rescrapeRefused": "The rescrape did not go through."
+    },
+    "audio": {
+      "keepAsked": "Kept as it is: the journey goes on to the library.",
+      "keepQueued": "Kept as it is: the journey goes on once the pipeline is free.",
+      "keepHeld": "Answer kept on this device — waiting for the network.",
+      "keepRefused": "The answer was not saved: nothing changed.",
+      "replaceAsked": "Version set aside: another will be looked for at the next search.",
+      "replaceQueued": "Version set aside once the pipeline is free, then another will be looked for.",
+      "replaceHeld": "Answer kept on this device — waiting for the network.",
+      "replaceRefused": "The answer was not saved: nothing changed.",
+      "replaceHeading": "Look for another version of “{{title}}”?",
+      "replaceFiles": "The files received go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
+      "replaceEpisodes": "The files of {{episodes}} go to the sorting area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
+      "replaceNext": "The request starts again, without the version “{{release}}”. Another will be looked for at the next automatic search, or as soon as you tap “Search now”.",
+      "replaceConfirm": "Set this version aside",
+      "replaceCancel": "Cancel"
     },
     "follows": {
       "added": "“{{title}}” added to your list — it appears at the top of “Follows”, marked New.",
@@ -5434,6 +5474,7 @@
       "running": "This journey is running: it can be abandoned once it stops.",
       "not_filed": "This title is not filed in the library yet: discard its staged folder instead.",
       "year_not_awaited": "This journey waits on no year: another cause blocks it, or it has resumed.",
+      "audio_not_awaited": "This journey asks nothing about its audio, or no longer.",
       "nothing_to_confirm": "Nothing to confirm: Plex does not show what was filed."
     },
     "tunnel": {
@@ -5986,7 +6027,15 @@
         "fixed": "{{name}}: fixed ({{categorySaid}}) — {{checksSaid}}",
         "blocked": "{{name}}: blocked by verification — points not met: {{checksSaid}}",
         "blockedUndated": "{{name}}: blocked by verification, no source gives the film's year. Enter it so it goes on.",
-        "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}."
+        "blockedUndatedAmong": "{{name}}: blocked by verification, no source gives the film's year: type it in. Other points not met: {{othersSaid}}.",
+        "audio_missing": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Keep it as it is, or look for another version.",
+        "audio_missingClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Its request is closed, no other version will be looked for: keep it as it is, or abandon it.",
+        "audio_missingEpisodes": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Keep these files as they are, or look for another version.",
+        "audio_missingEpisodesClosed": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Their request is closed, no other version will be looked for: keep these files as they are, or abandon them.",
+        "audio_missingShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is not in the file received, which holds: {{foundSaid}}. Several versions are in this folder and nothing says which one brought this file, so none can be set aside alone: keep it as it is, or abandon it.",
+        "audio_missingEpisodesShared": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. Several versions are in this folder and nothing says which one brought these files, so none can be set aside alone: keep them as they are, or abandon them.",
+        "audio_missingEpisodesGivenUp": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. One of these episodes is no longer awaited, so no other version will be looked for: keep these files as they are, or abandon them.",
+        "audio_missingEpisodesUnnumbered": "{{name}}: the audio asked for ({{acceptedSaid}}) is missing from {{episodesSaid}}, which hold: {{foundSaid}}. The name of one of these files does not say its episode, so no other version can be looked for: keep these files as they are, or abandon them."
       },
       "trailers": {
         "state_locked": "The trailers' state is held by another process",
@@ -6072,6 +6121,10 @@
             "undated": "the film's year is unknown",
             "undatedAmong": "the film's year is unknown; other points not met: {{othersSaid}}",
             "unknown": "points not met, {{checksSaid}}"
+          },
+          "audio_missing": {
+            "unknown": "the audio asked for is not in the file",
+            "episodes": "the audio asked for is missing from {{episodesSaid}}"
           }
         },
         "sort": {

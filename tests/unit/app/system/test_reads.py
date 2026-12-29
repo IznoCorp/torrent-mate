@@ -34,6 +34,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.system import reads
 from personalscraper.app.system.components import dependency_probes
 from personalscraper.app.system.reads import LockState, SystemReads
+from personalscraper.app.tunnels.staging import LibraryJournal
 from personalscraper.conf.environment import Environment
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.schedules import JobId, JobScheduleConfig, SchedulesConfig
@@ -454,7 +455,7 @@ def _item(config: Config, kind: str, *, nfo: str | None, provider: str | None) -
 def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
     config: Config, store: AppStore, clock: _Clock
 ) -> None:
-    """The seven figures, in the contract's order."""
+    """The figures, in the contract's order."""
     for item in (
         _item(config, "movie", nfo="valid", provider="tmdb"),
         _item(config, "movie", nfo="invalid", provider=None),
@@ -477,6 +478,7 @@ def test_the_index_health_is_figures_with_a_state_where_one_is_an_anomaly(
         ("nfo", 2, "to_clean", {"invalid": 1, "missing": 1}),
         ("soft_deleted", 0, "none", None),
         ("unidentified", 1, "to_clean", None),
+        ("without_french", 0, "none", {"unnamed": 0}),
     ]
     assert (facts[1].at, facts[1].mode) == (int(clock.now) - 100, "full")
 
@@ -550,6 +552,51 @@ def test_what_waits_on_the_index_and_its_files_are_counted(config: Config, store
         # No act takes them out: a figure, not something to do.
         ("soft_deleted", 2, None),
     ]
+
+
+def test_the_files_filed_without_a_french_track_are_counted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """Only what is certain: no language left unsaid, none a reader made up, no trailer, no extra, no sample."""
+    disk = _sql(config, "INSERT INTO disk (uuid, label, mount_path, is_mounted) VALUES ('u', 'd', '/vol/d', 1)")
+    film = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Extras (2020)')", disk)
+    bonus = _sql(config, "INSERT INTO path (disk_id, rel_path) VALUES (?, 'films/Extras (2020)/Trailers')", disk)
+    item = _item(config, "movie", nfo="valid", provider="tmdb")
+    release = _sql(config, "INSERT INTO media_release (item_id) VALUES (?)", item)
+    held: tuple[tuple[str, int, int | None, tuple[str | None, ...]], ...] = (
+        ("written.mkv", film, None, ("eng",)),
+        ("two.mkv", film, None, ("eng", "jpn")),
+        ("other-container.mp4", film, None, ("en",)),
+        ("made-up.mkv", film, None, ("en",)),  # MediaInfo's English for a Matroska track that names none
+        ("unwritten.mkv", film, None, (None,)),
+        ("undetermined.mkv", film, None, ("eng", "und")),
+        ("french-too.mkv", film, None, ("eng", "fr-CA")),
+        ("french.mkv", film, None, ("fre",)),
+        ("gone.mkv", film, 100, ("eng",)),
+        ("Extras (2020)-trailer.mp4", film, None, ("eng",)),
+        ("sample.mkv", film, None, ("eng",)),
+        ("teaser.mp4", bonus, None, ("eng",)),
+    )
+    for name, folder, deleted_at, languages in held:
+        _file(config, release, folder, name, deleted_at=deleted_at)
+        for track, language in enumerate(languages):
+            _sql(
+                config,
+                "INSERT INTO media_stream (file_id, idx, kind, lang)"
+                " VALUES ((SELECT id FROM media_file WHERE filename = ?), ?, 'audio', ?)",
+                name,
+                track,
+                language,
+            )
+
+    [fact] = [one for one in _reads(config, store, clock).index_health() if one.id == "without_french"]
+
+    assert (fact.count, fact.state, fact.parts) == (3, None, {"unnamed": 3})
+
+
+def test_no_french_is_counted_where_another_audio_is_accepted(config: Config, store: AppStore, clock: _Clock) -> None:
+    """A file in its original version is what such a configuration asks for."""
+    config.acquire.accepted_audio = ["VF", "VO"]
+
+    assert "without_french" not in {fact.id for fact in _reads(config, store, clock).index_health()}
 
 
 def test_the_outbox_says_since_when_its_oldest_write_waits(config: Config, store: AppStore, clock: _Clock) -> None:
@@ -1203,6 +1250,18 @@ def test_a_purged_quarantine_entry_is_named_by_the_folder_it_was(
     rows = _reads(config, store, clock).deletion_journal().rows
 
     assert [row.title for row in rows] == [None, "Paris (2020)", None]
+
+
+def test_a_quarantine_entry_made_file_by_file_is_named_by_the_medium_they_left(config: Config) -> None:
+    """A release parted from its show goes file by file, each with its line: the entry came from the show's folder."""
+    show, entry = config.paths.staging_dir / "002-TVSHOWS" / "Drift (2020)", config.paths.staging_dir / "_quarantine/e1"
+    for name in ("Saison 01/S01E02.srt", "Saison 01/S01E02.mkv"):
+        detail = f"{DISCARD_DETAIL}{Path(name).name} -> {entry / name}"
+        record_destruction(config.app_db_path, op="delete", path=show / name, actor="web", detail=detail)
+
+    assert {put: aside.origin for put, aside in LibraryJournal(config.app_db_path).set_aside().items()} == {
+        str(entry): str(show)
+    }
 
 
 def test_a_deletion_that_stopped_part_way_says_so(config: Config, store: AppStore, clock: _Clock) -> None:

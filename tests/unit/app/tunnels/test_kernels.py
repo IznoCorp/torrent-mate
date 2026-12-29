@@ -41,6 +41,7 @@ from personalscraper.app.tunnels.model import (
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
+from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.app_store import ensure_app_schema
@@ -431,6 +432,29 @@ def test_the_sort_tells_the_tunnel_the_episodes_its_season_pack_carries(config: 
         1,
         None,
     )
+
+
+def test_the_sort_keeps_what_the_disk_knows_its_videos_by(config: Config) -> None:
+    """Whose file a video is, is read off the file, wherever the staging renames it: never off its episode's number."""
+    pack = _folder(config, "097-TEMP", "Drift.S01.1080p.WEB-GRP")
+    for name in ("Drift.S01E01.mkv", "Drift.S01E02.mkv", "Drift.S01E01.srt", "sample.mkv"):
+        (pack / name).write_bytes(name.encode())
+    tunnel = _tunnel()
+
+    folder = _kernels(config).sort(tunnel, pack)
+
+    assert folder is not None and len(tunnel.brought_files) == 3  # the one `_folder` puts there too
+    first = next(folder.rglob("*E01.mkv"))
+    renamed = first.rename(folder / "Renamed.mkv")
+    assert set(videos_brought(renamed)) < set(tunnel.brought_files)
+
+
+def test_a_release_still_in_an_archive_keeps_no_identity(tmp_path: Path) -> None:
+    """Its videos are not all there yet: a list that lacks one would give that one to another journey."""
+    for name in ("Drift.S01E01.mkv", "Drift.S01E02.rar"):
+        (tmp_path / name).write_bytes(name.encode())
+
+    assert videos_brought(tmp_path) == ()
 
 
 def test_the_sort_of_a_film_tells_the_tunnel_nothing_it_carries(config: Config) -> None:

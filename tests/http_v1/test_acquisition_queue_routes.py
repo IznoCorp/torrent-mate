@@ -31,8 +31,18 @@ from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction, TunnelJob
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, step_reason_json
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import (
+    AudioVerdict,
+    BlockReason,
+    ClosureReason,
+    Rung,
+    TracksRead,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
+from personalscraper.app.tunnels.real_audio import AudioAnswer, answer_given
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.conf.models.api_config import TrackerProviderConfig
@@ -507,6 +517,98 @@ def _awaiting_year(client: TestClient, missing: str | None = "year") -> Tunnel:
     tunnel.block(BlockReason.STEP_ERROR, {DETAIL_STEP_REASON: step_reason_json(reason)}, 1200)
     _services(client).app_store.tunnels.save(tunnel)
     return tunnel
+
+
+def _awaiting_audio(client: TestClient, *, closed: bool = False, code: StepReasonCode | None = None) -> None:
+    """Store a tunnel whose files hold none of the audio asked.
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        closed: Its request is closed: no other release can be looked for.
+        code: Another reason it stopped for, if any.
+    """
+    facts: dict[str, Any] = {"name": "A Quiet Quarry", "release": "r", "accepted": ["VF"], "found": ["en"]}
+    reason = StepReason(code or StepReasonCode.VERIFY_AUDIO_MISSING, facts | ({"request": "closed"} if closed else {}))
+    tunnel = Tunnel(id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH)
+    tunnel.tracks_read = TracksRead(
+        audio=AudioVerdict.ABSENT,
+        accepted=("VF",),
+        found=("en",),
+        episodes=(),
+        announced_resolution="1080p",
+        real_resolution="720p",
+    )
+    tunnel.advance(Rung.VERIFY, 1100)
+    tunnel.block(BlockReason.STEP_ERROR, {DETAIL_STEP_REASON: step_reason_json(reason)}, 1200)
+    _services(client).app_store.tunnels.save(tunnel)
+
+
+class TestAnswerJourneyAudio:
+    """``answerJourneyAudio``: keep a medium without the audio asked, or look for another release."""
+
+    _ADDRESS = "/acquisition/journeys/tunnel-1/audio"
+
+    @pytest.mark.usefixtures("tunnels_on")
+    @pytest.mark.parametrize("answer", list(AudioAnswer))
+    def test_the_answer_is_kept_and_the_journey_goes_on(
+        self, v1_client: Callable[..., TestClient], answer: AudioAnswer
+    ) -> None:
+        """202; the answer stands in the block it lifted, and a second one finds nothing to answer."""
+        client = v1_client(rights=_PILOT)
+        _supervised(client)
+        _awaiting_audio(client)
+
+        response = client.post(self._ADDRESS, json={"answer": answer.value})
+
+        assert (response.status_code, response.json()["queued"]) == (202, False)
+        stored = _services(client).app_store.tunnels.get(TunnelId("tunnel-1"))
+        assert stored is not None
+        assert (stored.state, answer_given(stored)) == (TunnelState.QUEUED, answer)
+        assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
+
+    def test_a_journey_that_asks_nothing_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """Another cause blocks it: 409, and it stays blocked."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client, code=StepReasonCode.VERIFY_BLOCKED)
+
+        assert _problem(client.post(self._ADDRESS, json={"answer": "keep"})) == (409, "journey.audio_not_awaited")
+        assert _services(client).app_store.runs.open_for_tunnel(TunnelId("tunnel-1")) == ()
+
+    def test_no_other_release_is_asked_for_a_closed_request(self, v1_client: Callable[..., TestClient]) -> None:
+        """Nothing would be searched: 409; the file can still be kept."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client, closed=True)
+
+        assert _problem(client.post(self._ADDRESS, json={"answer": "replace"})) == (409, "journey.audio_not_awaited")
+        assert client.post(self._ADDRESS, json={"answer": "keep"}).status_code == 202
+
+    def test_an_answer_that_is_none_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
+        """400: nothing is guessed."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client)
+
+        assert client.post(self._ADDRESS, json={"answer": "maybe"}).status_code == 400
+
+    def test_the_card_serves_the_question_and_what_the_files_hold(self, v1_client: Callable[..., TestClient]) -> None:
+        """The reason with its facts, and the tracks read; a journey with nothing to say serves none."""
+        client = v1_client(rights=_PILOT)
+        _awaiting_audio(client)
+
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+
+        assert card["failedReason"]["code"] == "step.verify.audio_missing"
+        assert card["failedReason"]["params"]["found"] == ["en"]
+        assert card["tracksRead"] == {
+            "audio": "absent",
+            "accepted": ["VF"],
+            "found": ["en"],
+            "episodes": [],
+            "announcedResolution": "1080p",
+            "realResolution": "720p",
+        }
+        _awaiting_year(client)
+        [card] = client.get("/acquisition/to-handle").json()["arrivals"]
+        assert "tracksRead" not in card
 
 
 class TestSetJourneyYear:

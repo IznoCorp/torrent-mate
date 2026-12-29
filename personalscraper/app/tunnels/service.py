@@ -95,6 +95,12 @@ from personalscraper.app.tunnels.plex import (
     held_keys,
 )
 from personalscraper.app.tunnels.plex_wait import DETAIL_MATCH_SENT
+from personalscraper.app.tunnels.real_audio import (
+    AudioAnswer,
+    answer_details,
+    awaits_audio,
+    may_look_again,
+)
 from personalscraper.app.tunnels.staged_contents import same_stop
 from personalscraper.app.tunnels.typed_year import (
     FIRST_FILM_YEAR,
@@ -114,6 +120,7 @@ if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
 
 __all__ = [
+    "AudioNotAwaited",
     "ClosureNotDue",
     "JourneyEnded",
     "JourneyFiled",
@@ -276,6 +283,10 @@ class JourneyRunning(IllegalMove):
 
 class YearNotAwaited(IllegalMove):
     """A year typed for a tunnel that waits on none: another cause blocks it, or it is on its way."""
+
+
+class AudioNotAwaited(IllegalMove):
+    """An answer about the audio of a tunnel that asks nothing of it, or a choice its question does not offer."""
 
 
 class JourneyNotFiled(IllegalMove):
@@ -505,6 +516,42 @@ class TunnelService:
             with suppress(JourneyEnded, YearNotAwaited):  # it moved meanwhile: it waits on this year no more
                 self._keep_year(actor, other, year)
         return answer
+
+    @requires("answerJourneyAudio")
+    def answer_audio(self, actor: Actor, tunnel_id: TunnelId, answer: AudioAnswer) -> RunAsked:
+        """Keep a person's answer about files without the audio asked, and send the journey on.
+
+        Its verification does what is answered, under the medium's lock: the files go on, or they are set aside and the
+        request goes back to the search without this release.
+
+        Args:
+            actor: Who asks; as for :meth:`requeue`.
+            tunnel_id: The tunnel.
+            answer: What is answered.
+
+        Returns:
+            The request answering the ask.
+
+        Raises:
+            TunnelNotFound: No such tunnel.
+            JourneyEnded: The tunnel has ended.
+            AudioNotAwaited: It waits on no such answer, or its request is closed and another release cannot be asked.
+            AppForbidden: ``right.missing`` for a tunnel not its own, before anything moves.
+        """
+        self._authorise_target(actor, tunnel_id)
+        with self._store.immediate():
+            tunnel = self._read(tunnel_id)
+            if tunnel.state in _ENDED:
+                raise JourneyEnded(f"audio of tunnel {tunnel_id} refused: it is {tunnel.state}")
+            if not awaits_audio(tunnel) or (answer is AudioAnswer.REPLACE and not may_look_again(tunnel)):
+                raise AudioNotAwaited(f"audio of tunnel {tunnel_id} refused: it waits on no such answer")
+            # KEPT IN THE BLOCK THE RESUME LIFTS: the trace of the answer beside the question.
+            tunnel.block_details = {**tunnel.block_details, **answer_details(answer)}
+            tunnel.resume(int(self._clock()))
+            self._store.tunnels.save(tunnel)
+            asked = self._ask(actor, tunnel_id, TunnelAction.RESUME, RunTrigger.WEB)
+        self._bus.emit(TunnelResumed(**identity_of(tunnel), reason=BlockReason.STEP_ERROR))
+        return asked
 
     def _correct_year(self, actor: Actor, tunnel: Tunnel, year: int) -> RunAsked:
         """Correct the year typed for a film, on every release of its folder the actor may act on, and verify it again.
