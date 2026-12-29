@@ -42,8 +42,10 @@ class RunErrorCode(StrEnum):
     ``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:
     every provider of the scrape's chain answered 401 or 403, said so instead of its own text),
     ``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library
-    folder, and the two are never merged), ``FOLDER_LOST`` (``folder``: a step was cut short and the staged folder is
-    no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH``
+    folder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and
+    the question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short
+    and the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and
+    ``VERIFY_BLOCKED_AT_DISPATCH``
     (``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when
     a sandbox's guard refused the destination).
 
@@ -75,6 +77,7 @@ class RunErrorCode(StrEnum):
     SCRAPE_FAILED = "scrape_failed"
     PROVIDER_KEY_REFUSED = "provider_key_refused"
     LIBRARY_FOLDER_TAKEN = "library_folder_taken"
+    QUESTION_UNWRITTEN = "question_unwritten"
     FOLDER_LOST = "folder_lost"
     ENFORCE_FAILED = "enforce_failed"
     VERIFY_BLOCKED = "verify_blocked"

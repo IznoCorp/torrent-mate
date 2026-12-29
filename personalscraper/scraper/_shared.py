@@ -55,6 +55,8 @@ class ScrapeResult:
             "mid_band" (confidence between LOW and HIGH, replaces
             auto-accept), or "ambiguous" (>= HIGH_CONFIDENCE but top two
             candidates within AMBIGUITY_DELTA). None for clean matches.
+        question_unwritten: Whether the decision the folder needs could not be written: nobody will be
+            asked, so the folder does not wait for an answer, it failed.
         merged: Whether this pass merged the folder into another whose NFO ids were read and
             equal (R-2).
         merged_one_onto_one: Whether that merge brought exactly one root video onto a folder that held
@@ -83,6 +85,7 @@ class ScrapeResult:
     merged_one_onto_one: bool = False
     refusal: StepReason | None = None
     folder_taken: str | None = None
+    question_unwritten: bool = False
 
 
 #: Why a file of a medium could not be written or removed, by the error the system gave; another is the disk's.

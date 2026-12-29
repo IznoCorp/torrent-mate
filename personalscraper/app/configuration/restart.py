@@ -283,7 +283,7 @@ class ConfigurationRestart:
             self._asked = self._spawn(
                 ["sh", "-c", f"sleep 0.5; pm2 restart {shlex.quote(supervisor)}; pm2 restart {shlex.quote(web)}"]
             )
-            log.warning("configuration_restart_asked", supervisor=supervisor, web=web, account=actor.account_id)
+            log.info("configuration_restart_asked", supervisor=supervisor, web=web, account=actor.account_id)
 
     @requires("readRestartEffects")
     def effects(self, actor: Actor) -> tuple[WorkUnderWay, ...]:

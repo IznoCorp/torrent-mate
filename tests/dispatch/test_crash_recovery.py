@@ -8,6 +8,7 @@ and the OSError guard branches. Safe: ``tmp_path`` only, no network.
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import os
 import shutil
@@ -606,3 +607,51 @@ class TestMergeBackupNeverLost:
             ("delete", str(orphan), False),
         ]
         assert journal.rows[0][2] is not None and journal.rows[0][2].startswith("intent: ")
+
+
+class TestCaseRenameCutHalfWay:
+    """A medium's folder killed between the two halves of a case-only rename: named back, never removed."""
+
+    def test_it_takes_its_name_back(self, tmp_path: Path) -> None:
+        """The medium is found again under the name its records hold."""
+        left = tmp_path / "films" / "Flow (2024).case-rename-tmp-1"
+        left.mkdir(parents=True)
+        (left / "Flow.mkv").write_bytes(b"x")
+
+        assert sweep_orphans([_media_tree_root(tmp_path)], dry_run=False) == 1
+
+        assert (tmp_path / "films" / "Flow (2024)" / "Flow.mkv").read_bytes() == b"x"
+        assert not left.exists()
+
+    def test_it_stays_when_its_place_is_taken(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """Two folders for one name: both stay, and the line is an error."""
+        left = tmp_path / "films" / "Flow (2024).case-rename-tmp"
+        left.mkdir(parents=True)
+        (tmp_path / "films" / "Flow (2024)").mkdir()
+
+        assert sweep_orphans([_media_tree_root(tmp_path)], dry_run=False) == 0
+
+        assert left.is_dir()
+        assert any(record.levelname == "ERROR" for record in caplog.records)
+
+    def test_a_disk_answering_errors_is_said_and_the_next_one_is_swept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """One sick disk neither stops the sweep nor hides itself."""
+        sick, healthy = tmp_path / "sick", tmp_path / "healthy"
+        (sick / "films" / "Dune (2021)").mkdir(parents=True)
+        (healthy / "films" / "Flow (2024).case-rename-tmp").mkdir(parents=True)
+        is_dir = Path.is_dir
+
+        def _answers(self: Path, **kwargs: bool) -> bool:
+            if self.is_relative_to(sick):
+                raise OSError(errno.EIO, "Input/output error", str(self))
+            return is_dir(self, **kwargs)
+
+        monkeypatch.setattr(Path, "is_dir", _answers)
+
+        assert sweep_orphans([_media_tree_root(sick), _media_tree_root(healthy)], dry_run=False) == 1
+
+        assert (healthy / "films" / "Flow (2024)").exists()
+        said = [r for r in caplog.records if "orphan_sweep_root_unread" in r.getMessage()]
+        assert [r.levelname for r in said] == ["ERROR"] and str(sick) in said[0].getMessage()

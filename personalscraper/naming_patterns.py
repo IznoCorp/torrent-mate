@@ -188,6 +188,40 @@ def is_frame_size(token: str) -> bool:
 #: (``scraper.rename_service._merge_dirs``). A landing an interrupted merge left may hold the only copy.
 MERGE_LANDING_PREFIX = ".merging-"
 
+#: What ends the name a folder has between the two halves of a case-only rename (numbered when it is taken):
+#: a case-insensitive disk may not take the change in one.
+CASE_RENAME_MARK = ".case-rename-tmp"
+_CASE_RENAME_RE = re.compile(rf"^(.+){re.escape(CASE_RENAME_MARK)}(?:-\d+)?$")
+
+
+#: The season, or the episode, a cleaned series name ends with, after a title.
+_TRAILING_SEASON = re.compile(r"(?<=\S)\s+-?\s*S\d{1,4}(?:-?E\d+)*\s*$", re.IGNORECASE)
+
+
+def series_title(cleaned: str) -> str:
+    """Return a series' title out of its cleaned name: « Maid S01E05 » is the series « Maid ».
+
+    Args:
+        cleaned: What ``NameCleaner.clean`` returned for a series.
+
+    Returns:
+        The name without the season or the episode it ends with; the name itself when nothing else would be left.
+    """
+    return _TRAILING_SEASON.sub("", cleaned)
+
+
+def before_case_rename(name: str) -> str | None:
+    """Return the name a folder had before a case-only rename left it half-way.
+
+    Args:
+        name: A folder's bare name.
+
+    Returns:
+        Its former name; ``None`` when the name is no half-way one.
+    """
+    half_way = _CASE_RENAME_RE.match(name)
+    return half_way[1] if half_way is not None else None
+
 
 def is_merge_landing(path: PurePath) -> bool:
     """Whether a path is a merge landing or lies inside one: every cleanup keeps it and says it (wave 3, W3).
