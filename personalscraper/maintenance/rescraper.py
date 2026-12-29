@@ -1568,6 +1568,30 @@ def publish_rescrape_to_index(conn: sqlite3.Connection, config: Config, result: 
             log.warning("library_rescrape_index_stage_failed", path=action.path, exc_info=True)
 
 
+def _name_half_renamed_back(config: Config) -> None:
+    """Give the library folders a killed re-scrape left between two names their name back, before any is read.
+
+    The index still holds the former name: read as they are, they would be media gone from their disks.
+
+    Args:
+        config: The configuration, whose disks are looked at; a sandbox's other disks are refused by the sweep.
+    """
+    from personalscraper.dispatch.crash_recovery import (  # noqa: PLC0415 — with the re-scrape alone
+        ARTIFACT_TABLE,
+        RootKind,
+        Shape,
+        SweepRoot,
+        sweep_orphans,
+    )
+
+    sweep_orphans(
+        [SweepRoot(disk.path, RootKind.MEDIA_TREE) for disk in config.disks],
+        artifacts=[rule for rule in ARTIFACT_TABLE if rule.shape is Shape.CASE_RENAME],
+        dry_run=False,
+        config=config,
+    )
+
+
 def rescrape_library(
     config: Config,
     conn: sqlite3.Connection | None = None,
@@ -1657,6 +1681,8 @@ def rescrape_library(
     start = datetime.now(tz=UTC).isoformat()
 
     unread = [] if unread is None else unread
+    if not dry_run:
+        _name_half_renamed_back(config)
     candidates = _collect_rescrape_candidates(
         config, conn, disk_filter, category_filter, item_id=item_id, unread=unread
     )

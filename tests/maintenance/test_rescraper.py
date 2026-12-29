@@ -2,6 +2,7 @@
 
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
@@ -3163,3 +3164,24 @@ def test_an_episode_nfo_that_cannot_be_read_is_never_listed_to_rewrite(tmp_path:
         kept.chmod(0o644)
 
     assert [video.name for video in needing] == ["Show - S01E02 - Next.mkv"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_folder_a_killed_rescrape_left_between_two_names_is_named_back_first(tmp_path: Path, dry_run: bool) -> None:
+    """The next re-scrape finds the medium where the index holds it; a preview moves nothing."""
+    from personalscraper.maintenance.rescraper import rescrape_library
+
+    left = tmp_path / "films" / "Flow (2024).case-rename-tmp"
+    left.mkdir(parents=True)
+    config = MagicMock()
+    config.disks = [SimpleNamespace(id="disk1", path=tmp_path)]
+
+    with (
+        patch("personalscraper.maintenance.rescraper._collect_rescrape_candidates", return_value=[]),
+        patch("personalscraper.scraper.nfo_generator.NFOGenerator"),
+        patch("personalscraper.scraper.artwork.ArtworkDownloader"),
+    ):
+        rescrape_library(config, dry_run=dry_run, event_bus=EventBus(), registry=MagicMock())
+
+    assert left.is_dir() is dry_run
+    assert (tmp_path / "films" / "Flow (2024)").is_dir() is not dry_run

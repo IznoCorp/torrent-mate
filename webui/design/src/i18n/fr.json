@@ -1799,7 +1799,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
-        "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
+        "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
         "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
