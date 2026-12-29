@@ -287,6 +287,18 @@ class ScanRecord:
     frozen: Mapping[str, int] | None = None
 
 
+def _marks(values: Sequence[str]) -> str:
+    """The placeholders of an ``IN`` list.
+
+    Args:
+        values: What it holds.
+
+    Returns:
+        One mark per value; an empty text for none, which SQLite takes as an empty list.
+    """
+    return ", ".join("?" for _ in values)
+
+
 @dataclass(frozen=True)
 class IndexFigures:
     """The figures of the index's health, as counts.
@@ -1127,11 +1139,10 @@ class LibraryReader:
         named = [row[0] for row in self._conn.execute("SELECT DISTINCT lang FROM media_stream WHERE kind = 'audio'")]
         french = [lang for lang in named if language_code(lang) == "fr"]
         unnamed = [lang for lang in named if lang is not None and language_code(lang) is None]
-        marks = lambda values: ", ".join("?" for _ in values)  # noqa: E731
         row = self._conn.execute(
             "SELECT COALESCE(SUM(unnamed = 0), 0) AS without, COALESCE(SUM(unnamed > 0), 0) AS unsaid FROM ("
-            f" SELECT SUM(COALESCE(s.lang IN ({marks(french)}), 0)) AS french,"
-            f" SUM(s.lang IS NULL OR s.lang IN ({marks(unnamed)})) AS unnamed"
+            f" SELECT SUM(COALESCE(s.lang IN ({_marks(french)}), 0)) AS french,"
+            f" SUM(s.lang IS NULL OR s.lang IN ({_marks(unnamed)})) AS unnamed"
             " FROM media_stream s JOIN media_file f ON f.id = s.file_id"
             " WHERE s.kind = 'audio' AND f.deleted_at IS NULL GROUP BY s.file_id) WHERE french = 0",
             (*french, *unnamed),
