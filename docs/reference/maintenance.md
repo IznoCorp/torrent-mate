@@ -97,7 +97,9 @@ LibraryRescrapeResult`.
 
 **Per item.**
 
-1. Detect the needs: the NFO (missing or incomplete), the artwork (no poster), the episodes (a show's video with no
+1. Detect the needs: the NFO (missing or incomplete), the artwork (any image missing, broken
+   or taken from the video, by the rule the medium's sheet reads, `scraper/lacks.py`: poster, landscape, seasons' posters,
+   episodes' images), the episodes (a show's video with no
    `SxxExx` marker). `only` (`nfo`, `artwork`, `episodes`) narrows it to one.
 2. Nothing needed: the item is reported skipped as `already_conforming`.
 3. Resolve the provider id: from the existing NFO first (`extract_nfo_ids`, no confidence gate), else by matching again
@@ -130,9 +132,12 @@ error, a write error) is recorded in its record and counted, never raised.
 
 **Result.** `LibraryRescrapeResult`: `fixed_count`, `skipped_count`, `error_count`, the filters, `dry_run`, and a
 `RescrapeAction` per item (path, title, type, disk, category, `actions_taken`: `nfo_regenerated`,
-`episode_nfo_regenerated`, `artwork_downloaded`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
+`episode_nfo_regenerated`, `artwork_downloaded`, `image_taken_from_video`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
 `nfo` or `api_match`, the confidence and a timestamp). It is also the shape of `library_rescrape.json`.
-A rescrape of one item records on its run why each part failed, with the scrape's reason codes. An item that names no
+A rescrape of one item records on its run why each part failed, with the scrape's reason codes. An image that may exist
+and did not come makes it an error; one no provider has is said and fails nothing. A run with
+an item in error reads « incomplete » in the history, though its command exits 0. Plex then reads the folder again
+whenever something was written in it, an image taken from the video included. An item that names no
 folder ends in one of these ways, each said on its run and by the message its ask leaves: deleted by the application
 meanwhile, a success with nothing done (`step.scrape.medium_gone`, known by the tombstone its deletion leaves); still in
 the index with its folder or its disk out of reach, a failure (`step.scrape.folder_unreadable`); out of the index since
@@ -331,6 +336,8 @@ comes or its tries end.
 - **Told**: the medium's sheet and Maintenance say what is missing and when it is tried again. The health check reports what
   has been failing for more than a day, or a lane refused for as long; never what exists nowhere, nor what is tried no more.
 
+The same job tells Plex again what was deleted and it still lists ([`plex-api.md`](plex-api.md) « What left the disks »).
+
 A trailer that comes also closes its line of the journeys that filed the medium without it, read on their folders after a
 pass that obtained something, and once a day for one a person put there.
 The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, the same days and 8 at least, the finder
@@ -347,7 +354,7 @@ that changed is read whole.
 says nothing on the stream: the new date shows at the next read.
 
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
-sheet shows (`app/library/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
+sheet shows (`scraper/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
 stands in for a real one is still owed. An episode's image is found by its numbers, whatever title it bears, and judged by its
 content as the others are. A missing episode sheet asks the show's rescrape, which writes it; a special's is not asked for,
 since no rescrape writes one. One try asks for twelve images at most, and begins none after two minutes; the next pass goes on

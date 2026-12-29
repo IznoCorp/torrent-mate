@@ -440,7 +440,7 @@ def _rescrape(
     import sqlite3  # noqa: PLC0415
 
     from personalscraper.io_utils import write_json
-    from personalscraper.maintenance.rescraper import rescrape_library
+    from personalscraper.maintenance.rescraper import rescrape_library, tell_plex_of_rescrape
 
     console = state["console"]
     config = ctx.obj.config
@@ -528,6 +528,7 @@ def _rescrape(
                 unread=unread,
                 journal=app_context.destruction,
             )
+            tell_plex_of_rescrape(config, settings, result)
         except ValueError as exc:
             # Mutual-exclusion error from _collect_rescrape_candidates
             # (item_id combined with disk/category filter).

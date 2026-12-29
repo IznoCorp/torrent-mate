@@ -106,6 +106,11 @@ class _FakePlex:
         self.calls.append("refresh")
         return self._refresh_ok
 
+    def read_again(self, folder: Path) -> bool:
+        """Record that the folder's images were asked to be read again."""
+        self.calls.append("read_again")
+        return True
+
     def sections(self) -> list[PlexSection]:
         """Return the one library section."""
         self.calls.append("sections")
@@ -278,6 +283,16 @@ def test_an_id_plex_resolves_to_nothing_is_never_guessed_and_is_logged(
     ]
 
 
+def test_plex_reads_the_images_of_a_medium_filed_again(tmp_path: Path) -> None:
+    """A scan reads no image of a film Plex already knows: it went on showing the former poster (dev, 2026-12-29)."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, _RIGHT_ITEM_GUIDS, [_CANDIDATE])
+
+    _dispatch(client, folder)
+
+    assert client.calls[-1] == "read_again"
+
+
 def test_a_refused_refresh_asks_nothing_more_of_plex(tmp_path: Path) -> None:
     """The refresh answered False: the alignment is not attempted."""
     folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
@@ -289,14 +304,14 @@ def test_a_refused_refresh_asks_nothing_more_of_plex(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("plexmatch", ["title: Some Show\ntvdbid: 273181\n", "title: X\n", ""])
-def test_a_folder_that_is_not_a_movie_hint_is_left_alone(tmp_path: Path, plexmatch: str) -> None:
-    """A show's ``.plexmatch`` (or none worth reading) asks nothing of Plex beyond the refresh."""
+def test_a_folder_that_is_not_a_movie_hint_is_never_aligned(tmp_path: Path, plexmatch: str) -> None:
+    """A show's ``.plexmatch`` (or none worth reading) asks nothing of Plex beyond the scan and its images."""
     folder = _film_folder(tmp_path, plexmatch)
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE])
 
     _dispatch(client, folder)
 
-    assert client.calls == ["refresh"]
+    assert client.calls == ["refresh", "read_again"]
 
 
 # ---------------------------------------------------------------------------

@@ -595,14 +595,24 @@
       },
       {
         "name": "trailers",
-        "status": "success",
+        "status": "skipped",
         "startedAt": "2026-08-12T13:25:25.926830+00:00",
         "endedAt": "2026-08-12T13:25:26.044864+00:00",
         "elapsedS": 0.11803388595581055,
         "successCount": 0,
-        "skipCount": 0,
+        "skipCount": 1,
         "errorCount": 0,
         "unmatchedCount": 0,
+        "reasons": [
+          {
+            "code": "step.trailers.missing",
+            "params": {
+              "name": "Backrooms",
+              "cause": "refused",
+              "at": 1798974000
+            }
+          }
+        ],
         "counts": {
           "downloaded": 0,
           "already_present": 0,

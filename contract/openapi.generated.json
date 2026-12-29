@@ -699,11 +699,13 @@
         "type": "object"
       },
       "Cause": {
-        "description": "Why the last try gave nothing.",
+        "description": "Why the last try gave nothing, by the outcome of the same name (:class:`Outcome`).",
         "enum": [
           "none_found",
           "failed",
-          "asked"
+          "asked",
+          "unanswered",
+          "blocked"
         ],
         "title": "Cause",
         "type": "string"
@@ -2296,6 +2298,29 @@
           "entries"
         ],
         "title": "DeleteQuarantinedResult",
+        "type": "object"
+      },
+      "DeletedMediumModel": {
+        "additionalProperties": false,
+        "description": "The provider identity a deleted medium is known by.\n\nAttributes:\n    ref: It.\n    kind: A film or a show.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          }
+        },
+        "required": [
+          "ref",
+          "kind"
+        ],
+        "title": "DeletedMediumModel",
         "type": "object"
       },
       "DeletedModel": {
@@ -6850,6 +6875,7 @@
               "system.service_down.disk_unmounted",
               "system.service_down.disks_unmounted",
               "system.service_down.media_owed",
+              "system.service_down.plex_gone",
               "system.supervisor_down"
             ],
             "title": "Code",
@@ -7506,7 +7532,7 @@
       },
       "OwedMediaModel": {
         "additionalProperties": false,
-        "description": "``readOwedMedia``'s answer.\n\nAttributes:\n    media: The media, by title.",
+        "description": "``readOwedMedia``'s answer.\n\nAttributes:\n    media: The media, by title.\n    still_in_plex: What was deleted and Plex still lists, the oldest deletion first.",
         "properties": {
           "media": {
             "items": {
@@ -7514,10 +7540,18 @@
             },
             "title": "Media",
             "type": "array"
+          },
+          "stillInPlex": {
+            "items": {
+              "$ref": "#/components/schemas/StillInPlexModel"
+            },
+            "title": "Stillinplex",
+            "type": "array"
           }
         },
         "required": [
-          "media"
+          "media",
+          "stillInPlex"
         ],
         "title": "OwedMediaModel",
         "type": "object"
@@ -7579,6 +7613,8 @@
               "none_found",
               "failed",
               "asked",
+              "unanswered",
+              "blocked",
               null
             ],
             "type": [
@@ -8118,6 +8154,18 @@
         ],
         "title": "PlexCheckModel",
         "type": "object"
+      },
+      "PlexKeeps": {
+        "description": "Why Plex still lists what is gone.",
+        "enum": [
+          "location_missing",
+          "disk_unmounted",
+          "not_own_section",
+          "unanswered",
+          "still_listed"
+        ],
+        "title": "PlexKeeps",
+        "type": "string"
       },
       "PlexMatchAnswered": {
         "additionalProperties": false,
@@ -11792,7 +11840,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.\n\nA pass refused before it ran names its obstacle: ``TORRENT_CATEGORY_MISSING``, the torrent client has no\ncategory for this instance (``category``); ``TORRENT_CATEGORY_MISPLACED``, the category files outside the\ninstance's download folder (``category``); ``TORRENT_CLIENT_UNREAD``, the client did not answer when asked for its\ncategories; ``LIBRARY_UNREAD``, the library could not be read, so what it owns already is not known.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable``,\n``media_owed``, ``plex_gone`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a pass that grabs with no torrent client is ``NO_TORRENT_CLIENT``.\n\nA pass refused before it ran names its obstacle: ``TORRENT_CATEGORY_MISSING``, the torrent client has no\ncategory for this instance (``category``); ``TORRENT_CATEGORY_MISPLACED``, the category files outside the\ninstance's download folder (``category``); ``TORRENT_CLIENT_UNREAD``, the client did not answer when asked for its\ncategories; ``LIBRARY_UNREAD``, the library could not be read, so what it owns already is not known.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -13878,6 +13926,7 @@
           "step.verify.fixed",
           "step.verify.blocked",
           "step.verify.audio_missing",
+          "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",
@@ -14065,6 +14114,46 @@
           "status"
         ],
         "title": "StepTiming",
+        "type": "object"
+      },
+      "StillInPlexModel": {
+        "additionalProperties": false,
+        "description": "A medium that left the disks and that Plex still lists.\n\nAttributes:\n    name: The folder it was in, or its file without the extension.\n    gone_at: When it was deleted, epoch seconds.\n    cause: Why Plex keeps it.\n    next_try_at: When Plex is told again, epoch seconds.\n    medium: What it was; null when its deletion does not name it.",
+        "properties": {
+          "cause": {
+            "$ref": "#/components/schemas/PlexKeeps"
+          },
+          "goneAt": {
+            "title": "Goneat",
+            "type": "number"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletedMediumModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nextTryAt": {
+            "title": "Nexttryat",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "goneAt",
+          "cause",
+          "nextTryAt",
+          "medium"
+        ],
+        "title": "StillInPlexModel",
         "type": "object"
       },
       "SubtitleTrackModel": {
@@ -27535,7 +27624,7 @@
     },
     "/maintenance/owed": {
       "get": {
-        "description": "The filed media that miss something (a trailer, their episode titles), and when each is tried again.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The list.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
+        "description": "The filed media that miss something (a trailer, their episode titles), and when each is tried again.\n\nWith them, what was deleted and Plex still lists.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The list.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
         "operationId": "readOwedMedia",
         "responses": {
           "200": {

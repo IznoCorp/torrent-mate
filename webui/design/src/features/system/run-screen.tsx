@@ -107,6 +107,9 @@ const COUNT_KEYS = [
 /** Between two facts of a passage's head, its dot kept at the end of the line it closes. */
 const BETWEEN_FACTS = "\u00a0· ";
 
+/** The figure a command counts its items in error under. */
+const ERRORS = "errors";
+
 /** The named count that is a count of media, said like the others. */
 const BLOCKED = "blocked";
 
@@ -132,6 +135,8 @@ function countsInWords(step: StepTiming, say: Translate): string {
   const failedBlock = step.status === FAILED && (step.counts?.[BLOCKED] ?? 0) > 0;
   for (const [name, count] of Object.entries(step.counts ?? {})) {
     if (failedBlock && name === BLOCKED) continue;
+    // SAID ONCE: a command's own count of its items in error is the one the server serves as the step's.
+    if (name === ERRORS && (step.errorCount ?? 0) > 0) continue;
     if (count > 0 && name === BLOCKED) {
       // SAID AS THE COUNTS BESIDE IT, and as the run list says it: « 1 bloqué ».
       parts.push(say("screens.run.count.blocked", { count }));

@@ -37,6 +37,7 @@ from typing import ContextManager, Final, Literal
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.languages import language_code
 from personalscraper.core.media_types import is_extras_path, is_sample_path, is_trailer_filename
+from personalscraper.core.path_forms import fold_text
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.indexer.duplicates import DuplicateGroup, IndexCopy, find_provider_id_duplicates, item_copies
 from personalscraper.indexer.episode_files import EpisodeFile, UnplacedFile, episode_files, unplaced_files
@@ -1062,6 +1063,34 @@ class LibraryReader:
             Whether one is.
         """
         return self._conn.execute("SELECT 1 FROM disk WHERE is_mounted = 0 LIMIT 1").fetchone() is not None
+
+    def categories_held(self, root: Path) -> set[str] | None:
+        """The category folders of a disk the index holds live files in.
+
+        Args:
+            root: The disk's root, as the configuration names it.
+
+        Returns:
+            Their names, folded (:func:`~personalscraper.core.path_forms.fold_text`); ``None`` when the index knows no
+            disk mounted there.
+        """
+        wanted = fold_text(str(root).rstrip("/"))
+        disks = [
+            disk_id
+            for disk_id, mounted in self._conn.execute("SELECT id, mount_path FROM disk WHERE is_mounted = 1")
+            if mounted is not None and fold_text(str(mounted).rstrip("/")) == wanted
+        ]
+        if not disks:
+            return None
+        marks = ", ".join("?" for _ in disks)
+        return {
+            fold_text(str(rel_path).strip("/").split("/")[0])
+            for (rel_path,) in self._conn.execute(
+                "SELECT p.rel_path FROM path p WHERE EXISTS (SELECT 1 FROM media_file f WHERE f.path_id = p.id"  # noqa: S608 — marks only
+                f" AND f.deleted_at IS NULL) AND p.disk_id IN ({marks})",
+                disks,
+            )
+        }
 
     def last_scan(self, mode: str | None = None) -> ScanRecord | None:
         """The newest scan, of one mode or of any.

@@ -188,6 +188,7 @@ def run_trailers(
             error_count=error_count,
             status=step_status,
             counts=counts,
+            reasons=list(orchestrator.missing),
             failed_items=failed_items,  # type: ignore[arg-type]  # coerced via StepReport.__post_init__
             details_payload=trailers_details,  # type: ignore[arg-type]  # coerced to dict via StepReport.__post_init__
         )

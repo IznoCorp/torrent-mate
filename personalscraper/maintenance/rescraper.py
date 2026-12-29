@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 if TYPE_CHECKING:
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
+    from personalscraper.config import Settings
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.scraper.nfo_generator import NFOGenerator
@@ -55,7 +57,7 @@ from personalscraper.nfo_utils import (
     parse_title_year,
 )
 from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
-from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
     IdentityMismatch,
@@ -83,9 +85,11 @@ ACTION_NFO_REGENERATED = "nfo_regenerated"
 ACTION_EPISODE_NFO_REGENERATED = "episode_nfo_regenerated"
 ACTION_ARTWORK_DOWNLOADED = "artwork_downloaded"
 ACTION_EPISODES_RENAMED = "episodes_renamed"
+ACTION_IMAGE_FROM_VIDEO = "image_taken_from_video"
 SKIP_LOW_CONFIDENCE = "low_confidence_match"
 SKIP_NO_MATCH = "no_match"
 SKIP_ALREADY_OK = "already_conforming"
+SKIP_NO_IMAGE = "no_image_anywhere"
 #: A stored id (the folder's NFO, the index) answered for another title or year than the folder's.
 SKIP_ID_MISMATCH = "id_mismatch"
 
@@ -213,22 +217,14 @@ def _detect_needs(
 
     needs_nfo = not nfo_valid
 
-    # Artwork check — flag missing poster regardless of NFO state
-    # (ID resolution is handled separately by _resolve_tmdb_id). Presence comes
-    # from the ONE canonical detector (core.artwork_naming.artwork_status), the
-    # same union verify's PosterPresent check consults — so the repair loop and
-    # that check agree on whether a poster is on disk (F5 / DESIGN §9).
-    # The trigger keys on the poster alone; a folder.jpg-postered item is thus NOT re-fetched by
-    # `rescrape --only artwork`.
-    from personalscraper.core.artwork_naming import artwork_status  # noqa: PLC0415
-    from personalscraper.scraper.held_images import held_state  # noqa: PLC0415
+    # Every image of the medium, whatever its NFO says, by the rule its sheet and the retry read: the poster alone was
+    # looked at, and a rescrape called a success left a season's broken poster in place.
+    from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
 
     try:
-        held = held_state(media_dir, MissingPart.POSTER)
+        needs_artwork = bool(images_to_repair(media_dir, show=media_type == "tvshow"))
     except OSError:
-        held = None
-    # An image of the video stands in for the poster nobody had that day: it is asked again.
-    needs_artwork = not artwork_status(media_dir, media_type).poster or (held is not None and held.replaceable)
+        needs_artwork = True
 
     # Episode check (TV shows only)
     needs_episodes = False
@@ -654,6 +650,7 @@ def _rescrape_item(
     doomed: list[Path] | None = None,
     unread: list[Unread] | None = None,
     app_db: Path | None = None,
+    repair_episode: Callable[[Path, int, int], StepReason | None] | None = None,
 ) -> RescrapeAction | None:
     """Rescrape a single media item.
 
@@ -685,6 +682,8 @@ def _rescrape_item(
         doomed: When given, receives in a dry run each episode sidecar a real run would delete.
         unread: When given, receives the show or seasons whose catalogue did not answer.
         app_db: ``app.db``, which says whether the show is owed its episode titles, and takes that it is.
+        repair_episode: Asks again for the image of an episode, by the show's folder, the season and the episode, and
+            says why it is still missing; ``None`` leaves the episodes' images as they are.
 
     Returns:
         RescrapeAction, or None if the item is already OK and was not forced.
@@ -857,6 +856,7 @@ def _rescrape_item(
         )
 
     actions: list[str] = []
+    skipped: list[str] = []
     errors: list[str] = []
     failures: list[StepReason] = []
     episodes_kept: list[Path] = []
@@ -951,8 +951,9 @@ def _rescrape_item(
     # Fix artwork
     if needs_artwork:
         try:
-            downloaded: list[Path] = []
+            downloaded = 0
             lacking: list[StepReason] = []
+            held = _stand_ins(media_dir, media_type)
             if not dry_run:
                 from personalscraper.scraper._movie_convert import (
                     _coerce_to_movie_data,
@@ -960,23 +961,43 @@ def _rescrape_item(
                 )
 
                 if media_type == "movie":
-                    downloaded = artwork_dl.download_movie_artwork(
-                        _coerce_to_movie_data(api_data), media_dir, patterns, reasons=lacking
+                    downloaded = len(
+                        artwork_dl.download_movie_artwork(
+                            _coerce_to_movie_data(api_data), media_dir, patterns, reasons=lacking
+                        )
                     )
                 else:
-                    downloaded = artwork_dl.download_tvshow_artwork(
-                        _coerce_to_show_data(api_data), media_dir, patterns, reasons=lacking
+                    downloaded = len(
+                        artwork_dl.download_tvshow_artwork(
+                            _coerce_to_show_data(api_data), media_dir, patterns, reasons=lacking
+                        )
                     )
+                    if repair_episode is not None:
+                        downloaded += _repair_episode_images(media_dir, repair_episode, lacking)
                 failures.extend(StepReason(one.code, {"name": title, **one.params}) for one in lacking)
-            # Only report success when files actually landed — an empty
-            # download (provider has no artwork for this ID, e.g. a wrong
-            # legacy NFO id) must surface as an error, not a false "fixed".
+            # An image that exists nowhere is said among the reasons and fails nothing; one that may exist and is not
+            # there does. The specials are listed nowhere: nobody can be asked for theirs.
+            refused = [
+                one
+                for one in lacking
+                if one.params.get("cause") != "none"
+                and not (one.params.get("cause") == "unasked" and one.params.get("season") == 0)
+            ]
             if dry_run or downloaded:
                 actions.append(ACTION_ARTWORK_DOWNLOADED)
-                log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=len(downloaded))
-            else:
+                log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=downloaded)
+            if any(one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN and _place_of(one) not in held for one in lacking):
+                # Written too: Plex reads the folder again for it as for any other.
+                actions.append(ACTION_IMAGE_FROM_VIDEO)
+            if refused:
+                errors.append(t("cli_maintenance.rescrape.images_missing", count=len(refused)))
+                log.warning("library_rescrape_images_missing", title=title, count=len(refused))
+            elif not dry_run and not downloaded and _poster_absent(media_dir):
+                # Nothing for this id, a wrong one of an old sheet say, is never a false "fixed".
                 errors.append(t("cli_maintenance.rescrape.no_artwork"))
                 log.warning("library_rescrape_artwork_empty", title=title, api_id=api_id, source=source)
+            elif not (dry_run or downloaded or actions):
+                skipped.append(SKIP_NO_IMAGE)
         except Exception as exc:
             errors.append(t("cli_maintenance.rescrape.artwork_failed", error=str(exc)))
             failures.append(_failure(StepReasonCode.SCRAPE_ARTWORK_FAILED, title, exc))
@@ -989,7 +1010,7 @@ def _rescrape_item(
         disk=disk,
         category=category,
         actions_taken=actions,
-        actions_skipped=[],
+        actions_skipped=skipped,
         errors=errors,
         tmdb_id=report_tmdb_id,
         id_source=id_source,
@@ -998,6 +1019,109 @@ def _rescrape_item(
         episodes_kept=[video.relative_to(media_dir).as_posix() for video in episodes_kept],
         failures=failures,
     )
+
+
+def _place_of(reason: StepReason) -> tuple[ReasonParam | None, ...]:
+    """Where the image a reason speaks of goes.
+
+    Args:
+        reason: The reason.
+
+    Returns:
+        Its part, its season and its episode.
+    """
+    return tuple(reason.params.get(name) for name in ("part", "season", "episode"))
+
+
+def _stand_ins(media_dir: Path, media_type: str) -> set[tuple[ReasonParam | None, ...]]:
+    """The places an image of the video already stands in at.
+
+    Args:
+        media_dir: The medium's folder.
+        media_type: ``"movie"`` or ``"tvshow"``.
+
+    Returns:
+        Them; none when the folder cannot be read, and Plex is then told rather than not.
+    """
+    from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
+
+    try:
+        images = images_to_repair(media_dir, show=media_type == "tvshow")
+    except OSError:
+        return set()
+    return {_place_of(one) for one in images if one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN}
+
+
+def _poster_absent(media_dir: Path) -> bool:
+    """Whether a medium holds no poster at all.
+
+    Args:
+        media_dir: Its folder.
+
+    Returns:
+        It; ``True`` too when the folder cannot be read.
+    """
+    from personalscraper.core.image_file import ImageState  # noqa: PLC0415
+    from personalscraper.scraper.held_images import held_state  # noqa: PLC0415
+
+    try:
+        return held_state(media_dir, MissingPart.POSTER) in (None, ImageState.ABSENT)
+    except OSError:
+        return True
+
+
+def _repair_episode_images(
+    show_dir: Path, repair: Callable[[Path, int, int], StepReason | None], lacking: list[StepReason]
+) -> int:
+    """Ask again for each episode's image that is absent, broken or the video's own.
+
+    Read on the disk as it now is: an episode just renamed took its image with it.
+
+    Args:
+        show_dir: The show's folder.
+        repair: Asks for one, and says why it is still missing.
+        lacking: Receives those reasons.
+
+    Returns:
+        How many came.
+
+    Raises:
+        OSError: The folder could not be listed.
+    """
+    from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
+
+    came = 0
+    for one in images_to_repair(show_dir, show=True):
+        season, episode = one.params.get("season"), one.params.get("episode")
+        if isinstance(season, int) and isinstance(episode, int):
+            still = repair(show_dir, season, episode)
+            if still is None:
+                came += 1
+            else:
+                lacking.append(still)
+    return came
+
+
+def tell_plex_of_rescrape(config: Config, settings: Settings, result: LibraryRescrapeResult) -> None:
+    """Have Plex read again the media a rescrape wrote in: it scans no image of an item it already knows.
+
+    Fail-soft, as every word to Plex: the rescrape's files are written.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings, naming the server.
+        result: What the rescrape did, item by item.
+    """
+    from personalscraper.api.plex import PlexClient  # noqa: PLC0415 — loads only when a rescrape wrote
+    from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
+
+    written = [Path(action.path) for action in result.items if action.actions_taken]
+    server = library_settings(config, settings)
+    if result.dry_run or not written or not server.plex_token:
+        return
+    plex = PlexClient(server.plex_url, server.plex_token)
+    for folder in written:
+        log.info("library_rescrape_plex", path=str(folder), accepted=plex.changed(folder))
 
 
 def episodes_kept_lines(items: list[RescrapeAction]) -> list[str]:
@@ -1686,6 +1810,39 @@ def _name_half_renamed_back(config: Config, journal: DestructionPort | None) -> 
     )
 
 
+def _episode_repairer(
+    config: Config, registry: ProviderRegistry, journal: DestructionPort | None
+) -> Callable[[Path, int, int], StepReason | None]:
+    """What asks again for the episodes' images of one show, its seasons listed once each.
+
+    Args:
+        config: Loaded configuration.
+        registry: The metadata providers.
+        journal: The destructive journal; without one, no image is written over.
+
+    Returns:
+        It, by the show's folder, the season and the episode.
+    """
+    from personalscraper.scraper.missing_images import ProvidersAsked, repair_missing_image  # noqa: PLC0415
+
+    asked = ProvidersAsked()
+
+    def repair(show_dir: Path, season: int, episode: int) -> StepReason | None:
+        """Ask for one."""
+        return repair_missing_image(
+            show_dir,
+            MissingPart.EPISODE_IMAGE,
+            config=config,
+            registry=registry,
+            journal=journal,
+            season=season,
+            episode=episode,
+            asked=asked,
+        )
+
+    return repair
+
+
 def rescrape_library(
     config: Config,
     conn: sqlite3.Connection | None = None,
@@ -1821,6 +1978,7 @@ def rescrape_library(
                 doomed=doomed,
                 unread=unread,
                 app_db=config.app_db_path,
+                repair_episode=_episode_repairer(config, registry, journal),
             )
         except Exception as exc:
             log.exception("library_rescrape_item_error", media_dir=str(media_dir), error=str(exc))

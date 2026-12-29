@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -64,3 +64,15 @@ def test_a_failed_step_gives_its_code(
 def test_a_locked_state_is_a_problem() -> None:
     """A capped list keeps it."""
     assert StepReasonCode.TRAILERS_STATE_LOCKED in PROBLEM_CODES
+
+
+def test_the_step_gives_why_each_trailer_did_not_come(config: Any, tmp_path: Path) -> None:
+    """« Bandes-annonces : sautée » and no reason: what the orchestrator knew was dropped by the step."""
+    missing = StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Solaris (1972)", "cause": "refused"})
+    with patch("personalscraper.trailers.orchestrator.TrailersOrchestrator") as orchestrator:
+        orchestrator.return_value.configure_mock(
+            run=MagicMock(return_value={}), item_results=[], failed_items=[], missing=[missing]
+        )
+        report = run_trailers(config, tmp_path, [], event_bus=EventBus(), registry=_mk_registry())
+
+    assert report.reasons == [missing]

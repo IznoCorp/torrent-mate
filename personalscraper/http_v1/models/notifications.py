@@ -44,6 +44,7 @@ class NoticeModel(ContractModel):
         "system.service_down.disk_unmounted",
         "system.service_down.disks_unmounted",
         "system.service_down.media_owed",
+        "system.service_down.plex_gone",
         "system.supervisor_down",
     ]
     params: dict[str, str]

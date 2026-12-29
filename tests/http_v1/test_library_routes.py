@@ -202,7 +202,6 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
                 folders_vetoed=kept.get(ref.tmdb_id or 0, (0, 0, 0, None))[0],
                 folders_failed=kept.get(ref.tmdb_id or 0, (0, 0, 0, None))[1],
                 folders_unreachable=kept.get(ref.tmdb_id or 0, (0, 0, 0, None))[2],
-                parents_removed=0,
                 rows_removed=0 if ref.tmdb_id in kept else 1,
                 plex=PlexOutcome.NOT_CONFIGURED,
                 owed_until=kept.get(ref.tmdb_id or 0, (0, 0, 0, None))[3],

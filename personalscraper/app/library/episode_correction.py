@@ -104,7 +104,6 @@ from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.errors import AppConflict, AppInternalError, AppNotFound, RefusalCode
 from personalscraper.app.library.catalogue import catalogue_key
 from personalscraper.app.library.deleting import LIBRARY_FOLDER_WAIT_S, LibraryDeletion, _DeletionPlan
-from personalscraper.app.library.deletion import follow_up_plex
 from personalscraper.app.library.episode_moves import (
     DiskReading,
     HalfMoved,
@@ -125,7 +124,6 @@ from personalscraper.app.library.identity import Provider, parse_media_ref
 from personalscraper.app.library.listing import deletable_folder, open_reader
 from personalscraper.app.library.off_catalogue import OffCatalogue, ShowOfFile
 from personalscraper.app.store.correction_repository import Correction
-from personalscraper.conf.environment import is_sandboxed
 from personalscraper.core.delete_permit import ALLOW
 from personalscraper.core.identity import ItemId
 from personalscraper.core.path_forms import fold_text, is_same_or_under
@@ -1434,15 +1432,10 @@ class EpisodeCorrections:
         try:
             # The new place first: a Plex that saw it already keeps what it knows of the file when the old one goes.
             entered = plex.refresh(rename.root / video.new.parent)
-            follow_up_plex(
-                plex,
-                [rename.root / video.old],
-                disk_unmounted=self._deletion._disk_unmounted(),
-                clean_bundles=False,
-                own_sections_only=is_sandboxed(),
-                sleep=self._deletion._sleep,
-                clock=self._deletion._monotonic,
-            )
+            left = [rename.root / video.old]
+            gone = self._deletion._plex_gone(plex)
+            gone.owe(left)
+            gone.tell(left, clean_bundles=False)
         except Exception:  # the files are renamed: Plex finds them at its next scan
             log.warning("app.library.correction_plex_failed", exc_info=True)
             return

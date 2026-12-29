@@ -73,6 +73,7 @@ class TestDetectNeeds:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
+        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(movie, "movie", None)
         assert needs_nfo is False
@@ -196,6 +197,7 @@ class TestRescrapeItem:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
+        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
 
         result = _rescrape_item(
             media_dir=movie,
@@ -512,6 +514,9 @@ class TestDetectNeedsAdditional:
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
         (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">10</uniqueid></tvshow>')
         (show / "poster.jpg").write_bytes(jpeg())
+        (show / "landscape.jpg").write_bytes(jpeg())
+        (show / "season01-poster.jpg").write_bytes(jpeg())
+        (season / "Show S01E01 - Pilot-thumb.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(show, "tvshow", None)
         assert needs_nfo is False
@@ -910,6 +915,7 @@ class TestRescrapeItemErrors:
         tmdb = create_autospec(TMDBClient, instance=True)
         tmdb.get_tv.return_value = {"id": 42, "name": "Show", "first_air_date": "2024-01-01"}
         artwork_dl = MagicMock()
+        artwork_dl.download_tvshow_artwork.return_value = [show / "poster.jpg"]
 
         result = _rescrape_item(
             media_dir=show,
@@ -2209,7 +2215,7 @@ class TestRescrapeLibraryItemIdThreading:
         assert _call_kwargs.kwargs.get("item_id") == 42 or (len(_call_kwargs.args) >= 5 and _call_kwargs.args[4] == 42)
 
     def _conforming_movie(self, tmp_path: Path) -> Path:
-        """Create a movie folder the detectors find whole: video, complete NFO and poster.
+        """Create a movie folder the detectors find whole: video, complete NFO and images.
 
         Args:
             tmp_path: pytest tmp_path fixture.
@@ -2222,6 +2228,7 @@ class TestRescrapeLibraryItemIdThreading:
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">42</uniqueid></movie>')
         (movie / "Movie-poster.jpg").write_bytes(jpeg())
+        (movie / "Movie-landscape.jpg").write_bytes(jpeg())
         return movie
 
     def _run_item(
@@ -2280,7 +2287,7 @@ class TestRescrapeLibraryItemIdThreading:
     def test_item_id_with_nothing_to_do_is_counted_skipped(self, tmp_path: Path) -> None:
         """A targeted item the ``only`` filter leaves nothing to do is named, never dropped.
 
-        ``only="artwork"`` keeps the poster detector, and the poster is there: the item
+        ``only="artwork"`` keeps the image detector, and every image is there: the item
         is reported skipped as already conforming, so the run's total is never 0 for
         the one item it was given.
         """

@@ -3,8 +3,8 @@
 The deletion is ``library.delete``: the method is authorised by ``@requires`` before it
 opens anything, and ``actor`` is consulted again only to journal who deleted. The folder,
 index and Plex primitives are split: the folder and index ones (``delete_media_folder``,
-``remove_items``) are in ``indexer/deletion.py``; the empty-parent removal and the Plex
-follow-up (``remove_empty_parents``, ``follow_up_plex``) are in ``app/library/deletion.py``. An id held by two rows
+``remove_items``) are in ``indexer/deletion.py``; the Plex follow-up (``follow_up_plex``) is in
+``app/library/deletion.py``, asked until Plex lists nothing more by ``app/library/plex_gone.py``. An id held by two rows
 is a duplicate, and the deletion refuses it (O-5 B); so is one row in two media folders, unless the request
 names how many folders it knows the medium to sit in (what :meth:`LibraryDeletion.preview_deletion` lists):
 the medium then goes whole, or not at all.
@@ -64,11 +64,10 @@ from personalscraper.app.library.deletion import (
     MediaDeletion,
     PlexOutcome,
     PreviewVerdict,
-    follow_up_plex,
-    remove_empty_parents,
 )
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.listing import deletable_folder, held_of, on_a_mounted_volume, open_reader
+from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.ids import RunUid
@@ -295,14 +294,12 @@ class _Deleted:
     Attributes:
         deletion: What was done, Plex not yet asked.
         folders: Its deleted folders.
-        removed: The parent folders its deletion left empty and removed.
         item_id: Its index row, naming it in the log.
         spelled: Its folders as the index spells them, beside the resolved ones; none when no folder went.
     """
 
     deletion: MediaDeletion
     folders: tuple[Path, ...]
-    removed: tuple[Path, ...]
     item_id: int
     spelled: tuple[str, ...] = ()
 
@@ -497,37 +494,14 @@ def _not_all_its_own(
     return None
 
 
-def _with_emptied_parents(judged: Sequence[tuple[GroupReport, _CopyPlan | None]]) -> tuple[GroupReport, ...]:
-    """Add to each dry-run report the parent folders its deletion would leave empty.
-
-    Walked in the order the real run deletes in, one set of folders gone for them all: a parent
-    two groups empty between them is named once, under the second.
-
-    Args:
-        judged: Each group's report and its deletion plan.
-
-    Returns:
-        The reports.
-    """
-    gone: set[Path] = set()
-    reports: list[GroupReport] = []
-    for report, plan in judged:
-        emptied: list[Path] = []
-        for root, directory in plan.targets if plan is not None else ():
-            gone.add(directory)
-            emptied.extend(remove_empty_parents(directory, root, gone=gone))
-        reports.append(replace(report, emptied=tuple(str(parent) for parent in emptied)))
-    return tuple(reports)
-
-
 def _already_gone(mounted: tuple[str, str]) -> bool:
     """Read, positively, that a media folder is no longer on its mounted disk.
 
     The disk sits on a mounted volume, the folder's category is not a symlink, and the shared reading
     (:func:`~personalscraper.core.listed_absent.listed_absent`) shows the folder absent: its category
-    lists without error and lacks its name, compared NFC and casefolded; or the category went too (an
-    earlier deletion removed it once emptied) and the disk's root lists without error and lacks the
-    category's name. Anything else — the disk off its volume, the category unreadable or a symlink, a
+    lists without error and lacks its name, compared NFC and casefolded; or the category is gone
+    too (deletions removed the ones they emptied until 2026-12-29) and the disk's root lists without error and
+    lacks the category's name. Anything else — the disk off its volume, the category unreadable or a symlink, a
     name listed that does not resolve (an NTFS ghost entry) — is not read as gone.
 
     Args:
@@ -957,7 +931,6 @@ class LibraryDeletion:
             folders_vetoed=len(vetoes),
             folders_failed=plan.unresolved + unjudged,
             folders_unreachable=plan.unreachable,
-            parents_removed=0,
             rows_removed=0,
             plex=PlexOutcome.NOT_NEEDED,
             owed_until=max(known) if owed and len(known) == len(owed) else None,
@@ -1155,8 +1128,8 @@ class LibraryDeletion:
         (``app/library/copies.py``). A group the facts do not settle, one with a copy on an
         unmounted disk, one whose videos on disk are not the index's, and one with a lesser
         copy still owing seeding is kept whole and reported with its reason. A chosen group's
-        lesser folders go as :meth:`delete_media`'s do (permit, journal, emptied parents,
-        Plex), their files leave the index, and the row stays.
+        lesser folders go as :meth:`delete_media`'s do (permit, journal, Plex),
+        their files leave the index, and the row stays.
 
         Args:
             actor: Who deletes; authorised by ``@requires`` (``library.delete``).
@@ -1191,7 +1164,7 @@ class LibraryDeletion:
             decided = _Decided.read(permit, plans)
             judged = [self._held_back(report, plan, decided) for report, plan in judged]
             if not apply:
-                return _with_emptied_parents(judged)
+                return tuple(report for report, _plan in judged)
             done = {
                 plan.item_id: self._delete_one(actor, plan, decided, run_uid=run_uid)
                 for _report, plan in judged
@@ -1389,7 +1362,7 @@ class LibraryDeletion:
     def _delete_one(
         self, actor: Actor, plan: _DeletionPlan, permit: _Decided, *, run_uid: str | None = None
     ) -> _Deleted:
-        """Delete one validated medium's folders, its emptied parents and, when nothing was kept, its rows.
+        """Delete one validated medium's folders and, when nothing was kept, its rows.
 
         A :class:`_CopyPlan` deletes the lesser copies' folders alone. Whatever their outcomes,
         the files that left the disk are tombstoned (``rows_removed`` counts them), the medium's
@@ -1409,19 +1382,17 @@ class LibraryDeletion:
                 outside a run (a web request).
 
         Returns:
-            What was done, its deleted folders and the parents their deletion removed (for
-            Plex).
+            What was done, and its deleted folders (for Plex).
         """
         # READ AGAIN, under the folder's lock, just before it would go: a plan's reading spares, it never condemns.
         plan = _sparing(plan)
         who = f"{plan.origin if isinstance(plan, _CopyPlan) else 'web'}:{actor.account_id}"
         provider, provider_id = ref_key(plan.ref)
-        deleted = vetoed = parents_removed = partial = 0
+        deleted = vetoed = partial = 0
         failed = plan.unresolved
         if plan.unresolved:
             log.warning("app.library.delete_folder_unresolved", provider=provider.value, item_id=plan.item_id)
         folders: list[Path] = []
-        removed: list[Path] = []
         owed: list[int | None] = []
         unwritten: list[str | None] = []
         unrecorded: list[bool] = []
@@ -1437,7 +1408,7 @@ class LibraryDeletion:
         unwritten.extend(permit.rules_unwritten_tracker(directory) for directory in vetoed_first)
         unrecorded.extend(permit.state_unrecorded(directory) for directory in vetoed_first)
         unplaced.extend(permit.filing_unknown(directory) for directory in vetoed_first)
-        for root, directory in plan.targets if refused + judged == 0 and not held_back else ():
+        for _root, directory in plan.targets if refused + judged == 0 and not held_back else ():
             try:
                 result = delete_media_folder(
                     directory,
@@ -1471,9 +1442,6 @@ class LibraryDeletion:
                 partial += 1
             else:
                 deleted += 1
-                emptied = remove_empty_parents(directory, root)
-                parents_removed += len(emptied)
-                removed.extend(emptied)
                 folders.append(directory)
         unreachable = plan.unreachable
         rows = 0
@@ -1536,7 +1504,6 @@ class LibraryDeletion:
                 folders_vetoed=vetoed,
                 folders_failed=failed,
                 folders_unreachable=unreachable,
-                parents_removed=parents_removed,
                 rows_removed=rows,
                 plex=PlexOutcome.NOT_NEEDED,
                 owed_until=owed_until,
@@ -1549,7 +1516,6 @@ class LibraryDeletion:
                 folders_of_another=plan.of_another,
             ),
             tuple(folders),
-            tuple(removed),
             plan.item_id,
             # A folder the plan could not delete is still there: whoever is told reads the disk.
             tuple(str(one) for one in (*plan.spelled, *folders)) if folders else (),
@@ -1585,7 +1551,6 @@ class LibraryDeletion:
             folders_vetoed=len(vetoed),
             folders_failed=unjudged,
             folders_unreachable=0,
-            parents_removed=0,
             rows_removed=0,
             plex=PlexOutcome.NOT_NEEDED,
             owed_until=max(known) if owed and len(known) == len(owed) else None,
@@ -1613,7 +1578,6 @@ class LibraryDeletion:
             folders_vetoed=sum(one.folders_vetoed for one in media),
             folders_failed=sum(one.folders_failed for one in media),
             folders_partial=sum(one.folders_partial for one in media),
-            parents_removed=sum(one.parents_removed for one in media),
             rows_removed=sum(one.rows_removed for one in media),
             folders_of_another=tuple(dict.fromkeys(name for one in media for name in one.folders_of_another)),
             plex=next((one.plex for one in media if one.plex is not PlexOutcome.NOT_NEEDED), PlexOutcome.NOT_NEEDED),
@@ -1638,18 +1602,18 @@ class LibraryDeletion:
             return
         log.info("app.library.delete_outbox_drained", applied=applied, seconds=round(self._monotonic() - started, 3))
 
-    def _disk_unmounted(self) -> bool:
-        """Whether a disk the index knows is not mounted (``disk.is_mounted = 0``).
+    def _plex_gone(self, plex: PlexClient) -> PlexGone:
+        """What tells Plex a folder went, and keeps telling it.
+
+        Args:
+            plex: The Plex server.
 
         Returns:
-            ``True`` when one is; the index unreadable counts as one (the trash kept).
+            It, over this deletion's store.
         """
-        try:
-            with open_reader(self._index) as reader:
-                return reader.any_disk_unmounted()
-        except (sqlite3.Error, AppUnavailable) as exc:
-            log.warning("app.library.delete_disks_unreadable", error=type(exc).__name__)
-            return True
+        return PlexGone(
+            plex, self._index, store=self._store, config=self._config, sleep=self._sleep, monotonic=self._monotonic
+        )
 
     def _tell_deleted(self, done: Sequence[_Deleted]) -> None:
         """Tell :attr:`on_deleted` the folders that went, each spelling once.
@@ -1670,17 +1634,19 @@ class LibraryDeletion:
         A sandbox (every environment but prod) tells its own sections, on the Plex server it
         shares with prod, but never cleans the bundles: that clean purges the whole server.
 
-        Called once every deletion of the request is done, so a refresh path is never a
-        parent a later deletion removed.
+        Called once every deletion of the request is done: one scan and one trash a section.
 
         Args:
-            done: Each medium's deletion, its deleted folders and the parents it removed.
+            done: Each medium's deletion and its deleted folders.
             apart: Whether Plex may be told after the answer; a command prints what became of it, and waits.
 
         Returns:
             The request's report.
         """
         self._tell_deleted(done)
+        if self._plex is not None:
+            # Written down before anything is asked: a process stopped on the way leaves it to the retry.
+            self._plex_gone(self._plex).owe([folder for one in done for folder in one.folders])
         if apart and self._follow_ups is not None and self._plex is not None and any(one.folders for one in done):
             self._follow_ups.start(lambda: self._with_plex(done))
             media = tuple(
@@ -1699,21 +1665,7 @@ class LibraryDeletion:
             The report.
         """
         deleted = [folder for one in done for folder in one.folders]
-        removed = {parent for one in done for parent in one.removed}
-        steps = (
-            follow_up_plex(
-                self._plex,
-                deleted,
-                removed=removed,
-                disk_unmounted=self._disk_unmounted(),
-                clean_bundles=not is_sandboxed(),
-                own_sections_only=is_sandboxed(),
-                sleep=self._sleep,
-                clock=self._monotonic,
-            )
-            if self._plex is not None and deleted
-            else {}
-        )
+        steps = self._plex_gone(self._plex).tell(deleted) if self._plex is not None and deleted else {}
         media: list[MediaDeletion] = []
         for one in done:
             report = one.deletion

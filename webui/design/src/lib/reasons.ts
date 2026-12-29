@@ -8,6 +8,7 @@ import i18next from "i18next";
 
 import { commandName } from "./command-name";
 import type { Schemas } from "./contract-schemas";
+import { whenOf } from "./owed-words";
 import { audioAskedInWords, languagesInWords } from "./real-tracks";
 
 type StepReason = Schemas["StepReason"];
@@ -34,6 +35,9 @@ const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.for
 
 /** The codes of one image not in place, or taken from the video: its `part` and its `cause` are worded. */
 const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
+
+/** The code of a trailer that did not come: its `cause` and its next try are worded. */
+const TRAILER_MISSING = "step.trailers.missing";
 
 /** The code of a failed identification, and its `cause` when the question for a person could not be recorded. */
 const IDENTIFICATION_FAILED = "step.scrape.failed";
@@ -118,6 +122,13 @@ export function reasonInWords(reason: StepReason): string {
     const own = `reasons.imageCause.${String(reason.params.cause)}`;
     values.partSaid = i18next.t(`reasons.part.${String(reason.params.part)}`, values);
     values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.imageCause.unknown");
+  }
+  // A TRAILER NOT THERE YET says why, and when it is asked for again; one asked for no more says no hour.
+  if (reason.code === TRAILER_MISSING) {
+    const own = `reasons.trailerCause.${String(reason.params.cause)}`;
+    values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.trailerCause.unknown");
+    values.whenSaid = whenOf(Number(reason.params.at ?? 0));
+    if (reason.params.ended !== undefined) return i18next.t(`reasons.${TRAILER_MISSING}Ended`, values);
   }
   // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
   // placeholder.
@@ -373,7 +384,7 @@ const HEALTH_ANOMALIES = "health_anomalies";
 const HEALTH_UNRECORDED = "unrecorded";
 
 /** What a health check can find, in the order it is said: each a fact of the run, absent when not found. */
-const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed"] as const;
+const HEALTH_FINDINGS = ["services", "disks", "log_errors", "log_unreadable", "media_owed", "plex_gone"] as const;
 
 /**
  * What a failed health check found, in sentences.

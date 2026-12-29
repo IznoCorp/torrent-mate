@@ -59,6 +59,7 @@ _LOG_UNREADABLE: Final = "system.service_down.log_unreadable"
 _DISK_UNMOUNTED: Final = "system.service_down.disk_unmounted"
 _DISKS_UNMOUNTED: Final = "system.service_down.disks_unmounted"
 _MEDIA_OWED: Final = "system.service_down.media_owed"
+_PLEX_GONE: Final = "system.service_down.plex_gone"
 
 
 class _Anomaly(str):
@@ -68,11 +69,13 @@ class _Anomaly(str):
         code: The push code.
         params: Its parameters.
         owed: How many things the filed media miss, for that anomaly alone.
+        kept: How many deleted media Plex still lists, likewise.
     """
 
     code: str
     params: dict[str, str | float]
     owed: int = 0
+    kept: int = 0
 
     def __new__(cls, line: str, code: str, **params: str | float) -> _Anomaly:
         """Build the line with its push.
@@ -223,7 +226,7 @@ def check_unmounted_disks(config: Config) -> list[str]:
 
 
 def check_media_owed(config: Config) -> list[str]:
-    """Report what the filed media miss and has been failing to come for more than a day.
+    """Report what the filed media miss and has been failing to come, and what Plex keeps listing, for over a day.
 
     What exists nowhere is not an anomaly (:meth:`~personalscraper.app.owed.reads.OwedReads.overdue`): the medium's
     sheet and the maintenance page say it. The push carries no number: it would be sent again at each change of it.
@@ -232,7 +235,7 @@ def check_media_owed(config: Config) -> list[str]:
         config: Loaded configuration.
 
     Returns:
-        A one-element anomaly list, else empty.
+        One anomaly each, else empty.
     """
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415
     from personalscraper.app.owed.reads import OwedReads  # noqa: PLC0415
@@ -243,18 +246,24 @@ def check_media_owed(config: Config) -> list[str]:
     store = build_app_store(config)
     try:
         index = LibraryIndex(config.indexer.db_path)
-        count = OwedReads(store=store, index=index, config=config, kinds=KINDS).overdue()
+        reads = OwedReads(store=store, index=index, config=config, kinds=KINDS)
+        count, kept = reads.overdue(), reads.kept_by_plex()
     except Exception as exc:  # an unreadable store must cost this check alone
         log.warning("health_check.owed_unreadable", exc_info=True)
         return [_Anomaly(f"cannot read what the filed media miss ({exc})", _SERVICE_DOWN, service="app.db")]
     finally:
         store.close()
-    if not count:
-        return []
-    line = f"{count} thing(s) the filed media miss have been failing to come for more than a day"
-    anomaly = _Anomaly(line, _MEDIA_OWED)
-    anomaly.owed = count
-    return [anomaly]
+    found: list[str] = []
+    if count:
+        line = f"{count} thing(s) the filed media miss have been failing to come for more than a day"
+        anomaly = _Anomaly(line, _MEDIA_OWED)
+        anomaly.owed = count
+        found.append(anomaly)
+    if kept:
+        anomaly = _Anomaly(f"Plex still lists {kept} deleted medium(s) after a day of being told", _PLEX_GONE)
+        anomaly.kept = kept
+        found.append(anomaly)
+    return found
 
 
 def revoke_stale_devices(config: Config) -> int:
@@ -408,7 +417,8 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
     Returns:
         ``count`` (the findings), and whichever of ``services`` (those that do not answer, joined by a
         comma), ``disks`` (those not mounted), ``log_errors`` (the error lines of the log),
-        ``log_unreadable`` (``1``) and ``media_owed`` (what the filed media miss) the check found.
+        ``log_unreadable`` (``1``), ``media_owed`` (what the filed media miss) and ``plex_gone`` (the deleted media
+        Plex still lists) the check found.
     """
     found = [line for line in anomalies if isinstance(line, _Anomaly)]
     facts: dict[str, str | int] = {"count": len(found)}
@@ -425,4 +435,6 @@ def found_in_facts(anomalies: list[str]) -> dict[str, str | int]:
         facts["log_unreadable"] = 1
     if owed := sum(line.owed for line in found):
         facts["media_owed"] = owed
+    if kept := sum(line.kept for line in found):
+        facts["plex_gone"] = kept
     return facts

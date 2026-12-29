@@ -19,6 +19,8 @@
     "api_error": "Erreur d'API : {{error}}",
     "nfo_failed": "Échec de la génération du NFO : {{error}}",
     "episode_rename_failed": "Échec du renommage des épisodes : {{error}}",
+    "images_missing_one": "{{count}} image n'a pas pu être mise en place",
+    "images_missing_other": "{{count}} images n'ont pas pu être mises en place",
     "no_artwork": "Aucun visuel téléchargé (le fournisseur n'en a pas pour cet identifiant)",
     "artwork_failed": "Échec du téléchargement des visuels : {{error}}",
     "episode_nfo_failed": "Échec de la génération du NFO d'épisode pour {{nfo}} : {{error}}",

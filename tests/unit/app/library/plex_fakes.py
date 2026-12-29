@@ -35,6 +35,10 @@ class FakePlex:
         self._bundles_ok = bundles_ok
         self.calls: list[tuple[str, str]] = []
         self.extra_locations: dict[str, list[str]] = {}
+        #: What it lists: an emptied trash takes out what is under its section, unless told to keep it.
+        self.listed: set[str] = set()
+        self.trash_keeps = False
+        self.answers = True
 
     def section_for(self, target: Path) -> PlexSection | None:
         """The section whose root prefixes *target*, with its root and its extra locations."""
@@ -57,7 +61,14 @@ class FakePlex:
     def empty_trash(self, section_key: str) -> bool:
         """Record the trash emptying."""
         self.calls.append(("empty_trash", section_key))
+        if self._trash_ok and not self.trash_keeps:
+            roots = [root for root, key in self._sections.items() if key == section_key]
+            self.listed = {one for one in self.listed if not any(one.startswith(f"{root}/") for root in roots)}
         return self._trash_ok
+
+    def lists_under(self, folder: Path) -> bool | None:
+        """Whether it lists something under a folder; ``None`` while it does not answer."""
+        return any(one == str(folder) or one.startswith(f"{folder}/") for one in self.listed) if self.answers else None
 
     def clean_bundles(self) -> bool:
         """Record the bundle clean."""

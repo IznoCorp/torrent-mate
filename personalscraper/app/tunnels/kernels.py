@@ -68,7 +68,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
     UnjudgedRelease,
 )
-from personalscraper.app.tunnels.remarks import keep_remarks
+from personalscraper.app.tunnels.remarks import keep_remarks, keep_trailer_remark
 from personalscraper.app.tunnels.renames import (
     Following,
     JourneysOnFolder,
@@ -1497,7 +1497,9 @@ class EngineKernels:
             registry=self.registry,
         )
         obtained = sum(report.counts.get(name, 0) for name in ("downloaded", "already_present"))
-        if report.status == "error" or (any(report.counts.values()) and not obtained):
+        without = report.status == "error" or (any(report.counts.values()) and not obtained)
+        keep_trailer_remark(self.config.paths.data_dir, tunnel.id, report.reasons if without else ())
+        if without:
             raise RungWithout("no trailer came")
         return None
 

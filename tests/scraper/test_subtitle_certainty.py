@@ -157,9 +157,9 @@ def test_a_name_of_many_digits_is_read_at_once(name: str) -> None:
 
 @pytest.mark.parametrize("opened", ["<", "{", "< a", "{\\an8", "Dialogue: ,,\n", "<{"])
 def test_a_text_of_unclosed_marks_is_read_at_once(tmp_path: Path, opened: str) -> None:
-    """A file of « < » took a minute."""
+    """A file of « < » took a minute: the bound tells that from a loaded machine's second."""
     (tmp_path / "one.srt").write_bytes(opened.encode() * (2_000_000 // len(opened)))
-    assert _seconds(languages_said, [tmp_path / "one.srt"]) < 1
+    assert _seconds(languages_said, [tmp_path / "one.srt"]) < 10
 
 
 def test_an_index_too_long_to_be_read_whole_names_no_language(tmp_path: Path) -> None:

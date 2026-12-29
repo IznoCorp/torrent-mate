@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.app.jobs import owed_retry
+from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
 from personalscraper.app.owed.model import Attempt, Outcome
 from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel, TunnelId, TunnelState
@@ -57,14 +58,17 @@ def test_an_instance_without_an_index_has_nothing_to_do(test_config: Config) -> 
     assert (result.code, result.counts) == (0, {})
 
 
-def _pass(library: Library) -> None:  # noqa: F811 — the fixture
+def _pass(library: Library) -> dict[str, int]:  # noqa: F811 — the fixture
     """One pass of the job.
 
     Args:
         library: The library.
+
+    Returns:
+        Its figures.
     """
     bus = EventBus()
-    owed_retry.run(
+    return owed_retry.run(
         library.config,
         Settings(_env_file=None),  # type: ignore[call-arg]
         event_bus=bus,
@@ -74,7 +78,7 @@ def _pass(library: Library) -> None:  # noqa: F811 — the fixture
         ),
         clock=lambda: library.now,
         sleep=lambda _seconds: None,
-    )
+    ).counts
 
 
 def _journey(library: Library, folder: Path, state: TunnelState = TunnelState.DONE) -> None:  # noqa: F811 — idem
@@ -141,3 +145,53 @@ def test_a_trailer_a_person_put_there_closes_it_too_and_an_open_journey_keeps_it
     _pass(library)
 
     assert [_without(library, folder) for folder in folders] == [False, True]
+
+
+def _with_plex(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+    """Give the pass a Plex server, which nothing reaches.
+
+    Args:
+        library: The library.
+        monkeypatch: Pytest's patcher.
+    """
+    server = Settings(_env_file=None, plex_url="http://plex.test", plex_token="token")  # type: ignore[call-arg]
+    monkeypatch.setattr("personalscraper.conf.plex_scope.library_settings", lambda _config, _settings: server)
+
+
+def test_a_pass_tells_plex_again_what_left_the_disks(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The deletion Plex kept is told again by the job, and its figures are the run's."""
+    monkeypatch.setattr(kinds, "KINDS", ())
+    _with_plex(library, monkeypatch)
+    passes: list[tuple[object, object]] = []
+
+    def run(self: PlexGone) -> dict[str, int]:
+        """Note the pass."""
+        passes.append((self.store is not None, self.config))
+        return {"plex_told_again": 1, "plex_still_lists": 2}
+
+    monkeypatch.setattr(PlexGone, "run", run)
+
+    counts = _pass(library)
+
+    assert passes == [(True, library.config)]
+    assert (counts["plex_told_again"], counts["plex_still_lists"]) == (1, 2)
+
+
+def test_a_pass_has_plex_read_what_it_put_in_place(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trailer or a poster obtained by the retry shows in Plex: it scans no image of an item it knows."""
+    monkeypatch.setattr(kinds, "KINDS", (library.kind(),))
+    _with_plex(library, monkeypatch)
+    monkeypatch.setattr(PlexGone, "run", lambda _self: {})
+    told: list[Path] = []
+    monkeypatch.setattr("personalscraper.api.plex.PlexClient.changed", lambda _self, folder: told.append(folder))
+    _item, folder = library.movie("Solaris", "593", age=30 * DAY)
+
+    _pass(library)
+
+    assert told == [folder]
