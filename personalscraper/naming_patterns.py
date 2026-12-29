@@ -66,6 +66,7 @@ class NamingPatterns:
         tvshow_landscape: TV show landscape pattern (fixed name).
         season_dir: Season directory pattern (French: "Saison 01").
         season_poster: Season poster pattern.
+        specials_poster: The poster of season 0, which ``season_poster`` gives for it.
         season_fanart: Season fanart pattern.
         season_banner: Season banner pattern.
         season_landscape: Season landscape pattern.
@@ -100,6 +101,8 @@ class NamingPatterns:
     # --- Season patterns ---
     season_dir: str = "Saison {Season:02d}"
     season_poster: str = "season{Season:02d}-poster.jpg"
+    #: Season 0's: the one name Plex documents for « Specials ». A « season00 » one is read, never written.
+    specials_poster: str = "season-specials-poster.jpg"
     season_fanart: str = "season{Season:02d}-fanart.jpg"
     season_banner: str = "season{Season:02d}-banner.jpg"
     season_landscape: str = "season{Season:02d}-landscape.jpg"
@@ -133,7 +136,8 @@ class NamingPatterns:
             AttributeError: If pattern_name is not a valid pattern.
             KeyError: If a required template variable is missing.
         """
-        pattern = getattr(self, pattern_name)
+        pattern = self.specials_poster if (pattern_name, kwargs.get("Season")) == ("season_poster", 0) else None
+        pattern = pattern or getattr(self, pattern_name)
         named = {key: sanitize_filename(value) if isinstance(value, str) else value for key, value in kwargs.items()}
         return canonical_name(pattern.format(**named))
 

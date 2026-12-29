@@ -162,8 +162,9 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   the medium's sheet reads the library folder itself (`app/library/lacks.py`, `MediaSheet.lacks`), so a repair clears it, and says a folder it cannot
   read. Once filed, a journey keeps only what its library folder still lacks (`still_lacking`).
 - What a folder holds is found by what it shows (`scraper/held_images.py`): every name Plex reads a poster under, a season
-  and an episode by their numbers, whatever the title. Season 0's poster is `season00-poster.jpg`, or
-  `season-specials-poster.jpg`; it is looked for as any season's.
+  and an episode by their numbers, whatever the title. Season 0's poster is looked for as any
+  season's and written `season-specials-poster.jpg`, the name Plex documents for it
+  (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
 - A medium with no poster is filed: `poster_present` is a warning.
 - A filing never loses a real image to one of the video (`dispatch/real_images.py`): a film's follows its new copy, a
   show's stays, and an episode's takes the place of the frame in the staged season.

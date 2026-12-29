@@ -933,3 +933,27 @@ def test_the_library_rescrape_s_images_are_too(test_config: Config, monkeypatch:
     rescrape_library(test_config, event_bus=EventBus(), registry=registry, journal=journal)
 
     assert [(one["registry"], one["journal"]) for one in built] == [(registry, journal)]
+
+
+@pytest.mark.parametrize(
+    ("held", "written"),
+    [
+        pytest.param(None, ["season-specials-poster.jpg"], id="none there"),
+        pytest.param("season00-poster.jpg", [], id="one under the other name"),
+    ],
+)
+def test_the_specials_poster_is_written_under_the_name_plex_documents(
+    tmp_path: Path, held: str | None, written: list[str]
+) -> None:
+    """Plex's article on local TV assets asks « season-specials-poster »; one a person named otherwise is kept."""
+    show = tmp_path / "Show (2020)"
+    (show / "Specials").mkdir(parents=True)
+    if held is not None:
+        (show / held).write_bytes(jpeg())
+    details = {"name": "Show", "seasons": [{"season_number": 0, "poster_path": "http://img/s0.jpg"}]}
+
+    _downloader(_Web({"http://img/s0.jpg": jpeg()})).download_tvshow_artwork(
+        details, show, PATTERNS, only=MissingPart.SEASON_POSTER
+    )
+
+    assert [one.name for one in show.glob("*.jpg") if one.name != held] == written

@@ -611,7 +611,7 @@ class ArtworkDownloader:
         """Put a show's poster, landscape and season posters in place.
 
         Show-level images use fixed filenames (poster.jpg, landscape.jpg).
-        Season posters use season{NN}-poster.jpg from NamingPatterns, for the
+        Season posters use the names of NamingPatterns, for the
         seasons whose folder is there, the specials included: the season's own
         poster first, else the show's.
 
@@ -640,6 +640,10 @@ class ArtworkDownloader:
             if number is None or season not in (None, number):
                 continue
             dest = show_dir / patterns.format("season_poster", Season=number)
+            numbered = show_dir / patterns.season_poster.format(Season=number)
+            if not dest.exists() and numbered.exists():
+                # The specials' under its other name, a person's or a tool's: it is the one judged, never doubled.
+                dest = numbered
             addresses = chain([own[number]] if own.get(number) else [], images.addresses("poster"))
             places.append((_Place(MissingPart.SEASON_POSTER, dest, folder, number), addresses))
         return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)

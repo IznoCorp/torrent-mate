@@ -218,7 +218,7 @@ class TestCheckTvshow:
         (d / "season-specials-poster.jpg").write_bytes(b"x")
         held = [r for r in checker.check_tvshow(d) if r.name == "season_posters" and not r.passed]
 
-        assert len(missing) == 1 and "season00-poster.jpg" in missing[0]
+        assert len(missing) == 1 and "season-specials-poster.jpg" in missing[0]
         assert held == []
 
     def test_title_less_fallback_episode_accepted(self, checker: MediaChecker, tmp_path: Path) -> None:
