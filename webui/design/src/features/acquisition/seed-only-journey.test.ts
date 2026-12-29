@@ -143,6 +143,17 @@ describe("a closure of the triage (row 866 (b))", () => {
   });
 });
 
+describe("a release chosen while a tracker did not answer", () => {
+  it.each(["fr", "en"])("the journey names the tracker right under the rung of the choice (%s)", async (lang) => {
+    await i18next.changeLanguage(lang);
+    const ladder = CLOSED_LADDER.map((stage) => stage.rung === "grabbed" ? { ...stage, unansweredTrackers: ["C411"] } : stage);
+    const lines = sheetOf({}, ladder).flatMap((block) => block.lignes ?? []).map((line) => line.c);
+    const sentence = i18next.t("screens.acquisition.unanswered", { count: 1, trackers: "C411" });
+    expect(lines.indexOf(sentence)).toBe(lines.indexOf(i18next.t("surfaces.ladder.rungs.grabbed")) + 1);
+    expect(lines.filter((line) => line === sentence)).toHaveLength(1);
+  });
+});
+
 describe("the sheet of a closed journey (row 866 (c))", () => {
   it("opens on the closure's sentence", () => {
     const closure = { reason: "kept_for_seeding", at: 1, winner: null };

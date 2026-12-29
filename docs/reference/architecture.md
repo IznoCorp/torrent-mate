@@ -500,7 +500,7 @@ parses the language markers of the release **title** (`\b(VFF|VFQ|VFI|VF2|VOF|TR
 `MULTILINGUAL` is not `MULTI`), because `TrackerResult.audio` is the codec only.
 
 **The hard filters, in order** (`_filters.py`, `_screen_one`): the tracker's TMDB identifier (`identity`), a category
-that is no video (`not_video`), adult content (`adult`), the resolution floor (`resolution`), the 3D exclusion
+that is no video (`not_video`), the medium's extras alone (`extras`), a disc image or a disc's folders (`disc`), adult content (`adult`), the resolution floor (`resolution`), the 3D exclusion
 (`stereo_3d`), the audio (`language`), what the acquisition alone keeps to (`source`, `codec`, `track`), then the two cost limits (`cost_limits.py`): the size ceiling (`over_size`) and
 the freeleech-only trackers (`not_freeleech`). A release is counted under the first filter that refuses it. Every pick
 goes through the same chain (`rank_candidates`): the search pass, the grab's own choice, a release a person names and

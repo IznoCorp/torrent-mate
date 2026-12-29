@@ -219,6 +219,8 @@ class SearchRefusalsModel(ContractModel):
             left out when no release was refused for its size.
         freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;
             left out when none was.
+        unanswered_trackers: The trackers that did not answer the search that kept a release: what they hold was
+            not compared; left out when all answered.
         season: The season of the row searched; left out for a film.
         episode: The episode of the row searched; left out for a film or a season row.
         searched_at: When the search ran, epoch seconds; left out when the row holds no date.
@@ -229,6 +231,7 @@ class SearchRefusalsModel(ContractModel):
     accepted_audio: list[AudioTierName]
     max_release_size_gigabytes: float | None = None
     freeleech_only_trackers: list[str] | None = None
+    unanswered_trackers: list[str] | None = None
     season: int | None = None
     episode: int | None = None
     searched_at: int | None = None
@@ -255,6 +258,7 @@ class SearchRefusalsModel(ContractModel):
                     None if refusals.max_release_size_gb is None else binary_gigabytes(refusals.max_release_size_gb),
                 ),
                 ("freeleech_only_trackers", list(refusals.freeleech_only_trackers) or None),
+                ("unanswered_trackers", list(refusals.unanswered_trackers) or None),
                 ("season", refused.season),
                 ("episode", refused.episode),
                 ("searched_at", refused.searched_at),

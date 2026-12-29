@@ -947,7 +947,7 @@ export interface paths {
         put?: never;
         /**
          * Keep a medium without the audio asked, or look for another release
-         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it: the search itself runs at its next pass, or when a person asks it. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
+         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
          */
         post: operations["answerJourneyAudio"];
         delete?: never;
@@ -3606,6 +3606,8 @@ export interface components {
             blocks?: components["schemas"]["LiftedBlock"][];
             /** @description on « rangé », the episodes a pack's filing LEFT IN PLACE because a release chosen later holds their file — « S03E07 » (Q9, maquette-blocked § 1.6): the pack's tunnel goes to its end and its journey names each one. A DEMAND (BK4) */
             keptNewer?: string[];
+            /** @description the trackers, by their configured name, that did not answer the search that chose the release: on « cherché » while the release found is not taken yet, on « attrapé » once it is, the grab searching again by itself; left out when all answered */
+            unansweredTrackers?: string[];
             /** @description the pipeline steps this rung merges, in order — carried by « rangé » alone */
             steps?: components["schemas"]["JourneyStage"][];
             /** @description on « downloading » while it runs, when the reswitch judged this download dead and holds its replacement back: why, since when, and when the cause was last read (row 954). Absent on every other rung, and on a download no pass holds back */
@@ -4529,10 +4531,10 @@ export interface components {
             notSearched: number;
         };
         /**
-         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `source`, `codec` and `track`, not of a source, a video codec or a French audio track this one acquisition keeps to (its own `profileOverride`), or of a source or a codec its name does not tell; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video, or a disc image, or the medium's extras alone; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `better_off_profile`, a replacement's search only: scored above the copy in place, and set aside by this acquisition's own profile alone (its floor or what it keeps to), so not counted under that demand; `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
+         * @description why a release was refused: `language`, no audio the profile accepts (French unless the profile lists another) (row 857); `title`, the release names another film than the one followed, a film only (row 970); `resolution`, under the profile's resolution floor, or of an unreadable resolution while the profile requires a known one; `source`, `codec` and `track`, not of a source, a video codec or a French audio track this one acquisition keeps to (its own `profileOverride`), or of a source or a codec its name does not tell; `stereo_3d`, a 3D encode the profile excludes; `seeders`, fewer seeders than the ranking's minimum; `not_video`, filed by its tracker under a category that is no video; `disc`, a disc image or a disc's folders, which Plex does not play; `extras`, the medium's extras alone, without the medium; `adult`, adult content; `identity`, the tracker attaches the id of another medium; `over_size`, above the size ceiling of the configuration (`acquire.max_release_size_gb`), or of a size its tracker does not state; `not_freeleech`, offered by a tracker the configuration lists freeleech-only (`acquire.freeleech_only_trackers`) and not stated freeleech by it; `not_better`, a replacement's search only (row 1012): every filter kept the release and the operator's ranking does not score it strictly above the copy in place (a worse or an identical release never replaces a film); `better_off_profile`, a replacement's search only: scored above the copy in place, and set aside by this acquisition's own profile alone (its floor or what it keeps to), so not counted under that demand; `held_copy`, a replacement's search only: the release is the very copy in place, the one its torrent brought or the same on another tracker; `year`, no release left states a year and the catalogue knows another film of the same title: they are kept for a person's pick, and the engine takes none
          * @enum {string}
          */
-        RefusalCause: "language" | "title" | "resolution" | "source" | "codec" | "track" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "better_off_profile" | "held_copy" | "year";
+        RefusalCause: "language" | "title" | "resolution" | "source" | "codec" | "track" | "stereo_3d" | "seeders" | "not_video" | "adult" | "identity" | "over_size" | "not_freeleech" | "not_better" | "better_off_profile" | "held_copy" | "year" | "disc" | "extras";
         /** @description WHAT ONE ACQUISITION CHANGES IN THE QUALITY PROFILE, for itself alone, never the profile itself (the operator, 2026-08-30). It holds only what was changed: a field left out follows the profile, its later edits included. It never widens what the hard rules accept: the accepted audio, the size ceiling, the freeleech-only trackers and the ratio floors have no field here. ON A REPLACEMENT it only restricts: what it keeps to and the floor apply, what it puts first and the VOSTFR exception do not, and the operator's general ranking alone says what is better than the copy in place (a copy whose resolution was never read is compared with nothing: the new one may be of lower or identical quality) */
         ProfileOverride: {
             /** @description the sources kept; a release of another one, or whose name does not tell it, is refused (`source`) */
@@ -4587,6 +4589,8 @@ export interface components {
             maxReleaseSizeGigabytes?: number;
             /** @description the trackers, by their configured name, whose releases were refused for not being freeleech: what the `not_freeleech` sentence names; left out when none was */
             freeleechOnlyTrackers?: string[];
+            /** @description on `searchSetAside`, the trackers, by their configured name, that did not answer the search that kept a release: it is taken at once, and what they hold was not compared; left out when all answered */
+            unansweredTrackers?: string[];
             /** @description the season of the row searched; left out for a film */
             season?: number;
             /** @description the episode of the row searched; left out for a film or a season row */
@@ -4830,6 +4834,8 @@ export interface components {
             resumedAt: number;
             /** @description whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block */
             stopped?: boolean;
+            /** @description what the search was answered which a person's « look for another release » asked, on the block of that answer. Absent on any other block, and until it is asked */
+            search?: components["schemas"]["SearchAsked"];
         };
         /**
          * @description ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.
@@ -5724,6 +5730,13 @@ export interface components {
         CorrectionBody: {
             /** @description the correction's `seen`, as it was shown: its number alone does not say of what file it is */
             seen: string;
+        };
+        /** @description WHAT A SEARCH ASKED FOR A PERSON WAS ANSWERED: its run, or the refusal that kept it from starting. One of the two */
+        SearchAsked: {
+            /** @description the search's run, followed as the one `searchForFollow` answers; null when it was refused */
+            runUid: string | null;
+            /** @description the `RefusalCode` it was refused with, null when it was asked: what `searchForFollow` refuses with, or `internal` when it could not be asked */
+            refused: string | null;
         };
     };
     responses: {

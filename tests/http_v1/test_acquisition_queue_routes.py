@@ -42,7 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.app.tunnels.plex import CAUSE_NOT_FOUND, DETAIL_CAUSE, DETAIL_HELD_KEY, DETAIL_RATING_KEY
-from personalscraper.app.tunnels.real_audio import AudioAnswer, answer_given
+from personalscraper.app.tunnels.real_audio import AudioAnswer, SearchAsked, answer_given, keep_search, search_owed
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.typed_year import typed_year, year_details
 from personalscraper.conf.models.api_config import TrackerProviderConfig
@@ -581,6 +581,38 @@ class TestAnswerJourneyAudio:
 
         assert _problem(client.post(self._ADDRESS, json={"answer": "replace"})) == (409, "journey.audio_not_awaited")
         assert client.post(self._ADDRESS, json={"answer": "keep"}).status_code == 202
+
+    @pytest.mark.usefixtures("tunnels_on")
+    @pytest.mark.parametrize("ended", [False, True])
+    @pytest.mark.parametrize("asked", [SearchAsked("run-9", None), SearchAsked(None, "follow.paused")])
+    def test_the_journey_serves_the_search_its_answer_asked(
+        self, v1_client: Callable[..., TestClient], asked: SearchAsked, ended: bool
+    ) -> None:
+        """Its run, or why none started, beside the block answered: read from the journey, over or not."""
+        client = v1_client(rights=_PILOT)
+        _supervised(client)
+        _awaiting_audio(client)
+        assert client.post(self._ADDRESS, json={"answer": "replace"}).status_code == 202
+        tunnels = _services(client).app_store.tunnels
+        tunnel = tunnels.get(TunnelId("tunnel-1"))
+        assert tunnel is not None and search_owed(tunnel) == "account-1"
+
+        def served() -> list[object]:
+            """The searches the journey's rungs serve.
+
+            Returns:
+                Them.
+            """
+            rungs = client.get("/acquisition/journeys/tunnel-1").json()
+            return [block["search"] for rung in rungs for block in rung.get("blocks", []) if "search" in block]
+
+        assert served() == []
+        keep_search(tunnel, asked)
+        if ended:
+            tunnel.done(1300)
+        tunnels.save(tunnel)
+
+        assert served() == [{"runUid": asked.run_uid, "refused": asked.refused}]
 
     def test_an_answer_that_is_none_is_refused(self, v1_client: Callable[..., TestClient]) -> None:
         """400: nothing is guessed."""

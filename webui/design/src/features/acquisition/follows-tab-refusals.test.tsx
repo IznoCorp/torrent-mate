@@ -15,6 +15,7 @@ import {
   type RefusedFollow,
 } from "../../mocks/refused-follow-samples";
 import { momentOf } from "../../lib/clock";
+import { refusalVerdict } from "../../lib/follow-outcome";
 import type { Follow } from "./types";
 
 const held = vi.hoisted(() => ({ follows: [] as unknown[] }));
@@ -280,6 +281,9 @@ describe("a follow's card whose last search kept nothing", () => {
   it.each([
     // french-ok: the sentence, refused.not_video.only_other
     ["not_video", "2 trouvées, aucune n'est une vidéo."],
+    // french-ok: the sentence, refused.disc.only_other
+    ["disc", "2 trouvées, toutes des copies de disque que Plex ne lit pas."],
+    ["extras", "2 trouvées, toutes uniquement des bonus."], // french-ok: the sentence, refused.extras.only_other
     ["adult", "2 trouvées, toutes pour adultes."], // french-ok: the sentence, refused.adult.only_other
     ["identity", "2 trouvées, toutes d'un autre titre."], // french-ok: the sentence, refused.identity.anotherMedium_other
   ] as const)(
@@ -290,6 +294,26 @@ describe("a follow's card whose last search kept nothing", () => {
       expect(await markupOf(refused)).not.toContain("data-profile=");
     },
   );
+
+  it("says how many are discs and how many extras alone, where they share every release found", async () => {
+    const mixed = refusedFor(6, [
+      { cause: "title", count: 1 },
+      { cause: "disc", count: 3 },
+      { cause: "extras", count: 2 },
+    ]);
+    // french-ok: the sentence, refused.noMedium.several and its parts
+    expect(await textOf(mixed)).toContain("5 trouvées : 3 copies de disque que Plex ne lit pas, 2 avec uniquement des bonus.");
+    expect(await markupOf(mixed)).not.toContain("data-profile=");
+    await i18next.changeLanguage("en");
+    const english = refusalVerdict(mixed.searchRefusals!, i18next.t);
+    await i18next.changeLanguage("fr");
+    expect(english).toBe("5 found: 3 disc copies that Plex does not play, 2 with extras only");
+  });
+
+  it("does not call every release a disc where the language refused one of them", async () => {
+    const shared = refusedFor(3, [{ cause: "disc", count: 2 }, { cause: "language", count: 1 }]);
+    expect(await textOf(shared)).not.toContain("disque"); // french-ok: the word it must not say
+  });
 
   it("counts what the floor refused once the other films are set aside", async () => {
     const rest = refusedFor(5, [

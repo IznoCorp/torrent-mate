@@ -752,6 +752,20 @@ class TestSearchRefusals:
 
         assert view.search_refusals is None
 
+    @pytest.mark.parametrize(("status", "outcome"), [("available", "available"), ("grabbed", "grabbed")])
+    def test_a_tracker_silent_at_the_choice_is_named_until_the_release_is_filed(
+        self, world: FollowWorld, status: str, outcome: str
+    ) -> None:
+        """The search that kept a release, then the grab's own, say which tracker did not answer them."""
+        row = _create(world, ALICE)
+        wid = world.searched_row(row, 1, last_search_at=NOW - 3_600, status=status, outcome=outcome)
+        aside = SearchRefusals(raw=1, accepted_audio=("VF",), unanswered_trackers=("v3x",))
+        world.store.wanted.record_search_outcome(wid, outcome, 1, refusals=aside)
+
+        (view,) = world.follows.read_follows(actor(ALICE))
+
+        assert view.search_set_aside == RefusedSearch(refusals=aside, season=1, episode=None, searched_at=NOW - 3_600)
+
     def test_a_dead_swarm_speaks_with_its_seeders_count(self, world: FollowWorld) -> None:
         """A search whose releases all lacked seeders concluded nothing, yet says what it read and why."""
         row = _create(world, ALICE)

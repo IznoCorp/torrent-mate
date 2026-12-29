@@ -2091,6 +2091,23 @@
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
           "only_other": "{{count}} trouvées, aucune n'est une vidéo"
         },
+        "disc": {
+          "only_one": "{{count}} trouvée, une copie de disque que Plex ne lit pas",
+          "only_other": "{{count}} trouvées, toutes des copies de disque que Plex ne lit pas"
+        },
+        "extras": {
+          "only_one": "{{count}} trouvée, uniquement des bonus",
+          "only_other": "{{count}} trouvées, toutes uniquement des bonus"
+        },
+        "noMedium": {
+          "several": "{{total}} trouvées : {{kinds}}",
+          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
+          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
+          "extras_one": "{{count}} avec uniquement des bonus",
+          "extras_other": "{{count}} avec uniquement des bonus",
+          "not_video_one": "{{count}} qui n'est pas une vidéo",
+          "not_video_other": "{{count}} qui ne sont pas des vidéos"
+        },
         "adult": {
           "only_one": "{{count}} trouvée, pour adultes",
           "only_other": "{{count}} trouvées, toutes pour adultes"
@@ -2142,6 +2159,8 @@
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
+      "unanswered_one": "{{trackers}} n'a pas répondu à la dernière recherche : ses releases n'ont pas été comparées.",
+      "unanswered_other": "{{trackers}} n'ont pas répondu à la dernière recherche : leurs releases n'ont pas été comparées.",
       "notSearchedYet": "Pas encore cherché.",
       "grabFailed": {
         "fetch_failed": "Une release a été trouvée, mais son fichier torrent n'a pas pu être téléchargé. Nouvel essai à la prochaine passe.",
@@ -4844,14 +4863,17 @@
       "keepQueued": "Gardé tel quel : le passage reprendra dès que le pipeline sera disponible.",
       "keepHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
       "keepRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
-      "replaceAsked": "Version écartée : une autre sera cherchée à la prochaine recherche.",
-      "replaceQueued": "Version écartée dès que le pipeline sera disponible, puis une autre sera cherchée.",
+      "replaceAsked": "Version écartée : une autre est cherchée dès que ses fichiers sont mis de côté.",
+      "replaceQueued": "Version écartée dès que le pipeline sera disponible, puis une autre sera cherchée aussitôt.",
       "replaceHeld": "Réponse enregistrée sur cet appareil — en attente du réseau.",
       "replaceRefused": "La réponse n'a pas été enregistrée : rien n'a changé.",
       "replaceHeading": "Chercher une autre version de « {{title}} » ?",
       "replaceFiles": "Les fichiers reçus sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
       "replaceEpisodes": "Les fichiers de {{episodes}} sont mis en quarantaine dans la zone de tri. Rien n'est supprimé, et le torrent reste en partage.",
-      "replaceNext": "La demande repart, sans la version « {{release}} ». Une autre sera cherchée à la prochaine recherche automatique, ou dès que vous lancez « Chercher maintenant ».",
+      "replaceNext": "Une autre version est cherchée aussitôt, sans « {{release}} », comme avec « Chercher maintenant ». Ce que la recherche donne est dit ici.",
+      "searchNotStarted": "« {{title}} » : version écartée, mais la recherche n'est pas partie. {{why}}",
+      "searchNext": "Prochaine recherche automatique : {{when}}.",
+      "searchUnplanned": "Aucune recherche automatique n'est prévue : lancez « Chercher maintenant ».",
       "replaceConfirm": "Écarter cette version",
       "replaceCancel": "Annuler"
     },

@@ -331,3 +331,4 @@ def test_a_choice_made_without_every_tracker_is_said(down: bool, logged_events: 
 
     assert verdict.outcome == "available"
     assert any(one["event"] == "acquire.search.chosen_without_every_tracker" for one in events) is down
+    assert verdict.unanswered_on == (("v3x",) if down else ())

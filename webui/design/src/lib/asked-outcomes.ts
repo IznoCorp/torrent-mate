@@ -27,6 +27,9 @@ export type AskedCheck = AskedOfJourney & { kind?: "plex" };
 /** One relaunch asked for. */
 export type AskedRelaunch = AskedOfJourney & { kind: "relaunch"; was?: StoppedAs };
 
+/** One release set aside for another, whose search is asked once its files are gone. */
+export type AskedReplacement = AskedOfJourney & { kind: "replace"; was?: StoppedAs };
+
 /** One run asked for, kept by its uid: a medium's rescrape, a follow's search. */
 export type AskedRun = Asked & { kind: "rescrape" | "search" };
 
@@ -44,7 +47,7 @@ export type AskedAct = Asked & { kind: "act" };
 
 /** One outcome owed. */
 export type AskedOutcome =
-  | AskedCheck | AskedRelaunch | AskedRun | AskedAct | AskedCommand | AskedCrossSeed | AskedRestart;
+  | AskedCheck | AskedRelaunch | AskedReplacement | AskedRun | AskedAct | AskedCommand | AskedCrossSeed | AskedRestart;
 
 /** One as it is kept: when it was asked for, and whether it was said since. */
 type Kept = AskedOutcome & { asked: number; told?: true };

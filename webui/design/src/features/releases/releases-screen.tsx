@@ -39,7 +39,7 @@ import { liveCards, tabHolding } from "../../lib/arrival-slots";
 import { useFollowOf, useFollowsRead } from "../../lib/own-quality";
 import { heldRights } from "../../lib/account";
 import { followKeyOf } from "../../lib/follow-key";
-import { costDoor, heldPickSentence, nothingSought, refusalSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
+import { costDoor, heldPickSentence, nothingSought, refusalSentence, unansweredOf, unansweredSentence, unconcludedSentence, waitsForAPick } from "../../lib/follow-outcome";
 
 /**
  * The whole-season recoveries live for one title — a series' alone: a film has
@@ -150,6 +150,7 @@ export function ReleasesScreen() {
   // KEPT FOR A PERSON'S PICK: no name says which film of the title it is, so none is « retenue » and the engine takes none.
   const undecided = RELEASES.length > 0 && RELEASES.every((release) => release.yearUnsaid)
     && waitsForAPick(follow?.searchRefusals ?? cards.find((card) => card.searchRefusals !== undefined)?.searchRefusals);
+  const unanswered = RELEASES.length === 0 ? null : unansweredSentence(unansweredOf(follow, cards), t);
   const sought = follow !== undefined && !nothingSought(follow.status);
   const held = heldPickSentence(follow?.pickHeld ?? cards.find((card) => card.pickHeld != null)?.pickHeld, t);
   // A RELEASE ALREADY TAKEN, NOTHING STILL SOUGHT: every card of the title is past « attrapé » and no standing follow
@@ -224,6 +225,10 @@ export function ReleasesScreen() {
             {/* No server answers when it last searched: the age is the mocks' sample's. */}
             {!allCovered && readsTheMocksSample() ? ` ${t("screens.releases.sampleSearchAge")}` : null}
           </p>
+          )}
+          {/* A TRACKER THAT DID NOT ANSWER: its releases are not in this list. */}
+          {unanswered === null ? null : (
+            <p className={resultCount({ flush: true })} data-part="result/unanswered">{unanswered}</p>
           )}
           {undecided ? (
             <p className={resultCount({ flush: true })} data-part="result/undecided">{t("screens.releases.yearUnsaidAll")}</p>

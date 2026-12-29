@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
 from personalscraper.app.library.lacks import still_lacking
-from personalscraper.app.tunnels.audio_check import AudioCheck
+from personalscraper.app.tunnels.audio_check import AskSearch, AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
@@ -270,6 +270,7 @@ class EngineKernels:
             files and settles no decision.
         destruction: The destructive journal, given by the composition root; ``None`` records
             nothing.
+        ask_search: What asks the search of a request whose release a person set aside; ``None`` asks none.
     """
 
     config: Config
@@ -282,6 +283,7 @@ class EngineKernels:
     mounted: Callable[[str], bool] = field(default=is_mounted)
     decisions: DecisionPort | None = None
     destruction: DestructionPort | None = None
+    ask_search: AskSearch | None = None
 
     @property
     def _provenance(self) -> StagingProvenanceWriter | None:
@@ -292,7 +294,7 @@ class EngineKernels:
     def _audio(self) -> AudioCheck:
         """The check of what the received files hold against the audio asked."""
         store = getattr(self.acquire, "store", None)
-        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus)
+        return AudioCheck(self.config, store, self.filings, self.destruction, self.event_bus, self.ask_search)
 
     def by_rung(self) -> dict[Rung, RungKernel]:
         """The kernel of each rung the engine runs.
@@ -2003,7 +2005,11 @@ def _required(medium: Path | None) -> Path:
 
 @contextmanager
 def open_engine_kernels(
-    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+    config: Config,
+    settings: Settings,
+    *,
+    filings: FilingRecords | None = None,
+    ask_search: AskSearch | None = None,
 ) -> Iterator[RungKernels]:
     """Open the engine's kernels over the CLI's per-step boundary, and close it after.
 
@@ -2012,6 +2018,7 @@ def open_engine_kernels(
         settings: Loaded settings.
         filings: The records of what is in place, which the dispatch files by; ``None`` files as the
             batch does.
+        ask_search: What asks the search of a request whose release a person set aside; ``None`` asks none.
 
     Yields:
         The kernel of each rung the engine runs.
@@ -2034,6 +2041,7 @@ def open_engine_kernels(
             filings=filings,
             decisions=app.decisions,
             destruction=app.destruction,
+            ask_search=ask_search,
         )
         log.info("tunnel.kernels_opened", torrent_client=app.torrent_client is not None)
         yield kernels.by_rung()

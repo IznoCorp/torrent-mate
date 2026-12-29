@@ -1,7 +1,7 @@
 // The two answers to « the audio asked is not in the file » — « Garder tel quel » and « Chercher une autre version ».
 //
 // A FILE OF ITS OWN beside the tunnel's other verbs (`journey-verbs.ts`): an answer is no relaunch. Kept, the journey goes
-// on and its end is watched as a relaunch's is; set aside, nothing of it is filed and its card leaves.
+// on and its end is watched as a relaunch's is; set aside, its card leaves, and the search it asks is what is watched for.
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
@@ -14,7 +14,9 @@ import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { asksAudio, listOf } from "../../lib/reasons";
 import { stoppedAt } from "./todo-order";
-import { watchRelaunch } from "./relaunch-watch";
+import { stopOf, watchRelaunch } from "./relaunch-watch";
+import { followReplacement } from "./replace-watch";
+import { keepAsked } from "../../lib/asked-outcomes";
 
 /** What a person answers. */
 type Answer = "keep" | "replace";
@@ -48,8 +50,12 @@ async function sendAnswer(
       panel?.redraw();
       return;
     }
-    // ITS FILES ARE SET ASIDE AND NOTHING OF IT IS FILED: no end of the journey is watched for. Its card leaves, and the
+    // ITS FILES ARE SET ASIDE, THEN ANOTHER IS SEARCHED: what is watched for is that search. Its card leaves, and the
     // sheet the answer was given in goes with it, its choices answered.
+    const after = before === undefined ? asked : (stoppedAt(before) ?? asked);
+    const owed = { kind: "replace" as const, after, title: before?.title ?? subject, was: stopOf(before) };
+    keepAsked(journeyId, owed);
+    followReplacement(client, journeyId, owed, false);
     await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
     closePanelOf(tappedIn);
   } catch (failure) {
@@ -60,10 +66,9 @@ async function sendAnswer(
 }
 
 /**
- * Asks before a release is set aside for another: which files go, where, and when the search runs.
+ * Asks before a release is set aside for another: which files go, where, and what is searched.
  *
- * NOTHING LEAVES BEFORE IT IS CONFIRMED, and nothing is searched by the tap itself: the request goes back to wait on a
- * search, without this release.
+ * NOTHING LEAVES AND NOTHING IS SEARCHED BEFORE IT IS CONFIRMED.
  *
  * @param client The cache the surfaces read.
  * @param subject The medium, for the words of what is said.

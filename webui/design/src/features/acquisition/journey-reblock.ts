@@ -33,6 +33,7 @@ const watching = new Map<string, () => void>();
  *     options.underWay: Whether the card last re-read shows the step still under way: the watch then outlives its
  *         two minutes, and looks at the card again at the end of each.
  *     options.lookNow: Whether to look at the card at once: the page has just loaded, and the answer may have come.
+ *     options.alsoAt: The other events to look at the card on, beside a journey's stops and ends.
  *     options.ended: What to do when the step is under way no more and did not block. Only with `underWay`.
  *
  * Returns:
@@ -45,13 +46,14 @@ export function watchForReblock(options: {
   said: () => void;
   underWay?: () => boolean;
   lookNow?: boolean;
+  alsoAt?: readonly string[];
   ended?: () => void;
 }): () => void {
   watching.get(options.key)?.();
   let over = false;
   const unsubscribe = subscribeToEvents((event) => {
     if (over || event.replay === true) return;
-    if (event.type === "TunnelBlocked" || (options.underWay !== undefined && ENDS.has(event.type))) void look();
+    if (event.type === "TunnelBlocked" || options.alsoAt?.includes(event.type) || (options.underWay !== undefined && ENDS.has(event.type))) void look();
   });
   let timer = setTimeout(atItsBound, WATCH_MS);
   /** Reads the card again, and says what became of the step once it is known. */

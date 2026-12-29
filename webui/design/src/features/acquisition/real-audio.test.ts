@@ -64,6 +64,7 @@ const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 const { primaryAction } = await import("./follow-actions");
 const { installAudioVerbs } = await import("./audio-verbs");
+const { askedOutcomes, forgetAskedOutcomes } = await import("../../lib/asked-outcomes");
 const { panelOpened } = await import("../../lib/panel-opening");
 const { mediumCardMarkup } = await import("./card-markup");
 
@@ -111,6 +112,7 @@ beforeEach(async () => {
   Object.assign(world, { rights: true, refusal: null, held: false, watched: 0, closed: 0, card: CARD });
   for (const list of [world.toasts, world.sent, world.dialogs]) list.length = 0;
   await i18next.changeLanguage("fr");
+  forgetAskedOutcomes();
   installAudioVerbs({ refetchQueries: async () => undefined } as never);
 });
 
@@ -133,6 +135,9 @@ describe("the question", () => {
   it("offers its two answers in place of a relaunch that would ask the same again", () => {
     expect(verbsOver()).toEqual(expect.arrayContaining(["audio-keep", "audio-replace"]));
     expect(verbsOver()).not.toContain("journey-requeue");
+    expect(verbsOver()).not.toContain("journey-rescrape");
+    // Stopped on anything else, the passage is scraped again as before.
+    expect(verbsOver({ failedReason: { code: "step.verify.blocked", params: {} } })).toContain("journey-rescrape");
   });
 
   it.each([
@@ -173,20 +178,21 @@ describe("the answer", () => {
     expect(world.watched).toBe(1);
   });
 
-  it("sends nothing before the other release is confirmed, and says which files go and when it is searched", async () => {
+  it("sends nothing before the other release is confirmed, and says which files go and that it is searched at once", async () => {
     world.card = { ...CARD, failedReason: asked({ episodes: ["S01E02"] }) };
     panelOpened();
     await tap("audio-replace");
     expect(world.sent).toEqual([]);
     const [open] = world.dialogs;
     const said = open.body.flatMap((one) => one.runs.map((run) => run.text)).join(" ");
-    for (const word of ["S01E02", RELEASE]) expect(said).toContain(word);
+    for (const word of ["S01E02", RELEASE, i18next.t("panels.follow.searchNow")]) expect(said).toContain(word);
 
     await open.actions[0].run?.();
     expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "replace" }]]);
     expect(world.toasts).toEqual([i18next.t("verbs.audio.replaceAsked")]);
-    // Nothing of it will be filed: « went through, filed » is never watched for.
-    expect(world.watched).toBe(0);
+    // What is watched for is the search it asks, and it is owed on this device until it is said.
+    expect(world.watched).toBe(1);
+    expect(askedOutcomes()["journey-41"]).toMatchObject({ kind: "replace", title: TITLE });
     // The sheet offered two choices that are answered: it closes, and offers none again.
     expect(world.closed).toBe(1);
   });
