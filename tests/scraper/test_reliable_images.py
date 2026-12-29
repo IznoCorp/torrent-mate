@@ -18,7 +18,7 @@ import pytest
 import requests
 
 from personalscraper.api._contracts import MediaType
-from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo
+from personalscraper.api.metadata._base import ArtworkItem, EpisodeInfo, MediaDetails, SeasonInfo
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.models.config import Config
 from personalscraper.core import image_file
@@ -30,6 +30,7 @@ from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonC
 from personalscraper.scraper import artwork as artwork_module
 from personalscraper.scraper import missing_images
 from personalscraper.scraper._shared import ScrapeResult
+from personalscraper.scraper._tvdb_convert import fetch_show_data
 from personalscraper.scraper._writeback import canonical_details, recover_artwork
 from personalscraper.scraper.artwork import ArtworkDownloader, FolderBusy
 from personalscraper.scraper.episode_manager import match_episode_files
@@ -1062,3 +1063,40 @@ def test_a_film_s_recovered_images_bear_its_folder_s_title(film: Path) -> None:
     details = canonical_details(sheet, film, kind="movie", registry=registry)
 
     assert details["title"] == "Film"
+
+
+def test_a_show_whose_first_provider_has_no_poster_gets_the_other_s(tmp_path: Path, frames: list[Path]) -> None:
+    """TVDB 390226, TMDB 233039: read at TVDB, which has a landscape alone; TMDB has one poster, in French.
+
+    The show takes it, and so does its season, neither provider having one of its own for it: no image of the video.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a poster one provider lacks is asked to every other before any image is taken from the video.
+    """
+    wide = jpeg(10, (1920, 1080))
+    tvdb = _Provider("tvdb", [ArtworkItem(url="https://v.test/back.jpg", type="backdrop", language=None)])
+    tvdb.get_series = lambda _id: MediaDetails(  # type: ignore[attr-defined]
+        provider="tvdb",
+        provider_id="390226",
+        title="Show",
+        year=1982,
+        external_ids={"tmdb": "233039", "imdb": "tt0354266"},
+        seasons=[SeasonInfo(season_number=1)],
+    )
+    tmdb = _Provider("tmdb", [_poster("https://t.test/only.jpg")])
+    details, tmdb_id = fetch_show_data("tvdb", 390226, tvdb, preferred_language="fr-FR", fallback_language="en-US")
+    show = tmp_path / "Show (1982)"
+    (show / "Saison 01").mkdir(parents=True)
+    (show / "Saison 01" / "S01E01 - T.mkv").write_bytes(b"video")
+    said: list[StepReason] = []
+
+    web = _Web({"only.jpg": jpeg(200), "back.jpg": wide})
+    _downloader(web, tmdb, tvdb).download_tvshow_artwork(details, show, PATTERNS, reasons=said)
+
+    assert (tmdb_id, tmdb.asked) == (233039, ["233039"])
+    assert {one.name: one.read_bytes() for one in show.glob("*.jpg")} == {
+        "poster.jpg": jpeg(200),
+        "landscape.jpg": wide,
+        "season01-poster.jpg": jpeg(200),
+    }
+    assert (said, frames) == ([], [])
