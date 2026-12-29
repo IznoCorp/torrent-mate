@@ -63,8 +63,8 @@ Nothing is lost by it: it comes late, or shows nowhere.
 
 - The title search misses a film TMDB does not return under the words typed, when it returns a lesser one called so:
   « les intouchables » gives a namesake and not « Intouchables », « le problème à trois corps » the Chinese show and not
-  « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice (2 of the 421
-  shows of the library, 2026-12-30).
+  « Le Problème à 3 corps ». A provider that lists one show twice, each entry with a text, shows it twice, which is
+  rare (2026-12-30).
 
 ## 6. Not defects: not built
 

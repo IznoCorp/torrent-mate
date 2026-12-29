@@ -602,7 +602,7 @@ class TestDisplayTitleIsAName:
         return plain, SearchResult(**{**plain.__dict__, "display_title": "Quillon Landing"})
 
     @pytest.mark.parametrize("query", ["Quillon Reach", "Quillon Landing"])
-    def test_the_scrape_matcher_does_not_read_it(self, query: str) -> None:
+    def test_the_scrape_scoring_does_not_read_it(self, query: str) -> None:
         """A query in either name scores the same with and without the display title, and matches."""
         plain, shown = self._pair()
         assert _score_result(query, 2020, shown) == _score_result(query, 2020, plain)

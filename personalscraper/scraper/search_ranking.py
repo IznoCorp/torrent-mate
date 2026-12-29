@@ -111,7 +111,7 @@ EXACT_BUT_FOR = 0.10
 #: What a provider adds after a title to tell namesakes apart: « The Office (US) », « Shogun (2024) ».
 _DISAMBIGUATOR = re.compile(r"\s*\((?:\d{4}|[A-Z]{2,3})\)\s*$")
 #: An article a title opens with, which is often left out when it is typed.
-_ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")
+_ARTICLE = re.compile(r"^(?:the|le|la|les|l|un|une)\s+(?=\S)")  # french-ok: the articles of the titles typed
 #: The roman numbers of sequels, « 3 » being typed for « III ». Those of one letter are letters too often.
 _ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
 #: Where a title is cut into parts.
