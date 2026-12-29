@@ -11,6 +11,8 @@ a client holding no cursor adopts, so that a reconnection before any event still
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
@@ -19,13 +21,32 @@ from personalscraper.app.relay import _ReplayGuard, last_entry_id, replay_events
 from personalscraper.app.services import AppServices
 from personalscraper.http_v1.event_rights import admit
 from personalscraper.http_v1.perimeter import is_cross_origin
-from personalscraper.http_v1.relay_registry import SESSION_REFUSED_CODE, AddressedRegistry
+from personalscraper.http_v1.relay_registry import CLIENT_GONE, SESSION_REFUSED_CODE, AddressedRegistry
 from personalscraper.http_v1.session_cookie import SESSION_COOKIE
+from personalscraper.logger import get_logger
+
+log = get_logger("http_v1.events")
 
 router = APIRouter()
 
 #: The close code of a handshake from another origin (a policy violation).
 _CROSS_ORIGIN_CODE = 1008
+
+
+@contextmanager
+def _handshake() -> Iterator[None]:
+    """Read the server's ``OSError`` as the client gone, as Starlette does once a socket is accepted.
+
+    Yields:
+        Nothing; the body answers the handshake.
+
+    Raises:
+        WebSocketDisconnect: The client left before it was answered.
+    """
+    try:
+        yield
+    except OSError as exc:
+        raise WebSocketDisconnect(code=1006) from exc
 
 
 @router.websocket("/events")
@@ -36,15 +57,36 @@ async def events(websocket: WebSocket, last_id: str | None = Query(None)) -> Non
     cookie from a sibling subdomain. Then the socket is accepted BEFORE the cookie is read,
     so a refusal reaches the browser as a 4401 close and not as an opaque 1006.
 
+    A page may close at any moment, under the accept, a send or a close: its socket ends there, and
+    that is no error. Anything else that fails leaves the route, and the server logs it.
+
     Args:
         websocket: The incoming socket.
         last_id: The last stream id the client saw; what came after it is replayed, under the
             same rights and fields as live delivery.
     """
+    try:
+        await _serve(websocket, last_id)
+    except CLIENT_GONE:
+        log.debug("v1_events_client_gone")
+
+
+async def _serve(websocket: WebSocket, last_id: str | None) -> None:
+    """Answer the handshake, then stream until the socket ends.
+
+    Args:
+        websocket: The incoming socket.
+        last_id: The last stream id the client saw.
+
+    Raises:
+        WebSocketDisconnect: The client left.
+    """
     if is_cross_origin(websocket):
-        await websocket.close(code=_CROSS_ORIGIN_CODE)
+        with _handshake():
+            await websocket.close(code=_CROSS_ORIGIN_CODE)
         return
-    await websocket.accept()
+    with _handshake():
+        await websocket.accept()
     services: AppServices = websocket.app.state.services
     registry: AddressedRegistry = websocket.app.state.relay_registry
 
@@ -80,8 +122,5 @@ async def events(websocket: WebSocket, last_id: str | None = Query(None)) -> Non
         while True:
             # A client's frames are its pongs: read and ignored.
             await websocket.receive_text()
-    except (WebSocketDisconnect, RuntimeError):
-        # RuntimeError: a send or a read after the registry closed the socket 4401.
-        pass
     finally:
         registry.discard(websocket)
