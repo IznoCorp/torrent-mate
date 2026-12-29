@@ -93,7 +93,10 @@ _ORIGINAL_AUDIO: Final = "VO"
 _FRENCH: Final = "fr"
 
 #: What a track's title says when it is French, whatever its tag.
-_FRENCH_TITLE: Final = re.compile(r"\b(?:vf[fqi2]?|vof|true ?french|french|fran[cç]ais)\b", re.IGNORECASE)
+_FRENCH_TITLE: Final = re.compile(
+    r"\b(?:vf[fqi2]?|vof|true ?french|french|fran[cç]ais)\b",  # french-ok: what a track's title says in its file
+    re.IGNORECASE,
+)
 #: What a French subtitle file beside a video bears before its extension.
 _FRENCH_SUBTITLE_FILE: Final = re.compile(
     r"\.(?:fr|fre|fra|french|vff|vfq)\b[^/]*\.(?:srt|ass|ssa|sub|vtt)$", re.IGNORECASE
