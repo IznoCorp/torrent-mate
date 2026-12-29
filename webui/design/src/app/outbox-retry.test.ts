@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (_: string, options: RequestInit = {}) => {
     asked.push(new Headers(options.headers).get("idempotency-key"));
     if (!passes) throw new TypeError("Failed to fetch");
+    await new Promise((answered) => setTimeout(answered, 50));
     return new Response(status === 200 ? "{}" : JSON.stringify({ status, title: "refused", detail: "no", code: "follow.exists" }), { status });
   });
 });
@@ -95,7 +96,7 @@ describe("an act kept with no event of the network", () => {
     asked.length = 0;
     passes = true;
     // The second tab starts while the act waits: it sends it at its start, as the first tries again.
-    const [second] = await Promise.all([load(), first.departAll()]);
+    const [second] = await Promise.all([load(), first.departAll(), vi.advanceTimersByTimeAsync(200)]);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(asked).toHaveLength(1);
     expect([first.outboxDepth(), second.outboxDepth()]).toEqual([0, 0]);

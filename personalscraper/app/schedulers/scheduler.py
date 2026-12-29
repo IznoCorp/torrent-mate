@@ -86,9 +86,9 @@ class LiveSchedules:
     def read(self) -> SchedulesConfig:
         """Answer the configuration, reading the files again when they changed.
 
-        A cadence just saved is answered at once: looked at once a minute only, the system page went on drawing the former
-        one for up to a minute after it was saved. The bytes are read again each minute all the same, for a write
-        that left the file its date and its size.
+        A cadence just saved is answered at once: looked at once a minute only, the system page went on drawing the
+        former one for up to a minute after it was saved. The bytes are read again each minute all the same, for a
+        write that left the file its date and its size.
 
         Returns:
             The files' ``schedules``; the last one read when they cannot be read or are refused.
