@@ -37,6 +37,7 @@ class Library:
         root: The one disk.
         now: The clock.
         writer: Whether a writer runs.
+        plex_answers: Whether Plex can be told.
         answers: What the fake kind gives, by folder name; obtained by default.
         asked: The folders the fake kind was tried on.
         slept: The waits between two tries.
@@ -50,6 +51,7 @@ class Library:
     root: Path
     now: float = NOW
     writer: bool = False
+    plex_answers: bool = True
     answers: dict[str, Attempt] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
     slept: list[float] = field(default_factory=list)
@@ -132,6 +134,7 @@ class Library:
             context=context,
             writer_runs=lambda: self.writer,
             told_plex=lambda folder: self.plex.append(folder.name),
+            plex_answers=lambda: self.plex_answers,
             clock=lambda: self.now,
             sleep=self.slept.append,
         )

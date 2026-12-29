@@ -107,6 +107,7 @@ class OwedWork:
         context: OwedContext,
         writer_runs: Callable[[], bool],
         told_plex: Callable[[Path], object],
+        plex_answers: Callable[[], bool] = lambda: True,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -119,6 +120,7 @@ class OwedWork:
             context: What a try may use.
             writer_runs: Whether a writer of the library runs now.
             told_plex: Tells Plex that a folder changed.
+            plex_answers: Whether Plex can be told now; ``True`` too where there is none to tell.
             clock: The epoch clock.
             sleep: Waits between two tries.
         """
@@ -131,6 +133,7 @@ class OwedWork:
         self._data_dir = Path(config.paths.data_dir)
         self._writer_runs = writer_runs
         self._told_plex = told_plex
+        self._plex_answers = plex_answers
         self._clock = clock
         self._sleep = sleep
 
@@ -223,7 +226,8 @@ class OwedWork:
     def _name_posters(self, reader: LibraryReader, media: _Media) -> int:
         """Give the films whose poster Plex cannot find one it can, a few a pass, and tell Plex.
 
-        Every film is looked at once a day, one just filed by every pass; a look cut short goes on at the next one.
+        Every film is looked at once a day, one just filed by every pass; a look cut short goes on at the next one. A
+        poster once written is not looked at again: none is while Plex could not be told of it.
 
         Args:
             reader: The open index.
@@ -232,6 +236,9 @@ class OwedWork:
         Returns:
             How many were given one.
         """
+        if not self._plex_answers():
+            log.info("owed.posters_wait_for_plex")
+            return 0
         now = self._clock()
         looked = self._owed.looked_at(_POSTER_NAMES)
         whole = looked is None or now - looked >= _LOOK_EVERY_S

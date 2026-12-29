@@ -379,3 +379,16 @@ def test_a_poster_the_disk_refuses_stops_no_other(library: Library, monkeypatch:
 
     assert library.work().run()["posters_for_plex"] == 1
     assert (given / "poster.jpg").exists()
+
+
+def test_no_poster_is_named_while_plex_does_not_answer(library: Library) -> None:
+    """Named then, it would never be told: the folder shows nothing missing any more."""
+    folder = _accented(library, 1)
+    library.plex_answers = False
+    assert "posters_for_plex" not in library.work().run()
+    assert not (folder / "poster.jpg").exists()
+
+    library.now += HOUR
+    library.plex_answers = True
+    assert library.work().run()["posters_for_plex"] == 1
+    assert library.plex == [folder.name]

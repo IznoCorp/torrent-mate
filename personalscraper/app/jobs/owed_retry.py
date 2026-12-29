@@ -89,6 +89,7 @@ def run(
                 ),
                 writer_runs=lambda: hold.excludes(writer()),
                 told_plex=plex.changed if plex is not None else lambda _folder: None,
+                plex_answers=lambda: plex is None or bool(plex.sections()),
                 clock=clock,
                 sleep=sleep,
             ).run()
