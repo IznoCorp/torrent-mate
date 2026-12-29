@@ -93,6 +93,11 @@ class _FakePlex:
         self.calls.append("refresh")
         return True
 
+    def read_again(self, folder: Path) -> bool:
+        """Record that the folder's images were asked to be read again."""
+        self.calls.append("read_again")
+        return True
+
     def sections(self) -> list[PlexSection]:
         """Return the one library section."""
         return [self._section]
@@ -239,14 +244,14 @@ def test_a_tvdb_id_plex_resolves_to_two_candidates_is_never_guessed_and_is_logge
     ],
     ids=["no-nfo", "no-id", "tmdb-only", "zero-id", "unparseable"],
 )
-def test_a_folder_without_a_tvdb_id_in_its_nfo_asks_nothing_of_plex(tmp_path: Path, nfo: str | None) -> None:
-    """No NFO tvdb id (even with a ``.plexmatch`` naming one): nothing beyond the refresh is asked."""
+def test_a_folder_without_a_tvdb_id_in_its_nfo_is_never_aligned(tmp_path: Path, nfo: str | None) -> None:
+    """No NFO tvdb id (even with a ``.plexmatch`` naming one): nothing beyond the scan and its images is asked."""
     folder = _show_folder(tmp_path, nfo=nfo)
     client = _FakePlex(folder, _WRONG_GUIDS, [_CANDIDATE])
 
     _dispatch(client, folder)
 
-    assert client.calls == ["refresh"]
+    assert client.calls == ["refresh", "read_again"]
 
 
 # ---------------------------------------------------------------------------

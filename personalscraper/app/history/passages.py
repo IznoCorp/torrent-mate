@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from contextlib import closing
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.app.owed.model import DAY_S, HOUR_S, TRAILER_LANE, Cause
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
@@ -46,10 +48,12 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.remarks import remarks_of
+from personalscraper.app.tunnels.remarks import remarks_of, trailer_remark_of
 from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
+from personalscraper.owed import OwedKindId
 from personalscraper.pipeline_history import PipelineRunWriter
+from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.app.store.store import AppStore
@@ -78,6 +82,9 @@ _RUNNING: Final = "running"
 
 #: The outcome of a request no worker has taken yet.
 _QUEUED: Final = "queued"
+
+#: The status of a trailers step the journey left without its trailer.
+_SKIPPED: Final = "skipped"
 
 #: The status of a step whose stay was still open when its passage was recorded.
 _UNFINISHED: Final = "unfinished"
@@ -259,7 +266,11 @@ def _line(config: Config, store: AppStore, request: RunRequest, before: int) -> 
             step.update(status="error" if failed else "blocked", counts={"blocked": 1})
         elif last.rung is Rung.TRAILERS and last.left_at is not None:
             # Left without the trailer, the journey climbing on: nothing was done, and nothing failed.
-            step.update(status="skipped", skip_count=1)
+            step.update(
+                status=_SKIPPED,
+                skip_count=1,
+                reason_codes=[dataclasses.asdict(one) for one in trailer_remark_of(config.paths.data_dir, tunnel.id)],
+            )
         else:
             step.update(status=_UNFINISHED)
         steps.append(step)
@@ -317,8 +328,11 @@ def running_passages(config: Config, store: AppStore) -> tuple[RunRow, ...]:
     return tuple(lines)
 
 
-def completed_steps(store: AppStore, row: RunRow) -> RunRow:
+def completed_steps(store: AppStore, row: RunRow, *, now: float | None = None) -> RunRow:
     """A passage's row with each step it recorded unfinished read from the stay that step was (row 882).
+
+    So is a trailers step recorded without its trailer: it says why and when it is asked for again, and nothing any
+    more once it came (:func:`_trailer_since`).
 
     A passage is recorded when its request settles, which may be while the Plex check still waits: that
     step is stored ``unfinished``, and the re-check that ends the wait writes no line. The stay is found in
@@ -329,11 +343,12 @@ def completed_steps(store: AppStore, row: RunRow) -> RunRow:
     Args:
         store: The environment's ``app.db``.
         row: A run as ``pipeline_run`` holds it.
+        now: The present, epoch seconds; ``None`` reads the clock.
 
     Returns:
         The row, its unfinished steps completed where the tunnel tells how they ended.
     """
-    if row.command != TUNNEL_COMMAND or not any(step.status == _UNFINISHED for step in row.steps):
+    if row.command != TUNNEL_COMMAND or not any(step.status == _UNFINISHED or _no_trailer(step) for step in row.steps):
         return row
     request = store.runs.get(RunUid(row.run_uid))
     tunnel = (
@@ -343,8 +358,75 @@ def completed_steps(store: AppStore, row: RunRow) -> RunRow:
     )
     if tunnel is None:
         return row
-    steps = tuple(_completed(tunnel, step, row.ended_at) for step in row.steps)
+    read_at = time.time() if now is None else now
+    steps = tuple(
+        _trailer_since(store, tunnel, step, read_at) if _no_trailer(step) else _completed(tunnel, step, row.ended_at)
+        for step in row.steps
+    )
     return dataclasses.replace(row, steps=steps)
+
+
+def _no_trailer(step: PipelineStepRecord) -> bool:
+    """Whether a step is a trailers step recorded without its trailer.
+
+    Args:
+        step: The recorded step.
+
+    Returns:
+        Whether it is.
+    """
+    return step.name == Rung.TRAILERS.value and step.status == _SKIPPED
+
+
+def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, now: float) -> PipelineStepRecord:
+    """A trailers step recorded without its trailer, as it stands now.
+
+    Args:
+        store: The environment's ``app.db``.
+        tunnel: The passage's tunnel.
+        step: The recorded step.
+        now: The present.
+
+    Returns:
+        The step done, with no reason, once the medium holds its trailer (:func:`say_trailers_came
+        <personalscraper.app.owed.trailer.say_trailers_came>`); else why it does not, and when it is asked for again.
+        One recorded for another reason (a state no one could read) keeps it.
+    """
+    if not tunnel.without_trailer:
+        return dataclasses.replace(step, status="success", success_count=1, skip_count=0, reasons=())
+    said = next(iter(step.reasons or ()), None)
+    if said is not None and said.code is not StepReasonCode.TRAILERS_MISSING:
+        return step
+    params: dict[str, ReasonParam] = dict(said.params) if said is not None else {}
+    if "name" not in params:
+        params["name"] = PurePosixPath(tunnel.filed_path or tunnel.staging_path or tunnel.release_name or "").name
+    lane = store.owed.lanes().get(TRAILER_LANE)
+    opens = lane.closed_until if lane is not None else 0.0
+    held = f":{tunnel.media_key}"
+    owed = [
+        row
+        for row in (store.owed.rows() if tunnel.media_key is not None else ())
+        if row.kind == OwedKindId.TRAILER and row.medium.endswith(held)
+    ]
+    # A film and a show may bear one number: which of the two is owed is then not known, and neither is told.
+    row = owed[0] if len(owed) == 1 else None
+    if row is None or row.cause is None:
+        next_try = max((step.ended_at or 0.0) + HOUR_S, opens, float(str(params.get("at", 0))))
+        params["at"] = int(next_try)
+        if row is None and now > next_try + DAY_S:
+            # The library is looked at every day: a medium still not owed is gone from it, or asks for no trailer.
+            params.pop("at")
+            params["ended"] = 1
+    elif row.next_try is None:
+        params.pop("at", None)
+        params["ended"] = 1
+    else:
+        params["at"] = int(max(row.next_try, opens))
+    if row is not None and row.cause is not None:
+        params["cause"] = "none" if row.cause == Cause.NONE_FOUND else "failed"
+    if lane is not None and "ended" not in params and params.get("cause") != "none":
+        params["cause"] = "refused"
+    return dataclasses.replace(step, reasons=(StepReason(StepReasonCode.TRAILERS_MISSING, params),))
 
 
 def passage_journey(store: AppStore, row: RunRow) -> str | None:

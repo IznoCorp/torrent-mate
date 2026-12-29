@@ -97,6 +97,7 @@ class _Plex:
         unread: Whether its item endpoint fails while the listing answers.
         on_match: Run inside ``match``, as what happens while the call is on the wire.
         refreshed: The folders it was asked to scan.
+        images_read: The folders whose images it was asked to read again.
         searched: The ``matches`` searches, ``(rating_key, hint)``.
         matched: The matches applied, ``(rating_key, guid)``.
     """
@@ -118,6 +119,7 @@ class _Plex:
         self.unread = False
         self.on_match: Callable[[], object] | None = None
         self.refreshed: list[Path] = []
+        self.images_read: list[Path] = []
         self.searched: list[tuple[str, str]] = []
         self.matched: list[tuple[str, str]] = []
 
@@ -190,6 +192,18 @@ class _Plex:
             Whether the server answered.
         """
         self.refreshed.append(target)
+        return self.reachable
+
+    def read_again(self, folder: Path) -> bool:
+        """Record that a folder's images were asked to be read again.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            Whether the server answered.
+        """
+        self.images_read.append(folder)
         return self.reachable
 
     def section_items(self, section: PlexSection) -> list[PlexItem]:
@@ -409,6 +423,7 @@ def test_an_agreeing_match_closes_the_tunnel_done(world: _World) -> None:
     assert world.tunnel().state is TunnelState.DONE
     assert world.verified() == [RungState.DONE]
     assert world.plex.refreshed == [world.folder]
+    assert world.plex.images_read == [world.folder], "a scan reads no image of a film Plex already knew"
     assert world.plex.matched == []
 
 

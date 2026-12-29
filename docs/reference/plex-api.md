@@ -116,6 +116,7 @@ host — no TLS assumption, no discovery, no plex.tv round-trip.
 | --------------- | -------------------------------------------------- | -------------------------- |
 | List sections   | `GET /library/sections`                            | `PlexClient.sections()`    |
 | Partial refresh | `GET /library/sections/{id}/refresh?path=<folder>` | `PlexClient.refresh(path)` |
+| Read an item again | `PUT /library/metadata/{ratingKey}/refresh`    | `PlexClient.read_again(folder)` |
 
 Both send `Accept: application/json`; Plex otherwise answers XML.
 
@@ -153,6 +154,28 @@ section: minutes of disk churn for one added folder. The `path`
 parameter is what makes this cheap enough to fire on every dispatched item.
 
 ---
+
+### `PUT /library/metadata/{ratingKey}/refresh` — a scan reads no image
+
+A scan finds videos. An item Plex already knows keeps the images it read, whatever the folder now holds: a poster kept or
+repaired on the disk never showed. `read_again(folder)` asks the item under a folder to read its sheets and images again;
+`changed(folder)` scans, then does so. It is asked after each filing (once the match is right), after a rescrape that wrote
+something, and after the hourly retry obtained something. A medium Plex is still finding reads its images by itself.
+
+### What left the disks
+
+`app/library/plex_gone.py`. Plex drops a deleted medium when its section is scanned and its trash emptied, and the trash
+is only emptied while every location of the section is there and every disk is mounted: a disk away looks like a deletion.
+
+- **A category folder is never removed when it empties**: it is a location of a section, and its absence kept the trash
+  for ever. One that lacks is made again before the scan, only on a disk really mounted, for a category the settings give
+  it, when the index holds nothing in it (`app/library/category_folders.py`).
+- **Each deletion is written down before Plex is told** (`plex_gone`, migration 048) and forgotten only once Plex, asked,
+  lists nothing under the folder. The `owed-retry` job tells it again after 1, 3, 6, 12 then 24 h, without end; once a day
+  it looks in the deletion journal for one nobody wrote down.
+- **Told**: Maintenance lists what Plex still shows and why (`readOwedMedia`, `stillInPlex`); the health check reports it
+  after a day.
+- A sandbox asks its own sections alone, and never cleans the server's bundles.
 
 ### `GET /library/metadata/{ratingKey}` — a key does not last
 

@@ -7070,10 +7070,18 @@
                       "items": {
                         "$ref": "#/components/schemas/OwedMedium"
                       }
+                    },
+                    "stillInPlex": {
+                      "type": "array",
+                      "description": "What was deleted and Plex still lists, the oldest deletion first: it is told again by itself until it lists it no more.",
+                      "items": {
+                        "$ref": "#/components/schemas/StillInPlex"
+                      }
                     }
                   },
                   "required": [
-                    "media"
+                    "media",
+                    "stillInPlex"
                   ]
                 }
               }
@@ -18759,6 +18767,7 @@
           "system.service_down.disk_unmounted",
           "system.service_down.disks_unmounted",
           "system.service_down.media_owed",
+          "system.service_down.plex_gone",
           "system.supervisor_down"
         ],
         "description": "WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass."
@@ -18834,6 +18843,7 @@
           "system.service_down.disk_unmounted",
           "system.service_down.disks_unmounted",
           "system.service_down.media_owed",
+          "system.service_down.plex_gone",
           "system.supervisor_down",
           "account.sign_in.device",
           "account.sign_in.unknown_device"
@@ -19783,6 +19793,41 @@
           "nextTryAt"
         ]
       },
+      "StillInPlex": {
+        "type": "object",
+        "description": "A medium that left the disks and that Plex still lists.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The folder it was in, or its file without the extension."
+          },
+          "goneAt": {
+            "type": "number",
+            "description": "When it was deleted, epoch seconds."
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "location_missing",
+              "disk_unmounted",
+              "not_own_section",
+              "unanswered",
+              "still_listed"
+            ],
+            "description": "Why Plex keeps it: `location_missing`, a folder of its section is missing, so its trash is kept, as a disk away would look the same; `disk_unmounted`, a disk is not mounted, likewise; `not_own_section`, the section is another environment's too; `unanswered`, Plex did not answer; `still_listed`, it accepted everything and lists it all the same."
+          },
+          "nextTryAt": {
+            "type": "number",
+            "description": "When Plex is told again, epoch seconds."
+          }
+        },
+        "required": [
+          "name",
+          "goneAt",
+          "cause",
+          "nextTryAt"
+        ]
+      },
       "OwedMedium": {
         "type": "object",
         "description": "A MEDIUM OF THE LIBRARY THAT MISSES SOMETHING.",
@@ -20092,6 +20137,7 @@
           "step.verify.fixed",
           "step.verify.blocked",
           "step.verify.audio_missing",
+          "step.trailers.missing",
           "step.trailers.state_locked",
           "step.trailers.state_write_failed",
           "step.dispatch.moved",

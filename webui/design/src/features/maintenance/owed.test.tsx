@@ -49,9 +49,9 @@ describe("what is said of one thing missing", () => {
 });
 
 describe("the maintenance section", () => {
-  const drawn = (media: Schemas["OwedMedium"][]) => {
+  const drawn = (media: Schemas["OwedMedium"][], stillInPlex: Schemas["StillInPlex"][] = []) => {
     const client = new QueryClient();
-    client.setQueryData(["/api/v1/maintenance/owed"], { media });
+    client.setQueryData(["/api/v1/maintenance/owed"], { media, stillInPlex });
     return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OwedSection)));
   };
 
@@ -61,6 +61,21 @@ describe("the maintenance section", () => {
     }]);
     expect(text(html)).toContain("Demo (1999) Bande-annonce à venir, prochain essai le 6 janvier."); // french-ok: idem
     expect(html).toContain('data-mediasheet="Demo" data-provider="tmdb" data-provider-id="603" data-kind="movie"');
+  });
+
+  it("says which deleted medium Plex still shows, why, and when it is told again, with nothing else missing", () => {
+    const html = drawn([], [{ name: "Gone (2012)", goneAt: at(-24), cause: "location_missing", nextTryAt: at(-1) }]);
+    expect(text(html)).toContain("1 média supprimé que Plex affiche encore"); // french-ok: the sentence the reader must see
+    expect(text(html).replace(/\u00a0/g, " ")).toContain("Gone (2012) Supprimé le 2 janvier. Un dossier de sa section Plex est introuvable : Plex garde sa corbeille. Prochain essai dans l'heure."); // french-ok: idem
+  });
+
+  it("has words for every cause Plex keeps a deleted medium for, in both languages", async () => {
+    for (const language of ["fr", "en"]) {
+      await i18next.changeLanguage(language);
+      for (const cause of ["location_missing", "disk_unmounted", "not_own_section", "unanswered", "still_listed"] as const) {
+        expect(drawn([], [{ name: "Gone", goneAt: at(-24), cause, nextTryAt: at(1) }]), cause).not.toContain("stillInPlex.");
+      }
+    }
   });
 
   it("says nothing while no medium misses anything", () => {

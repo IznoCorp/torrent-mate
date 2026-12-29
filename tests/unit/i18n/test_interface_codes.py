@@ -50,7 +50,7 @@ _LANGUAGES = ("fr", "en")
 _ACTIONS = sorted(CATALOGUE)
 
 # A word the interface composes from several parameters before the sentence takes it.
-_COMPOSED = {StepReasonCode.SCRAPE_SCRAPED: {"found"}}
+_COMPOSED = {StepReasonCode.SCRAPE_SCRAPED: {"found"}, StepReasonCode.TRAILERS_MISSING: {"when"}}
 
 
 def _words(language: str) -> dict[str, Any]:

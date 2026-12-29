@@ -24,10 +24,11 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.composition import _build_system_services
-from personalscraper.app.history.passages import passage_journey, running_passages
+from personalscraper.app.history.passages import completed_steps, passage_journey, running_passages
 from personalscraper.app.history.reads import RunHistory, RunOutcome
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunHistoryIndex, RunRow
 from personalscraper.app.store.filing_board import RUN_OWNER, AppFilingBoard
+from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import worker
 from personalscraper.app.supervisor.ids import RunUid
@@ -46,7 +47,7 @@ from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
-from personalscraper.app.tunnels.remarks import keep_remarks
+from personalscraper.app.tunnels.remarks import keep_remarks, keep_trailer_remark
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -457,6 +458,95 @@ def test_a_filing_without_its_trailer_is_a_success_with_that_step_skipped(world:
         ("trailers", "skipped"),
         ("dispatch", "success"),
     ]
+
+
+def _without_trailer(world: _World) -> RunRow:
+    """A passage that filed its film without the trailer, YouTube having refused.
+
+    Args:
+        world: The environment.
+
+    Returns:
+        Its run, as recorded.
+    """
+    refused = StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Some Movie", "cause": "refused", "at": 9000})
+
+    def without(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        world.clock.now += 10
+        keep_trailer_remark(world.config.paths.data_dir, tunnel.id, [refused])
+        raise RungWithout("no trailer came")
+
+    world.tunnel(release_name="Some.Movie.2024.1080p", media_key="tmdb:593")
+    uid = world.run({**_passes(world, Rung.INGEST, Rung.DISPATCH), Rung.TRAILERS: without})
+    with RunHistoryIndex(world.app_db).reader() as reader:
+        row = reader.run(uid)
+    assert row is not None
+    return row
+
+
+def _trailer_step(world: _World, row: RunRow, now: float) -> tuple[str | None, tuple[StepReason, ...] | None]:
+    """The trailers step of a passage, read at an instant.
+
+    Args:
+        world: The environment.
+        row: The run.
+        now: When.
+
+    Returns:
+        How it stands, and why.
+    """
+    [step] = [one for one in completed_steps(world.store, row, now=now).steps if one.name == "trailers"]
+    return step.status, step.reasons
+
+
+def test_a_filing_without_its_trailer_says_why_and_when_it_is_asked_for_again(world: _World) -> None:
+    """« Bandes-annonces : sautée, 1 ignoré », and nothing else (dev, 2026-12-29).
+
+    Design: docs/reference/trailers.md#what-the-journey-says
+    Contract: a run whose trailer did not come says why, and when it is asked for again.
+    """
+    row = _without_trailer(world)
+
+    def said(**facts: Any) -> StepReason:
+        """The reason expected."""
+        return StepReason(StepReasonCode.TRAILERS_MISSING, {"name": "Some Movie", **facts})
+
+    assert _trailer_step(world, row, 1500) == ("skipped", (said(cause="refused", at=9000),))
+
+    owed = OwedRow("movie:tmdb:593", "trailer", 1000, cause="failed", next_try=20_000)
+    world.store.owed.save(owed)
+    assert _trailer_step(world, row, 1500) == ("skipped", (said(cause="failed", at=20_000),))
+    world.store.owed.close_lane(ClosedLane("youtube", 1000, 2, 30_000))
+    assert _trailer_step(world, row, 1500) == ("skipped", (said(cause="refused", at=30_000),))
+    world.store.owed.open_lane("youtube")
+    world.store.owed.save(dataclasses.replace(owed, cause="none_found", next_try=None))
+    assert _trailer_step(world, row, 1500) == ("skipped", (said(cause="none", ended=1),))
+
+
+def test_a_trailer_that_came_since_leaves_no_reason(world: _World) -> None:
+    """The step is done: the page says nothing of it any more."""
+    row = _without_trailer(world)
+    tunnel = world.store.tunnels.get(_TUNNEL)
+    assert tunnel is not None
+    world.store.tunnels.save(
+        dataclasses.replace(
+            tunnel,
+            rungs=[
+                dataclasses.replace(stay, state=RungState.DONE) if stay.rung is Rung.TRAILERS else stay
+                for stay in tunnel.rungs
+            ],
+        )
+    )
+
+    assert _trailer_step(world, row, 1500) == ("success", ())
+
+
+def test_a_medium_nothing_asks_for_any_more_promises_no_trailer(world: _World) -> None:
+    """Gone from the library since: no next try is told, for there is none."""
+    [reason] = _trailer_step(world, _without_trailer(world), 9000 + 2 * 86_400)[1] or ()
+
+    assert "at" not in reason.params
+    assert reason.params["ended"] == 1
 
 
 def test_a_followed_medium_is_titled_by_its_follow(world: _World) -> None:

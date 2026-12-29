@@ -9,6 +9,7 @@ parameter that is a code (a category) or a list is worded first, under its own n
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from personalscraper.i18n import has_text, t, t_code
@@ -27,6 +28,7 @@ _CAUSE_GROUPS = {
     StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",
     StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
     StepReasonCode.SCRAPE_IMAGE_STAND_IN: "imageCause",
+    StepReasonCode.TRAILERS_MISSING: "trailerCause",
 }
 
 #: The codes naming one image, by its part.
@@ -98,6 +100,44 @@ def _found_in_words(params: dict[str, ReasonParam]) -> str:
     return ", ".join(parts) if parts else t(f"{NAMESPACE}.found.nothing")
 
 
+def _params_in_words(params: dict[str, ReasonParam]) -> dict[str, Any]:
+    """The parameters a sentence takes: each as it came, and worded where it names something.
+
+    Args:
+        params: The reason's.
+
+    Returns:
+        Them, with a ``…Said`` one beside each worded one.
+    """
+    values: dict[str, Any] = {}  # Any: a ``**`` of mixed texts and counts is not a ``language`` for the checker
+    for name, value in params.items():
+        if isinstance(value, list):
+            values[name] = values[f"{name}Said"] = ", ".join(value)
+            continue
+        values[name] = value
+        if name in _CATEGORY_PARAMS:
+            values[f"{name}Said"] = _category_in_words(str(value))
+        elif name in _CHECK_PARAMS:
+            values[f"{name}Said"] = str(value)
+    return values
+
+
+def _trailer_in_words(reason: StepReason, values: dict[str, Any]) -> str:
+    """Say why a trailer did not come, and when it is asked for again.
+
+    Args:
+        reason: The reason.
+        values: Its worded parameters.
+
+    Returns:
+        The sentence; one asked for no more says no hour.
+    """
+    if "ended" in reason.params:
+        return t(f"{NAMESPACE}.{reason.code}Ended", **values)
+    at = float(str(reason.params["at"]))
+    return t_code(NAMESPACE, reason.code, **values, whenSaid=datetime.fromtimestamp(at).strftime("%d/%m %H:%M"))
+
+
 def reason_in_words(reason: StepReason) -> str:
     """Say one reason as a line of the command line, in the current language.
 
@@ -109,16 +149,7 @@ def reason_in_words(reason: StepReason) -> str:
     """
     if reason.code is StepReasonCode.SCRAPE_FAILED and reason.params.get("cause") == QUESTION_UNWRITTEN:
         return t(f"{NAMESPACE}.{reason.code}QuestionUnwritten", name=str(reason.params["name"]))
-    values: dict[str, Any] = {}  # Any: a ``**`` of mixed texts and counts is not a ``language`` for the checker
-    for name, value in reason.params.items():
-        if isinstance(value, list):
-            values[name] = values[f"{name}Said"] = ", ".join(value)
-            continue
-        values[name] = value
-        if name in _CATEGORY_PARAMS:
-            values[f"{name}Said"] = _category_in_words(str(value))
-        elif name in _CHECK_PARAMS:
-            values[f"{name}Said"] = str(value)
+    values = _params_in_words(reason.params)
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
     if reason.code in _IMAGE_CODES:
@@ -127,4 +158,6 @@ def reason_in_words(reason: StepReason) -> str:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:
         values["found"] = _found_in_words(reason.params)
+    if reason.code is StepReasonCode.TRAILERS_MISSING:
+        return _trailer_in_words(reason, values)
     return t_code(NAMESPACE, reason.code, **values)

@@ -14,12 +14,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.library.lacks import lacks_of_folder
 from personalscraper.app.owed.image_marks import ImageMarks
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium, owed_part
 from personalscraper.lock import FolderBusy
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.scraper.lacks import lacks_of_folder
 from personalscraper.scraper.missing_images import ProvidersAsked, repair_missing_image
 
 if TYPE_CHECKING:

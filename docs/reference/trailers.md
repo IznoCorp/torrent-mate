@@ -54,7 +54,9 @@ warning when the supervisor starts (`trailers_vertical_in_library`), and left in
 ### What the journey says
 
 A filing never waits on its trailer nor fails for it. When none came, the medium's journey reads « bande-annonce
-récupérée : en attente », and the run's trailers step « skipped ».
+récupérée : en attente », and the run's trailers step « skipped »
+with its reason (`step.trailers.missing`): why none came, and when it is asked for again, as the hourly retry last left it. Once
+the trailer is there the step reads as done, with no reason.
 
 ### Where yt-dlp works
 

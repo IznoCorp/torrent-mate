@@ -31,6 +31,7 @@ __all__ = [
     "OwedKind",
     "OwedKindId",
     "OwedMedium",
+    "TRAILER_LANE",
     "first_try",
     "medium_keys",
     "owed_part",
@@ -38,6 +39,8 @@ __all__ = [
 
 HOUR_S: Final = 3600.0
 DAY_S: Final = 24 * HOUR_S
+#: The source of the trailers: refused once, all of them wait.
+TRAILER_LANE: Final = "youtube"
 #: How long after its filing a medium found without something is new, and not of the backlog.
 NEW_FOR_S: Final = 2 * DAY_S
 

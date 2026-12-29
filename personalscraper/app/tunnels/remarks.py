@@ -2,7 +2,8 @@
 
 A rung that does not pass blocks, and its block says why. One that passes with something left for a person (a subtitle
 whose video cannot be told, an episode kept under its name) had no place to say it: a journey records its rungs alone.
-Its remarks are kept in a file of the data directory, one a journey, which its next scrape replaces.
+Its remarks are kept in a file of the data directory, one a journey, which its next scrape replaces; why its trailer
+did not come is kept in one beside it, which its next look for a trailer replaces.
 """
 
 from __future__ import annotations
@@ -18,12 +19,15 @@ from personalscraper.logger import get_logger
 from personalscraper.pipeline_history import capped_reason_codes
 from personalscraper.reports.reasons import PROBLEM_CODES, StepReason, StepReasonCode
 
-__all__ = ["keep_remarks", "remarks_of"]
+__all__ = ["keep_remarks", "keep_trailer_remark", "remarks_of", "trailer_remark_of"]
 
 log = get_logger("app.tunnels.remarks")
 
 #: Where they are, under the data directory.
 _DIR: Final = "tunnel_remarks"
+
+#: What the name of a trailer's file adds to its journey's.
+_TRAILER: Final = ".trailer"
 
 
 def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterable[StepReason]) -> None:
@@ -43,7 +47,42 @@ def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterab
         for one in reasons
         if one.code in PROBLEM_CODES and "part" not in one.params
     ]
-    kept = data_dir / _DIR / tunnel_id
+    _keep(data_dir, tunnel_id, said)
+
+
+def keep_trailer_remark(data_dir: Path, tunnel_id: TunnelId, reasons: Iterable[StepReason]) -> None:
+    """Keep why a journey went on without its trailer; none forgets it.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+        reasons: What the trailers step said.
+    """
+    _keep(data_dir, f"{tunnel_id}{_TRAILER}", list(reasons))
+
+
+def trailer_remark_of(data_dir: Path, tunnel_id: TunnelId) -> tuple[StepReason, ...]:
+    """Read why a journey went on without its trailer.
+
+    Args:
+        data_dir: The pipeline data directory.
+        tunnel_id: The journey.
+
+    Returns:
+        The reasons; none when none is kept, or none that can be read.
+    """
+    return _kept(data_dir, f"{tunnel_id}{_TRAILER}")
+
+
+def _keep(data_dir: Path, name: str, said: list[StepReason]) -> None:
+    """Write one file of remarks, or remove it when there is none.
+
+    Args:
+        data_dir: The pipeline data directory.
+        name: The file's name.
+        said: The remarks.
+    """
+    kept = data_dir / _DIR / name
     try:
         if not said:
             kept.unlink(missing_ok=True)
@@ -51,7 +90,7 @@ def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterab
         kept.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_json(kept, capped_reason_codes(said), indent=None)
     except OSError:
-        log.warning("tunnel.remarks_not_kept", tunnel_id=tunnel_id, exc_info=True)
+        log.warning("tunnel.remarks_not_kept", name=name, exc_info=True)
 
 
 def remarks_of(data_dir: Path, tunnel_id: TunnelId) -> tuple[StepReason, ...]:
@@ -64,11 +103,24 @@ def remarks_of(data_dir: Path, tunnel_id: TunnelId) -> tuple[StepReason, ...]:
     Returns:
         Them; none when it keeps none, or none that can be read.
     """
+    return _kept(data_dir, tunnel_id)
+
+
+def _kept(data_dir: Path, name: str) -> tuple[StepReason, ...]:
+    """Read one file of remarks.
+
+    Args:
+        data_dir: The pipeline data directory.
+        name: The file's name.
+
+    Returns:
+        The remarks; none when there is no file, or none that can be read.
+    """
     try:
-        said = json.loads((data_dir / _DIR / tunnel_id).read_text(encoding="utf-8"))
+        said = json.loads((data_dir / _DIR / name).read_text(encoding="utf-8"))
         return tuple(StepReason(StepReasonCode(one["code"]), one["params"]) for one in said)
     except FileNotFoundError:
         return ()
     except (OSError, ValueError, KeyError, TypeError):
-        log.warning("tunnel.remarks_unread", tunnel_id=tunnel_id, exc_info=True)
+        log.warning("tunnel.remarks_unread", name=name, exc_info=True)
         return ()

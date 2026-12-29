@@ -168,6 +168,8 @@ class PlexSubscriber:
                         continue
                     if finding.plex_title is not None and (folder, finding.plex_title) not in self.left:
                         self.left.append((folder, finding.plex_title))
+                # A scan reads no image of an item Plex already knows: the filing may have changed them.
+                self._client.read_again(folder)
         except Exception as exc:  # noqa: BLE001 — fail-soft: a dispatch is never failed by its notifier
             log.warning("plex.refresh_failed", path=str(target), error=type(exc).__name__)
 

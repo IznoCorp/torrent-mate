@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.indexer.library_view import LibraryIndex
 
-__all__ = ["PlexGone", "PlexKeeps"]
+__all__ = ["TOLD_FOR_A_DAY", "PlexGone", "PlexKeeps"]
 
 log = get_logger("app.library.plex_gone")
 
@@ -44,6 +44,8 @@ _HOUR_S: Final = 3600.0
 _DAY_S: Final = 24 * _HOUR_S
 #: The waits after each time Plex was told and kept listing; the last repeats for ever.
 _WAITS_S: Final = (_HOUR_S, 3 * _HOUR_S, 6 * _HOUR_S, 12 * _HOUR_S, _DAY_S)
+#: How many times Plex was told once about a day of those waits went by.
+TOLD_FOR_A_DAY: Final = len(_WAITS_S)
 #: How long the deletion itself has to tell Plex before the retry takes its row up.
 _TOLD_WITHIN_S: Final = 10 * 60.0
 #: How long Plex is given to take out what its emptied trash held.

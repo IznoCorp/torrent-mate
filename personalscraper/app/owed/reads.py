@@ -10,14 +10,16 @@ from dataclasses import dataclass
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.library.listing import open_reader
+from personalscraper.app.library.plex_gone import TOLD_FOR_A_DAY, PlexKeeps
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Cause, OwedKind, first_try, medium_keys
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
+from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 
-__all__ = ["OwedMediumFact", "OwedReads", "OwedThing"]
+__all__ = ["OwedMediumFact", "OwedReads", "OwedThing", "StillInPlex"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +48,23 @@ class OwedMediumFact:
 
     item: IndexItem
     things: tuple[OwedThing, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class StillInPlex:
+    """A medium that left the disks and that Plex still lists.
+
+    Attributes:
+        name: The folder it was in, or its file without the extension.
+        gone_at: When it was deleted, epoch seconds.
+        cause: Why Plex keeps it.
+        next_try_at: When Plex is told again.
+    """
+
+    name: str
+    gone_at: float
+    cause: PlexKeeps
+    next_try_at: float
 
 
 class OwedReads:
@@ -130,6 +149,35 @@ class OwedReads:
             if things := self._things(its, lanes, turns):
                 found.append(OwedMediumFact(item, things))
         return tuple(sorted(found, key=lambda one: (one.item.title.casefold(), one.item.item_id)))
+
+    @requires("readOwedMedia")
+    def still_in_plex(self, actor: Actor) -> tuple[StillInPlex, ...]:
+        """What was deleted and Plex still lists, as it answered when it was last told.
+
+        Args:
+            actor: Who reads.
+
+        Returns:
+            Them, the oldest deletion first; one Plex was not asked about yet is not among them.
+        """
+        return tuple(
+            StillInPlex(
+                row.path.stem if row.path.suffix.lower() in VIDEO_EXTENSIONS else row.path.name,
+                row.gone_at,
+                PlexKeeps(row.cause),
+                row.next_try,
+            )
+            for row in self._store.plex_gone.rows()
+            if row.cause is not None
+        )
+
+    def kept_by_plex(self) -> int:
+        """How many deleted media Plex keeps listing after having been told for about a day.
+
+        Returns:
+            How many.
+        """
+        return sum(row.cause is not None and row.attempts >= TOLD_FOR_A_DAY for row in self._store.plex_gone.rows())
 
     def overdue(self) -> int:
         """How many things have been failing to come for more than a day.

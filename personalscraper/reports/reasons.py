@@ -180,6 +180,9 @@ class StepReasonCode(StrEnum):
     # film), request: why no other release can be looked for
     VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
+    # The cause: ``refused`` (YouTube refuses this machine), ``none`` (nothing found), ``unanswered``, ``waiting``
+    # (tried lately), ``disk`` (no room), ``failed``. ``at``: when it is asked again, epoch; ``ended``: no more.
+    TRAILERS_MISSING = "step.trailers.missing"  # name, cause, at, ended
     TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
 

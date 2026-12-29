@@ -561,6 +561,9 @@ class PlexMatchRung:
         if cause is not None:
             raise RungBlocked(BlockReason.PLEX_MATCH, _details(cause, finding, held, folder), f"plex_match: {cause}")
         _require_episodes(tunnel, folder, finding, held, within=within)
+        # A scan reads no image of an item Plex already knows: what the journey changed of them is read now.
+        if under_own_root(folder):
+            self._client.read_again(folder)
         log.info("tunnel.plex_agrees", tunnel_id=tunnel.id, rating_key=finding.rating_key)
 
     def _disagreeing(self, tunnel: Tunnel, folder: Path, finding: PlexGuardFinding, waited: int) -> str | None:

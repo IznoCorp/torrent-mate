@@ -7,7 +7,16 @@ from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
+from personalscraper.app.owed.model import (
+    DAY_S,
+    HOUR_S,
+    TRAILER_LANE,
+    Attempt,
+    Outcome,
+    OwedContext,
+    OwedKind,
+    OwedMedium,
+)
 from personalscraper.core import MediaType
 from personalscraper.core.completeness import trailer_present
 from personalscraper.lock import FolderBusy
@@ -189,7 +198,7 @@ def _days(config: Config) -> tuple[float, ...]:
 
 TRAILER: Final = OwedKind(
     id=OwedKindId.TRAILER,
-    lane="youtube",
+    lane=TRAILER_LANE,
     obtain=_obtain,
     lacks=_lacks,
     holds_folder=False,

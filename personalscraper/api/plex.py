@@ -734,6 +734,19 @@ class PlexClient:
             ]
         )
 
+    def changed(self, folder: Path) -> bool:
+        """Tell Plex a medium's folder changed: its videos are scanned, then its images and sheets read again.
+
+        Args:
+            folder: The medium's folder.
+
+        Returns:
+            Whether both were accepted; ``False`` too for a medium Plex holds nothing of yet, which reads its images
+            as it finds it.
+        """
+        scanned = self.refresh(folder)
+        return self.read_again(folder) and scanned
+
     def item(self, rating_key: str) -> PlexItem | None:
         """Read one item's metadata, provider guids included.
 

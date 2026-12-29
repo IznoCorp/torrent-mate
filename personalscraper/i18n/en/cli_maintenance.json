@@ -19,6 +19,8 @@
     "api_error": "API error: {{error}}",
     "nfo_failed": "NFO generation failed: {{error}}",
     "episode_rename_failed": "Episode rename failed: {{error}}",
+    "images_missing_one": "{{count}} image could not be put in place",
+    "images_missing_other": "{{count}} images could not be put in place",
     "no_artwork": "Artwork download produced no files (provider has no artwork for this ID)",
     "artwork_failed": "Artwork download failed: {{error}}",
     "episode_nfo_failed": "Episode NFO generation failed for {{nfo}}: {{error}}",

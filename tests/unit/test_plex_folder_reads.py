@@ -6,12 +6,16 @@ nothing said whether a deleted medium had left its library.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from personalscraper.api.plex import PlexClient
+from personalscraper.conf.models.config import Config
+from personalscraper.config import Settings
+from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction, tell_plex_of_rescrape
 
 _FOLDER = Path("/d1/series/Maid (2021)")
 _SECTIONS = {
@@ -112,3 +116,32 @@ def test_nothing_is_read_again_where_plex_holds_nothing(monkeypatch: pytest.Monk
 
     assert _client(monkeypatch, session).read_again(_FOLDER) is False
     assert session.put_paths == []
+
+
+def _did(folder: Path, taken: list[str]) -> RescrapeAction:
+    """What a rescrape did of one medium."""
+    return RescrapeAction(str(folder), folder.name, "tvshow", "d1", "series", taken, [], [], "1", "nfo", None)
+
+
+def test_a_rescrape_has_plex_read_what_it_wrote(test_config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It told Plex nothing: the poster it had just put in place never showed."""
+    told: list[Path] = []
+    monkeypatch.setattr(PlexClient, "changed", lambda self, folder: bool(told.append(folder)) or True)
+    settings = Settings(_env_file=None, plex_url="http://plex.test", plex_token="token")  # type: ignore[call-arg]
+    items = [_did(_FOLDER, ["artwork_downloaded"]), _did(Path("/d1/series/Other"), [])]
+    result = LibraryRescrapeResult("", None, None, None, False, 1, 1, 0, items=items)
+
+    tell_plex_of_rescrape(test_config, settings, result)
+    tell_plex_of_rescrape(test_config, settings, dataclasses.replace(result, dry_run=True))
+
+    assert told == [_FOLDER]
+
+
+def test_a_changed_folder_is_scanned_then_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both, in that order; a scan refused is no success."""
+    calls: list[str] = []
+    client = PlexClient("http://plex.test", "token")
+    monkeypatch.setattr(client, "refresh", lambda folder: bool(calls.append("scan")))
+    monkeypatch.setattr(client, "read_again", lambda folder: not calls.append("read"))
+
+    assert (client.changed(_FOLDER), calls) == (False, ["scan", "read"])

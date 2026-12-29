@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,7 @@ from personalscraper.app.jobs.health_check import check_media_owed, found_in_fac
 from personalscraper.app.owed.kinds import KINDS
 from personalscraper.app.owed.reads import OwedReads, OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
+from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 
@@ -180,6 +182,19 @@ def test_the_health_check_counts_them_and_pushes_no_number(library: Library) -> 
 
     assert (anomaly.code, anomaly.params) == ("system.service_down.media_owed", {})  # type: ignore[attr-defined]
     assert found_in_facts([anomaly]) == {"count": 1, "media_owed": 2}
+
+
+@pytest.mark.parametrize(("cause", "attempts", "alerts"), [("still_listed", 5, True), ("still_listed", 4, False)])
+def test_a_deleted_medium_plex_keeps_for_a_day_alerts(
+    library: Library, cause: str | None, attempts: int, alerts: bool
+) -> None:
+    """Told again five times over a day, Plex still lists it: nobody would have known."""
+    library.store.plex_gone.save(PlexGoneRow(Path("/d1/films/Gone"), 1.0, cause, attempts, 2.0))
+
+    found = check_media_owed(library.config)
+
+    assert [one.code for one in found] == (["system.service_down.plex_gone"] if alerts else [])  # type: ignore[attr-defined]
+    assert found_in_facts(found) == ({"count": 1, "plex_gone": 1} if alerts else {"count": 0})
 
 
 def test_a_follows_missing_poster_kept_beside_is_neither_tried_nor_said_nor_lost(library: Library) -> None:

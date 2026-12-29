@@ -163,6 +163,8 @@
       "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
     },
     "trailers": {
+      "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",
+      "missingEnded": "{{name}} : pas de bande-annonce. {{causeSaid}}",
       "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
       "state_write_failed": "L'état des bandes-annonces n'a pas pu être écrit ({{errorClass}})"
     },
@@ -331,6 +333,15 @@
     "season_poster": "l'affiche de la saison {{season}}",
     "episode_image": "l'image de l'épisode {{season}}×{{episode}}",
     "episode_nfo": "la fiche de l'épisode {{season}}×{{episode}}"
+  },
+  "trailerCause": {
+    "refused": "YouTube refuse les demandes de ce serveur pour l'instant.",
+    "none": "Aucune n'a été trouvée.",
+    "unanswered": "La source n'a pas répondu.",
+    "waiting": "Elle a été demandée il y a peu.",
+    "disk": "Le disque n'a pas la place de la recevoir.",
+    "failed": "Son téléchargement a échoué.",
+    "unknown": "La cause n'a pas été enregistrée."
   },
   "imageCause": {
     "none": "Aucun fournisseur n'en propose.",
