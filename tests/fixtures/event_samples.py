@@ -11,7 +11,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from personalscraper.app.accounts.events import AccountRightsChanged, PlexSessionOpened, RightsChangeCause
+from personalscraper.app.accounts.events import (
+    AccountRightsChanged,
+    PlexSessionOpened,
+    RightsChangeCause,
+    RosterChanged,
+)
 from personalscraper.app.store.component_repository import ComponentKind
 from personalscraper.app.supervisor.events import RunAdmitted, RunProgressed, RunQueued, RunSettled
 from personalscraper.app.supervisor.ids import RunUid
@@ -251,6 +256,12 @@ def make_account_rights_changed() -> AccountRightsChanged:
 def make_plex_session_opened() -> PlexSessionOpened:
     """Realistic :class:`PlexSessionOpened` factory."""
     return PlexSessionOpened(account_id="account-3f2a9c1e", device="Firefox · macOS")
+
+
+@register_factory(RosterChanged)
+def make_roster_changed() -> RosterChanged:
+    """The :class:`RosterChanged` factory: it carries nothing."""
+    return RosterChanged()
 
 
 # ---------------------------------------------------------------------------

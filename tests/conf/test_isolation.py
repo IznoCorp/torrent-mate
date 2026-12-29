@@ -21,6 +21,7 @@ from personalscraper.conf.isolation import (
     ENVIRONMENT_MARKER,
     PROD_STREAM_KEY,
     EnvironmentIsolationError,
+    IsolationKind,
     assert_isolated,
     read_marker,
 )
@@ -195,6 +196,7 @@ def test_dev_refuses_prod_stream_key(tmp_path: Path, monkeypatch: pytest.MonkeyP
     cause = excinfo.value.errors()[0]["ctx"]["error"]
     assert isinstance(cause, EnvironmentIsolationError)
     assert PROD_STREAM_KEY in str(cause)
+    assert (cause.key, cause.kind) == ("web.stream_key", IsolationKind.OTHER_ENVIRONMENT)
 
 
 def _client(*, enabled: bool, scoped: bool, tmp_path: Path) -> TorrentConfig:
@@ -226,6 +228,7 @@ def test_a_sandbox_refuses_an_enabled_client_with_no_scope(
     cause = excinfo.value.errors()[0]["ctx"]["error"]
     assert isinstance(cause, EnvironmentIsolationError)
     assert "qbittorrent" in str(cause)
+    assert (cause.key, cause.kind) == ("torrent.clients.qbittorrent.enabled", IsolationKind.NO_SCOPE)
 
 
 @pytest.mark.parametrize(("enabled", "scoped"), [(False, False), (True, True)])
@@ -315,6 +318,7 @@ def test_staging_refuses_a_store_outside_its_data_dir(tmp_path: Path, monkeypatc
     cause = excinfo.value.errors()[0]["ctx"]["error"]
     assert isinstance(cause, EnvironmentIsolationError)
     assert str(elsewhere) in str(cause)
+    assert (cause.key, cause.kind) == ("indexer.db_path", IsolationKind.OUTSIDE_DATA)
 
 
 @pytest.mark.parametrize("field", ["acquire", "trailers"])

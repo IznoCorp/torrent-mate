@@ -191,7 +191,9 @@ describe("signOut tells the truth about the device and the server", () => {
           : selector === "#loginform" ? { hidden: true, reset: () => {} }
           : selector === '[data-part="login/reason"]' ? (lines[0] ?? null)
           : null,
-      createElement: () => ({ dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {}, remove: () => {} }),
+      createElement: () => ({
+        dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {}, remove: () => {}, addEventListener: () => {},
+      }),
     });
     return { text: () => (lines[0]?.hidden === false ? lines[0].textContent : undefined) };
   }
@@ -290,6 +292,78 @@ describe("signOut tells the truth about the device and the server", () => {
   });
 });
 
+// The sign-in page said « Votre session est peut-être encore ouverte », and offered nothing to do about it (2026-12-29).
+describe("a sign-out the server did not confirm", () => {
+  type Built = {
+    dataset: Record<string, string>; textContent: string; hidden: boolean; disabled: boolean; tapped: () => void;
+  };
+
+  /**
+   * Signs out over a server that answers as told, on a gate whose built parts can be read and tapped.
+   *
+   * @param statuses What each logout answers, in order.
+   * @returns The line and the retry as they stand, and the logouts sent.
+   */
+  async function refusedSignOut(...statuses: number[]) {
+    const built: Built[] = [];
+    const at = (part: string) => built.find((one) => one.dataset.part === part) ?? null;
+    const part = (selector: string) => /^\[data-part="(.+)"\]$/.exec(selector)?.[1];
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) => selector === "#login" ? { hidden: false, insertBefore: (one: never) => built.push(one) }
+        : selector === '[data-part="login/plex"]' ? {} : at(part(selector) ?? ""),
+      querySelectorAll: () => [], addEventListener: () => {},
+      createElement: () => {
+        const one = { dataset: {}, className: "", textContent: "", hidden: false, disabled: false, setAttribute: () => {},
+          tapped: () => undefined, addEventListener: (_: string, heard: () => void) => { one.tapped = heard; } } as unknown as Built;
+        return one;
+      },
+    });
+    const logouts: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      logouts.push(path);
+      await new Promise((resume) => setTimeout(resume, 5));
+      return new Response("{}", { status: statuses[Math.min(logouts.length, statuses.length) - 1] });
+    });
+    const { installEntry, signOut } = await import("./entry");
+    installEntry();
+    await signOut();
+    const { default: FR } = await import("../i18n/fr.json");
+    return { line: () => at("login/reason")!, retry: () => at("login/signout-retry"), logouts, words: FR.screens.gate };
+  }
+
+  it("is asked again from the sign-in page, says it is taken, and says the session closed", async () => {
+    const { line, retry, logouts, words } = await refusedSignOut(500, 200);
+    expect(retry()).toMatchObject({ hidden: false, disabled: false, textContent: words.retrySignOut });
+
+    retry()!.tapped();
+    retry()!.tapped();
+    expect(retry()).toMatchObject({ hidden: false, disabled: true, textContent: words.retryingSignOut });
+
+    await vi.waitFor(() => expect(line().textContent).toBe(words.reasonSignOutDone));
+    expect(retry()!.hidden).toBe(true);
+    expect(logouts).toEqual(["/api/v1/auth/logout", "/api/v1/auth/logout"]);
+  });
+
+  it("says it is still not confirmed, and is offered again", async () => {
+    const { line, retry, words } = await refusedSignOut(500);
+    retry()!.tapped();
+    await vi.waitFor(() => expect(line().textContent).toBe(words.reasonSignOutStill));
+    expect(retry()).toMatchObject({ hidden: false, disabled: false, textContent: words.retrySignOut });
+  });
+
+  it("offers nothing to try again once the server confirmed it", async () => {
+    const { retry } = await refusedSignOut(200);
+    expect(retry()?.hidden ?? true).toBe(true);
+  });
+
+  it("goes from the other tabs too once one of them closed the session", async () => {
+    const { line, retry, words } = await refusedSignOut(500);
+    new BroadcastChannel("tm-session").postMessage("confirmed");
+    await vi.waitFor(() => expect(line().textContent).toBe(words.reasonSignOutDone));
+    expect(retry()!.hidden).toBe(true);
+  });
+});
+
 describe("a session lost under the interface", () => {
   it("lands the gate in the browser's language, and a late answer of the account does not take it back", async () => {
     vi.stubGlobal("navigator", { languages: ["en-US"] });
@@ -333,7 +407,9 @@ describe("a sign-out asked for in another tab", () => {
       querySelector: (selector: string) => selector === "#login" ? gate
         : selector === '[data-part="login/plex"]' ? {} : selector === '[data-part="login/reason"]' ? (lines[0] ?? null) : null,
       querySelectorAll: () => [], addEventListener: () => {},
-      createElement: () => ({ dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {} }),
+      createElement: () => ({
+        dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {}, addEventListener: () => {},
+      }),
     });
     const { installEntry } = await import("./entry");
     installEntry();

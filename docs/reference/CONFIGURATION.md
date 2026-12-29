@@ -177,7 +177,7 @@ The category ids and the move rules each family follows are in [`storage.md`](st
 | `fuzzy_match.short_title_threshold` | float | 95.0 | The WRatio score a short title needs. |
 | `fuzzy_match.long_title_threshold` | float | 90.0 | The WRatio score a longer title needs. |
 
-`process_clean.verify_seed_pure` is a model field reserved and not enforced; it has no overlay and stays `false`.
+`process_clean.verify_seed_pure` is a model field reserved and not enforced; it has no overlay, stays `false`, and no settings screen offers it.
 
 ### `thresholds.json5`
 

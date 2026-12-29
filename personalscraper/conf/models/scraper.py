@@ -3,6 +3,7 @@
 from pydantic import Field, field_validator
 
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 __all__ = [
     "IngestConfig",
@@ -109,6 +110,8 @@ class ProcessCleanConfig(_StrictModel):
             "not implemented (post-sort name-matching is unreliable). The active guardrails "
             "are the always-on ingest skip + the opt-in sort guard."
         ),
+        # NEVER OFFERED: a switch whose one other side its own validator refuses.
+        json_schema_extra={"offered": False},
     )
 
     @field_validator("verify_seed_pure")
@@ -131,11 +134,12 @@ class ProcessCleanConfig(_StrictModel):
             ValueError: When ``value`` is ``True`` (reserved flag, not enforced).
         """
         if value is True:
-            raise ValueError(
+            raise refused_value(
+                "reserved",
                 "process_clean.verify_seed_pure is reserved and not yet enforced "
                 "(clean-side guard intentionally not implemented — see DESIGN §4.2). "
                 "Active guardrails: the always-on ingest skip + the opt-in sort guard "
-                "(config.sort.verify_seed_pure)."
+                "(config.sort.verify_seed_pure).",
             )
         return value
 

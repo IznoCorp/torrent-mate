@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.authorise import requires
-from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
+from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause, RosterChanged
 from personalscraper.app.accounts.ids import RoleId
 from personalscraper.app.accounts.model import Grantor, Role, rights_named
 from personalscraper.app.accounts.views import RoleView, role_view
@@ -81,7 +81,7 @@ class RoleService:
 
     @requires("createRole")
     def create_role(self, actor: Actor, *, name: str, rights: Sequence[str]) -> RoleView:
-        """Create an ordinary role under the name typed; nothing is published (no account holds it yet).
+        """Create an ordinary role under the name typed; no E8 is published (no account holds it yet).
 
         Order of the refusals (the maquette's): the rights named; the name, required and
         free; the escalation. The name check and the insert are one ``BEGIN IMMEDIATE``
@@ -114,6 +114,7 @@ class RoleService:
             _grantor(store, actor).check_may_give_rights(held)
             store.roles.insert_role(role, now=self._clock())
         log.info("role_created", role_id=role.id, by=actor.account_id)
+        self._bus.emit(RosterChanged())
         return role_view(role)
 
     @requires("updateRole")
@@ -126,7 +127,7 @@ class RoleService:
         role, never gives rights its own does not hold, and renames only a role whose
         rights its own holds. A blank name is ignored; a name another role carries is refused,
         the role's own kept in any case. A change that moves nothing
-        publishes nothing; a role nobody holds publishes nothing.
+        publishes nothing; a role nobody holds publishes no E8.
 
         Args:
             actor: The signed-in actor (``accounts.manage``).
@@ -177,11 +178,13 @@ class RoleService:
         if (rights_moved or renamed) and holders:
             cause = RightsChangeCause.ROLE_RIGHTS_CHANGED if rights_moved else RightsChangeCause.ROLE_RENAMED
             self._bus.emit(AccountRightsChanged(account_ids=holders, cause=cause))
+        if rights_moved or renamed:
+            self._bus.emit(RosterChanged())
         return role_view(updated)
 
     @requires("deleteRole")
     def delete_role(self, actor: Actor, role_id: str) -> None:
-        """Delete a role nothing depends on; nothing is published (no account held it).
+        """Delete a role nothing depends on; no E8 is published (no account held it).
 
         Order of the refusals (the contract's): the role; the Admin role; a role a
         newcomer starts on, even held by nobody (ruling A); a role an account holds; to a
@@ -208,3 +211,4 @@ class RoleService:
             _grantor(store, actor).check_may_give(role)
             store.roles.delete_role(role.id)
         log.info("role_deleted", role_id=role_id, by=actor.account_id)
+        self._bus.emit(RosterChanged())

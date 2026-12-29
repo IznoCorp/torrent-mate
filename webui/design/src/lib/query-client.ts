@@ -29,7 +29,7 @@ import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
 import { endSessionClosing, sessionClosing } from "./session-closing";
-import { gestureOf, holdingOf, replacesEarlier, settledBy } from "./write-holding";
+import { gestureOf, holdingOf, operationOf, replacesEarlier, settledBy } from "./write-holding";
 
 /**
  * Lets a read CANCELLED by the cache's own reset pass in silence.
@@ -846,7 +846,8 @@ async function sendUnder<Result>(
     return HELD;
   }
   try {
-    return await dispatch<Result>(method, path, body, key, leaving);
+    return await (operationOf(method, path)?.operation.saidAfterReload === true && !neverHeld ? dispatchKept<Result> : dispatch<Result>)(
+      method, path, body, key, leaving);
   } catch (refused) {
     // A REFUSAL AND AN OUTAGE ARE NOT THE SAME EVENT, and telling them apart is
     // the whole of this branch. A layer that ANSWERS — 404, 409, 500 — has made
@@ -875,6 +876,48 @@ async function sendUnder<Result>(
     // outbox publishes tells the operator it has not left yet, and the caller
     // knows not to refetch over the top of its own optimistic write.
     return HELD;
+  }
+}
+
+/** How long a write is left to the page that sent it, when that page was killed with no event at all. */
+const ANSWER_LEFT_TO_ITS_PAGE_MS = 10_000;
+
+/**
+ * Issues a write whose end is owed to its reader whatever becomes of the page: it is on the device until answered.
+ *
+ * A PAGE LOADED AGAIN BEFORE THE ANSWER took the sentence with it: the save was done and nothing ever said so (dev,
+ * 2026-12-29). The next page asks again UNDER THE SAME KEY: the server answers what it answered first and applies
+ * nothing twice, or applies a write that never reached it; whoever settles such a write then says its end.
+ *
+ * @param method The method.
+ * @param path The contract address.
+ * @param body What it carries.
+ * @param key The key.
+ * @param leaving Whether the request must outlive the page.
+ * @returns What `dispatch` answers.
+ */
+async function dispatchKept<Result>(
+  method: Method, path: string, body: unknown, key: string, leaving: boolean,
+): Promise<Result | undefined> {
+  accepted += 1;
+  const kept = keepFromTap({
+    key, method, path, body, accepted: Date.now(), order: accepted, owner: signedInId(),
+    notBefore: Date.now() + ANSWER_LEFT_TO_ITS_PAGE_MS,
+  });
+  const left = () => releaseKept(key);
+  globalThis.addEventListener?.("pagehide", left);
+  try {
+    const answer = await dispatch<Result>(method, path, body, key, leaving);
+    await kept;
+    await endKept(key, "answered");
+    return answer;
+  } catch (failure) {
+    await kept;
+    // NO ANSWER AT ALL: `sendUnder` keeps it under the same key, or a page being left leaves it to the next one.
+    await endKept(key, isRequestFailure(failure) ? "answered" : "waits");
+    throw failure;
+  } finally {
+    globalThis.removeEventListener?.("pagehide", left);
   }
 }
 

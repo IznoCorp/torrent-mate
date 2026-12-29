@@ -4,8 +4,11 @@
 // it from the server's refusals and called it an expired session (played on dev, 2026-12-29). A session ended from
 // another device, or by itself, is told by no tab: each finds it out, and says so.
 
-/** What is told: this browser signs out, before the session ends; or the server never confirmed that it did. */
-export type TabNews = "signing-out" | "unconfirmed";
+/**
+ * What is told: this browser signs out, before the session ends; the server never confirmed that it did; or it has
+ * since, asked again from the sign-in page.
+ */
+export type TabNews = "signing-out" | "unconfirmed" | "confirmed";
 
 /** The channel the tabs share. */
 const CHANNEL = "tm-session";
