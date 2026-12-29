@@ -26,6 +26,7 @@ import stat
 import sysconfig
 import tempfile
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -96,6 +97,23 @@ def is_machine_refusal(message: str) -> bool:
     """
     lower = message.lower()
     return any(phrase in lower for phrase in _BOT_DETECTION_PHRASES)
+
+
+def _shape_refused(info: Mapping[str, Any]) -> str | None:
+    """Say why a video's shape is not a trailer's: a YouTube Short, or a picture taller than wide.
+
+    Args:
+        info: What yt-dlp read of it, before anything is downloaded.
+
+    Returns:
+        The reason, or ``None``.
+    """
+    if info.get("media_type") == "short":
+        return "a YouTube Short"
+    width, height = info.get("width"), info.get("height")
+    if width and height and height > width:
+        return f"a vertical video ({width}x{height})"
+    return None
 
 
 def missing_solver() -> str | None:
@@ -260,6 +278,7 @@ class DownloadStatus(Enum):
     BOT_DETECTED = "bot_detected"
     YTDLP_ERROR = "ytdlp_error"
     HTTP_ERROR = "http_error"
+    NOT_A_TRAILER = "not_a_trailer"
 
 
 @dataclass
@@ -617,10 +636,20 @@ class YtdlpDownloader:
 
         Returns:
             The result: ``BOT_DETECTED`` when YouTube refuses the machine, ``HTTP_ERROR`` for an HTTP
-            refusal of the data, ``YTDLP_ERROR`` for the rest.
+            refusal of the data, ``NOT_A_TRAILER`` for a video of another shape (nothing of it is
+            downloaded), ``YTDLP_ERROR`` for the rest.
         """
+        shapes: list[str] = []
+
+        def by_shape(info: Mapping[str, Any], **_incomplete: object) -> str | None:
+            """yt-dlp's own filter: a reason leaves the video undownloaded, without an error."""
+            if (reason := _shape_refused(info)) is not None:
+                shapes.append(reason)
+            return reason
+
+        opts = {**self._build_opts(output_path, with_cookies), "match_filter": by_shape}
         try:
-            self._attempt_download(url, output_path, self._build_opts(output_path, with_cookies), within_sec)
+            self._attempt_download(url, output_path, opts, within_sec)
         except _WallClockTimeout:
             logger.warning("ytdlp_download_timeout", url=url, wall_clock_sec=within_sec)
             return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message="wall-clock timeout")
@@ -634,6 +663,9 @@ class YtdlpDownloader:
             return DownloadResult(
                 status=DownloadStatus.HTTP_ERROR if refused else DownloadStatus.YTDLP_ERROR, error_message=message
             )
+        if shapes:
+            logger.info("ytdlp_not_a_trailer", url=url, reason=shapes[0])
+            return DownloadResult(status=DownloadStatus.NOT_A_TRAILER, error_message=shapes[0])
         refused_output = self._verify_output(output_path)
         if refused_output is not None:
             return refused_output
