@@ -75,7 +75,7 @@ CLOSE_UNSEEN = 0.75
 OTHER_NUMBER = 0.7
 
 # HOW KNOWN A MEDIUM IS: the week's popularity, and the votes, which stay. The popularity alone put « Le Tombeau
-# des lucioles » (1988, 7,000 votes) after two namesakes nobody voted for. Each has a fixed scale: measured against the
+# des lucioles » (1988, 7,000 votes) after two namesakes of 124 and 18 votes. Each has a fixed scale: measured against the
 # lot's own highest, the best of an obscure lot passed for famous.
 POPULARITY_TOP = 2_000.0
 VOTES_TOP = 20_000
