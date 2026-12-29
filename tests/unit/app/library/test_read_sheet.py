@@ -21,7 +21,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
-from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 from tests._images import jpeg, stand_in
 from tests.unit.app.library.world import World, catalogued
@@ -523,17 +523,22 @@ def test_a_sheet_says_what_the_medium_misses_until_its_trailer_is_there(world: W
     poster = OwedThing(OwedKindId.POSTER, Cause.FAILED, 1_798_974_000.0)
     (folder / "poster.jpg").write_bytes(jpeg())
     landscape = OwedThing(OwedKindId.LANDSCAPE, Cause.FAILED, 1_798_974_000.0)
-    asked: list[tuple[str, ...]] = []
+    asked: list[tuple[str, set[str] | None]] = []
+
+    def owed(held: IndexItem, lacking: set[str] | None) -> tuple[OwedThing, ...]:
+        asked.append((held.title, lacking))
+        return tuple(one for one in (landscape, poster, trailer) if lacking is None or one.kind.value in lacking)
+
     world.tmdb.movies["593"] = MediaDetails(**{**_show_details().__dict__, "external_ids": {}})
     sheets = MediaSheets(
         index=LibraryIndex(world.index.path),
         view=world.view,
         providers=ProviderClients(tvdb=world.tvdb, tmdb=world.tmdb),  # type: ignore[arg-type]
-        owed=lambda keys: (asked.append(keys), (landscape, poster, trailer))[1],  # type: ignore[func-returns-value]
+        owed=owed,
     )
 
     assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (landscape, trailer)
-    assert asked == [("movie:tmdb:593",)]
+    assert asked == [("Solaris", {"landscape", "trailer"})]
     (folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
     assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == (landscape,)
 

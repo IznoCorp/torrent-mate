@@ -7,11 +7,13 @@ video standing in for a real one is still owed: the real one is asked for along 
 from __future__ import annotations
 
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.library.lacks import folder_lacks
-from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
+from personalscraper.app.owed.image_marks import ImageMarks
+from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium, owed_part
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason
@@ -29,10 +31,24 @@ _READ_SERVES_S: Final = 30 * 60.0
 _read: dict[Path, tuple[float, tuple[StepReason, ...]]] = {}
 
 
-def _missing(medium: OwedMedium) -> tuple[StepReason, ...]:
+@lru_cache(maxsize=1)
+def _marks_of(app_db: Path) -> ImageMarks:
+    """The judgements of one store, read once a process.
+
+    Args:
+        app_db: ``app.db``.
+
+    Returns:
+        Them.
+    """
+    return ImageMarks(app_db)
+
+
+def _missing(config: Config, medium: OwedMedium) -> tuple[StepReason, ...]:
     """Read what a medium's folder lacks.
 
     Args:
+        config: The configuration, naming the store of the judgements.
         medium: The medium.
 
     Returns:
@@ -45,7 +61,10 @@ def _missing(medium: OwedMedium) -> tuple[StepReason, ...]:
     next(folder.iterdir(), None)
     # As the index names it: the disk, then the category and the medium's own folder.
     disk = folder.parents[MEDIA_FOLDER_DEPTH - 1]
-    return folder_lacks([(str(disk), str(folder.relative_to(disk)))], medium.item.kind)
+    marks = _marks_of(config.app_db_path)
+    lacks = folder_lacks([(str(disk), str(folder.relative_to(disk)))], medium.item.kind, marks.state)
+    marks.keep()
+    return lacks
 
 
 def _of_part(reasons: tuple[StepReason, ...], part: MissingPart) -> list[StepReason]:
@@ -58,12 +77,7 @@ def _of_part(reasons: tuple[StepReason, ...], part: MissingPart) -> list[StepRea
     Returns:
         Them; not the specials' sheets, which no rescrape writes.
     """
-    return [
-        one
-        for one in reasons
-        if one.params.get("part") == part.value
-        and not (part is MissingPart.EPISODE_NFO and one.params.get("season") == 0)
-    ]
+    return [one for one in reasons if owed_part(one) == part.value]
 
 
 def _number(reason: StepReason, name: str) -> int | None:
@@ -113,12 +127,12 @@ def _image(kind: OwedKindId, part: MissingPart) -> OwedKind:
         The kind.
     """
 
-    def lacks(_config: Config, medium: OwedMedium) -> bool | None:
+    def lacks(config: Config, medium: OwedMedium) -> bool | None:
         now = time.monotonic()
         read = _read.get(medium.folder)
         if read is None or now - read[0] > _READ_SERVES_S:
             try:
-                read = (now, _missing(medium))
+                read = (now, _missing(config, medium))
             except OSError:
                 return None
             _read[medium.folder] = read
@@ -126,7 +140,7 @@ def _image(kind: OwedKindId, part: MissingPart) -> OwedKind:
 
     def obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         # Read anew: another kind, or a person, may have filled the folder since.
-        missing = _of_part(_missing(medium), part)
+        missing = _of_part(_missing(context.config, medium), part)
         _read.pop(medium.folder, None)
         if not missing:
             return Attempt(Outcome.OBTAINED)

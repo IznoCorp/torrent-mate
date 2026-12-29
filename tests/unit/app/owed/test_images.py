@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from personalscraper.app.owed import images
+from personalscraper.app.owed import image_marks, images
+from personalscraper.app.owed.image_marks import ImageMarks
 from personalscraper.app.owed.kinds import KINDS
 from personalscraper.app.owed.model import Outcome, OwedKind, OwedMedium
+from personalscraper.app.owed.trailer import TRAILER
+from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from tests._images import jpeg, stand_in
@@ -24,6 +28,7 @@ _KINDS = {kind.id: kind for kind in KINDS}
 def _nothing_read(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each test starts with no reading remembered."""
     monkeypatch.setattr(images, "_read", {})
+    images._marks_of.cache_clear()
 
 
 def _kind(kind: OwedKindId) -> OwedKind:
@@ -147,9 +152,9 @@ def test_a_pass_reads_a_folder_once_for_every_kind_and_puts_the_poster_in_place(
     reads: list[str] = []
     real = images.folder_lacks
 
-    def counted(mounted: Any, kind: Any) -> Any:
+    def counted(mounted: Any, *rest: Any) -> Any:
         reads.append(mounted[0][1])
-        return real(mounted, kind)
+        return real(mounted, *rest)
 
     def repair(folder: Path, part: MissingPart, **_kwargs: Any) -> None:
         (folder / f"{part.value}.jpg").write_bytes(jpeg(size=(60, 90) if part is MissingPart.POSTER else (160, 90)))
@@ -175,3 +180,105 @@ def _opened(library: Library) -> tuple[Any, dict[str, Any]]:
     context = LibraryIndex(library.index.path).reader()
     reader = context.__enter__()
     return reader, {"movie:tmdb:593": next(iter(reader.live_items()))}
+
+
+def _next_day(library: Library, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Look at the whole library in a new process, a day later.
+
+    Args:
+        library: The library.
+        monkeypatch: Pytest's.
+
+    Returns:
+        Every file opened under the library's disk.
+    """
+    images._read.clear()
+    images._marks_of.cache_clear()
+    library.now += DAY + 1
+    opened: list[str] = []
+    real = io.open
+
+    def counted(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if str(file).startswith(str(library.root)):
+            opened.append(Path(file).name)
+        return real(file, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(io, "open", counted)
+        patched.setattr("builtins.open", counted)
+        library.work(TRAILER, *images.IMAGES).run()
+    return opened
+
+
+def _complete_film(library: Library) -> Path:
+    """A film that lacks nothing.
+
+    Args:
+        library: The library.
+
+    Returns:
+        Its folder.
+    """
+    _item, folder = library.movie("Solaris", "593", age=30 * DAY)
+    (folder / "poster.jpg").write_bytes(jpeg())
+    (folder / "landscape.jpg").write_bytes(jpeg(size=(160, 90)))
+    (folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
+    return folder
+
+
+def test_a_daily_look_where_nothing_changed_opens_no_file_of_the_library(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every poster and landscape of every disk was read whole and decoded, each day."""
+    _complete_film(library)
+    _next_day(library, monkeypatch)
+
+    assert _next_day(library, monkeypatch) == []
+
+
+def test_only_the_image_that_changed_is_read_again(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cut short since the last look: its size says so, and decoding it says what it became."""
+    folder = _complete_film(library)
+    _next_day(library, monkeypatch)
+    poster = folder / "poster.jpg"
+    poster.write_bytes(poster.read_bytes()[:-40])
+
+    # The try that follows reads the film's own sheet; its landscape is not opened.
+    assert {name for name in _next_day(library, monkeypatch) if name.endswith(".jpg")} == {"poster.jpg"}
+
+    [row] = library.store.owed.rows()
+    assert row.kind == "poster"
+
+
+@pytest.mark.parametrize(
+    ("content", "state", "decoded"),
+    [
+        pytest.param(jpeg(), ImageState.REAL, False, id="whole"),
+        pytest.param(stand_in(), ImageState.STAND_IN, False, id="taken from the video"),
+        pytest.param(jpeg()[:-40], ImageState.BROKEN, True, id="cut short"),
+        pytest.param(jpeg() + b"\0" * 8, ImageState.REAL, True, id="padded after its end"),
+        pytest.param(b"<html></html>", ImageState.BROKEN, True, id="no image"),
+        pytest.param(b"", ImageState.BROKEN, True, id="empty"),
+    ],
+)
+def test_an_image_never_seen_is_decoded_only_when_its_ends_do_not_settle_it(
+    library: Library, monkeypatch: pytest.MonkeyPatch, content: bytes, state: ImageState, decoded: bool
+) -> None:
+    """The first look at a library reads 128 bytes of a sound image."""
+    asked: list[Path] = []
+
+    def whole(path: Path) -> ImageState:
+        asked.append(path)
+        return image_state(path)
+
+    monkeypatch.setattr(image_marks, "image_state", whole)
+    library.store.owed.rows()  # the store is there before anything is judged
+    place = library.root / "poster.jpg"
+    place.write_bytes(content)
+    marks = ImageMarks(library.config.app_db_path)
+
+    assert marks.state(place) is state
+    assert bool(asked) is decoded
+    marks.keep()
+    assert ImageMarks(library.config.app_db_path).state(place) is state
+    assert len(asked) == int(decoded)

@@ -45,14 +45,13 @@ from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.lacks import folder_lacks
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
-from personalscraper.app.owed.model import medium_keys
+from personalscraper.app.owed.model import owed_part
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
-from personalscraper.reports.reasons import MissingPart
 
 if TYPE_CHECKING:
     from personalscraper.app.owed.reads import OwedThing
@@ -289,7 +288,7 @@ class MediaSheets:
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
-        owed: Callable[[tuple[str, ...]], tuple[OwedThing, ...]] = lambda _keys: (),
+        owed: Callable[[IndexItem, set[str] | None], tuple[OwedThing, ...]] = lambda _held, _lacking: (),
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -300,7 +299,7 @@ class MediaSheets:
             clock: Epoch seconds; the provider cache's clock.
             language_posters: Reads the posters the follows hold (the metadata language's); none by default.
             language_synopses: Reads the synopses held in the metadata language; none by default.
-            owed: Reads what a filed medium still misses, by its keys; nothing by default.
+            owed: Reads what a filed medium still misses, from what its folder lacks now; nothing by default.
         """
         self._owed = owed
         self._language_posters = language_posters
@@ -361,14 +360,15 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        owed = self._owed(medium_keys(held.kind, dict(held.ids))) if held is not None else ()
-        if any(one.kind is OwedKindId.TRAILER for one in owed) and _folder_trailer(mounted, answer.kind):
-            # It came by another way (a person, a new filing) since the retry last looked.
-            owed = tuple(one for one in owed if one.kind is not OwedKindId.TRAILER)
         lacks = folder_lacks(mounted, answer.kind)
-        # The same of an image put there since: what the folder no longer lacks is no longer said to come.
-        there = {part.value for part in MissingPart} - {str(one.params.get("part")) for one in lacks}
-        owed = tuple(one for one in owed if one.kind.value not in there)
+        owed: tuple[OwedThing, ...] = ()
+        if held is not None:
+            lacking: set[str] | None = None
+            if any(resolve_media_folder(*one) is not None for one in mounted):
+                lacking = {part for one in lacks if (part := owed_part(one)) is not None}
+                if not _folder_trailer(mounted, answer.kind):
+                    lacking.add(OwedKindId.TRAILER.value)
+            owed = self._owed(held, lacking)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,

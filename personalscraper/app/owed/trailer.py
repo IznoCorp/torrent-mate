@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.core import MediaType
-from personalscraper.core.completeness import media_completeness
+from personalscraper.core.completeness import trailer_present
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.owed import OwedKindId
@@ -45,7 +45,7 @@ def _lacks(config: Config, medium: OwedMedium) -> bool | None:
     """
     try:
         next(medium.folder.iterdir(), None)
-        return not media_completeness(medium.folder, "tvshow" if medium.item.kind == "show" else "movie").has_trailer
+        return not trailer_present(medium.folder, "tvshow" if medium.item.kind == "show" else "movie")
     except OSError:
         return None
 

@@ -278,7 +278,7 @@ def _renamed_video_present(directory: Path, media_type: MediaType) -> bool | Non
     return video.stem == expected
 
 
-def _trailer_present(directory: Path, media_type: MediaType) -> bool:
+def trailer_present(directory: Path, media_type: MediaType) -> bool:
     """Return whether a trailer file exists on disk for this media directory.
 
     Filesystem read only (no size/content validation): the Plex-conformant
@@ -328,7 +328,7 @@ def media_completeness(directory: Path, media_type: MediaType) -> Completeness:
         artwork=artwork_status(directory, media_type),
         nfo=nfo_status(_nfo_path_for(directory, media_type)),
         has_renamed_video=_renamed_video_present(directory, media_type),
-        has_trailer=_trailer_present(directory, media_type),
+        has_trailer=trailer_present(directory, media_type),
     )
 
 
@@ -338,4 +338,5 @@ __all__ = [
     "NfoStatus",
     "media_completeness",
     "nfo_status",
+    "trailer_present",
 ]

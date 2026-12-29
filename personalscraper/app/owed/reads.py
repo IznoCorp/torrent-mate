@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.library.listing import open_reader
-from personalscraper.app.owed.model import DAY_S, Cause, OwedKind, medium_keys
+from personalscraper.app.owed.model import DAY_S, HOUR_S, Cause, OwedKind, first_try, medium_keys
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
@@ -73,17 +74,31 @@ class OwedReads:
         self._kinds = {kind.id.value: kind for kind in kinds if kind.enabled(config)}
         self._clock = clock
 
-    def of(self, media: Collection[str]) -> tuple[OwedThing, ...]:
-        """What one medium misses.
+    def of(self, item: IndexItem, lacking: Collection[str] | None) -> tuple[OwedThing, ...]:
+        """What one medium misses, as its folder shows it now.
+
+        A medium just filed is not known to the retry yet: what its folder lacks is said to come, at the time the retry
+        will first ask for it. What is there again is no longer said to come.
 
         Args:
-            media: Its keys (:func:`~personalscraper.app.owed.model.medium_keys`).
+            item: The medium's row of the index.
+            lacking: The kinds its folder lacks; ``None`` when it could not be read: only what is recorded is then said.
 
         Returns:
             Each thing, by kind.
         """
-        rows = self._store.owed.rows(media)
-        return self._things(rows, self._store.owed.lanes()) if rows else ()
+        everything = self._store.owed.rows()
+        keys = medium_keys(item.kind, dict(item.ids))
+        rows = [row for row in everything if row.medium in keys]
+        if lacking is not None:
+            seen = {name for name, kind in self._kinds.items() if kind.lacks is not None}
+            rows = [row for row in rows if row.kind not in seen or row.kind in lacking]
+            known = {row.kind for row in rows}
+            now = self._clock()
+            for name in seen & set(lacking) - known:
+                when = first_try(item.date_created, now, self._store.owed.looked_at(name))
+                rows.append(OwedRow(keys[0] if keys else "", name, now, next_try=when))
+        return self._things(rows, self._store.owed.lanes(), self._turns(everything)) if rows else ()
 
     @requires("readOwedMedia")
     def read(self, actor: Actor) -> tuple[OwedMediumFact, ...]:
@@ -99,7 +114,9 @@ class OwedReads:
             AppUnavailable: The library cannot be read.
         """
         rows: dict[str, list[OwedRow]] = {}
-        for row in self._store.owed.rows():
+        everything = self._store.owed.rows()
+        turns = self._turns(everything)
+        for row in everything:
             rows.setdefault(row.medium, []).append(row)
         if not rows:
             return ()
@@ -110,7 +127,7 @@ class OwedReads:
         for item in items:
             # Taken out: a medium held twice is one line.
             its = [row for key in medium_keys(item.kind, dict(item.ids)) for row in rows.pop(key, ())]
-            if things := self._things(its, lanes):
+            if things := self._things(its, lanes, turns):
                 found.append(OwedMediumFact(item, things))
         return tuple(sorted(found, key=lambda one: (one.item.title.casefold(), one.item.item_id)))
 
@@ -135,12 +152,40 @@ class OwedReads:
             for row in self._store.owed.rows()
         )
 
-    def _things(self, rows: Sequence[OwedRow], lanes: Mapping[str, ClosedLane]) -> tuple[OwedThing, ...]:
+    def _turns(self, rows: Sequence[OwedRow]) -> dict[tuple[str, str], float]:
+        """When each medium filed long ago comes to its turn: they are due together and tried a few a pass.
+
+        Args:
+            rows: Everything owed, in the order it is tried.
+
+        Returns:
+            The time by medium and kind, for those of the backlog already due.
+        """
+        now = self._clock()
+        before: Counter[str] = Counter()
+        turns: dict[tuple[str, str], float] = {}
+        for row in rows:
+            kind = self._kinds.get(row.kind)
+            if kind is None or not row.backlog or row.next_try is None or row.next_try > now:
+                continue
+            passes = before[row.kind] // kind.backlog_per_run
+            before[row.kind] += 1
+            if passes:
+                turns[row.medium, row.kind] = now + passes * HOUR_S
+        return turns
+
+    def _things(
+        self,
+        rows: Sequence[OwedRow],
+        lanes: Mapping[str, ClosedLane],
+        turns: Mapping[tuple[str, str], float],
+    ) -> tuple[OwedThing, ...]:
         """Word rows for a reader.
 
         Args:
             rows: One medium's.
             lanes: The lanes that refused: nothing of theirs is tried before they open.
+            turns: The turn of those that wait behind others.
 
         Returns:
             One thing by kind known.
@@ -154,6 +199,6 @@ class OwedReads:
             things[row.kind] = OwedThing(
                 kind.id,
                 Cause(row.cause) if row.cause is not None else None,
-                max(row.next_try, opens) if row.next_try is not None else None,
+                max(row.next_try, opens, turns.get((row.medium, row.kind), 0.0)) if row.next_try is not None else None,
             )
         return tuple(things[name] for name in sorted(things))

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.owed import OwedKindId
+from personalscraper.reports.reasons import StepReason
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DAY_S",
     "HOUR_S",
+    "NEW_FOR_S",
     "Attempt",
     "Cause",
     "Outcome",
@@ -27,11 +29,15 @@ __all__ = [
     "OwedKind",
     "OwedKindId",
     "OwedMedium",
+    "first_try",
     "medium_keys",
+    "owed_part",
 ]
 
 HOUR_S: Final = 3600.0
 DAY_S: Final = 24 * HOUR_S
+#: How long after its filing a medium found without something is new, and not of the backlog.
+NEW_FOR_S: Final = 2 * DAY_S
 
 #: The provider that names a medium first, by kind; the rest are its other names.
 _NAMED_BY: Final = {"show": ("tvdb", "tmdb", "imdb"), "movie": ("tmdb", "tvdb", "imdb")}
@@ -161,3 +167,34 @@ def medium_keys(kind: Literal["movie", "show"], ids: dict[str, int | str]) -> tu
     """
     said = "tvshow" if kind == "show" else "movie"
     return tuple(f"{said}:{one}:{ids[one]}" for one in _NAMED_BY[kind] if one in ids)
+
+
+def first_try(filed_at: float, now: float, looked_at: float | None = None) -> float:
+    """When what a medium lacks is first asked for again.
+
+    Args:
+        filed_at: When the medium came into the library.
+        now: The time.
+        looked_at: When the whole library was last looked at, for a medium the retry does not know yet.
+
+    Returns:
+        An hour after its filing, which asked a moment ago; for a medium filed long ago, once the library is looked at.
+    """
+    if now - filed_at <= NEW_FOR_S:
+        return max(now, filed_at + HOUR_S)
+    return max(now, looked_at + DAY_S) if looked_at is not None else now
+
+
+def owed_part(reason: StepReason) -> str | None:
+    """The kind a reason of what a folder lacks belongs to.
+
+    Args:
+        reason: The reason.
+
+    Returns:
+        Its part, which names the kind; ``None`` for a special's sheet, which no rescrape writes.
+    """
+    part = reason.params.get("part")
+    if part == OwedKindId.EPISODE_NFO and reason.params.get("season") == 0:
+        return None
+    return str(part) if part is not None else None

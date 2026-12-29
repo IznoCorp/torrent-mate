@@ -6,7 +6,7 @@ the cause: the folder does not say why an image is not there.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -30,12 +30,17 @@ _CODES = {
 }
 
 
-def folder_lacks(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> tuple[StepReason, ...]:
+def folder_lacks(
+    mounted: Sequence[tuple[str, str]],
+    kind: Literal["movie", "show"],
+    judge: Callable[[Path], ImageState] | None = None,
+) -> tuple[StepReason, ...]:
     """Say what the first folder of a medium that can be read lacks.
 
     Args:
         mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
         kind: ``"movie"`` or ``"show"``.
+        judge: Judges an image; ``None`` decodes the medium's own and reads the start of its seasons'.
 
     Returns:
         One reason for each image or episode sheet that is not there; empty when all is, or nothing can be read.
@@ -45,19 +50,20 @@ def folder_lacks(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "sho
         if resolved is None:
             continue
         try:
-            return tuple(_lacks_of(resolved[1], show=kind == "show"))
+            return tuple(_lacks_of(resolved[1], show=kind == "show", judge=judge))
         except OSError as exc:
             # A disk gone between the index and the read says nothing: the next folder may.
             log.info("library.lacks_unread", folder=folder, error=type(exc).__name__)
     return ()
 
 
-def _lacks_of(folder: Path, *, show: bool) -> list[StepReason]:
+def _lacks_of(folder: Path, *, show: bool, judge: Callable[[Path], ImageState] | None = None) -> list[StepReason]:
     """Read one folder.
 
     Args:
         folder: The medium's.
         show: Whether it is a show's.
+        judge: Judges an image, as :func:`folder_lacks` takes it.
 
     Returns:
         What it lacks.
@@ -69,7 +75,7 @@ def _lacks_of(folder: Path, *, show: bool) -> list[StepReason]:
     held = artwork_inventory(folder)
     lacks: list[StepReason] = []
     for part, name in ((MissingPart.POSTER, held["poster"]), (MissingPart.LANDSCAPE, held["landscape"])):
-        _add(lacks, folder, part, ImageState.ABSENT if name is None else image_state(folder / name))
+        _add(lacks, folder, part, ImageState.ABSENT if name is None else (judge or image_state)(folder / name))
     if not show:
         return lacks
     names = {entry.name for entry in entries}
@@ -82,7 +88,9 @@ def _lacks_of(folder: Path, *, show: bool) -> list[StepReason]:
         # The specials have no poster of their own: none is looked for.
         poster = PATTERNS.format("season_poster", Season=season)
         if season != 0:
-            state = image_state(folder / poster, whole=False) if poster in names else ImageState.ABSENT
+            state = ImageState.ABSENT
+            if poster in names:
+                state = judge(folder / poster) if judge else image_state(folder / poster, whole=False)
             _add(lacks, folder, MissingPart.SEASON_POSTER, state, season=season)
         lacks += _episode_lacks(folder, season_dir, season)
     return lacks

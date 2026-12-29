@@ -19,12 +19,14 @@ from personalscraper.app.library.listing import resolve_media_folder
 from personalscraper.app.owed.model import (
     DAY_S,
     HOUR_S,
+    NEW_FOR_S,
     Attempt,
     Cause,
     Outcome,
     OwedContext,
     OwedKind,
     OwedMedium,
+    first_try,
     medium_keys,
 )
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRepository, OwedRow
@@ -40,12 +42,8 @@ log = get_logger("app.owed")
 
 #: How often the whole library is looked at; what was just filed is looked at by every pass.
 _LOOK_EVERY_S: Final = DAY_S
-#: How long after its filing a medium found without something is new, and not of the backlog.
-_NEW_FOR_S: Final = 2 * DAY_S
 #: How long what a filing noted waits for its medium to be in the library.
 _FILED_WITHIN_S: Final = 7 * DAY_S
-#: The wait before the first try of what was just filed: its filing asked a moment ago.
-_FIRST_TRY_S: Final = HOUR_S
 #: How long a refused lane stays closed, by the refusals in a row.
 _LANE_WAITS_S: Final = (HOUR_S, 3 * HOUR_S, 6 * HOUR_S, 12 * HOUR_S, DAY_S)
 #: No try starts later in a pass, so that a pass ends before the next one's time.
@@ -167,11 +165,9 @@ class OwedWork:
                 for row in rows:
                     self._owed.forget(row.medium, row.kind)
             elif lacks and not rows:
-                backlog = now - item.date_created > _NEW_FOR_S
+                backlog = now - item.date_created > NEW_FOR_S
                 self._owed.save(
-                    OwedRow(
-                        medium.keys[0], kind.id, now, backlog=backlog, next_try=now if backlog else now + _FIRST_TRY_S
-                    )
+                    OwedRow(medium.keys[0], kind.id, now, backlog=backlog, next_try=first_try(item.date_created, now))
                 )
                 found += 1
         if whole:
