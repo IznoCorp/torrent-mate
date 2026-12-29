@@ -90,7 +90,8 @@ of the walk (full, quick or incremental) sets `deleted_at` back to NULL and
 `miss_strikes` to 0. When the full or quick walk resurrects a row whose size or
 mtime differs from what it recorded, the file under that name is another one: its
 `release_id`, `xxh3_partial`, `xxh3_full` and `enriched_at` are cleared, to be
-linked and computed again.
+linked and computed again. A tombstoned row is kept for that return and no act takes it out: System gives its
+count as a figure (« Fichiers disparus »), never as something to clean, and it lights no badge.
 
 A directory the walk cannot list (`PermissionError`) is reported by the walk
 (`ScanVisitor.unreadable_dirs`) and its files are not « unseen »: they are stamped
@@ -212,7 +213,8 @@ site exists in production code:
 A copy that runs keeps `.tmp_copy_*`, `.tmp_dispatch_*` and `.tmp_replace_*` at a disk's root, and `.merge_backup` in a
 show's folder. No walk enters them, in any mode (`scanner/_exclusions.py`, names from `core/dispatch_marks.py`). The rows
 a scan wrote for them before that rule leave at the start of the next full, incremental or quick scan, without the wait of
-the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, and no file is touched. The marker that declares a disk root a sandbox's own
+the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, on a disk that answers, and no file is
+touched. They are deleted, not soft-deleted, and one soft-deleted before goes too: it is no medium that could come back. The marker that declares a disk root a sandbox's own
 (`.tm-preprod-root`, `.tm-dev-root`, `conf/sandbox_guard.py`) is left out and retired the same way.
 
 ### Repair queue

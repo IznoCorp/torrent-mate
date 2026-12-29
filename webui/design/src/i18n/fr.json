@@ -1593,6 +1593,7 @@
       "schedulerFailed": "dernier passage en échec",
       "schedulerIncomplete": "dernier passage incomplet",
       "schedulerWarned": "dernier passage avec alertes",
+      "filesGoneKept": "Rien à faire : l'index s'en souvient pour reconnaître un fichier qui reviendrait.",
       "outboxWaiting": "en attente",
       "outboxOldest": "la plus ancienne attend depuis {{moment}}",
       "outboxPropagatedBy": "propagée par le prochain rangement, la prochaine identification, analyse de l'index ou suppression",
