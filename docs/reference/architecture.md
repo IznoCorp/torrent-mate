@@ -433,8 +433,10 @@ filters → dedup → rank → persist the verdict (`available`, `pending` or `a
 client.
 
 **Grab pass** (`AcquisitionService.run`): read the `available` rows → cutoff gate only (no cadence, no attempts cap)
-→ claim → search again → resolve the best candidate's source (fetch the `.torrent`) → `torrent_client.add` (idempotent)
-→ `mark_grabbed(id, info_hash)` → `GrabSucceeded`.
+→ claim → search again → resolve the best candidate's source (fetch the `.torrent`) → write the intent and the seeding
+obligation in one transaction (`grab_obligation.py`; not written, the release is not added) → `torrent_client.add`
+(idempotent) → `mark_grabbed(id, info_hash)` → `GrabSucceeded`. An add the client refused, or one whose torrent two
+readings apart do not list, has its obligation withdrawn; one it holds after a failed answer is a grab.
 
 | Module | Role |
 | --- | --- |

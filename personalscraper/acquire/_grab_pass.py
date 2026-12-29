@@ -25,8 +25,10 @@ from personalscraper.acquire.domain import (
     HOLD_REASONS,
     unhashable_token,
 )
-from personalscraper.acquire.events import GrabSucceeded, SeedObligationRecorded
+from personalscraper.acquire.events import GrabFailed, GrabSucceeded, SeedObligationRecorded
+from personalscraper.acquire.grab_obligation import ObligationUnwritten, confirm, reserve, withdraw
 from personalscraper.acquire.obligation_backfill import obligation_row
+from personalscraper.acquire.orchestrator import GrabOutcome
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.season import SeasonRecovery
 from personalscraper.logger import get_logger
@@ -35,13 +37,17 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.cadence import Cadence
     from personalscraper.acquire.desired import QualityProfile
-    from personalscraper.acquire.domain import WantedItem, WantedStatus
-    from personalscraper.acquire.orchestrator import GrabOrchestrator, GrabOutcome
+    from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedStatus
+    from personalscraper.acquire.orchestrator import GrabOrchestrator
     from personalscraper.acquire.service import _ItemOutcome
+    from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.core.event_bus import EventBus
 
 log = get_logger("acquire.service")
+
+#: The reason left on a request whose release was not added: its seeding obligation could not be written.
+OBLIGATION_UNWRITTEN = "obligation_unwritten"
 
 
 class GrabClaimLost(Exception):
@@ -183,6 +189,8 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             grab = partial(grab, release_id=release_id)
         moves = 0
         while True:
+            # The obligation this grab wrote before its add, announced once the torrent is in the client.
+            owed: list[SeedObligation] = []
             # READ AGAIN JUST BEFORE THE ADD: a release the profile stopped accepting while it was fetched is not
             # added. The grab starts over under the new profile, which may take another, or say why it takes none.
             profile = self._resolve_profile(current)
@@ -190,7 +198,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 outcome = grab(
                     current,
                     profile,
-                    on_intent=partial(self._reserve_under, current, profile),
+                    on_intent=partial(self._reserve_under, current, profile, owed),
                     exclude_hashes=tried,
                 )
             except ProfileMoved:
@@ -208,11 +216,23 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 # Another writer owns the row (a season want absorbed it, or it was deleted): the add never ran,
                 # and every status write below would be over the other writer's row.
                 return "skipped"
+            except ObligationUnwritten as exc:
+                # Never a torrent that owes its seeding with nothing saying so: it was not added. An error, not a
+                # warning: the health check pushes it. The row goes back as after any other failed grab, below.
+                log.error("acquire.service.obligation_write_failed", wanted_id=wanted_id, exc_info=True)
+                self._event_bus.emit(
+                    GrabFailed(
+                        media_ref=current.media_ref,
+                        source_tracker=str(exc),
+                        reason=OBLIGATION_UNWRITTEN,
+                        code=OBLIGATION_UNWRITTEN,
+                    )
+                )
+                outcome = GrabOutcome(disposition="retryable", reason=OBLIGATION_UNWRITTEN)
             break
 
         if outcome.disposition == "success":
-            return self._persist_success(current, outcome)
-
+            return self._persist_success(current, outcome, owed)
         # D2 (release half) — the grab did NOT hand a torrent to the client, so
         # the hash reserved before ``add()`` must go back. Done HERE, once, for
         # every non-success disposition and BEFORE any status write: the store
@@ -221,6 +241,11 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         # ``set_status``. Leaving the hash on strands the row — see
         # ``clear_grab_intent`` for the full list of actors it locks out.
         self._release_grab_intent(wanted_id)
+        # What was written of a torrent the client refused goes with it. Not proven refused, it stays: the
+        # obligation sweep ends it once the client is read twice without the torrent, or keeps it.
+        if outcome.not_added:
+            for obligation in owed:
+                withdraw(self._store, obligation.info_hash)
         if outcome.reason == "hash_underivable" and outcome.chosen is not None:
             # No hash to exclude this release on: remembered by its tracker and id, so the next pass
             # takes the next ranked release instead of fetching the same payload again.
@@ -318,22 +343,42 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         log.info("acquire.service.grab_hand_back_lost", wanted_id=wanted_id, status=status)
         return False
 
-    def _reserve_under(self, item: WantedItem, profile: QualityProfile, info_hash: str) -> None:
+    def _reserve_under(
+        self,
+        item: WantedItem,
+        profile: QualityProfile,
+        owed: list[SeedObligation],
+        info_hash: str,
+        source_tracker: str,
+    ) -> None:
         """Reserve the release about to be added, while the acquisition's profile is the one it was chosen under.
+
+        The intent and the seeding obligation are one transaction: both are written, or the add does not run.
 
         Args:
             item: The claimed row (``item.id`` non-None).
             profile: The profile the grab read.
+            owed: Given the obligation this call wrote; left as it is when one already stood for the hash.
             info_hash: Info-hash of the release about to be added.
+            source_tracker: The tracker it is taken from.
 
         Raises:
             ProfileMoved: The profile changed since.
             GrabClaimLost: The store refuses the intent (:meth:`_record_grab_intent`).
+            ObligationUnwritten: The seeding obligation could not be written.
         """
         assert item.id is not None  # claimed by id
         if self._resolve_profile(item) != profile:
             raise ProfileMoved(item.id)
-        self._record_grab_intent(item.id, info_hash)
+        with self._store.transaction():
+            self._record_grab_intent(item.id, info_hash)
+            try:
+                row = self._obligation_of(info_hash, source_tracker)
+                written = reserve(self._store, row)
+            except Exception as exc:
+                raise ObligationUnwritten(source_tracker) from exc
+        if written:
+            owed.append(row)
 
     def _record_grab_intent(self, wanted_id: int, info_hash: str) -> None:
         """Reserve *info_hash* on the claimed row before the torrent is added (D2).
@@ -379,7 +424,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         if self._store.wanted.clear_grab_intent(wanted_id):
             log.info("acquire.service.grab_intent_released", wanted_id=wanted_id)
 
-    def _persist_success(self, item: WantedItem, outcome: GrabOutcome) -> _ItemOutcome:
+    def _persist_success(self, item: WantedItem, outcome: GrabOutcome, owed: list[SeedObligation]) -> _ItemOutcome:
         """Persist a successful grab then emit ``GrabSucceeded`` (emit-after-persist).
 
         DESIGN §15 / §11(d): the orchestrator does NOT emit ``GrabSucceeded`` —
@@ -395,10 +440,9 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         therefore leaves an intent row, and the reconciliation replays it:
 
         * torrent present in the client ⇒ ``confirm_grab_intent`` promotes the
-          row to 'grabbed' and the seed obligation is recorded then
-          (``DeleteAuthority.record_grab_obligation``) — no orphan, nothing
-          unprotected from the deletion authority;
-        * torrent absent ⇒ ``requeue_missing`` clears the hash and the row is
+          row to 'grabbed'; its seed obligation was written with the intent —
+          no orphan, nothing unprotected from the deletion authority;
+        * torrent absent ⇒ ``requeue_missing`` clears the hash, the obligation is withdrawn and the row is
           searchable again — the add never landed, so re-searching is honest.
 
         What the recovery is NOT is a fresh decision: it confirms the release
@@ -417,6 +461,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
             outcome: The success :class:`GrabOutcome` carrying the
                 ``GrabSucceeded`` payload (``info_hash`` / ``category`` /
                 ``tags``) and the ``found`` count of its re-search.
+            owed: The obligation this grab wrote before the add, none when one already stood.
 
         Returns:
             The ``"grabbed"`` outcome tag; ``"skipped"`` when the row was no longer this grab's claim
@@ -438,6 +483,8 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         # re-grab on the next run emits exactly once.
         self._store.wanted.record_search_outcome(item.id, "grabbed", outcome.found)
         confirmed = self._store.wanted.mark_grabbed(item.id, info_hash)
+        if info_hash:
+            confirm(self._store, info_hash)
         if not confirmed:
             # The add succeeded but another writer owns the row now (a season want absorbed it during an add
             # that reserved no intent, or it was deleted): its status stands. The TORRENT is in the client
@@ -495,24 +542,17 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
                 # enregistré » was on screen for the whole download).
                 release_name=(outcome.chosen.title if outcome.chosen is not None else None),
             )
-        # Seed obligation at GRAB time (2026-07-15): the dispatch-time
-        # name+size correlation can never match a renamed/aggregated TV show
-        # folder, so TV grabs left the seed_obligation table empty. Here the
-        # identity is fully known (hash + tracker + economy floors, the rule
-        # ``unknown`` when the tracker declares none, row 1015); the
-        # dispatched_path is backfilled by record_dispatch when its
-        # correlation hits. Fail-soft — an obligation write must never break
-        # the grab persistence/emit contract.
+        # The seeding obligation was written before the add (``_reserve_under``): the torrent is in the client
+        # now, so it is said. An orchestrator that reserved nothing leaves it to be written here.
+        for obligation in owed:
+            self._announce_obligation(obligation)
         source_tracker = outcome.chosen.provider if outcome.chosen is not None else ""
-        if info_hash and source_tracker:
+        if info_hash and source_tracker and not owed:
             try:
                 self._record_seed_obligation(info_hash, source_tracker)
-            except Exception:  # fail-soft: obligation is advisory
-                log.warning(
-                    "acquire.service.obligation_write_failed",
-                    wanted_id=item.id,
-                    info_hash=info_hash,
-                    exc_info=True,
+            except Exception:  # the torrent is added: the sweep's back-fill writes the row
+                log.error(
+                    "acquire.service.obligation_write_failed", wanted_id=item.id, info_hash=info_hash, exc_info=True
                 )
         self._event_bus.emit(
             GrabSucceeded(
@@ -525,45 +565,79 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
         )
         return "grabbed" if confirmed else "skipped"
 
-    def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
-        """Record the seeding obligation for a freshly grabbed torrent: a grab ALWAYS writes its row (row 1015).
+    def _obligation_of(self, info_hash: str, source_tracker: str) -> SeedObligation:
+        """Build what a grabbed torrent owes its tracker: a grab ALWAYS owes a row (row 1015).
 
         The row snapshots the floors AND the rule that meets them (``seed_rule``, migration 041), built by
         the one builder (:func:`~personalscraper.acquire.obligation_backfill.obligation_row`). A tracker that
         declares no ``economy`` block (or is no longer configured) still gets its row, with the rule
         ``unknown`` and floors 0: its rules are not written, and unknown is never free (operator ruling O-3
-        B); one info line says so, with no duration. Nothing is written when an active obligation for this
-        hash already exists (stale-recovery re-grabs are idempotent).
+        B).
+
+        Args:
+            info_hash: The torrent's info-hash.
+            source_tracker: Tracker name from the winning search result.
+
+        Returns:
+            The row, not yet written.
+        """
+        economy = self._economy_of(source_tracker)
+        return obligation_row(info_hash, source_tracker, economy, added_at=int(time.time()), dispatched_path=None)
+
+    def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
+        """Record the obligation of a torrent already in the client, and say it.
+
+        Nothing is written when an active obligation for this hash already exists (stale-recovery re-grabs
+        are idempotent).
 
         Args:
             info_hash: The grabbed torrent's info-hash.
             source_tracker: Tracker name from the winning search result.
         """
-        provider = self._config.tracker.providers.get(source_tracker)
-        economy = getattr(provider, "economy", None) if provider is not None else None
         # One write transaction checks and inserts: the sweep's back-fill may list a torrent that
         # completes at once and record it between a read and a write here (row 873).
-        row = obligation_row(info_hash, source_tracker, economy, added_at=int(time.time()), dispatched_path=None)
-        if self._store.seed.add_if_absent(row) is None:
-            return
+        row = self._obligation_of(info_hash, source_tracker)
+        if self._store.seed.add_if_absent(row) is not None:
+            self._announce_obligation(row)
+
+    def _announce_obligation(self, row: SeedObligation) -> None:
+        """Say an obligation just written, its torrent in the client.
+
+        A tracker whose rules are not written gets one line that says so, with no duration.
+
+        Args:
+            row: The obligation.
+        """
         self._event_bus.emit(
             SeedObligationRecorded(
-                info_hash=info_hash,
-                source_tracker=source_tracker,
+                info_hash=row.info_hash,
+                source_tracker=row.source_tracker,
                 min_seed_time_s=row.min_seed_time_s,
                 dispatched_path=None,
             )
         )
-        if economy is None:
-            log.info("acquire.grab.obligation_rules_not_written", info_hash=info_hash, tracker=source_tracker)
+        if self._economy_of(row.source_tracker) is None:
+            log.info("acquire.grab.obligation_rules_not_written", info_hash=row.info_hash, tracker=row.source_tracker)
             return
         log.info(
             "acquire.grab.obligation_recorded",
-            info_hash=info_hash,
-            tracker=source_tracker,
+            info_hash=row.info_hash,
+            tracker=row.source_tracker,
             min_seed_time_s=row.min_seed_time_s,
             min_ratio=row.min_ratio,
         )
+
+    def _economy_of(self, source_tracker: str) -> TrackerEconomyConfig | None:
+        """Return the economy a tracker declares.
+
+        Args:
+            source_tracker: The tracker's name.
+
+        Returns:
+            Its economy block; ``None`` when it declares none or is no longer configured.
+        """
+        provider = self._config.tracker.providers.get(source_tracker)
+        return None if provider is None else getattr(provider, "economy", None)
 
 
 __all__ = ["GrabPassMixin"]

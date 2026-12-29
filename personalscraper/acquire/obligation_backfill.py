@@ -64,11 +64,13 @@ class BackfillReport:
         backfilled: Rows written for a torrent the client holds.
         written_absent: ``unknown`` rows written, marked absent, for a filed torrent the client no longer holds.
         skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
+        failed: Rows owed that the store refused: tried again by the next pass.
     """
 
     backfilled: int = 0
     written_absent: int = 0
     skipped: int = 0
+    failed: int = 0
 
 
 def held_row(
@@ -167,8 +169,10 @@ def _recorded(store: AcquireStore, item: TorrentItem) -> bool:
     return bool(store.cross_seed_pairs.by_entry(item.hash.lower())) or store.publications.keeps_files(item.hash)
 
 
-def _add(store: AcquireStore, row: SeedObligation) -> bool:
+def _add(store: AcquireStore, row: SeedObligation) -> bool | None:
     """Write *row* unless another writer recorded its hash meanwhile, fail-soft: a store error is logged.
+
+    Logged as an error, which the health check pushes: a torrent of ours seeds with nothing saying it owes.
 
     Args:
         store: The acquire store.
@@ -176,13 +180,13 @@ def _add(store: AcquireStore, row: SeedObligation) -> bool:
 
     Returns:
         ``True`` when the row was written; ``False`` when an active row already stood (the dispatch
-        wrote it since this pass read) or the write failed (the next pass tries again).
+        wrote it since this pass read); ``None`` when the write failed (the next pass tries again).
     """
     try:
         return store.seed.add_if_absent(row) is not None
     except Exception as exc:  # noqa: BLE001 — fail-soft store write: the sweep goes on
-        log.warning("acquire.obligation_backfill.write_failed", info_hash=row.info_hash, error=str(exc))
-        return False
+        log.error("acquire.obligation_backfill.write_failed", info_hash=row.info_hash, error=str(exc))
+        return None
 
 
 def backfill_obligations(
@@ -211,7 +215,7 @@ def backfill_obligations(
     Returns:
         The pass's counts.
     """
-    backfilled = written_absent = skipped = 0
+    backfilled = written_absent = skipped = failed = 0
     filed = {info_hash.lower(): (path, grabbed) for info_hash, path, grabbed in store.seed.unrecorded_dispatches()}
     try:
         completed = scoped(client.get_completed(), scope)
@@ -228,7 +232,9 @@ def backfill_obligations(
         if row is None:
             skipped += 1
             continue
-        if not _add(store, row):
+        written = _add(store, row)
+        if not written:
+            failed += written is None
             continue
         backfilled += 1
         log.info("acquire.obligation_backfill.recorded", info_hash=item.hash, tracker=row.source_tracker)
@@ -252,8 +258,10 @@ def backfill_obligations(
                     absent_since=now,
                     seed_rule="unknown",
                 )
-                if not _add(store, absent):
+                written = _add(store, absent)
+                if not written:
+                    failed += written is None
                     continue
                 written_absent += 1
                 log.info("acquire.obligation_backfill.absent", info_hash=info_hash, dispatched_path=path)
-    return BackfillReport(backfilled, written_absent, skipped)
+    return BackfillReport(backfilled, written_absent, skipped, failed)

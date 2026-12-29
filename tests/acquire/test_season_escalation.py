@@ -327,7 +327,7 @@ class TestGrabWritesOnlyOverItsClaim:
             item: WantedItem,
             profile: object,
             *,
-            on_intent: Callable[[str], None] | None = None,
+            on_intent: Callable[[str, str], None] | None = None,
             exclude_hashes: object = frozenset(),
         ) -> GrabOutcome:
             season_id = store.wanted.add(  # a season want minted after the claim absorbs the claimed row
@@ -342,7 +342,7 @@ class TestGrabWritesOnlyOverItsClaim:
             )
             assert store.wanted.absorb_episodes(season_id, (wid,)) == (wid,)
             assert on_intent is not None
-            on_intent("abc")
+            on_intent("abc", "c411")
             added.append("abc")  # the client's add(): reached only when the hook returned
             return GrabOutcome(disposition="success", info_hash="abc", found=1)
 
@@ -371,7 +371,7 @@ class TestGrabWritesOnlyOverItsClaim:
             item: WantedItem,
             profile: object,
             *,
-            on_intent: Callable[[str], None] | None = None,
+            on_intent: Callable[[str, str], None] | None = None,
             exclude_hashes: object = frozenset(),
         ) -> GrabOutcome:
             season_id = store.wanted.add(

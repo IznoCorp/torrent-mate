@@ -49,6 +49,7 @@ from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.acquisition.releases import ReleaseReads
 from personalscraper.conf.models._ranking import RankingCriterion
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -352,6 +353,7 @@ def _grab(
     )
     config = MagicMock()
     config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig()
     service = AcquisitionService(
         store=store,  # type: ignore[arg-type]
         orchestrator=orchestrator,
@@ -795,6 +797,7 @@ def test_the_handle_offered_from_a_stored_candidate_is_the_one_the_grab_takes(st
     )
     config = MagicMock()
     config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig()
     AcquisitionService(
         store=store,  # type: ignore[arg-type]
         orchestrator=GrabOrchestrator(
@@ -1161,6 +1164,7 @@ def test_the_hold_survives_the_search_pass(store: ConcreteAcquireStore) -> None:
     )
     config = MagicMock()
     config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig()
     AcquisitionService(
         store=store,  # type: ignore[arg-type]
         orchestrator=orchestrator,  # type: ignore[arg-type]

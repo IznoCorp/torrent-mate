@@ -28,6 +28,7 @@ from personalscraper.acquire.refusals import RefusalCause, SearchRefusals
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.conf.models.acquire import AcquireConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.identity import MediaRef
 from tests._follows import seeded
 from tests.fixtures.acquire_rows import remove_follow_row
@@ -83,6 +84,7 @@ def _service(store: ConcreteAcquireStore, orchestrator: MagicMock) -> Acquisitio
     """
     config = MagicMock()
     config.acquire = AcquireConfig()
+    config.tracker = TrackerConfig()
     return AcquisitionService(store=store, orchestrator=orchestrator, event_bus=MagicMock(), config=config)
 
 
@@ -124,7 +126,7 @@ def test_a_release_the_new_profile_refuses_is_not_added(store: ConcreteAcquireSt
         if profile.override == DISC:
             return GrabOutcome(disposition="not_found", reason="all_filtered", found=0)
         store.follow.set_profile_override(1, DISC)  # saved between the choice and the add
-        kwargs["on_intent"]("a" * 40)  # type: ignore[operator]
+        kwargs["on_intent"]("a" * 40, "c411")  # type: ignore[operator]
         added.append("a" * 40)
         return GrabOutcome(disposition="success", info_hash="a" * 40)
 
@@ -218,7 +220,7 @@ def test_a_profile_that_keeps_changing_does_not_hold_the_grab(store: ConcreteAcq
     def _grab(_item: WantedItem, _profile: QualityProfile, **kwargs: object) -> GrabOutcome:
         assert orchestrator.grab.call_count < 10, "without end"
         turn()
-        kwargs["on_intent"]("a" * 40)  # type: ignore[operator]
+        kwargs["on_intent"]("a" * 40, "c411")  # type: ignore[operator]
         added.append("a" * 40)
         return GrabOutcome(disposition="success", info_hash="a" * 40)
 
@@ -239,7 +241,7 @@ def test_a_profile_that_did_not_move_adds_its_release(store: ConcreteAcquireStor
     row = _row(store, "available")
 
     def _grab(_item: WantedItem, _profile: QualityProfile, **kwargs: object) -> GrabOutcome:
-        kwargs["on_intent"]("a" * 40)  # type: ignore[operator]
+        kwargs["on_intent"]("a" * 40, "c411")  # type: ignore[operator]
         return GrabOutcome(disposition="success", info_hash="a" * 40)
 
     orchestrator = MagicMock(spec=GrabOrchestrator)

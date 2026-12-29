@@ -1295,7 +1295,7 @@ def test_on_intent_fires_before_add_with_the_chosen_hash() -> None:
         outcome = orchestrator.grab(
             _make_wanted(),
             QualityProfile(),
-            on_intent=lambda h: order.append(f"intent:{h}"),
+            on_intent=lambda h, _tracker: order.append(f"intent:{h}"),
         )
 
     assert outcome.disposition == "success"
@@ -1333,7 +1333,7 @@ def test_intent_hook_failure_prevents_the_add() -> None:
         bandwidth=BandwidthConfig(),
     )
 
-    def _boom(_hash: str) -> None:
+    def _boom(_hash: str, _tracker: str) -> None:
         raise sqlite3.OperationalError("database is locked")
 
     with patch(_RESOLVE, return_value=MagicMock(spec=TorrentSource)), pytest.raises(sqlite3.OperationalError):
@@ -2214,7 +2214,9 @@ def test_the_intent_is_written_with_the_payloads_hash_when_the_tracker_publishes
     source = TorrentSource.from_magnet(f"magnet:?xt=urn:btih:{_PAYLOAD_HASH}")
 
     with patch(_RESOLVE, return_value=source):
-        outcome = orchestrator.grab(_make_wanted(), QualityProfile(), on_intent=lambda h: order.append(f"intent:{h}"))
+        outcome = orchestrator.grab(
+            _make_wanted(), QualityProfile(), on_intent=lambda h, _tracker: order.append(f"intent:{h}")
+        )
 
     assert outcome.disposition == "success"
     assert order == [f"intent:{_PAYLOAD_HASH}", "add"]
@@ -2226,7 +2228,7 @@ def test_a_release_with_no_hash_to_reserve_is_not_added() -> None:
     intents: list[str] = []
 
     with patch(_RESOLVE, return_value=TorrentSource.from_magnet("magnet:?dn=no-hash")):
-        outcome = orchestrator.grab(_make_wanted(), QualityProfile(), on_intent=intents.append)
+        outcome = orchestrator.grab(_make_wanted(), QualityProfile(), on_intent=lambda h, _tracker: intents.append(h))
 
     assert (outcome.disposition, outcome.reason) == ("retryable", "hash_underivable")
     assert intents == []

@@ -82,6 +82,7 @@ from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import TORRENT_GONE, aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
+from personalscraper.acquire.grab_obligation import unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
@@ -787,9 +788,12 @@ def reconcile_wanted(
     # The absence marks: None when there is no client reading, or when the marks cannot be read (no reading
     # either: nothing is acted on for a vanished torrent this pass).
     absent_since: dict[str, float] | None = None
+    # The obligations written for an add the client was never seen to hold.
+    unadded: dict[str, float] = {}
     if client_hashes is not None:
         try:
             absent_since = store.watch.get_marks(ABSENT_SINCE)
+            unadded = unconfirmed(store)
         except Exception as exc:  # noqa: BLE001 — an unreadable mark is no second reading: act on nothing
             log.warning("acquire.reconcile.absence_marks_unreadable", error=str(exc))
     still_absent: dict[str, float] = {}
@@ -969,6 +973,9 @@ def reconcile_wanted(
                     store.wanted.append_tried_hash(row.id, row_hash)
             if store.wanted.requeue_missing(row.id):
                 requeued += 1
+                if row.status == "searching" and row_hash in unadded:
+                    # The add never landed (a crash before it): what was written for it goes with the intent.
+                    withdraw(store, row_hash, unadded[row_hash])
                 if row.status != "searching":
                     # Its card goes back to « recherchée »: it says why, never a download that vanished in silence.
                     store.wanted.record_grab_failure(row.id, TORRENT_GONE, now)

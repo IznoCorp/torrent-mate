@@ -589,6 +589,10 @@ class SeedSubStore(Protocol):
         """Set ``released_at`` and why (``removedHere`` / ``goneFromClient``); return the row count."""
         ...
 
+    def withdraw_unadded(self, info_hash: str) -> int:
+        """Delete the open, never observed, unfiled rows of a torrent that never entered the client."""
+        ...
+
     def mark_breach_seen(self, info_hash: str, tracker: str, seen_at: int) -> int:
         """Mark a breached obligation of that tracker as seen (it stays listed); return the row count."""
         ...
