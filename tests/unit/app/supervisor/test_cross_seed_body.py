@@ -635,15 +635,19 @@ class TestTheWorkersPublication:
         [sent] = worker.world.publisher.sent
         assert sent.tmdb_id == 2
 
-    def test_a_corrected_film_the_release_does_not_name_is_not_sent(self, worker: _Worker, tmp_path: Path) -> None:
-        """The person asked on the very sheet that says it: the worker refuses all the same."""
+    @pytest.mark.parametrize("read_before", [True, False], ids=["read before it", "read after it"])
+    def test_a_corrected_film_the_release_does_not_name_is_not_sent(
+        self, worker: _Worker, tmp_path: Path, read_before: bool
+    ) -> None:
+        """What the person has to settle is said, rather than the change it made to the sheet."""
+        before = worker.digest()
         tunnel = worker.app.tunnels.by_hash(worker.world.origin.hash)
         assert tunnel is not None
         tunnel.staging_path = "/staging/Movie (2024)"
         worker.app.tunnels.save(tunnel)
         worker.correct(tmp_path / "Movie (2024)", finished=True)
 
-        assert worker.run(worker.digest()) == 0
+        assert worker.run(before if read_before else worker.digest()) == 0
 
         assert worker.world.publisher.sent == []
         assert worker.world.pair().upload_issue == "other_medium_named"
