@@ -215,6 +215,9 @@ class TorznabDescriptor:
             entry for the searched media type, that value is sent as ``cat=``.
             Empty for indexers whose caps do not advertise ``cat`` support
             (C411) — nothing is then added to the query.
+        search_limit: How many rows to ask for (``limit=``), the most the indexer serves; ``None`` sends
+            nothing, and the indexer answers its default. C411's is 25: a loose query (« Breaking Bad S05 »)
+            returned 25 rows, single episodes among them, and the season packs past them were never seen.
         item_category_element: Dialect quirk — ``True`` when the indexer emits
             a per-item ``<category>`` element and it is authoritative; ``False``
             when the category only exists as a ``torznab:attr`` (C411). The
@@ -240,6 +243,7 @@ class TorznabDescriptor:
     default_endpoint: str = "search"
     caps_endpoint: str = "caps"
     search_categories: Mapping[str, str] = field(default_factory=dict)
+    search_limit: int | None = None
     item_category_element: bool = False
     guid_is_infohash: bool = True
     timeout_seconds: float = 15
@@ -392,6 +396,8 @@ class TorznabClient(TorrentSearchable, CategoryListable):
         category = descriptor.search_categories.get(str(media_type))
         if category:
             params["cat"] = category
+        if descriptor.search_limit is not None:
+            params["limit"] = descriptor.search_limit
 
         raw = self._request(params)
         return wrap_parser_drift(

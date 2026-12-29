@@ -101,7 +101,8 @@ export function MediaDetails({
   // THE PAUSE OF ITS FOLLOW, Suivis's own act: a followed show's sheet offered the deletion of its files and no way to
   // set the follow aside. Not over a follow the server has not answered yet, which holds nothing to pause.
   const pauseButtons = isFilm !== false || addOut || isAddKept(medium) ? [] : pauses.map((act) => (
-    <button key={act.text} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
+    // KEYED BY ITS VERB, never by its words: they change at the tap, and the button drawn anew was no longer held.
+    <button key={Object.keys(act.target ?? {})[0]} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
       <Icon paths={act.icone ?? icons.pause} />
       {act.text}
     </button>

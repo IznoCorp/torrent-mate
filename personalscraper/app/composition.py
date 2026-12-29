@@ -287,6 +287,7 @@ def _finish_app_context(
     # the engine switched off for a failure, and the registry reports each search's outcome to it. The process
     # subscribes the health to its bus where it hears of real calls (:func:`attach_tracker_health`).
     from personalscraper.acquire.film_year import tmdb_film_year  # noqa: PLC0415 — keeps --help / init-config network-light, like the store below
+    from personalscraper.acquire.known_titles import ProviderKnownTitles  # noqa: PLC0415 — same
     from personalscraper.acquire.other_film import ProviderOtherFilm  # noqa: PLC0415 — same
     from personalscraper.acquire.other_series import ProviderOtherSeries  # noqa: PLC0415 — same
     from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — keeps --help / init-config network-light (see above)
@@ -295,6 +296,7 @@ def _finish_app_context(
         fail_open,
     )
 
+    films = ProviderOtherFilm(provider_registry)
     acquire_store = build_acquire_store(config.acquire)
     tracker_health = build_tracker_health(config, acquire_store, event_bus)
     acquire = build_acquire_context(
@@ -312,7 +314,11 @@ def _finish_app_context(
         # A release titled as another series the provider knows is not the followed show's (row 798).
         other_series=ProviderOtherSeries(provider_registry),
         # A release that states no year is not taken for a film whose title another film bears.
-        other_film=ProviderOtherFilm(provider_registry),
+        other_film=films,
+        # A release whose longer title is another film's own is not the followed one's.
+        other_film_named=films.names_another,
+        # A release named by the medium's English title or an alias is the followed medium's.
+        known_titles=ProviderKnownTitles(provider_registry),
     )
 
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
@@ -1047,7 +1053,13 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_key, held_keys, held_title, sheet_medium  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
+        held_key,
+        held_keys,
+        held_title,
+        identification_under,
+        sheet_medium,
+    )
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
@@ -1126,7 +1138,8 @@ def _build_tunnel_services(
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
             lost=AcquireLostSeeds(
-                lambda: build_acquire_store(config.acquire), CorrectedMediaRead(app_store.tunnels, held_key)
+                lambda: build_acquire_store(config.acquire),
+                CorrectedMediaRead(app_store.tunnels, held_key, identification_under(config.paths.staging_dir)),
             ),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
             held_title=held_title,
@@ -1262,9 +1275,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import keys_of  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_key, sheet_medium  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.read_model import identified_otherwise  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import held_key, identification_under  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
@@ -1311,7 +1322,7 @@ def _build_tracker_services(
     acquire_db = config.acquire.db_path
     assert index_db is not None and acquire_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
-    corrected = CorrectedMediaRead(tunnels, held_key)
+    corrected = CorrectedMediaRead(tunnels, held_key, identification_under(config.paths.staging_dir))
     pairs = PairsRead(
         tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)), corrected=corrected
     )
@@ -1327,13 +1338,6 @@ def _build_tracker_services(
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
             corrected=corrected,
-            identified_otherwise=lambda tunnel, asked: identified_otherwise(
-                tunnel,
-                frozenset().union(*map(keys_of, asked)),
-                staging_root=config.paths.staging_dir,
-                sheet_medium=sheet_medium,
-                held_key=held_key,
-            ),
         ),
         ObligationsRead(
             open_store,

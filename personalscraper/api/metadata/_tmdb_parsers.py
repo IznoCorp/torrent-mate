@@ -185,6 +185,33 @@ def parse_search_result(raw: dict[str, Any], provider: str) -> SearchResult:
     )
 
 
+def parse_titles(raw: dict[str, Any]) -> tuple[str, ...]:
+    """Read every title of a TMDB details answer carrying its translations and alternative titles.
+
+    A translation TMDB holds without a title of its own (an empty string) names nothing. A film's alternative
+    titles are under ``titles``, a show's under ``results``.
+
+    Args:
+        raw: The details answer.
+
+    Returns:
+        The titles, each once, the English translation's first when there is one.
+    """
+    translations = (raw.get("translations") or {}).get("translations") or []
+    translated = [
+        (one.get("iso_639_1"), (one.get("data") or {}).get("title") or (one.get("data") or {}).get("name"))
+        for one in translations
+    ]
+    alternative = raw.get("alternative_titles") or {}
+    named = [
+        *(title for language, title in translated if language == "en"),
+        *(raw.get(key) for key in ("title", "name", "original_title", "original_name")),
+        *(title for _language, title in translated),
+        *(one.get("title") for one in alternative.get("titles") or alternative.get("results") or []),
+    ]
+    return tuple(dict.fromkeys(title for title in named if isinstance(title, str) and title.strip()))
+
+
 def parse_artwork(images_raw: dict[str, Any], *, season: int | None = None) -> list[ArtworkItem]:
     """Merge TMDB backdrops + posters + logos → list[ArtworkItem].
 

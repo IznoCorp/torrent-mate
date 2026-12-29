@@ -35,6 +35,7 @@ import { followActions, suggestions } from "./queries";
 import { spend } from "./rejection-verb";
 import { redrawReserve } from "./reserve-positions";
 import { baseTitle } from "../../lib/titles";
+import { followTurned } from "./follow-pause";
 import { followedAlready } from "./followed-already";
 import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
@@ -161,6 +162,19 @@ onReplayed(({ path, body, answer }) => {
 });
 
 /**
+ * Whether a kind, as its emitter wrote it, is a film's.
+ *
+ * @param kind The kind an element or a card carries.
+ * @returns True for a film.
+ */
+function isFilmKind(kind: string | undefined): boolean {
+  // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
+  // emits — the same literal, compared where it arrives; a suggestion and a
+  // search result carry the contract's own value (K3-G7, K3-G8)
+  return kind === "Film" || kind === "movie";
+}
+
+/**
  * Follows a medium, and says which of the two things it did.
  *
  * IT RETURNS EARLY ON A MEDIUM ALREADY FOLLOWED, and says that: nothing was
@@ -181,10 +195,7 @@ onReplayed(({ path, body, answer }) => {
  */
 async function follow(title: string, kind: string,
                       ids?: Follow["ids"] | null, profile?: ChosenProfile): Promise<FollowOutcome | "already"> {
-  // french-ok: an attribute VALUE, frozen with the DOM contract `media-details.tsx`
-  // emits — the same literal, compared where it arrives; a suggestion and a
-  // search result carry the contract's own value (K3-G7, K3-G8)
-  const film = kind === "Film" || kind === "movie";
+  const film = isFilmKind(kind);
   const medium = { title, ids, kind: kind === "" ? null : film ? "movie" : "show" };
   // THE SAME ADD IS STILL OUT, made here or elsewhere: nothing is sent twice, and nothing is followed yet.
   if (isAddOut(medium)) {
@@ -328,6 +339,21 @@ function pausedKey(follow: Follow): string {
   return follow.kind === "movie" ? "verbs.follows.searchStopped" : "verbs.follows.paused";
 }
 
+/** What is said of an undo that did not go through, by why. */
+const UNDO_REFUSED = {
+  forbidden: "verbs.follows.forbidden", gone: "verbs.follows.gone", refused: "verbs.follows.undoRefused",
+} as const;
+
+/**
+ * Says that an act was refused because its follow is gone, and has the screens that drew it read the follows again.
+ *
+ * @param title The medium.
+ */
+function sayGone(title: string): void {
+  store.touch();
+  toast?.show({ message: i18next.t("verbs.follows.gone", { title }) });
+}
+
 /** An undo, as an act on a follow offers it. */
 type FollowUndo = Pick<Undoable, "undo" | "undone">;
 
@@ -345,7 +371,7 @@ function undoOf(act: () => Promise<ActOutcome> | undefined, title: string, undon
     undo: async () => {
       const outcome = await act();
       if (outcome === "done" || outcome === "held") return outcome;
-      return { refused: i18next.t(outcome === "forbidden" ? "verbs.follows.forbidden" : "verbs.follows.undoRefused", { title }) };
+      return { refused: i18next.t(UNDO_REFUSED[outcome ?? "refused"], { title }) };
     },
   };
 }
@@ -377,6 +403,7 @@ async function said(
     toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
     return;
   }
+  if (outcome === "gone") return sayGone(title);
   const { message, undo } = done();
   toast?.show(undoable({ ...undo, said: outcome === "held" ? i18next.t("verbs.acquisition.held") : message }));
 }
@@ -502,7 +529,7 @@ registerVerb("follow", (title, element) => {
   // happened and stays « Suivre » under the finger that pressed it.
   store.touch();
   return followed;
-});
+}, (_title, element) => followTurned(followKeyOf({ ids: identityOn(element), kind: isFilmKind(element.dataset.fkind) ? "movie" : "show" })));
 
 // THE PANEL'S OWN ACT, whose target is `data-pause`. Only the panel emits it:
 // the row's button carries a class instead, and is dispatched above through
@@ -518,8 +545,9 @@ registerVerb("pause", (title, element) => {
   // AN ACT THAT CARRIED NO KEY IS REFUSED AND SAID, never found again by its title.
   const key = idOn(element, "followKey");
   if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
-  return pause(key);
-});
+  // REMOVED FROM ELSEWHERE between the drawing and the tap: said, never answered by silence.
+  return pause(key) ?? sayGone(title);
+}, (_title, element) => followTurned(idOn(element, "followKey")));
 
 // THE PANEL'S OWN REMOVAL, whose target is `data-remove`. As with the pause,
 // the ROW's « Retirer » carries a class instead and is dispatched through
@@ -531,5 +559,5 @@ registerVerb("remove", (title, element) => {
   panel.close();
   const key = idOn(element, "followKey");
   if (key === null) return void toast?.show({ message: i18next.t("verbs.follows.actRefused", { title }) });
-  return removeFollow(key);
+  return removeFollow(key) ?? sayGone(title);
 });

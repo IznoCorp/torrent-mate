@@ -1,8 +1,9 @@
 """What a push names: an obligation's medium (``PushCode``: « ``title`` as the engine composes it ») and a disk.
 
 The events of an obligation carry its torrent's hash, never a title. :func:`medium_title` reads it from
-``acquire.db``, most telling first: the folder a correction renamed since, the follow the grab served (each
-with its season and episode), the release that was grabbed, then the folder or file the media went to.
+``acquire.db``, most telling first: the folder a correction renamed since, the medium its journey was identified
+as when it is not the one asked for, the follow the grab served (each with its season and episode), the release
+that was grabbed, then the folder or file the media went to.
 A torrent ``acquire.db`` says nothing of is named as the process's torrent client knows it.
 Nothing is invented and a hash is never a title: with no source it answers ``None``, and the relay words a
 neutral label in the recipient's language.
@@ -66,16 +67,20 @@ def _stored_title(
         store: The acquire store.
         info_hash: The torrent's hash.
         dispatched_path: Where the event says the files went, if it says.
-        corrected: Gives the read of the torrents whose folder was corrected since; ``None`` knows of none.
+        corrected: Gives the read of the torrents that hold another medium than asked; ``None`` knows of none.
 
     Returns:
         The title, ``None`` when nothing names the torrent.
     """
     row = store.provenance.by_hash(info_hash)
     title = None
-    if corrected is not None and info_hash in corrected().keys(store, [info_hash]):
-        # The follow and the release name the former medium; its folder was renamed after the one it holds.
-        title = path_title(store.seed.latest_dispatched_path(info_hash))
+    if corrected is not None:
+        media = corrected()
+        if info_hash in media.keys(store, [info_hash]):
+            # The follow and the release name the former medium; its folder was renamed after the one it holds.
+            title = path_title(store.seed.latest_dispatched_path(info_hash))
+        else:
+            title = media.identified_title(store, info_hash)
     if title is None and row is not None and row.followed_id is not None:
         followed = store.follow.get(row.followed_id)
         title = None if followed is None else followed.title
@@ -126,7 +131,7 @@ def medium_title(
         info_hash: The torrent's hash, in any letter case.
         dispatched_path: Where the event says the files went, if it says.
         torrent_client: The process's torrent client, asked only when ``acquire.db`` names nothing.
-        corrected: Gives the read of the torrents whose folder was corrected since; ``None`` knows of none.
+        corrected: Gives the read of the torrents that hold another medium than asked; ``None`` knows of none.
 
     Returns:
         The title, ``None`` when nothing names the torrent. When ``acquire.db`` cannot be read, the

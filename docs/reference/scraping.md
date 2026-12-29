@@ -92,6 +92,17 @@ recorded (`dispatch.record_folder_medium`), else the one its download was grabbe
 `acquisition-rescrape` all take it. The deletion permit alone reads both: a download that names no torrent holds back
 the files of the medium it was grabbed for and those of the medium it was corrected to.
 
+**What a torrent is named.** A torrent is named by what it holds, its request said beside it (`askedFor`). Two reads say it
+in one place, `CorrectedMediaRead` (`app/trackers/corrected.py`), for its card, its obligations and their origin, the
+broken ones, a lost seed and the pushes. A folder corrected once filed has the last word: a finished correction gives the
+medium chosen, a stopped one what the folder's own sheet names. Before that, a journey identified as another medium than the
+one asked for is that medium, named by its folder's sheet, staged or filed (`identified_otherwise`,
+`app/tunnels/read_model.py`, which En cours reads too).
+
+**What is published of it** follows the library's row of the medium held (`app/trackers/sheet_medium.py`). Nothing is
+sent, not even a draft, while its correction is not finished (`correction_unfinished`) or when the release's own name says
+another title, year or part (`other_medium_named`). The worker reads the medium once more just before it sends.
+
 The same proof holds for every sheet and image a staging step used to remove by its name (`WrittenFiles.remove_own`): a
 film's extra sheet and second image of a type, the poster of an absent season (`enforce`, which removes nothing without
 a journal), the sheets that are not the medium's own (the repair of a folder already scraped), what an episode's or a

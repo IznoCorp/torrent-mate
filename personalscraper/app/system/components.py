@@ -14,7 +14,9 @@ environment does not configure) leaves it unknown, never offline. It writes ``co
 emits ``ServiceStateChanged`` — one per transition. The push relay sends the offline ones.
 
 The dependencies are asked by the calls the tunnels' lift probes make
-(:class:`~personalscraper.app.tunnels.probes.EngineLiftProbes`), Redis by a ``PING``.
+(:class:`~personalscraper.app.tunnels.probes.EngineLiftProbes`), Redis by a ``PING``. The look at Plex reads its
+sections, so it also says which category's folder none of them covers (:func:`folders_without_section`): what is
+filed there can never show in Plex, and that is said at the supervisor's start, not medium by medium.
 """
 
 from __future__ import annotations
@@ -34,6 +36,8 @@ from personalscraper.app.torrent_session import shared_torrent_client
 from personalscraper.app.tunnels.model import BlockReason
 from personalscraper.app.tunnels.probes import EngineLiftProbes, ProviderLook
 from personalscraper.conf.environment import Environment
+from personalscraper.conf.ids import NON_VIDEO_CATEGORY_IDS
+from personalscraper.conf.resolver import folder_for
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -49,9 +53,11 @@ __all__ = [
     "WEB",
     "ComponentWatch",
     "LeaseWatch",
+    "PlexLook",
     "Pm2App",
     "SupervisorLooks",
     "dependency_probes",
+    "folders_without_section",
     "read_pm2",
     "service_apps",
 ]
@@ -103,9 +109,21 @@ _SERVICE_APPS: Final[dict[Environment, dict[str, str]]] = {
     Environment.DEV: {WEB: "torrentmate-v1-dev", SUPERVISOR: "torrentmate-supervisor-dev"},
 }
 
+
+@dataclass(frozen=True)
+class PlexLook:
+    """What one look at a Plex that answers read.
+
+    Attributes:
+        no_section: Each ``(category, folder)`` the engine files into that no section covers.
+    """
+
+    no_section: tuple[tuple[str, str], ...] = ()
+
+
 #: A dependency's probe: whether it answers, ``None`` when there is nothing to ask; a metadata provider's
-#: says what its one search came to, a refused key apart from a silence.
-Probe = Callable[[], "bool | ProviderLook | None"]
+#: says what its one search came to, a refused key apart from a silence; an answering Plex, what it covers.
+Probe = Callable[[], "bool | ProviderLook | PlexLook | None"]
 
 
 def service_apps(environment: Environment) -> Mapping[str, str]:
@@ -169,6 +187,25 @@ def read_pm2() -> Mapping[str, Pm2App] | None:
         return None
 
 
+def folders_without_section(config: Config, plex: PlexClient) -> tuple[tuple[str, str], ...]:
+    """Find the folders the engine files films and shows into that no section of Plex covers.
+
+    Args:
+        config: The configuration: the disks, and the categories each takes.
+        plex: A client whose sections were just read; one that answered none finds every folder uncovered.
+
+    Returns:
+        ``(category, folder)`` for each, in the configuration's order.
+    """
+    folders = [
+        (category, folder_for(config, disk, category))
+        for disk in config.disks
+        for category in disk.categories
+        if category not in NON_VIDEO_CATEGORY_IDS
+    ]
+    return tuple((category, str(folder)) for category, folder in folders if plex.section_for(folder) is None)
+
+
 class ComponentWatch:
     """Judges each look, writes what changed in ``app.db``, and announces each change."""
 
@@ -193,11 +230,12 @@ class ComponentWatch:
         every_s: float,
         came_up_at: float | None = None,
         key_refused: bool = False,
+        no_section: tuple[tuple[str, str], ...] | None = None,
     ) -> None:
         """Record one look at a component, and announce it when its state changed.
 
         An offline dependency whose cause changes (a refused key, then a silence, or the reverse) changed
-        what is said of it: that is announced too.
+        what is said of it, and so did a Plex whose uncovered folders change: that is announced too.
 
         Args:
             kind: A service or a dependency.
@@ -207,15 +245,22 @@ class ComponentWatch:
             came_up_at: When the answering component last started, when the look can tell: a restart
                 quicker than the looks' cadence leaves no gap in them to see it by.
             key_refused: Whether a look that did not answer was a refusal of the key it gave.
+            no_section: The folders no Plex section covers; ``None`` when the look could not tell, which keeps
+                what the last one read.
         """
         with self._store.immediate():
             before = self._store.components.get(kind, component_id)
             judged = self._judged(before, kind, component_id, answering, every_s, came_up_at)
-            after = replace(judged, key_refused=answering is False and key_refused)
+            uncovered = () if before is None else before.no_section
+            after = replace(
+                judged,
+                key_refused=answering is False and key_refused,
+                no_section=uncovered if no_section is None else no_section,
+            )
             self._store.components.save(after)
         offline = after.state is ComponentState.OFFLINE
         said_before = (None, False) if before is None else (before.state, offline and before.key_refused)
-        if (after.state, offline and after.key_refused) == said_before:
+        if (after.state, offline and after.key_refused) == said_before and after.no_section == uncovered:
             return
         state = ServiceState.UNKNOWN if after.state is None else ServiceState(after.state.value)
         log.info(
@@ -275,6 +320,43 @@ class ComponentWatch:
         return Component(kind, component_id, state, since, now, failures)
 
 
+def _plex_probe(config: Config, plex: Callable[[], PlexClient] | None) -> Probe:
+    """Build the probe of Plex.
+
+    Args:
+        config: The configuration, naming the folders the engine files into.
+        plex: Builds a fresh Plex client; ``None`` without a ``PLEX_TOKEN``.
+
+    Returns:
+        The probe.
+    """
+    #: What the last look said no section covers: it is logged when it changes, the supervisor's first look included.
+    said: list[tuple[tuple[str, str], ...]] = [()]
+
+    def plex_answers() -> PlexLook | bool | None:
+        """List the Plex server's sections, and compare them with the folders the engine files into.
+
+        Returns:
+            What they do not cover; ``False`` for a Plex that does not answer, ``None`` without a token.
+        """
+        if plex is None:
+            return None
+        client = plex()
+        probes = EngineLiftProbes(config, torrent_client=None, registry=None, plex=lambda: client)
+        if not probes.answering(BlockReason.PLEX_UNREACHABLE, None):
+            return False
+        uncovered = folders_without_section(config, client)
+        if uncovered != said[0]:
+            said[0] = uncovered
+            if uncovered:
+                log.warning("component_watch.plex_no_section", folders=[folder for _category, folder in uncovered])
+            else:
+                log.info("component_watch.plex_sections_cover_all")
+        return PlexLook(uncovered)
+
+    return plex_answers
+
+
 def dependency_probes(
     config: Config, *, registry: ProviderRegistry | None, plex: Callable[[], PlexClient] | None
 ) -> Mapping[str, Probe]:
@@ -322,17 +404,6 @@ def dependency_probes(
             probes = EngineLiftProbes(config, torrent_client=client, registry=None)
             return probes.answering(BlockReason.CLIENT_UNREACHABLE, None)
 
-    def plex_answers() -> bool | None:
-        """List the Plex server's sections.
-
-        Returns:
-            Whether it answers; ``None`` without a token.
-        """
-        if plex is None:
-            return None
-        probes = EngineLiftProbes(config, torrent_client=None, registry=None, plex=plex)
-        return probes.answering(BlockReason.PLEX_UNREACHABLE, None)
-
     def provider_answers(name: str) -> ProviderLook | None:
         """Search one metadata provider once.
 
@@ -356,7 +427,7 @@ def dependency_probes(
     return {
         "redis": redis_answers,
         "qbittorrent": torrent_client_answers,
-        "plex": plex_answers,
+        "plex": _plex_probe(config, plex),
         "tmdb": partial(provider_answers, "tmdb"),
         "tvdb": partial(provider_answers, "tvdb"),
     }
@@ -446,13 +517,20 @@ class SupervisorLooks:
         if dependencies:
             for component, probe in self._dependencies.items():
                 looked = self._bounded(component, probe)
-                answering = looked is ProviderLook.ANSWERS if isinstance(looked, ProviderLook) else looked
+                match looked:
+                    case ProviderLook():
+                        answering = looked is ProviderLook.ANSWERS
+                    case PlexLook():
+                        answering = True
+                    case _:
+                        answering = looked
                 self._record(
                     ComponentKind.DEPENDENCY,
                     component,
                     answering,
                     DEPENDENCY_LOOK_INTERVAL_S,
                     key_refused=looked is ProviderLook.KEY_REFUSED,
+                    no_section=looked.no_section if isinstance(looked, PlexLook) else None,
                 )
 
     def _record(
@@ -464,6 +542,7 @@ class SupervisorLooks:
         came_up_at: float | None = None,
         *,
         key_refused: bool = False,
+        no_section: tuple[tuple[str, str], ...] | None = None,
     ) -> None:
         """Hand one look to the watch.
 
@@ -474,13 +553,22 @@ class SupervisorLooks:
             every_s: The seconds between two such looks.
             came_up_at: When the component last started, when the look can tell.
             key_refused: Whether a look that did not answer was a refusal of the key it gave.
+            no_section: The folders no Plex section covers, when the look read them.
         """
         try:
-            self._watch.saw(kind, component, answering, every_s=every_s, came_up_at=came_up_at, key_refused=key_refused)
+            self._watch.saw(
+                kind,
+                component,
+                answering,
+                every_s=every_s,
+                came_up_at=came_up_at,
+                key_refused=key_refused,
+                no_section=no_section,
+            )
         except Exception as exc:  # a locked store costs this look alone; the next one writes
             log.warning("component_watch.unrecorded", component=component, error=type(exc).__name__, exc_info=True)
 
-    def _bounded(self, component: str, probe: Probe) -> bool | ProviderLook | None:
+    def _bounded(self, component: str, probe: Probe) -> bool | ProviderLook | PlexLook | None:
         """Ask one probe within its time limit.
 
         Args:
@@ -493,7 +581,7 @@ class SupervisorLooks:
         hanging = self._hanging.get(component)
         if hanging is not None and hanging.is_alive():
             return False
-        answers: list[bool | ProviderLook | None] = []
+        answers: list[bool | ProviderLook | PlexLook | None] = []
 
         def ask() -> None:
             """Run the probe; its fault is a failed look."""

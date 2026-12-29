@@ -5,8 +5,8 @@ profile-passing variant.  Two filters are active at RP5b:
 
 1. **Resolution floor** — drops results below ``profile.min_resolution``.
    None-resolution = FAIL-OPEN (passes) by default: unparseable resolution
-   tokens (REMUX, COMPLETE.BLURAY, WEB-DL pack) are often the best source
-   and are soft-scored by ``rank()`` later.
+   tokens (REMUX, WEB-DL pack) are often the best source and are soft-scored
+   by ``rank()`` later.
 
 2. **Audio language** (row 857) — a release without French audio is never
    taken, unless the profile accepts another language. Its audio is read from
@@ -26,6 +26,10 @@ profile-passing variant.  Two filters are active at RP5b:
    ceiling, or not freeleech on a tracker listed freeleech-only, is never
    taken. Last of the chain: a release another filter refuses is counted
    under that filter. Off by default (neither setting is set).
+
+5. **What is no video of the medium** — a disc image or a disc's folders, which
+   the pipeline cannot file and Plex cannot play, and a release of the extras
+   alone. Off for nobody.
 
 Import direction: ``acquire/desired.py`` + ``api/tracker/_base.py`` +
 ``api/tracker/_language.py`` + ``acquire/refusals.py`` +
@@ -48,7 +52,15 @@ from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.profile_override import refused_by_override
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api.tracker._base import TrackerResult
-from personalscraper.api.tracker._language import AudioTier, label_tier, parse_language, tier_of
+from personalscraper.api.tracker._language import (
+    AudioTier,
+    label_tier,
+    language_marks,
+    names_other_languages,
+    parse_language,
+    tier_of,
+)
+from personalscraper.api.tracker._quality import after_title
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -179,6 +191,58 @@ def _passes_video_category(result: TrackerResult) -> bool:
     return int(text) // 1000 not in _NON_VIDEO_CATEGORY_CLASSES
 
 
+#: A disc image or a disc's folders: no file of it is a video the pipeline files or Plex plays. Read after the
+#: medium's title. A « COMPLETE BluRay » is the whole disc only when nothing says it was encoded or remuxed
+#: (``Show.S01.COMPLETE.BluRay.x264`` is a season).
+_DISC_RE: Final = re.compile(
+    r"\b(?:ISO|BDMV|BDISO|VIDEO[-_. ]TS|DVD-?R|DVD-?[59]|BD-?(?:25|50|66|100))\b", re.IGNORECASE
+)
+_COMPLETE_DISC_RE: Final = re.compile(r"\bCOMPLETE[-_. ](?:UHD[-_. ])?BLU[-_. ]?RAY\b", re.IGNORECASE)
+_ENCODED_RE: Final = re.compile(r"\b(?:[xh][-. ]?26[45]|AV1|REMUX|\w*RIP)\b", re.IGNORECASE)
+
+#: A release of the medium's extras, not of the medium: a bonus disc, a sample.
+_EXTRAS_RE: Final = re.compile(r"\b(?:BONUS|EXTRAS|FEATURETTES?|SAMPLE)\b", re.IGNORECASE)
+#: A season or an episode, as release names write them.
+_SEASON_MARK_RE: Final = re.compile(r"\bS\d{2}(?:E\d{2,3})?\b", re.IGNORECASE)
+_MAKING_OF_RE: Final = re.compile(r"\bmaking[-_. ]of\b", re.IGNORECASE)
+#: What says the extras come WITH the medium (« + Bonus », ``AVEC.BONUS``).
+_WITH_EXTRAS_RE: Final = re.compile(
+    r"(?:[+&]|\b(?:AVEC|INCL|INCLUS|WITH|ET|PLUS)[-_. ]+)[-_. ]*(?:BONUS|EXTRAS)\b", re.IGNORECASE
+)
+
+
+def _is_a_disc(name: str) -> bool:
+    """Tell whether a release is a disc image, or a disc's folders.
+
+    Args:
+        name: The release's whole name.
+
+    Returns:
+        ``True`` for one (``Film.1984.MULTI.UHD.BluRay.ISO``, ``Film.2001.VFF.BDMV``).
+    """
+    tags = after_title(name)
+    if name.lower().endswith(".iso") or _DISC_RE.search(tags):
+        return True
+    return _COMPLETE_DISC_RE.search(tags) is not None and _ENCODED_RE.search(tags) is None
+
+
+def _is_only_extras(name: str) -> bool:
+    """Tell whether a release holds the medium's extras and not the medium.
+
+    ``Dune.2021.BONUS.VOSTFR`` is the disc's documentaries. ``Your.Name.2016.BONUS.MULTI.VFF`` is the film with
+    its extras: extras have one audio track, so several say the film is there.
+
+    Args:
+        name: The release's whole name.
+
+    Returns:
+        ``True`` when nothing says the medium is with them.
+    """
+    if not _EXTRAS_RE.search(after_title(name)) or _WITH_EXTRAS_RE.search(name):
+        return False
+    return "MULTI" not in language_marks(name)
+
+
 def _passes_not_adult(result: TrackerResult) -> bool:
     """Return True unless *result* is adult content.
 
@@ -243,9 +307,12 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
 
     1. the name's mark, after its title: French audio (MULTi, VFF, TRUEFRENCH…) first, else
        subtitles (VOSTFR, SUBFRENCH) or the original version (VO, VOST, VOSTA), whatever
-       the tracker's label says — the label never overrules the name;
+       the tracker's label says — the label never overrules the name. A lone MULTI says
+       several languages without naming one: where the name or the label names them and
+       French is not among them, it is no French audio
+       (:func:`~personalscraper.api.tracker._language.names_other_languages`);
     2. the tracker's label, when a sampled value proves French or subtitles;
-    3. an untagged name: French when the medium's original language is French, the
+    3. an untagged name: French when the medium's original language is French and the name names no other, the
        original version when it is known and another; unknown otherwise (``None`` or
        ``und``: unknown is not French).
 
@@ -258,13 +325,18 @@ def audio_tier_of(result: TrackerResult, original_language: str | None) -> Audio
         The tier, ``None`` when nothing tells it.
     """
     mark = tier_of(parse_language(result.title))
+    elsewhere = names_other_languages(result.title, result.tracker_language)
+    if mark is not None and elsewhere:
+        # Several audio tracks, and the languages named are not French.
+        return AudioTier.ORIGINAL
     if mark is not None:
         return mark
     label = label_tier(result.provider, result.tracker_language)
     if label is not None:
         return label
     if original_language == _FRENCH:
-        return AudioTier.FRENCH
+        # A dub in the language it names (``Lamour.ouf.2024.CZECH``) is neither French nor the original.
+        return None if elsewhere else AudioTier.FRENCH
     if original_language is not None and original_language != _UNDETERMINED:
         return AudioTier.ORIGINAL
     return None
@@ -480,6 +552,9 @@ def _screen_one(
     if not _passes_video_category(r):
         log.debug("acquire.filter.non_video_category_dropped", title=r.title, category=r.category, provider=r.provider)
         return False, RefusalCause.NOT_VIDEO
+    if _is_a_disc(r.title) or _is_only_extras(r.title):
+        log.info("acquire.filter.no_medium_dropped", title=r.title, provider=r.provider)
+        return False, RefusalCause.NOT_VIDEO
     if not _passes_not_adult(r):
         # info, not debug: the operator must be able to see that an adult
         # release was offered for one of their wanted items.
@@ -532,6 +607,7 @@ def filter_to_episode(
     titles: Sequence[str | None] | None = None,
     year_window: tuple[int, int] | None = None,
     other_series: Callable[[str], bool | None] | None = None,
+    other_titles: Callable[[], Sequence[str]] | None = None,
 ) -> list[TrackerResult]:
     """Keep only results whose title carries the exact ``SxxEyy`` token.
 
@@ -578,6 +654,8 @@ def filter_to_episode(
         other_series: Tells whether a title is the exact title of ANOTHER
             series the provider knows (``True``), is not (``False``), or the
             catalogue could not be read (``None``); ``None`` to ask nothing.
+        other_titles: Reads the other titles the provider knows the series by (:func:`_bears_another_title`);
+            asked only for a release that bears none of *titles*. ``None`` to ask nothing.
 
     Returns:
         The subset whose title names the exact episode (possibly empty).
@@ -609,12 +687,13 @@ def filter_to_episode(
                     year_window=year_window,
                 )
                 continue
-            if (
-                guard_active
-                and parsed_title
-                and not _names_wanted_title(
-                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
-                )
+            named = guard_active and bool(parsed_title)
+            if named and not _names_wanted_title(
+                parsed_title,
+                parsed_year,
+                known_titles,
+                year_window is not None and _original_title_known(titles),
+                other_titles,
             ):
                 log.debug(
                     "acquire.filter.episode_title_mismatch",
@@ -623,7 +702,7 @@ def filter_to_episode(
                     wanted_titles=known_titles,
                 )
                 continue
-            if guard_active and parsed_title and _is_other_series(parsed_title, known_titles, other_series):
+            if named and _is_other_series(parsed_title, known_titles, other_series):
                 log.info(
                     "acquire.filter.episode_other_series",
                     title=r.title,
@@ -667,6 +746,7 @@ def filter_to_season(
     titles: Sequence[str | None] | None = None,
     year_window: tuple[int, int] | None = None,
     other_series: Callable[[str], bool | None] | None = None,
+    other_titles: Callable[[], Sequence[str]] | None = None,
 ) -> list[TrackerResult]:
     """Keep only WHOLE-season packs targeting the given *season*.
 
@@ -723,6 +803,8 @@ def filter_to_season(
         other_series: Tells whether a title is the exact title of ANOTHER
             series the provider knows (``True``), is not (``False``), or the
             catalogue could not be read (``None``); ``None`` to ask nothing.
+        other_titles: Reads the other titles the provider knows the series by (:func:`_bears_another_title`);
+            asked only for a release that bears none of *titles*. ``None`` to ask nothing.
 
     Returns:
         The subset identified as whole-season packs for the given season
@@ -782,12 +864,13 @@ def filter_to_season(
                     year_window=year_window,
                 )
                 continue
-            if (
-                guard_active
-                and parsed_title
-                and not _names_wanted_title(
-                    parsed_title, parsed_year, known_titles, year_window is not None and _original_title_known(titles)
-                )
+            named = guard_active and bool(parsed_title)
+            if named and not _names_wanted_title(
+                parsed_title,
+                parsed_year,
+                known_titles,
+                year_window is not None and _original_title_known(titles),
+                other_titles,
             ):
                 log.debug(
                     "acquire.filter.season_title_mismatch",
@@ -796,7 +879,7 @@ def filter_to_season(
                     wanted_titles=known_titles,
                 )
                 continue
-            if guard_active and parsed_title and _is_other_series(parsed_title, known_titles, other_series):
+            if named and _is_other_series(parsed_title, known_titles, other_series):
                 log.info(
                     "acquire.filter.season_other_series",
                     title=title,
@@ -916,10 +999,32 @@ class _Named(Protocol):
         ...
 
 
+def without_shows[Named: _Named](results: list[Named], titles: Sequence[str | None]) -> list[Named]:
+    """Drop a film's search results that are a show's: a season or an episode.
+
+    A film has none (``Les.Grands.Mythes.L.Odyssee.S01.2026`` for « L'Odyssée »), whatever its title says:
+    :func:`filter_to_movie` compares titles and years, and a show often bears a film's (« Fargo »).
+
+    Args:
+        results: Raw tracker results for the film's query, or the candidates a search kept.
+        titles: Every known title of the film; one that holds such a mark itself drops nothing.
+
+    Returns:
+        The results that name no season, in the same order.
+    """
+    if any(_SEASON_MARK_RE.search(title) for title in titles if title):
+        return results
+    return [one for one in results if not _SEASON_MARK_RE.search(one.title)]
+
+
 def filter_to_movie[Named: _Named](
     results: list[Named],
     titles: Sequence[str | None],
     year: int | None,
+    *,
+    other_titles: Callable[[], Sequence[str]] | None = None,
+    other_film: Callable[[str], bool | None] | None = None,
+    already_found: bool = False,
 ) -> list[Named]:
     """Keep only releases matching the wanted MOVIE's identity (titles + year, #28).
 
@@ -966,6 +1071,13 @@ def filter_to_movie[Named: _Named](
         year: The wanted movie's release year, or ``None``: the year check is then
             off and the title must be a known title word for word
             (:func:`_names_title_word_for_word`).
+        other_titles: Reads the other titles the provider knows the film by (:func:`_bears_another_title`);
+            asked only for a release that bears none of *titles* and states the film's year, one year off or not.
+            ``None`` to ask nothing.
+        other_film: Tells whether a title is another film's own; asked only for a release that adds words to
+            the wanted film's title. ``None`` (or an answer of ``None``) refuses nothing.
+        already_found: The releases are the ones a search kept: a title none of *titles* is, beside the film's
+            year, was then matched to the provider's by that search, and nothing is asked again.
 
     Returns:
         The subset whose parsed identity matches the wanted movie (possibly empty).
@@ -981,11 +1093,46 @@ def filter_to_movie[Named: _Named](
 
     kept: list[Named] = []
     for r in results:
+        # A film's making-of states the film's title and its year (``The.Odyssey.The.Making.of.an.Epic.2026``).
+        if _MAKING_OF_RE.search(r.title) and not any(_MAKING_OF_RE.search(title) for title in known_titles):
+            continue
         names, parsed_year = _film_names(r.title, known_titles, year)
         both_known = _original_title_known(titles)
-        if any(_is_the_film(r.title, one, parsed_year, known_titles, year, both_known) for one in names):
-            kept.append(r)
+        own = [one for one in names if _is_the_film(r.title, one, parsed_year, known_titles, year, both_known)]
+        if own:
+            if not all(_is_another_film(one, known_titles, other_film) for one in own):
+                kept.append(r)
+            continue
+        dated = year is not None and parsed_year is not None and abs(parsed_year - year) <= 1
+        if dated and not any(_titles_match(names[0], title) for title in known_titles):
+            words = [*_title_words(names[0]), *_numbering_words(r.title, names[0])]
+            if already_found or _bears_another_title(words, other_titles):
+                kept.append(r)
     return kept
+
+
+def _is_another_film(
+    parsed_title: str, known_titles: Sequence[str], other_film: Callable[[str], bool | None] | None
+) -> bool:
+    """Tell whether a release that names the wanted film bears another film's own title.
+
+    ``L.Odyssee.de.Celeste.2026`` holds « L'Odyssée » and its year. Only the catalogue tells it from
+    ``Dune.Premiere.Partie.2021``. A release that adds no word asks nothing.
+
+    Args:
+        parsed_title: The release's title, already matched to the film's.
+        known_titles: Every known title of the wanted film.
+        other_film: The catalogue's answer for a title, or ``None`` to ask nothing.
+
+    Returns:
+        ``True`` when the catalogue says the title is another film's.
+    """
+    if other_film is None:
+        return False
+    words = _title_words(parsed_title)
+    if any(_words_cover(words, _title_words(title)) for title in known_titles):
+        return False
+    return other_film(parsed_title) is True
 
 
 def _is_the_film(
@@ -1769,6 +1916,7 @@ def _names_wanted_title(
     parsed_year: int | None,
     known_titles: Sequence[str],
     year_wanted: bool,
+    other_titles: Callable[[], Sequence[str]] | None = None,
 ) -> bool:
     """Tell whether a release's parsed identity names the wanted media.
 
@@ -1787,16 +1935,50 @@ def _names_wanted_title(
         year_wanted: Whether the caller holds a year (movie) or window (season,
             episode) to check the release against, and the follow's original
             title is known (:func:`_original_title_known`).
+        other_titles: Reads the other titles the provider knows the media by, or ``None``.
 
     Returns:
         ``True`` when the release may be the wanted media.
     """
     matching = [t for t in known_titles if _titles_match(parsed_title, t)]
     if not matching:
-        return False
+        return _bears_another_title(_title_words(parsed_title), other_titles)
     if parsed_year is not None or not year_wanted:
         return True
     return any(not _drops_distinct_words(parsed_title, t) for t in matching)
+
+
+def _bears_another_title(words: Sequence[str], other_titles: Callable[[], Sequence[str]] | None) -> bool:
+    """Tell whether a release's title is, WORD FOR WORD, another title the provider knows the media by.
+
+    A follow holds two titles, the one shown and the original one, and a release may be named by a third:
+    ``Frieren.Beyond.Journeys.End.S01.MULTI`` for « Frieren » (葬送のフリーレン), ``Beating.Hearts.2024.FRENCH``
+    for « L'Amour ouf ». The provider lists it among its translations and aliases. They are many and some are
+    loose, so nothing may be added or left out but an article. A name may carry two of them, one after the other
+    (``Frieren.Beyond.Journeys.End.Sousou.no.Frieren.S01``), with « AKA » between them or not.
+
+    Args:
+        words: The release's title, in comparable words, its part's number included.
+        other_titles: Reads the provider's titles, or ``None``.
+
+    Returns:
+        ``True`` when one of them is the release's title.
+    """
+    if other_titles is None or not words:
+        return False
+    known = [theirs for title in other_titles() if (theirs := _title_words(title))]
+
+    def _is_one(part: Sequence[str]) -> bool:
+        return any(
+            _covers_distinct(part, theirs, frozenset()) and _covers_distinct(theirs, part, frozenset())
+            for theirs in known
+        )
+
+    if _is_one(words):
+        return True
+    return any(
+        _is_one(words[:cut]) and _is_one(words[cut + (words[cut] == "aka") :]) for cut in range(1, len(words) - 1)
+    )
 
 
 def _is_other_series(
@@ -1915,7 +2097,7 @@ def _read_as_a_film(release_name: str) -> dict[str, Any]:
     """
     from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
 
-    return dict(guessit(release_name, {"type": "movie", "excludes": ["date"]}))
+    return dict(guessit(release_name, {"type": "movie", "excludes": ["date", "country"]}))
 
 
 #: What parts the two titles of a name that gives both (``Cidade.de.Deus.AKA.City.of.God``).
@@ -2013,6 +2195,12 @@ def _opens_with(release_name: str, title: str) -> bool:
     return False
 
 
+#: guessit takes ``US`` and ``UK`` for a country wherever they stand and cuts them out of the title:
+#: ``The.Office.US.S03`` was read « The Office », refused for « The Office (US) », and ``THE.LAST.OF.US.S01``
+#: « THE LAST OF ». The words of a title are compared, so none may be lost.
+_COUNTRY_KEPT: Final[dict[str, Any]] = {"excludes": ["country"]}
+
+
 def _parse_release_identity(release_title: str, *, film: bool = False) -> tuple[str, int | None]:
     """Parse a release name into ``(title, year)`` via guessit (fail-soft).
 
@@ -2031,7 +2219,7 @@ def _parse_release_identity(release_title: str, *, film: bool = False) -> tuple[
     try:
         from guessit import guessit  # noqa: PLC0415 — heavy import, grab-path only
 
-        info = _read_as_a_film(release_title) if film else guessit(release_title)
+        info = _read_as_a_film(release_title) if film else guessit(release_title, _COUNTRY_KEPT)
         raw_year = info.get("year")
         parsed_year = int(raw_year) if isinstance(raw_year, int) else None
         fallback = str(parsed_year) if parsed_year is not None else release_title
@@ -2057,4 +2245,5 @@ __all__ = [
     "season_year_window",
     "states_a_year",
     "title_words",
+    "without_shows",
 ]

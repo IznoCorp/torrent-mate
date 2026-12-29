@@ -6,7 +6,8 @@ tells them apart. Where TMDB knows another film of that title, the engine never 
 
 The reader asks TMDB by the film's titles, at most :data:`_TITLES_ASKED` searches of one page each, kept a day by
 :class:`~personalscraper.acquire._catalogue_titles.CatalogueTitles`. It is asked only when no release found states
-a year, so most searches cost nothing.
+a year, so most searches cost nothing. It also says whether a release's longer title is another film's
+(:meth:`ProviderOtherFilm.names_another`).
 """
 
 from __future__ import annotations
@@ -83,6 +84,31 @@ class ProviderOtherFilm:
                 if another:
                     return True
         return None if unread else False
+
+    def names_another(self, media_ref: MediaRef, title: str) -> bool | None:
+        """Tell whether a release's title is another film's own.
+
+        A release may add words to the wanted film's title: a part's name (``Dune.Premiere.Partie.2021``), or
+        what makes it another film of the same year (``L.Odyssee.de.Celeste.2026`` for « L'Odyssée »). The
+        spelling cannot tell, the catalogue can, as :mod:`~personalscraper.acquire.other_series` does for shows.
+
+        Args:
+            media_ref: The wanted film's provider ids.
+            title: The release's parsed title.
+
+        Returns:
+            ``True`` when TMDB knows a film of exactly that title under another id, and not the wanted one by it;
+            ``False`` when it was read and says otherwise; ``None`` when it could not be read or the wanted film
+            holds no TMDB id.
+        """
+        words = tuple(title_words(title))
+        if media_ref.tmdb_id is None or not words:
+            return None
+        found = self._catalogue.of("tmdb", title)
+        if found is None:
+            return None
+        exact = {entry.provider_id for entry in found if words in entry.names}
+        return bool(exact) and str(media_ref.tmdb_id) not in exact
 
 
 __all__ = ["ProviderOtherFilm"]
