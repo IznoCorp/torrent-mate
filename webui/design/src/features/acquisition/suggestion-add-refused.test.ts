@@ -8,6 +8,7 @@ import i18next from "../../lib/unit-words";
 const state = vi.hoisted(() => ({ sugGone: new Set<number>() }));
 const said: string[] = [];
 let answer = "refused";
+let failure: unknown;
 let drawn = 0;
 
 vi.stubGlobal("document", { querySelector: () => null });
@@ -25,7 +26,7 @@ vi.mock("../../lib/store-access", () => ({ store: { read: () => ({ state }), tou
 vi.mock("./queries", () => ({
   suggestions: () => [{ id: "movie:tmdb:7", title: "Se7en", kind: "movie", ids: { tmdb: 7 } }],
   suggestionsQuery: { queryKey: ["/api/v1/acquisition/suggestions"] },
-  followActions: { all: () => [], add: async () => ({ came: answer }) },
+  followActions: { all: () => [], add: async () => ({ came: answer, failure }) },
 }));
 
 const { onReserveReplaced } = await import("./reserve-positions");
@@ -59,5 +60,13 @@ describe("« Ajouter » on a suggestion", () => {
     answer = "added";
     await tap();
     expect([...state.sugGone]).toEqual([0]);
+  });
+
+  it("says that an ended show held whole has nothing to follow, rather than that the request was refused", async () => {
+    answer = "refused";
+    failure = { status: 409, title: "Conflict", detail: "x", code: "follow.complete", params: { followedId: "tvdb:1" } };
+    await tap();
+    failure = undefined;
+    expect(said).toEqual([i18next.t("refusals.follow.complete")]);
   });
 });

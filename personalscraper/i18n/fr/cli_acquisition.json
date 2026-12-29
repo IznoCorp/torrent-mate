@@ -318,6 +318,7 @@
       "col_action": "Action",
       "summary": "{{enqueued}} mis en file, {{skipped_owned}} ignoré(s) (possédé(s)), {{skipped_dup}} ignoré(s) (doublons), {{skipped_covered}} ignoré(s) (saison en cours), {{resurrected}} ressuscité(s), {{closed_owned}} clos (possédé(s))",
       "cell_film_acquired": "acquis — retiré des suivis",
+      "cell_show_ended": "terminée et complète — retirée des suivis",
       "cell_skipped_owned": "ignoré (possédé)",
       "cell_skipped_dup": "ignoré (doublon)",
       "cell_skipped_covered": "ignoré (saison en cours)",

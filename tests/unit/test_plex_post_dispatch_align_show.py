@@ -492,3 +492,14 @@ def test_a_show_dated_by_an_episode_is_the_filings_own_only_in_a_folder_it_made(
     _dispatch(client, folder, action)
 
     assert client.matched == ([("91438", _CANDIDATE)] if sent else [])
+
+
+def test_show_under_names_the_files_listed_under_the_folder_and_no_sibling_s() -> None:
+    """What tells an episode Plex holds: the listing's own files, those of ``Pluto (2023) extra`` left out."""
+    held = f"{_FOLDER}/Saison 01/S01E01.mkv"
+    session = _Session([_episode("91438", held), _episode("91438", f"{_FOLDER} extra/S01E02.mkv")])
+
+    found = _plex_client(session).show_under(_FOLDER)
+
+    assert found is not None
+    assert (found[0].rating_key, found[1]) == ("91438", frozenset({held}))

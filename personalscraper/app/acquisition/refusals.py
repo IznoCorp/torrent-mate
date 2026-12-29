@@ -20,6 +20,7 @@ __all__ = [
     "refuse_already_asked",
     "refuse_ambiguous",
     "refuse_client_silent",
+    "refuse_complete",
     "refuse_film_only",
     "refuse_not_found",
     "refuse_show_only",
@@ -204,6 +205,22 @@ def refuse_not_released(key: AcquisitionKey) -> AppConflict:
     return AppConflict(
         "The film is not out: no release of it can exist yet.",
         code=RefusalCode.FOLLOW_NOT_RELEASED,
+        params={_KEY_PARAM: key.wire},
+    )
+
+
+def refuse_complete(key: AcquisitionKey) -> AppConflict:
+    """A follow asked of a show its provider announces ended and the library holds whole.
+
+    Args:
+        key: The key asked.
+
+    Returns:
+        The ``409 follow.complete`` refusal.
+    """
+    return AppConflict(
+        "The show has ended and the library holds every episode.",
+        code=RefusalCode.FOLLOW_COMPLETE,
         params={_KEY_PARAM: key.wire},
     )
 

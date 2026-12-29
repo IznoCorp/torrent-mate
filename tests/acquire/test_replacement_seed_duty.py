@@ -11,6 +11,7 @@ changes alone.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -294,3 +295,60 @@ class TestTheSameDerivation:
         assert answer is not None and answer.duty == expected
         assert answer.owed_until is None, "no instant can be named while the rules are not written"
         assert _filing(world) == _ANNOUNCES[answer.duty]
+
+
+def _warned(capture: pytest.LogCaptureFixture) -> list[str]:
+    """The events logged at warning or above.
+
+    Args:
+        capture: The log.
+
+    Returns:
+        Their names.
+    """
+    return [
+        str(record.msg["event"]) if isinstance(record.msg, dict) else record.getMessage()
+        for record in capture.records
+        if record.levelno >= logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "facts"),
+    [
+        ("seeds its own copy", {}),
+        ("rules not written", {"tracker": "tracker-b", "seed_rule": "unknown"}),
+        ("its place unknown", {}),
+        ("absent from the client", {}),
+    ],
+)
+def test_a_screen_that_asks_warns_of_no_veto_and_the_filing_does(
+    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture, state: str, facts: dict[str, object]
+) -> None:
+    """A search showed two vetoes in the log though nothing was being deleted (dev replay, 2026-12-29)."""
+    listed: dict[str, Path | None] = {OWED: tmp_path / "torrents" / "Film.mkv"}
+    if state == "its place unknown":
+        listed = {OWED: None}
+    elif state == "absent from the client":
+        listed = {}
+    world = _world(store, tmp_path, _Client(listed), **facts)  # type: ignore[arg-type]
+
+    with caplog.at_level(logging.DEBUG):
+        assert _field(world) not in (None, SEED_DUTY_NONE)
+        assert _warned(caplog) == []
+        assert not any("copy_replaced" in record.getMessage() for record in caplog.records if record.levelno > 10)
+        caplog.clear()
+        _filing(world)
+    assert any("delete_authority.veto" in event for event in _warned(caplog))
+
+
+def test_what_a_screen_cannot_read_is_still_warned_of(
+    store: ConcreteAcquireStore, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A client that does not answer is a fault, whoever asks."""
+    world = _world(store, tmp_path, _Client(answers=False))
+
+    with caplog.at_level(logging.DEBUG):
+        assert _field(world) == SEED_DUTY_UNKNOWN
+
+    assert [event for event in _warned(caplog) if "filing_break.unreadable" in event]

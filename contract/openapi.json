@@ -18938,6 +18938,7 @@
           "follow.ambiguous",
           "follow.paused",
           "follow.not_released",
+          "follow.complete",
           "replacement.film_only",
           "replacement.not_held",
           "replacement.already_asked",

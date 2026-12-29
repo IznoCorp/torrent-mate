@@ -22,6 +22,7 @@
 // would have given both for free; a Set mutated in place does not.
 import i18next from "i18next";
 import { profileWords, sameOverride } from "../../lib/profile-override";
+import { refusalCode, refusalKey, refusalWords } from "../../lib/refusal";
 import type { ActOutcome, Follow, FollowOutcome } from "./types";
 import type { Schemas } from "../../lib/contract-schemas";
 import { registerVerb } from "../../lib/verbs";
@@ -250,6 +251,7 @@ async function follow(title: string, kind: string,
   const answered = addLeft(asked);
   let outcome: FollowOutcome | undefined;
   let answeredFollow: Partial<Follow> | undefined;
+  let failure: unknown;
   try {
     const answer = followActions?.add({
       title,
@@ -264,6 +266,7 @@ async function follow(title: string, kind: string,
     const came = await answer;
     outcome = came?.came;
     answeredFollow = came?.follow;
+    failure = came?.failure;
   } finally {
     answered();
   }
@@ -271,7 +274,10 @@ async function follow(title: string, kind: string,
   // them to be saved over the profile everyone who asked for it shares. REFUSED, they stay ticked for the next try.
   if (outcome !== "refused") forgetAddDraft(ids);
   if (outcome === "refused") {
-    toast?.show({ message: i18next.t("verbs.follows.refused", { title }) });
+    // THE REASON, WHERE THE SERVER GAVE ONE: an ended show held whole is refused, with nothing to follow of it.
+    const code = refusalCode(failure);
+    toast?.show({ message: code !== undefined && i18next.exists(refusalKey(code))
+      ? refusalWords(failure, "verbs.follows.refused") : i18next.t("verbs.follows.refused", { title }) });
     // AND WHAT THE ACT WROTE IN PLACE IS PUT BACK by whoever wrote it: the
     // cache is `queries.ts`'s and it has already rolled back; the visit's mark
     // is the add screen's, and this answer is how it learns.

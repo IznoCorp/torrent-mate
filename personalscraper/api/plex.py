@@ -608,7 +608,19 @@ class PlexClient:
         return list(shows.values())
 
     def show_for_folder(self, folder: Path) -> PlexItem | None:
-        """Find the show whose episodes live under one folder, in ONE small request.
+        """Find the show whose episodes live under one folder (:meth:`show_under`), without their files.
+
+        Args:
+            folder: The dispatched show folder.
+
+        Returns:
+            The show, or ``None`` as :meth:`show_under`.
+        """
+        found = self.show_under(folder)
+        return None if found is None else found[0]
+
+    def show_under(self, folder: Path) -> tuple[PlexItem, frozenset[str]] | None:
+        """Find the show whose episodes live under one folder, and their files, in ONE small request.
 
         ``/all?type=4&file=<folder>`` filters the episode listing by path prefix
         server-side: a show folder answers in ~50 ms with its own episodes only
@@ -621,9 +633,10 @@ class PlexClient:
             folder: The dispatched show folder.
 
         Returns:
-            The show, read through :meth:`item` (guids and ``Location`` included), or
-            ``None`` when Plex lists no episode under the folder yet, lists episodes of
-            more than one show there, is unreachable, or answers something unparseable.
+            The show, read through :meth:`item` (guids and ``Location`` included), and the episode
+            files Plex lists under the folder; ``None`` when Plex lists no episode under the folder
+            yet, lists episodes of more than one show there, is unreachable, or answers something
+            unparseable.
         """
         section = self.section_for(folder)
         if section is None:
@@ -647,15 +660,19 @@ class PlexClient:
             log.warning("plex.show_for_folder_unparseable", section=section.key, error=type(exc).__name__)
             return None
         wanted = folded.casefold()
-        shows = {
-            episode.grandparent_key
-            for episode in episodes
-            if episode.grandparent_key
-            and any(unicodedata.normalize("NFC", path).casefold().startswith(f"{wanted}/") for path in episode.files)
-        }
+        shows: set[str] = set()
+        files: set[str] = set()
+        for episode in episodes:
+            under = [
+                path for path in episode.files if unicodedata.normalize("NFC", path).casefold().startswith(f"{wanted}/")
+            ]
+            if episode.grandparent_key and under:
+                shows.add(episode.grandparent_key)
+                files.update(under)
         if len(shows) != 1:
             return None
-        return self.item(shows.pop())
+        show = self.item(shows.pop())
+        return None if show is None else (show, frozenset(files))
 
     def _held_under(self, folder: Path) -> list[PlexItem] | None:
         """List what Plex holds under one folder: the episodes of a show, the films, those in the trash included.

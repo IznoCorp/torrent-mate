@@ -42,7 +42,8 @@ class SeriesFollowed(Event):
 class SeriesUnfollowed(Event):
     """A TV series or movie was removed from the follow list.
 
-    Emitted by Follow D1 when the user unsubscribes from a series.
+    Emitted by Follow D1 when the user unsubscribes from a series, and when the follow of a show that is over
+    ends by itself, once held whole and shown by Plex (``app/tunnels/show_ending.py``).
 
     Attributes:
         media_ref: Provider-ID key (tvdb_id primary).

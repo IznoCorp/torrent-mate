@@ -56,12 +56,15 @@ BONUS_PREFIX = 0.15
 BONUS_TOKEN_SUBSET = 0.12
 
 # AN EXACT TITLE COMES FIRST. « La Jetée » listed the Spanish show « El embarcadero », an alias of which is the title
-# asked, before the film of that name; « dune » listed the third part before the film called « Dune ». A lead of a
-# quarter outweighs every other difference between two scores.
+# asked, before the film of that name; « dune » listed the third part before the film called « Dune ». The top quarter
+# of the scale is theirs alone, the best known first; every other candidate is scored below it.
 EXACT_LEAD = 0.25
-#: The share of the best-known candidate's popularity an exact title needs to lead. Below it the short title is an
-#: obscure namesake, and the operator means the known one (« monarch », « spider man »).
+#: An exact title leads when it is known: by its share of the lot's highest popularity, which measures the week, or by
+#: the votes it gathered, which stay. The share alone left « Heat » (1995) under « Heated Rivalry », the series of the
+#: month. Below both, the short title is an obscure namesake and the operator means the known one (« monarch »): the
+#: captured namesakes hold 88 votes at most, the media meant above a thousand.
 EXACT_KNOWN_SHARE = 0.3
+EXACT_KNOWN_VOTES = 300
 #: What a provider adds after a title to tell namesakes apart: « The Office (US) », « Shogun (2024) ».
 _DISAMBIGUATOR = re.compile(r"\s*\([^()]*\)\s*$")
 
@@ -204,6 +207,20 @@ def _exact_title_component(query: str, result: SearchResult) -> float:
     return 1.0 if any(media_processor(t) == normalised_query for t in _candidate_titles(result)) else 0.0
 
 
+def _bare(title: str) -> str:
+    """A title without accents, punctuation, spaces nor case: « Mission: Impossible » is « mission impossible ».
+
+    « spiderman », « spider man » and « Spider-Man » are one: the answer does not depend on how the title was typed.
+
+    Args:
+        title: The title.
+
+    Returns:
+        Its letters and digits.
+    """
+    return "".join(media_processor(title).split())
+
+
 def _leads(query: str, result: SearchResult, popularity_max: float) -> bool:
     """Tell whether a candidate is called exactly what was typed, and is known enough to be the one meant.
 
@@ -217,11 +234,12 @@ def _leads(query: str, result: SearchResult, popularity_max: float) -> bool:
     Returns:
         ``True`` when it goes before every candidate that is not.
     """
-    asked = media_processor(query)
-    if not asked or popularity_max <= 0.0 or (result.popularity or 0.0) < EXACT_KNOWN_SHARE * popularity_max:
+    asked = _bare(query)
+    popular = popularity_max > 0.0 and (result.popularity or 0.0) >= EXACT_KNOWN_SHARE * popularity_max
+    if not asked or not (popular or (result.vote_count or 0) >= EXACT_KNOWN_VOTES):
         return False
     named = [title for title in (result.title, result.original_title) if title]
-    return any(asked in (media_processor(title), media_processor(_DISAMBIGUATOR.sub("", title))) for title in named)
+    return any(asked in (_bare(title), _bare(_DISAMBIGUATOR.sub("", title))) for title in named)
 
 
 def _clamp(value: float) -> float:
@@ -319,11 +337,16 @@ def rank_search_results(
     leading = [query_year is None and _leads(query, item.result, popularity_max) for item in scored]
     if any(leading):
         scored = [
-            replace(item, score=(1.0 - EXACT_LEAD) * item.score + EXACT_LEAD * leads)
+            replace(
+                item,
+                score=1.0 - EXACT_LEAD * (1.0 - _popularity_component(item.result, log_max))
+                if leads
+                else (1.0 - EXACT_LEAD) * item.score,
+            )
             for item, leads in zip(scored, leading, strict=True)
         ]
-    scored.sort(key=lambda item: item.score, reverse=True)
-    return scored
+    order = sorted(zip(scored, leading, strict=True), key=lambda one: (one[0].score, one[1]), reverse=True)
+    return [item for item, _leads_it in order]
 
 
 def _correlation_keys(result: SearchResult) -> list[str]:

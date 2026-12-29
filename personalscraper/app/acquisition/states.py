@@ -117,6 +117,49 @@ def series_has_ended(series_status: str | None) -> bool:
     return series_status.strip().casefold() in SERIES_ENDED_STATUSES
 
 
+def season_ahead(undated_seasons: Iterable[int], aired_seasons: Iterable[int]) -> bool:
+    """Whether the provider lists a season to come that it does not date yet (the operator, 2026-12-29).
+
+    ONLY A SEASON AFTER THE LAST AIRED ONE IS A NEW SEASON: an episode forgotten without a date in a season that
+    aired, or a special (season 0), announces nothing, and would hold an ended show for ever.
+
+    Args:
+        undated_seasons: The seasons the provider lists with an episode of no date, or with none.
+        aired_seasons: The seasons an episode of which has aired.
+
+    Returns:
+        ``True`` when one is ahead.
+    """
+    return max(undated_seasons, default=0) > max(aired_seasons, default=0)
+
+
+def aired_when_over(
+    series_status: str | None,
+    dated: Iterable[tuple[int, int, date]],
+    undated_seasons: Iterable[int],
+    today: date,
+) -> frozenset[tuple[int, int]] | None:
+    """The episodes of a show that is OVER: announced ended by its provider, and nothing of it still to come.
+
+    A show merely up to date is not over, however long nothing is announced (the operator, 2026-12-29).
+
+    Args:
+        series_status: The provider's raw production status, or ``None``.
+        dated: Every dated episode it lists, ``(season, episode, air date)``.
+        undated_seasons: The seasons it lists with an episode of no date, or with none.
+        today: The reference date.
+
+    Returns:
+        Its aired episodes; ``None`` for a show that is not over, or of which no episode is known.
+    """
+    episodes = list(dated)
+    if not episodes or not series_has_ended(series_status) or any(aired > today for _, _, aired in episodes):
+        return None
+    if season_ahead(undated_seasons, (season for season, _, _ in episodes)):
+        return None
+    return frozenset((season, episode) for season, episode, _ in episodes)
+
+
 #: Card-level reading of a single-unit state (a followed film). Every value is
 #: the identity except ``in_library`` — a film held by the library reads
 #: « À jour » on its card, not « En médiathèque ».
@@ -431,6 +474,7 @@ def derive_follow_status(
     unverified_count: int | None,
     announced_count: int | None,
     series_status: str | None,
+    new_season: bool = False,
 ) -> FollowStatus:
     """Aggregate a followed SHOW's per-state episode counts into its card status.
 
@@ -451,7 +495,7 @@ def derive_follow_status(
     5. any ``pending`` → ``pending``.
     6. any ``unverified`` → ``unverified`` (we still owe a verification).
     7. every aired episode is owned, and the series is FINISHED with nothing
-       announced ahead → ``ended``.
+       announced ahead, dated or not → ``ended``.
     8. otherwise every aired episode is owned → ``up_to_date``.
 
     Rules 7-8 are the operator's 2026-08-09 split: « À jour » was covering two
@@ -486,6 +530,8 @@ def derive_follow_status(
         series_status: The provider's raw production status for this series, or
             ``None`` when never polled. Only ever distinguishes ``ended`` from
             ``up_to_date``.
+        new_season: Whether the provider lists a season to come without a date (:func:`season_ahead`): the show
+            is then never ``ended``, whatever its status says.
 
     Returns:
         The card's :data:`FollowStatus`.
@@ -502,7 +548,7 @@ def derive_follow_status(
         return "pending"
     if (unverified_count or 0) > 0:
         return "unverified"
-    if (announced_count or 0) == 0 and series_has_ended(series_status):
+    if (announced_count or 0) == 0 and not new_season and series_has_ended(series_status):
         return "ended"
     return "up_to_date"
 
@@ -563,6 +609,8 @@ __all__ = [
     "EpisodeState",
     "FollowStatus",
     "WantedFacts",
+    "aired_when_over",
+    "season_ahead",
     "series_has_ended",
     "derive_episode_state",
     "facts_of_episode",
