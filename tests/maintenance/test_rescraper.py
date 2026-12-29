@@ -15,6 +15,7 @@ from personalscraper.conf.models.disks import DiskConfig
 from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.scraper import ScraperConfig
 from personalscraper.core.event_bus import EventBus
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -767,6 +768,9 @@ class TestRescrapeItemErrors:
 
         assert result is not None
         assert any("API error" in e for e in result.errors)
+        assert result.failures == [
+            StepReason(StepReasonCode.SCRAPE_DETAILS_FAILED, {"name": "Movie", "errorClass": "RuntimeError"})
+        ]
         assert result.actions_taken == []
 
     def test_nfo_generation_error_is_captured(self, tmp_path: Path) -> None:
@@ -812,6 +816,11 @@ class TestRescrapeItemErrors:
 
         assert result is not None
         assert any("NFO generation failed" in e for e in result.errors)
+        assert result.failures == [
+            StepReason(
+                StepReasonCode.SCRAPE_NFO_FAILED, {"name": "Movie", "errorClass": "ValueError", "cause": "content"}
+            )
+        ]
 
     def test_artwork_download_error_is_captured(self, tmp_path: Path) -> None:
         """Errors raised by artwork_dl should be appended to errors list."""
@@ -843,6 +852,9 @@ class TestRescrapeItemErrors:
 
         assert result is not None
         assert any("Artwork download failed" in e for e in result.errors)
+        assert result.failures == [
+            StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"name": "Movie", "errorClass": "OSError"})
+        ]
 
     def test_artwork_download_dry_run_skips_call(self, tmp_path: Path) -> None:
         """In dry-run mode, artwork_dl.download_* must not be called even when needed."""

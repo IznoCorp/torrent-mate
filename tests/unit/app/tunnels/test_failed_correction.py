@@ -740,13 +740,13 @@ def _served(correction: _Correction) -> tuple[QueueCardModel, SettledDecisionMod
 def test_a_correction_stopped_past_its_new_sheet_leads_to_the_film_the_library_holds(
     correction: _Correction, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """« Voir la fiche » opened the former film: neither « Corriger » nor « Supprimer », the library having none of it."""
+    """« Voir la fiche » opened the former film: neither « Corriger » nor « Supprimer » on its sheet."""
     _stop_on_the_former_sheet(correction, monkeypatch)
 
     card, decision = _served(correction)
 
     assert correction.listed() == [str(correction.renamed)]
-    assert (card.title, card.ids) == (_NEW, {"tmdb": _CHOSEN})
+    assert (card.title, card.ids) == ("Winter Harbour", {"tmdb": _CHOSEN})
     # THE SHEET OF THE FILM CHOSEN CORRECTS IT AGAIN: its decision is no longer said « not applied ».
     assert decision.choice is not None and int(decision.choice.id) == _CHOSEN
     assert "held_as" not in decision.model_fields_set

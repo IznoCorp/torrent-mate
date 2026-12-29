@@ -8,6 +8,7 @@ nothing waited on, and every choice was refused by the client itself, no request
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from contextlib import closing
@@ -20,9 +21,10 @@ import pytest
 
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import TunnelAction, TunnelJob
+from personalscraper.app.supervisor.worker import request_run_row
 from personalscraper.app.tunnels.blocks import RungRefused
 from personalscraper.app.tunnels.kernels import _media_key
-from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.steps import _step_error_details
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -128,6 +130,7 @@ def filed(app_server: AppServer, test_config: Config, tmp_path: Path) -> _Filed:
         updated_at=1000,
         info_hash="b" * 40,
         media_key=_media_key("movie", library),  # as the scrape writes it,
+        kind=TunnelKind.MOVIE,
         release_name="Heat.1995.1080p",
         staging_path=str(staged),
     )
@@ -630,3 +633,56 @@ def test_a_session_ended_from_elsewhere_is_said_so_in_every_tab(app_server: AppS
         tab.evaluate("document.querySelector('[data-page=\"discover\"]')?.click()")
         tab.locator('[data-part="login/reason"]:visible').wait_for()
         assert "expired" in tab.locator('[data-part="login/reason"]').inner_text()
+
+
+def test_a_correction_stopped_past_its_new_sheet_leads_to_the_sheet_of_the_film_held_now(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """« Voir la fiche » opened the former film: the card and its panel lead to the one the library holds."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+        page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+    _refuse_its_scrape(filed)
+    # As the scrape leaves the folder: its own sheet names the film chosen, a former file still beside it.
+    (filed.library / "Heat.nfo").write_text(
+        f'<movie><title>Magnolia</title><uniqueid type="tmdb" default="true">{_MAGNOLIA}</uniqueid></movie>',
+        encoding="utf-8",
+    )
+    tunnel, _asked = filed.correction()
+
+    page.goto(app_server.origin + "/acquisition?tab=todo")
+    page.locator(f'[data-mediasheet][data-provider-id="{_MAGNOLIA}"]').first.wait_for()
+    assert page.locator('[data-mediasheet][data-provider-id="949"]').count() == 0
+
+    page.goto(app_server.origin + f"/acquisition?tab=todo&panel=journey:{tunnel.id}")
+    link = page.locator(f'button[data-mediasheet][data-provider-id="{_MAGNOLIA}"]', has_text=re.compile("sheet", re.I))
+    link.wait_for()
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    link.click()
+    page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")
+    page.locator(f'[data-decision-correct="{filed.decision_id}"]').wait_for()
+
+
+def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """« Re-scraper les métadonnées », a reload: its end was never said. It is, once, with its cause."""
+    page = signed_in_page
+    page.goto(app_server.origin + "/media/tmdb/949")
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    with page.expect_response(lambda response: response.url.split("?")[0].endswith("/rescrape")) as asked:
+        page.locator("[data-rescrape]").first.click()
+    uid = asked.value.json()["runUid"]
+    # The run ends as the worker ends it, the page closed on it meanwhile.
+    page.goto("about:blank")
+    with request_run_row(uid)(filed.config, "library-rescrape-item") as recorder:
+        assert recorder is not None
+        why = StepReason(
+            StepReasonCode.SCRAPE_NFO_FAILED, {"name": "Heat", "errorClass": "PermissionError", "cause": "denied"}
+        )
+        recorder.record_counts({"fixed": 0, "skipped": 0, "errors": 1}, reasons=[why])
+
+    page.goto(app_server.origin + "/media/tmdb/949")
+    page.get_by_text("The rescrape of “Heat” failed: ").first.wait_for()
+    assert page.evaluate("() => localStorage.getItem('tm-asked-plex-checks')") == "{}"

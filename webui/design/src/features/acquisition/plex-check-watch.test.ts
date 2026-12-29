@@ -34,7 +34,7 @@ vi.mock("../../lib/queue", () => ({
 
 import { announce, resetCursor } from "../../lib/relay-events";
 import { installJourneyVerbs } from "./journey-verbs";
-import { forgetAskedOutcomes } from "./asked-outcomes";
+import { forgetAskedOutcomes } from "../../lib/asked-outcomes";
 import { resumeAskedOutcomes } from "./plex-check-watch";
 import { installPlexVerbs } from "./plex-verbs";
 

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
     from personalscraper.conf.models.config import Config
     from personalscraper.core.run_history_port import RunHistoryPort
+    from personalscraper.reports.reasons import StepReason
 
 log = get_logger(__name__)
 
@@ -66,12 +67,15 @@ class CliRunRecorder:
         self._started_at = time.time()
         self._finalized = False
 
-    def record_counts(self, counts: dict[str, int], *, wanted_ids: Sequence[int] = ()) -> None:
+    def record_counts(
+        self, counts: dict[str, int], *, wanted_ids: Sequence[int] = (), reasons: Sequence[StepReason] = ()
+    ) -> None:
         """Persist the run's structured numeric result (§5 « résultat chiffré »).
 
         Args:
             counts: Count mapping (e.g. ``{"detectes": 3, "recuperes": 1}``).
             wanted_ids: The wanted rows a detection opened.
+            reasons: Why what failed did; none is said by leaving them out.
         """
         if self._writer is None:
             return
@@ -83,6 +87,7 @@ class CliRunRecorder:
                 time.time(),
                 "success",
                 counts=counts,
+                reason_codes=list(reasons) or None,
                 wanted_ids=wanted_ids,
             )
         except Exception as exc:  # noqa: BLE001 — observability must never crash the CLI

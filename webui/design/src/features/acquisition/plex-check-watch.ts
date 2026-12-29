@@ -7,11 +7,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { QueueCard } from "../../lib/engine-queue";
 import { plexCheckOwed } from "../../lib/arrival-slots";
 import { servedCardOfJourney } from "../../lib/queue";
-import { askedOutcomes, keepAsked, sayAsked, takeAsked, type AskedCheck } from "./asked-outcomes";
+import { askedOutcomes, keepAsked, sayAsked, takeAsked, type AskedCheck } from "../../lib/asked-outcomes";
 import { stopSaid } from "./card-markup";
 import { passed } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
 import { followRelaunch } from "./relaunch-watch";
+import { followSearch } from "./search-outcome";
 import { stoppedAt, stoppedRung } from "./todo-order";
 
 /** The queue the card is served from. */
@@ -31,17 +32,18 @@ export function watchPlexCheck(client: QueryClient, journeyId: string, after: nu
 }
 
 /**
- * Takes up again, on arrival, the watch of every check and every relaunch asked for on this device whose outcome was not
- * said: the page that watched it was reloaded, or closed.
+ * Takes up again, on arrival, the watch of every check, relaunch and search asked for on this device whose outcome was
+ * not said: the page that watched it was reloaded, or closed. The other kinds are taken up where they are asked.
  *
  * ONE WHOSE OUTCOME CAME MEANWHILE IS SAID AT ONCE: the first look finds its card blocked again, or gone.
  *
  * @param client The cache the surfaces read.
  */
 export function resumeAskedOutcomes(client: QueryClient): void {
-  for (const [journeyId, asked] of Object.entries(askedOutcomes())) {
-    if (asked.kind === "relaunch") followRelaunch(client, journeyId, asked, true);
-    else follow(client, journeyId, asked, true);
+  for (const [key, asked] of Object.entries(askedOutcomes())) {
+    if (asked.kind === "relaunch") followRelaunch(client, key, asked, true);
+    else if (asked.kind === "search") void followSearch(key, asked.title);
+    else if (asked.kind === undefined || asked.kind === "plex") follow(client, key, asked, true);
   }
 }
 

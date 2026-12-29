@@ -1,9 +1,14 @@
 // What a settled search is said to have done, read from the run it recorded.
 import i18next from "i18next";
 import type { components } from "../../contract/types";
-import { read } from "../../lib/query-client";
-import { toast } from "../../lib/shell-doors";
+import { neverRead, sayAsked, takeAsked } from "../../lib/asked-outcomes";
+import { read, sharedQueryClient } from "../../lib/query-client";
+import { panel } from "../../lib/shell-doors";
 import { baseTitle } from "../../lib/titles";
+import { runSettled } from "./run-settled";
+
+/** What a search leaves behind, read afterwards: the follow's card and the release picker. */
+const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/acquisition/releases"]];
 
 /** What stopped a search that did not conclude, by the count its run keeps, and the sentence each one is said with. */
 const UNREAD = [
@@ -18,19 +23,19 @@ const UNREAD = [
 type RunDetail = components["schemas"]["RunDetail"];
 
 /**
- * Says what a settled search really asked, from the counts its run recorded.
+ * What a settled search really asked, from the counts its run recorded.
  *
  * A SEASON'S SEARCH MAY SPLIT IT INTO ITS EPISODES, and « le résultat arrivera » said nothing of how many were
  * searched, nor that none was. A SEARCH THAT DID NOT CONCLUDE SAYS WHY, one sentence a cause: « le tracker n'a pas
  * répondu » was said of a refused key and of a release nobody shares. An account that may not read the runs is told nothing more.
  *
- * @param runUid The search's run.
+ * @param run The search's run, ended.
  * @param title The follow's title.
+ * @returns The sentences; null where the run counted nothing.
  */
-export async function saySearched(runUid: string, title: string): Promise<void> {
-  const run = await read<RunDetail>(`/api/v1/pipeline/history/${encodeURIComponent(runUid)}`).catch(() => null);
-  const counts = run?.steps?.find((step) => step.counts?.waiting !== undefined)?.counts;
-  if (counts == null) return;
+function searchedWords(run: RunDetail, title: string): string | null {
+  const counts = run.steps?.find((step) => step.counts?.waiting !== undefined)?.counts;
+  if (counts == null) return null;
   const { available = 0, waiting = 0, unverified = 0 } = counts;
   // A run recorded before the causes were counted has a total and no cause.
   const unnamed = unverified - UNREAD.reduce((sum, [key]) => sum + (counts[key] ?? 0), 0);
@@ -42,5 +47,33 @@ export async function saySearched(runUid: string, title: string): Promise<void> 
       return count > 0 ? i18next.t(`verbs.acquisition.${words}`, { ...named, count }) : null;
     }),
   ].filter((one) => one !== null);
-  toast?.show({ message: said.length > 0 ? said.join(" ") : i18next.t("verbs.acquisition.searchNone", named) });
+  return said.length > 0 ? said.join(" ") : i18next.t("verbs.acquisition.searchNone", named);
+}
+
+/**
+ * Follows a search asked for on this device until it has settled: its results are read again, drawn on the open sheet,
+ * and what it did is said.
+ *
+ * THE SHEET IS PRODUCED ONCE FROM THE CACHE and subscribes to nothing, so it is redrawn after the reads
+ * have landed. « all », because a sheet may stand over a page that reads no follows: a read nothing
+ * observes is otherwise only marked stale, and the redraw would find the old answer.
+ *
+ * STILL GOING, OR NOT READ FOR WANT OF AN ANSWER, it stays owed: the next arrival takes it up.
+ *
+ * @param runUid The run the search was answered with.
+ * @param title The follow's title.
+ */
+export async function followSearch(runUid: string, title: string): Promise<void> {
+  const settled = await runSettled(runUid);
+  await Promise.all(SEARCH_RESULTS_READ_FROM.map(
+    (queryKey) => sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "all" })));
+  panel?.redraw();
+  if (!settled) return;
+  try {
+    const run = await read<RunDetail>(`/api/v1/pipeline/history/${encodeURIComponent(runUid)}`);
+    if (searchedWords(run, title) === null) takeAsked(runUid);
+    else sayAsked(runUid, () => searchedWords(run, title) ?? "");
+  } catch (failure) {
+    if (neverRead(failure)) takeAsked(runUid);
+  }
 }

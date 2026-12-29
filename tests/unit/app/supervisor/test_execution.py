@@ -26,6 +26,7 @@ from personalscraper.indexer.db import IndexerInvalidPathError, ensure_library_s
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.indexer.scanner._modes._item_stage import scan_and_stage_dir
 from personalscraper.maintenance.rescraper import LibraryRescrapeResult, RescrapeAction
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 @contextmanager
@@ -89,6 +90,8 @@ def test_a_rescrape_records_its_counts_on_the_run_row(test_config, monkeypatch: 
         error_count=3,
         candidate_count=6,
     )
+    why = StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"name": "Harbour", "errorClass": "Timeout"})
+    result.items = [_action([]), _action([why])]
     monkeypatch.setattr("personalscraper.maintenance.rescraper.rescrape_library", lambda *a, **kw: result)
 
     code = rescrape_item(
@@ -101,7 +104,34 @@ def test_a_rescrape_records_its_counts_on_the_run_row(test_config, monkeypatch: 
     )
 
     assert code == 0
-    recorder.record_counts.assert_called_once_with({"fixed": 2, "skipped": 1, "errors": 3, "artwork_recovered": 0})
+    recorder.record_counts.assert_called_once_with(
+        {"fixed": 2, "skipped": 1, "errors": 3, "artwork_recovered": 0}, reasons=[why]
+    )
+
+
+def _action(failures: list[StepReason]) -> RescrapeAction:
+    """What a rescrape did of one film.
+
+    Args:
+        failures: Why it failed.
+
+    Returns:
+        It.
+    """
+    return RescrapeAction(
+        path="/lib/Harbour",
+        title="Harbour",
+        media_type="movie",
+        disk="Disk1",
+        category="movies",
+        actions_taken=[],
+        actions_skipped=[],
+        errors=[why.code for why in failures],
+        tmdb_id="42",
+        id_source="nfo",
+        match_confidence=None,
+        failures=failures,
+    )
 
 
 def _kept_action() -> RescrapeAction:

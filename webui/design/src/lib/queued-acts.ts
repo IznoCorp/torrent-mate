@@ -7,6 +7,7 @@
 import i18next from "i18next";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { takeAct } from "./act-taken";
+import { askedOutcomes, keepAsked, sayInTurn, takeAsked } from "./asked-outcomes";
 import type { Schemas } from "./contract-schemas";
 import { keptReason } from "./kept-reason";
 import { HELD, read, send, sharedQueryClient } from "./query-client";
@@ -34,8 +35,8 @@ export function useQueuedActs() {
   return useQuery(queuedActsQuery);
 }
 
-/** The acts this page load asked and was told are queued: an end met without having been seen waiting is said too. */
-const asked = new Set<string>();
+/** The acts whose end this page has taken to say: the list still holds each one for a day. */
+const said = new Set<string>();
 
 /** One sentence of this subject. */
 function say(key: string, options?: Record<string, string | number>): string {
@@ -43,12 +44,14 @@ function say(key: string, options?: Record<string, string | number>): string {
 }
 
 /**
- * Remembers the acts just queued, and reads the queue again.
+ * Remembers the acts just queued, and reads the queue again: an end met without having been seen waiting is said too,
+ * the page loaded again meanwhile or not.
  *
  * @param acts The acts the layer answered.
  */
 function remember(acts: readonly (string | null)[]): void {
-  for (const act of acts) if (act !== null) asked.add(act);
+  // THE ACT NAMES ITS MEDIUM ITSELF when it ends: no title is kept beside it.
+  for (const act of acts) if (act !== null) keepAsked(act, { kind: "act", title: "" });
   void sharedQueryClient?.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
 }
 
@@ -184,8 +187,10 @@ export function lineWords(act: QueuedAct): string {
  */
 export function endedSince(before: readonly QueuedAct[] | undefined, now: readonly QueuedAct[]): QueuedAct[] {
   const open = new Set((before ?? []).filter(isOpenAct).map((act) => act.uid));
-  const ended = now.filter((act) => !isOpenAct(act) && (open.has(act.uid) || asked.has(act.uid)));
-  for (const act of ended) asked.delete(act.uid);
+  const asked = askedOutcomes();
+  const ended = now.filter((act) =>
+    !isOpenAct(act) && !said.has(act.uid) && (open.has(act.uid) || asked[act.uid] !== undefined));
+  for (const act of ended) said.add(act.uid);
   return ended;
 }
 
@@ -207,7 +212,10 @@ export function sayEnds(client: QueryClient, ended: readonly QueuedAct[]): void 
   void client.invalidateQueries({ predicate: ({ queryKey }) => MOVED.includes(String(queryKey[0])) });
   const mine = ended.filter((act) => act.mine);
   // ONE MESSAGE HOLDS ALL OF THEM: a second one would cover the first before it was read.
-  if (mine.length > 0) toast?.show({ message: mine.map(endWords).join(" ") });
+  if (mine.length === 0) return;
+  const owed = askedOutcomes();
+  // ONE ASKED ON THIS DEVICE is said once, by the first tab that takes it out of what is owed.
+  sayInTurn(() => mine.filter(({ uid }) => owed[uid] === undefined || takeAsked(uid)).map(endWords).join(" ") || null);
 }
 
 /**
@@ -224,7 +232,7 @@ async function cancel(client: QueryClient, uid: string, control: Element): Promi
   try {
     const answer = await send("DELETE", `${ADDRESS}/${encodeURIComponent(uid)}`);
     if (answer !== HELD) {
-      asked.delete(uid);
+      takeAsked(uid);
       // IT LEAVES THE LIST AT ONCE: taken back, it is listed no more.
       client.setQueryData<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey, (held) =>
         held === undefined ? held : { acts: held.acts.filter((one) => one.uid !== uid) });

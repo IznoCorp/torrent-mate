@@ -15,6 +15,8 @@ let refusal: unknown = null;
 let answer: unknown;
 /** What the settled run counted; none for an account the run is not read by. */
 let counts: Record<string, number> | null = null;
+/** Whether its run has settled. */
+let settled = true;
 
 vi.mock("../../lib/query-client", () => ({
   onReplayed: () => undefined,
@@ -25,7 +27,7 @@ vi.mock("../../lib/query-client", () => ({
     return answer;
   },
   read: async (path: string) => path.startsWith("/api/v1/pipeline/history/") ? { steps: [{ name: "acquire-search", counts }] }
-    : { cadence: "20 3,15 * * *", nextSearch: null, runState: "settled" },
+    : { cadence: "20 3,15 * * *", nextSearch: null, runState: settled ? "settled" : "running" },
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   sharedQueryClient: {
     invalidateQueries: async ({ queryKey }: { queryKey: unknown }) => void stale.push(queryKey),
@@ -51,7 +53,9 @@ vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, run: (value: string) => void) => void verbs.set(name, run),
 }));
 
+const { askedOutcomes, forgetAskedOutcomes } = await import("../../lib/asked-outcomes");
 await import("./verbs");
+const { resumeAskedOutcomes } = await import("./plex-check-watch");
 
 /** Runs the primary act of a follow that is not waiting to be taken, and lets its promise settle. */
 async function search(): Promise<void> {
@@ -68,6 +72,8 @@ describe("« chercher maintenant »", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    forgetAskedOutcomes();
+    settled = true;
     said.length = 0;
     stale.length = 0;
     sent.length = 0;
@@ -110,6 +116,24 @@ describe("« chercher maintenant »", () => {
     expect(said.at(-1)).toBe([["searchDone", { count: 2, found: 0 }], ["searchNoSeeders", { count: 1 }], ["searchKeyRefused", { count: 1 }]]
       .map(([key, facts]) => i18next.t(`verbs.acquisition.${key as string}`, { title: "Lucky", ...(facts as object) })).join(" "));
     expect(said.at(-1)).not.toMatch(/pas répondu/); // french-ok: the words of the catalogue
+  });
+
+  // THE PAGE LOADED AGAIN meanwhile, its result came with nobody told.
+  it("says, once, what a search asked for before the page was loaded came to", async () => {
+    answer = { queued: true, runUid: "run-1" };
+    counts = { available: 1, waiting: 0, unverified: 0 };
+    settled = false;
+    await search();
+    vi.clearAllTimers();
+    expect(askedOutcomes()).toMatchObject({ "run-1": { kind: "search", title: "Lucky" } });
+    said.length = 0;
+    settled = true;
+    resumeAskedOutcomes({} as never);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said).toEqual([i18next.t("verbs.acquisition.searchDone", { title: "Lucky", count: 1, found: 1 })]);
+    resumeAskedOutcomes({} as never);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(said).toHaveLength(1);
   });
 
   it("asks one search for two taps, and another once the first was answered", async () => {

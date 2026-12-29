@@ -97,6 +97,22 @@ _UNWRITTEN_CAUSES: Final = {
 }
 
 
+def unwritten_sheet(name: str, exc: Exception) -> StepReason:
+    """Say why a medium's sheet was not written.
+
+    Args:
+        name: The medium's folder, by name.
+        exc: What the writing raised; one that is no ``OSError`` is about what the sheet says, not about its place.
+
+    Returns:
+        The reason the card and the passage word.
+    """
+    cause = _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk") if isinstance(exc, OSError) else "content"
+    return StepReason(
+        StepReasonCode.SCRAPE_NFO_FAILED, {"name": name, "errorClass": type(exc).__name__, "cause": cause}
+    )
+
+
 def refuse_unwritten_sheet(result: ScrapeResult, exc: Exception) -> None:
     """Say on a scrape's result that its medium's sheet was not written, and what kept it from being.
 
@@ -104,11 +120,8 @@ def refuse_unwritten_sheet(result: ScrapeResult, exc: Exception) -> None:
         result: The result, given its code, its error's class and its refusal.
         exc: What the writing raised; one that is no ``OSError`` is about what the sheet says, not about its place.
     """
-    result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
-    cause = _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk") if isinstance(exc, OSError) else "content"
-    result.refusal = StepReason(
-        result.code, {"name": result.media_path.name, "errorClass": result.error_class, "cause": cause}
-    )
+    result.refusal = unwritten_sheet(result.media_path.name, exc)
+    result.code, result.error_class = result.refusal.code, type(exc).__name__
 
 
 def refuse_former_left(result: ScrapeResult, exc: OSError) -> None:

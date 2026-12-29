@@ -54,11 +54,13 @@ from personalscraper.nfo_utils import (
     is_nfo_complete,
     parse_title_year,
 )
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
     identity_mismatch,
     parse_year,
 )
+from personalscraper.scraper._shared import unwritten_sheet
 from personalscraper.scraper.confidence import (
     HIGH_CONFIDENCE,
     match_movie,
@@ -111,6 +113,7 @@ class RescrapeAction:
         episodes_kept: The show's videos the episode pass left as they are, each relative to the
             show folder: the catalogue has no episode for them, so they got no name, and their
             sidecars stay.
+        failures: Why each of ``errors`` happened, as the interface words it; an error with no such reason has none.
     """
 
     path: str
@@ -128,6 +131,7 @@ class RescrapeAction:
     fetched_title: str | None = None
     fetched_year: int | None = None
     episodes_kept: list[str] = field(default_factory=list)
+    failures: list[StepReason] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Enforce media_type and confidence constraints."""
@@ -579,6 +583,21 @@ def _inject_db_external_ids(
     # the NFO generator reads it from there.
 
 
+def _failure(code: StepReasonCode, title: str, exc: Exception, **facts: int) -> StepReason:
+    """Say why a part of a rescrape failed, without the exception's text: it can carry an address with a key.
+
+    Args:
+        code: What failed.
+        title: The medium.
+        exc: What was raised.
+        **facts: The other facts the code takes.
+
+    Returns:
+        The reason.
+    """
+    return StepReason(code, {"name": title, "errorClass": type(exc).__name__, **facts})
+
+
 def _rescrape_item(
     media_dir: Path,
     media_type: str,
@@ -731,6 +750,7 @@ def _rescrape_item(
             id_source=id_source,
             match_confidence=confidence,
             rescraped_at=datetime.now(tz=UTC).isoformat(),
+            failures=[_failure(StepReasonCode.SCRAPE_DETAILS_FAILED, title, exc)],
         )
 
     # A stored id is trusted by nothing but itself: before anything is written for it (NFO,
@@ -777,6 +797,7 @@ def _rescrape_item(
 
     actions: list[str] = []
     errors: list[str] = []
+    failures: list[StepReason] = []
     episodes_kept: list[Path] = []
     episodes_renamed: list[Path] = []
 
@@ -809,6 +830,7 @@ def _rescrape_item(
             log.info("library_rescrape_nfo", title=title, dry_run=dry_run)
         except Exception as exc:
             errors.append(t("cli_maintenance.rescrape.nfo_failed", error=str(exc)))
+            failures.append(unwritten_sheet(title, exc))
             log.error("library_rescrape_nfo_failed", title=title, exc_info=True, error=str(exc))
 
     # Fix episodes (TV shows only)
@@ -834,6 +856,7 @@ def _rescrape_item(
             log.info("library_rescrape_episodes", title=title, dry_run=dry_run)
         except Exception as exc:
             errors.append(t("cli_maintenance.rescrape.episode_rename_failed", error=str(exc)))
+            failures.append(_failure(StepReasonCode.SCRAPE_FAILED, title, exc))
             unread.append(Unread(str(media_dir), UnreadReason.FAILED))
             log.error("library_rescrape_episodes_failed", title=title, exc_info=True, error=str(exc))
 
@@ -860,6 +883,7 @@ def _rescrape_item(
             run_uid=run_uid,
             unread=unread,
             patterns=patterns,
+            failures=failures,
         )
 
     # Fix artwork
@@ -887,6 +911,7 @@ def _rescrape_item(
                 log.warning("library_rescrape_artwork_empty", title=title, api_id=api_id, source=source)
         except Exception as exc:
             errors.append(t("cli_maintenance.rescrape.artwork_failed", error=str(exc)))
+            failures.append(_failure(StepReasonCode.SCRAPE_ARTWORK_FAILED, title, exc))
             log.error("library_rescrape_artwork_failed", title=title, exc_info=True, error=str(exc))
 
     return RescrapeAction(
@@ -903,6 +928,7 @@ def _rescrape_item(
         match_confidence=confidence,
         rescraped_at=datetime.now(tz=UTC).isoformat(),
         episodes_kept=[video.relative_to(media_dir).as_posix() for video in episodes_kept],
+        failures=failures,
     )
 
 
@@ -1046,6 +1072,7 @@ def _rescrape_episode_nfos(
     run_uid: str | None = None,
     unread: list[Unread] | None = None,
     patterns: NamingPatterns | None = None,
+    failures: list[StepReason] | None = None,
 ) -> None:
     """Regenerate the NFO of each given episode video from the matched provider.
 
@@ -1069,6 +1096,7 @@ def _rescrape_episode_nfos(
         unread: When given, receives the seasons, or the show, whose catalogue did not answer.
         patterns: Naming patterns, to read the title of an already filed episode; ``None``
             for the defaults.
+        failures: When given, receives the reason of each file whose generation failed.
     """
     from personalscraper.scraper._movie_convert import _coerce_to_show_data  # noqa: PLC0415
     from personalscraper.scraper.episode_manager import (  # noqa: PLC0415
@@ -1133,6 +1161,9 @@ def _rescrape_episode_nfos(
             log.info("library_rescrape_episode_nfo", show=show_dir.name, nfo=rel, dry_run=dry_run)
         except Exception as exc:
             errors.append(t("cli_maintenance.rescrape.episode_nfo_failed", nfo=rel, error=str(exc)))
+            if failures is not None:
+                numbers = {"season": info["season"], "episode": info["episode"]}
+                failures.append(_failure(StepReasonCode.SCRAPE_EPISODE_NFO_FAILED, show_title, exc, **numbers))
             log.error("library_rescrape_episode_nfo_failed", nfo=rel, exc_info=True, error=str(exc))
 
 
@@ -1681,6 +1712,7 @@ def rescrape_library(
                     actions_taken=[],
                     actions_skipped=[],
                     errors=[str(exc)],
+                    failures=[_failure(StepReasonCode.SCRAPE_FAILED, title, exc)],
                     tmdb_id=None,
                     id_source=None,
                     match_confidence=None,

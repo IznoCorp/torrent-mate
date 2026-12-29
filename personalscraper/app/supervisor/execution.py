@@ -42,6 +42,7 @@ from personalscraper.subscribers.debug_log import DebugLogSubscriber
 from personalscraper.trailers.state import TrailerStepFailed
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from rich.console import Console
@@ -51,6 +52,7 @@ if TYPE_CHECKING:
     from personalscraper.core.app_context import AppContext
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.reports.reasons import StepReason
     from personalscraper.subscribers.plex import PlexSubscriber
     from personalscraper.subscribers.redis_stream import RedisEventPublisher
     from personalscraper.subscribers.rich_console import RichConsoleSubscriber
@@ -105,11 +107,12 @@ class _RescrapeFailed(Exception):
 class RunRecorder(Protocol):
     """The part of a run-row recorder a rescrape writes to."""
 
-    def record_counts(self, counts: dict[str, int]) -> None:
+    def record_counts(self, counts: dict[str, int], *, reasons: Sequence[StepReason] = ()) -> None:
         """Persist the run's numeric result on its ``pipeline_run`` row.
 
         Args:
             counts: The counters to record.
+            reasons: Why what failed did, as codes the interface words.
         """
 
 
@@ -568,7 +571,8 @@ def rescrape_item(
                         "skipped": result.skipped_count,
                         "errors": result.error_count,
                         "artwork_recovered": artwork_recovered,
-                    }
+                    },
+                    reasons=[why for action in result.items for why in action.failures],
                 )
     except _RescrapeFailed as failure:
         return failure.exit_code

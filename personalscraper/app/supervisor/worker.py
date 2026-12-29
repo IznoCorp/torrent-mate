@@ -1104,6 +1104,7 @@ class _RequestRunRecorder:
         step: str | None = None,
         status: str = "success",
         wanted_ids: Sequence[int] = (),
+        reasons: Sequence[StepReason] = (),
     ) -> None:
         """Append the result as one ``steps_json`` entry, timed from the entry before it.
 
@@ -1112,6 +1113,7 @@ class _RequestRunRecorder:
             step: The entry's name; the row's command when ``None``.
             status: The entry's outcome.
             wanted_ids: The wanted rows a detection opened.
+            reasons: Why what failed did; none is said by leaving them out.
         """
         started_at, self._started_at = self._started_at, time.time()
         self._writer.update_step(
@@ -1121,6 +1123,7 @@ class _RequestRunRecorder:
             self._started_at,
             status,
             counts=counts,
+            reason_codes=list(reasons) or None,
             wanted_ids=wanted_ids,
         )
 

@@ -46,10 +46,11 @@ vi.mock("../../lib/store-access", () => ({
 
 const { installQueueActions, servedCardWhere } = await import("../../lib/queue");
 const { needsFor, producerFor } = await import("../../ui/panel/contract");
+const { DECISIONS_QUERY } = await import("./decision-queries");
 await import("./panel-journey");
 await import("./panel-follow");
 
-type Decision = { folder: string; title: string; journeyId: string | null; choice?: { title: string } };
+type Decision = { folder: string; title: string; journeyId: string | null; choice?: { title: string; provider: string; id: number } };
 
 const FURIOUS_FOLDER = "Furious.S01E01.MULTi.1080p.WEB-DL";
 const ALABAMA_FOLDER = "The.Alabama.Solution.2025.1080p";
@@ -136,6 +137,27 @@ describe("the journey sheet opened from a decision", () => {
     expect(decisionOn(UNCARRIED).journeyId).toBeNull();
     // NO ID TO ADDRESS: an id no card and no decision serves draws no rung.
     expect(await sheetStages("no-such-journey")).toEqual([]);
+  });
+});
+
+// A CORRECTION REFUSED leaves its folder the medium it was: « Voir la fiche » is that one's, never the choice's.
+describe("« Voir la fiche » of a settled decision's journey no card serves", () => {
+  it.each([
+    ["the choice, once applied", undefined, (one: Decision) => ({ provider: one.choice!.provider, id: String(one.choice!.id) })],
+    ["what its folder is still held as", { provider: "tmdb", id: 949 }, () => ({ provider: "tmdb", id: "949" })],
+  ])("leads to %s", (_what, heldAs, expected) => {
+    const answer = structuredClone(answered("/api/v1/decisions/")) as { settled: (Decision & { heldAs?: unknown })[] };
+    const decision = answer.settled.find((one) => one.folder === TOP_CHEF_FOLDER)!;
+    if (heldAs !== undefined) decision.heldAs = heldAs;
+    const held = new QueryClient();
+    held.setQueryData(DECISIONS_QUERY.queryKey, answer);
+    const stages = needsFor("ladder", decision.journeyId!).find((one) => one.queryKey[0] === "/api/v1/acquisition/journeys")!;
+    held.setQueryData(stages.queryKey as unknown[], []);
+
+    const panel = JSON.stringify(producerFor("ladder")?.(decision.journeyId!, { held: (key) => held.getQueryData(key as unknown[]) }));
+
+    const { provider, id } = expected(decision);
+    expect(panel).toMatch(new RegExp(`"provider":"${provider}","provider-id":"${id}"`));
   });
 });
 

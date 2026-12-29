@@ -40,7 +40,9 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 }));
 
 const TITLE = "Invented Film (2031)";
+const { askedOutcomes, forgetAskedOutcomes } = await import("../../lib/asked-outcomes");
 const { installMediaVerbs } = await import("./media-verbs");
+const { resumeAskedRescrapes } = await import("./rescrape-outcome");
 installMediaVerbs({ refetchQueries: async () => undefined } as never);
 
 /**
@@ -48,10 +50,11 @@ installMediaVerbs({ refetchQueries: async () => undefined } as never);
  *
  * @param outcome How it ended, or that it has not.
  * @param counts What its step counted.
+ * @param more What else it carries: the reasons its step kept, the run's own error.
  * @returns The run.
  */
-function run(outcome: string, counts: Record<string, number> = {}): unknown {
-  return { runUid: "run-1", outcome, steps: [{ name: "library-rescrape-item", status: outcome, counts }] };
+function run(outcome: string, counts: Record<string, number> = {}, { reasons, ...more }: Record<string, unknown> = {}): unknown {
+  return { runUid: "run-1", outcome, steps: [{ name: "library-rescrape-item", status: outcome, counts, reasons }], ...more };
 }
 
 /** The act's button, carrying its medium's identity beside the verb. */
@@ -72,6 +75,7 @@ async function rescrape(): Promise<void> {
 const ASKED = () => i18next.t("verbs.media.rescrapeAsked", { title: TITLE });
 
 beforeEach(async () => {
+  forgetAskedOutcomes();
   world.said.length = 0;
   world.runs.length = 0;
   world.read.length = 0;
@@ -114,5 +118,65 @@ describe("what an accepted rescrape came to", () => {
 
     expect(world.read).toHaveLength(1);
     expect(world.said).toEqual([ASKED()]);
+    expect(askedOutcomes()).toEqual({});
+  });
+
+  it.each([
+    ["a sheet the disk refused, in few words", run("success", { errors: 1 }, { reasons: [
+      { code: "step.scrape.nfo_failed", params: { name: TITLE, errorClass: "PermissionError", cause: "denied" } }] }),
+      // french-ok: the rendered words
+      "a échoué : fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez."],
+    ["a cause with no few words, in its sentence", run("success", { errors: 1 }, { reasons: [
+      { code: "step.scrape.artwork_failed", params: { name: TITLE, errorClass: "Timeout" } }] }),
+      // french-ok: the rendered words
+      `a échoué. ${TITLE} : visuels non téléchargés (Timeout)`],
+    // french-ok: the rendered words
+    ["the run's own error", run("error", {}, { error: "boom", errorCode: "engine_error" }), "a échoué. Le moteur a rencontré une erreur inattendue."],
+  ])("says why it failed: %s", async (_label, ended, words) => {
+    world.runs.push(ended);
+
+    await rescrape();
+
+    expect(world.said.at(-1)?.replace(/\u00a0/g, " ")).toBe(`Le re-scrape de « ${TITLE} » ${words}`); // french-ok: rendered
+  });
+});
+
+// Dev, 2026-12-29: « Re-scraper les métadonnées », the page loaded again, and its end said nowhere.
+describe("a page loaded again after a rescrape", () => {
+  /** Loads the page again: its waits are gone, and what the device keeps is left. */
+  async function reload(): Promise<void> {
+    vi.useFakeTimers();
+    resumeAskedRescrapes();
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+  }
+
+  /** Taps the act and leaves the page before its run was read. */
+  async function askAndLeave(): Promise<void> {
+    vi.useFakeTimers();
+    world.verbs.get("rescrape")?.(TITLE, BUTTON);
+    await vi.advanceTimersByTimeAsync(10);
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    world.said.length = 0;
+  }
+
+  it("says what it came to, once", async () => {
+    await askAndLeave();
+    world.runs.push(run("success", { fixed: 1 }));
+    await reload();
+    expect(world.said).toEqual([i18next.t("verbs.media.rescrapeRefreshed", { title: TITLE })]);
+    await reload();
+    expect(world.said).toHaveLength(1);
+  });
+
+  it("keeps it for the next arrival where the session is gone", async () => {
+    await askAndLeave();
+    world.runs.push({ status: 401, title: "Unauthorized", detail: "signed out" });
+    await reload();
+    expect(world.said).toEqual([]);
+    world.runs.push(run("success", { fixed: 0, skipped: 1 }));
+    await reload();
+    expect(world.said).toEqual([i18next.t("verbs.media.rescrapeUnchanged", { title: TITLE })]);
   });
 });

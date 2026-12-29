@@ -314,9 +314,9 @@ offering « Annuler », kept from its tap (`keepWrite`, `lib/query-client.ts`): 
 page is hidden or left, or by the next start, always under one `Idempotency-Key`, which the server applies once. An
 « Annuler » is marked in `localStorage`, the only store a page being left has time to write (`app/kept-marks.ts`). A
 mutation that destroys never waits (`lib/write-holding.ts`), and one leaves under its owner's session or not at all.
-*What the device remembers beside it.* The outcomes a person asked for and was not told yet, a Plex check or a relaunch
-(`features/acquisition/asked-outcomes.ts`, `localStorage`): said once on arrival, forgotten at sign-out or after a day.
-It is the feature's, not the queue's.
+*What the device remembers beside it.* The outcomes a person asked for and was not told yet (`lib/asked-outcomes.ts`,
+`localStorage`): a Plex check, a relaunch, a follow's search, a medium's rescrape, an act that waits its turn. Said once
+on arrival, forgotten at sign-out or after a day. Each feature takes up its own; it is not the queue's.
 *What it never knows.* What a mutation IS. The queue holds opaque envelopes (a key, a request, its owner, the instant
 before which it stays) and replay calls the same mutation function. **L11 kept the intent and moved the writer**: `send()` is
 the one seam every mutation call site already passes through, so enqueuing there is the same
