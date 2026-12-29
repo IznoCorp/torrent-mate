@@ -171,7 +171,8 @@ def create_follow(
     Raises:
         AppBadRequest: ``request.invalid`` naming ``kind``, ``provider`` or ``providerId``.
         AppForbidden: ``right.missing`` for a ``profile`` sent without the right to set one.
-        AppConflict: ``follow.ambiguous`` when two rows hold the key.
+        AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show that is over
+            and held whole, with nothing to follow of it.
     """
     key, kind = _identity(body)
     view = app_services.acquisition.follows.create(

@@ -110,6 +110,7 @@ REFUSAL_TITLES: Final[Mapping[RefusalCode, str]] = {
     RefusalCode.FOLLOW_NOT_RESTORABLE: "Nothing removed under this acquisition key can be put back.",
     RefusalCode.FOLLOW_AMBIGUOUS: "Several follow rows hold this provider identity.",
     RefusalCode.FOLLOW_PAUSED: "The follow is paused: no search takes its asks.",
+    RefusalCode.FOLLOW_COMPLETE: "The show has ended and the library holds every episode.",
     RefusalCode.FOLLOW_NOT_RELEASED: "The film is not out: no release of it can exist yet.",
     RefusalCode.REPLACEMENT_FILM_ONLY: "Only a film is replaced.",
     RefusalCode.REPLACEMENT_NOT_HELD: "The library holds no film under this identity.",

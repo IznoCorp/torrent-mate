@@ -318,6 +318,7 @@
       "col_action": "Action",
       "summary": "{{enqueued}} enqueued, {{skipped_owned}} skipped-owned, {{skipped_dup}} skipped-dup, {{skipped_covered}} skipped-covered, {{resurrected}} resurrected, {{closed_owned}} closed-owned",
       "cell_film_acquired": "acquired — removed from follows",
+      "cell_show_ended": "ended and complete — removed from follows",
       "cell_skipped_owned": "skipped-owned",
       "cell_skipped_dup": "skipped-dup",
       "cell_skipped_covered": "skipped-covered (season)",

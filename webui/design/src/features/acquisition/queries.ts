@@ -536,7 +536,7 @@ export function installFollowActions(queryClient: QueryClient): void {
               // only the HELD skip was intended, and the refused one was dropped by
               // accident — leaving a row restored from a local snapshot and never
               // re-synced against the server that refused it.
-              () => { write(before); refresh(); return { came: "refused" as const }; });
+              (failure: unknown) => { write(before); refresh(); return { came: "refused" as const, failure }; });
     },
     // AN ADD KEPT BY THE DEVICE AND SENT SINCE: the follows are read again, and the follow answered stands among them
     // until a read carries it (one that was already out when the add left does not).

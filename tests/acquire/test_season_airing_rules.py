@@ -152,3 +152,13 @@ def test_the_search_pass_escalates_no_season_on_a_break(store: ConcreteAcquireSt
 
     store.aired.replace_for_followed(fid, [(2, 1, "One", _AIRED), (2, 2, "Two", _AIRED)], now=2)
     assert service._season_fully_aired(fid, 2, date(2023, 11, 14)) is True
+
+
+def test_the_poll_names_a_season_listed_before_any_of_its_episodes() -> None:
+    """A season the provider lists with no episode at all is announced without a date."""
+    provider = _Provider("tvdb", {1: [(1, "2026-01-01")], 2: []})
+    follow = FollowedSeries(media_ref=_REF, title="Show", added_at=1, id=1)
+
+    (catalog,) = poll_catalog([follow], _registry(provider), today=TODAY)
+
+    assert catalog.undated_seasons == (2,)

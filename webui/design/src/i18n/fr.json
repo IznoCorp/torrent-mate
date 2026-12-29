@@ -5570,7 +5570,8 @@
       "not_restorable": "Rien de retiré sous ce titre : il n'y a rien à remettre.",
       "ambiguous": "Un même identifiant désigne plusieurs suivis : réglez le doublon avant de le modifier.",
       "paused": "Ce suivi est en pause : aucune recherche n'a été lancée. Réactivez-le pour le chercher.",
-      "not_released": "Ce film n'est pas encore sorti : aucune release ne peut exister, aucune recherche n'a été lancée. Il sera cherché dès sa sortie."
+      "not_released": "Ce film n'est pas encore sorti : aucune release ne peut exister, aucune recherche n'a été lancée. Il sera cherché dès sa sortie.",
+      "complete": "Cette série est terminée et votre médiathèque a déjà tous ses épisodes : il n'y a rien à suivre. Si une nouvelle saison est annoncée, vous pourrez l'ajouter."
     },
     "replacement": {
       "film_only": "Seul un film se remplace : une série reçoit les épisodes qui lui manquent par son suivi.",

@@ -674,6 +674,17 @@ def test_detect_dry_run_does_not_write_cache() -> None:
     store.aired.replace_for_followed.assert_not_called()
 
 
+def test_the_table_says_a_show_that_is_over_left_the_follows() -> None:
+    """Without its branch the cell falls through to the green « enqueued » label."""
+    from personalscraper.acquire.detect import DetectAction, DetectOutcome
+    from personalscraper.commands.follow import _detect_action_cell
+    from personalscraper.i18n import t
+
+    action = DetectAction("show", "Test Show", None, None, None, None, DetectOutcome.SHOW_ENDED)
+
+    assert t("cli_acquisition.follow.detect.cell_show_ended") in _detect_action_cell(action, dry_run=False)
+
+
 def test_detect_says_ownership_unknown_in_its_table_and_its_summary(monkeypatch) -> None:  # noqa: ANN001
     """A medium the library could not read is reported « ownership unknown », never read as « enqueued ».
 

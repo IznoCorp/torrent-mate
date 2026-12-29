@@ -26,9 +26,10 @@ from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId, InForce
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.events import TunnelDone, identity_of
-from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys
+from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, Tunnel, TunnelId
 from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
@@ -134,7 +135,7 @@ def _at_plex(app: AppStore, *, film: tuple[int, int] | None) -> Tunnel:
     return tunnel
 
 
-def _ending(app: AppStore, tmp_path: Path) -> FilmFollowEnding:
+def _ending(app: AppStore, tmp_path: Path) -> FollowEnding:
     """What ends a film's follow with its journey, as the composition roots build it.
 
     Args:
@@ -145,8 +146,11 @@ def _ending(app: AppStore, tmp_path: Path) -> FilmFollowEnding:
         The subscriber.
     """
     config = AcquireConfig(db_path=tmp_path / "acquire.db")
-    return FilmFollowEnding(
-        app.tunnels, lambda: build_acquire_store(config), FilmJourneys(tmp_path / "app.db").on_their_way
+    return FollowEnding(
+        app.tunnels,
+        lambda: build_acquire_store(config),
+        FilmJourneys(tmp_path / "app.db").on_their_way,
+        EndedShows(app_db=tmp_path / "app.db", index_db=tmp_path / "library.db", plex=lambda: None),
     )
 
 

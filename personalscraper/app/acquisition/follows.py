@@ -56,6 +56,7 @@ from personalscraper.acquire.domain import (
     OPEN_WANTED_STATUSES,
     FollowedSeries,
     FollowKind,
+    SeriesCatalog,
     WantedItem,
     grab_failure_of,
     held_pick_of,
@@ -101,6 +102,7 @@ from personalscraper.app.acquisition.refusals import (
     refuse_already_asked,
     refuse_ambiguous,
     refuse_client_silent,
+    refuse_complete,
     refuse_not_found,
     refuse_not_held,
     refuse_not_requester,
@@ -112,7 +114,13 @@ from personalscraper.app.acquisition.refusals import (
     refuse_still_arriving,
 )
 from personalscraper.app.acquisition.search_schedule import next_search
-from personalscraper.app.acquisition.states import derive_follow_status, derive_movie_status, select_wanted_facts
+from personalscraper.app.acquisition.states import (
+    aired_when_over,
+    derive_follow_status,
+    derive_movie_status,
+    season_ahead,
+    select_wanted_facts,
+)
 from personalscraper.app.errors import AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.one_title import NO_LIBRARY_TITLES, OneTitle, TitleBook
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind, RequestState, RunTrigger
@@ -530,6 +538,7 @@ class FollowService:
         never_taken: NeverTakenReader | None = None,
         titles: OneTitle | None = None,
         journeys: FilmJourneys | None = None,
+        read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] | None = None,
     ) -> None:
         """Build the service; nothing is opened until a call.
 
@@ -557,7 +566,10 @@ class FollowService:
             titles: The titles the library says (row 811): a follow whose medium the library holds reads the
                 library's title. Without it every follow reads its own.
             journeys: What the journeys say of a film; without it no film reads filed since it was asked.
+            read_show: Reads a show at its provider now, for the ask of one that is over and held whole; without it
+                no ask is refused for that.
         """
+        self._read_show = read_show
         self._titles = titles
         self._journeys = journeys
         self._never_taken = never_taken
@@ -655,7 +667,8 @@ class FollowService:
 
         Raises:
             AppForbidden: A *profile* given by an actor who may not set one (``acquisition.quality.own``).
-            AppConflict: ``follow.ambiguous`` when two rows hold the key.
+            AppConflict: ``follow.ambiguous`` when two rows hold the key; ``follow.complete`` for a show its
+                provider announces ended and the library holds whole: its follow would leave by itself at once.
         """
         if profile is not None:
             authorise(actor, OPERATION_RIGHTS["setAcquisitionProfile"])
@@ -663,6 +676,7 @@ class FollowService:
         owner = self._owner()
         # A person waits for the providers this long, all of them together; what did not come is read later.
         until = time.monotonic() + PERSON_WAIT_S
+        self._refuse_whole(key, kind, title, until)
         if year is None and kind == "movie":
             year = answer_by(until, lambda: self._film_year(key, title))
         # A FILM'S RELEASE IS READ AT THE FOLLOW (row 813), before the writer lock is taken: the card says
@@ -705,6 +719,65 @@ class FollowService:
         if not held and row is not None:
             self._bus.emit(SeriesFollowed(media_ref=row.media_ref, title=row.title))
         return self._after_write(actor, key, follow.id, started and prime, again, until)
+
+    def _refuse_whole(self, key: AcquisitionKey, kind: FollowKind, title: str, until: float) -> None:
+        """Refuse the follow of a show that would leave by itself at once, instead of making it vanish.
+
+        Args:
+            key: The medium's key.
+            kind: Its kind.
+            title: Its title.
+            until: How long the person waits, on the monotonic clock.
+
+        Raises:
+            AppConflict: ``follow.complete`` (:meth:`_already_whole`).
+        """
+        if kind == "show" and self._already_whole(key, title, until):
+            raise refuse_complete(key)
+
+    def _already_whole(self, key: AcquisitionKey, title: str, until: float) -> bool:
+        """Whether a show nobody follows yet is over and held whole: there is nothing to follow.
+
+        The provider is asked NOW, never the catalogue kept for the library, which reads an ended show once and
+        would refuse for ever one that comes back. It is asked only of a show the library holds episodes of.
+
+        Args:
+            key: The show's key.
+            title: Its title, for the log.
+            until: How long the person waits, on the monotonic clock.
+
+        Returns:
+            ``False`` too when the provider does not answer in time: the show is followed, and leaves by itself.
+        """
+        read = self._read_show
+        if read is None:
+            return False
+        ref, today = key.ref(), self._today()
+        with closing(self._open_store()) as store, closing(self._open_ownership()) as ownership:
+            try:
+                found = FollowRepository(store).get(key, "show")
+            except FollowAmbiguous:
+                return False  # refused as such by the write
+            if found is not None and found.removed_at is None and found.scope is Scope.FOLLOW:
+                return False
+            held = ownership.owned_pairs(ref)
+        if not held:
+            return False
+
+        def aired() -> frozenset[tuple[int, int]] | None:
+            """The episodes of the show, when its provider says it is over."""
+            try:
+                catalog = read(ref, title, today)
+            except Exception:  # the follow is made whatever the provider answers
+                log.warning("app.follows.show_unread", media_ref=str(ref), exc_info=True)
+                return None
+            if catalog is None or not catalog.complete:
+                return None
+            dated = ((one.season, one.episode, one.air_date) for one in catalog.episodes)
+            return aired_when_over(catalog.series_status, dated, catalog.undated_seasons, today)
+
+        episodes = answer_by(until, aired)
+        return episodes is not None and episodes <= held
 
     @requires("askReplacement")
     def ask_replacement(self, actor: Actor, key: AcquisitionKey, *, title: str, year: int | None) -> FollowView:
@@ -2516,5 +2589,9 @@ class FollowService:
             unverified_count=waited.count("unverified") if states else None,
             announced_count=len(ahead),
             series_status=card.series_status if card is not None else None,
+            new_season=row.id is not None
+            and season_ahead(
+                store.aired.undated_seasons(row.id), (one.season for one in episodes if one.state != "announced")
+            ),
         )
         return status, aired, states.count("in_library") if states else None, ahead[0] if ahead else None

@@ -1,4 +1,4 @@
-"""A film's follow ends once Plex shows the film (the operator's ruling of 2026-09-15).
+"""A followed medium's journey ends its follow: a film's once Plex shows it (the operator's ruling of 2026-09-15).
 
 The dispatch that files a film closes its request, yet the film is not confirmed: its journey still has the
 Plex check to pass (``plex.py``), and a check that finds another title waits for the operator. The follow, and
@@ -7,10 +7,11 @@ the card it draws, stay until that journey ends:
 - :class:`FilmJourneys` says whether an open journey still carries a film; the reconciliation that follows a
   dispatch (:mod:`personalscraper.subscribers.dispatch_reconcile`) and the detection
   (:mod:`personalscraper.acquire.detect`) keep the follow while one does;
-- :class:`FilmFollowEnding` hears the journey's end (:class:`~personalscraper.app.tunnels.events.TunnelDone`) and
+- :class:`FollowEnding` hears the journey's end (:class:`~personalscraper.app.tunnels.events.TunnelDone`) and
   removes the follow there, in whichever process the journey ended: the worker that ran the check, or the web
   when the operator confirmed the match. A journey ended by a correction hands its Plex check to the
-  correction's journey, which carries the film from then on: the follow waits for that one.
+  correction's journey, which carries the film from then on: the follow waits for that one. A SHOW's follow ends
+  there too when the show is over (:class:`~personalscraper.app.tunnels.show_ending.EndedShows`).
 
 A journey that ends closed (its filed folder was deleted), or one whose end no process heard, is caught by the
 next detection: no open journey carries the film any more. A film the library holds is acquired; one it no longer
@@ -19,8 +20,10 @@ holds was filed (:meth:`FilmJourneys.filed_at`) then deleted, and its follow end
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -34,9 +37,10 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import FollowedSeries
+    from personalscraper.app.tunnels.show_ending import EndedShows
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["FilmFollowEnding", "FilmJourneys"]
+__all__ = ["FollowEnding", "FilmJourneys"]
 
 log = get_logger("app.tunnels.film_ending")
 
@@ -163,14 +167,15 @@ class FilmJourneys:
         ]
 
 
-class FilmFollowEnding:
-    """Ends the follow of the film whose journey ended, its medium filed and its request closed."""
+class FollowEnding:
+    """Ends the follow of the medium whose journey ended, filed and its request closed: a film, or an ended show."""
 
     def __init__(
         self,
         tunnels: ReadsTunnels,
         open_store: Callable[[], AcquireStore],
         on_their_way: Callable[[FollowedSeries], bool],
+        ended_shows: EndedShows,
     ) -> None:
         """Hold where the journey and the follow are read.
 
@@ -179,7 +184,9 @@ class FilmFollowEnding:
             open_store: Opens the acquire store; it is closed after each journey.
             on_their_way: Whether an open journey still carries a film (:meth:`FilmJourneys.on_their_way`): its
                 follow then ends with that one.
+            ended_shows: Ends the follow of a show that is over.
         """
+        self._ended_shows = ended_shows
         self._on_their_way = on_their_way
         self._tunnels = tunnels
         self._open_store = open_store
@@ -193,7 +200,7 @@ class FilmFollowEnding:
         bus.subscribe(TunnelDone, lambda event: self._ended(event, bus))
 
     def _ended(self, event: TunnelDone, bus: EventBus) -> None:
-        """Remove the follow of the film a journey brought, when nothing is left to want.
+        """Remove the follow of the medium a journey brought, when nothing is left to want.
 
         Fail-soft: the journey has ended whatever happens here, and the next detection removes the follow.
 
@@ -206,6 +213,9 @@ class FilmFollowEnding:
             if tunnel is None or not tunnel.filed:
                 return
             with closing(self._open_store()) as store:
+                show = _show_of(store, tunnel)
+                if show is not None:
+                    self._ended_shows.end(store, show, bus, today=date.today(), now=int(time.time()))
                 film = _film_of(store, tunnel)
                 if film is None or film.id is None:
                     return
@@ -240,3 +250,22 @@ def _film_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:
         return None
     rows = store.wanted.list_for_followed(film.id, kind="movie")
     return film if rows and all(one.status not in OPEN_WANTED_STATUSES for one in rows) else None
+
+
+def _show_of(store: AcquireStore, tunnel: Tunnel) -> FollowedSeries | None:
+    """The follow of the show a journey filed an episode of, found as a film's is.
+
+    Args:
+        store: The acquire store.
+        tunnel: The journey, its medium filed.
+
+    Returns:
+        The follow; ``None`` for a film, or for a medium nobody follows.
+    """
+    if tunnel.followed_id is not None:
+        found = store.follow.get(tunnel.followed_id)
+        return found if found is not None and found.kind == "show" else None
+    if tunnel.kind is TunnelKind.MOVIE:
+        return None
+    shows = (one for one in store.follow.list_active() if one.kind == "show")
+    return next((one for one in shows if tunnel.media_key in _keys(one)), None)

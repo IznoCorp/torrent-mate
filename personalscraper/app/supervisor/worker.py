@@ -489,6 +489,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
     from personalscraper.acquire.detect import DetectService  # noqa: PLC0415
     from personalscraper.app.tunnels.closures import VanishedTunnels  # noqa: PLC0415 — the tunnels, for the reconcile
     from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
     from personalscraper.cli_helpers import per_step_boundary  # noqa: PLC0415 — the command layer, likewise
     from personalscraper.commands import acquisition_surroundings as surroundings  # noqa: PLC0415
 
@@ -512,6 +513,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 event_bus=context.event_bus,
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
+                ended_shows=EndedShows.for_environment(config, settings),
             )
             if job.kind in (JobKind.DETECT, JobKind.PRIME, JobKind.CHECK)
             else None
@@ -807,8 +809,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the tunnels load only for one
         from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415
         from personalscraper.app.tunnels.filed_index import owe_again  # noqa: PLC0415
-        from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415
+        from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415
         from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415
+        from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415
         from personalscraper.app.tunnels.steps import (  # noqa: PLC0415
             TunnelRunContext,
             TunnelRunOutcome,
@@ -835,11 +838,12 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
             return hold.excludes(read_writer())
 
         with events(config) as bus, _KillSwitch(killed) as switch, listening_for_filed(switch.filed):
-            # The passed Plex check ends its film's follow (the ruling of 2026-09-15), never the filing.
-            FilmFollowEnding(
+            # The passed Plex check ends the follow of its film, or of its ended show, never the filing.
+            FollowEnding(
                 store.tunnels,
                 lambda: build_acquire_store(config.acquire),
                 FilmJourneys(config.app_db_path).on_their_way,
+                EndedShows.for_environment(config, settings),
             ).subscribe(bus)
             blank = TunnelRunContext(
                 tunnels=store.tunnels,
