@@ -13,6 +13,7 @@ from pydantic_core import PydanticCustomError
 
 from personalscraper.conf.ids import CATEGORY_IDS_IN_ORDER, default_label
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 #: A setting that names a category takes a built-in one, or one the configuration adds.
 _NAMES_A_CATEGORY: Final[JsonDict] = {"choices": [*CATEGORY_IDS_IN_ORDER], "choices_from": "custom_categories"}
@@ -178,9 +179,10 @@ class CategoryRule(_StrictModel):
         ]
         set_count = sum(1 for f in fields if _is_set(f))
         if set_count != 1:
-            raise ValueError(
+            raise refused_value(
+                "one_condition",
                 f"CategoryRule must have exactly one non-empty match_* field (got {set_count}). "
-                "Options: path_contains, path_regex, title_regex, tmdb_genre_contains, tmdb_keyword."
+                "Options: path_contains, path_regex, title_regex, tmdb_genre_contains, tmdb_keyword.",
             )
         return self
 

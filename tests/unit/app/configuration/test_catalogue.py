@@ -492,3 +492,11 @@ def test_a_tracker_without_its_economy_block_is_offered_the_block_s_required_key
         setting = found[key][1]
         assert (setting.raw, setting.written, setting.required) == (None, False, True)
     assert found[f"{economy}.min_seed_time"][1].type is SettingType.DURATION
+
+
+def test_a_switch_whose_validator_refuses_it_is_not_offered(config_dir: Path, actor_with: Callable[..., Actor]) -> None:
+    """``process_clean.verify_seed_pure`` is reserved: turning it on was refused every time, whoever asked."""
+    offered = _settings(_topics(config_dir, actor_with(Right.CONFIGURATION_VIEW)))
+
+    assert "process_clean.verify_seed_pure" not in offered
+    assert "sort.verify_seed_pure" in offered

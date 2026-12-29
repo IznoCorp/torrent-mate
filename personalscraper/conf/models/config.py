@@ -10,6 +10,7 @@ from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.conf.ids import BUILTIN_CATEGORY_IDS
 from personalscraper.conf.isolation import assert_isolated
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import (
     MetadataConfig,
@@ -154,9 +155,10 @@ class Config(_StrictModel):
         """
         unknown = sorted(set(self.acquire.freeleech_only_trackers) - set(self.tracker.providers))
         if unknown:
-            raise ValueError(
+            raise refused_value(
+                "unknown_tracker",
                 f"acquire.freeleech_only_trackers names {unknown}, not configured under tracker.providers "
-                f"(known: {sorted(self.tracker.providers)})."
+                f"(known: {sorted(self.tracker.providers)}).",
             )
         return self
 
@@ -235,9 +237,11 @@ class Config(_StrictModel):
         pattern = r"^[a-z][a-z0-9_]*$"
         for cid in v:
             if not re.match(pattern, cid):
-                raise ValueError(f"Invalid custom category ID '{cid}'. Must match {pattern}")
+                raise refused_value(
+                    "invalid_category_name", f"Invalid custom category ID '{cid}'. Must match {pattern}"
+                )
             if cid in BUILTIN_CATEGORY_IDS:
-                raise ValueError(f"Custom category '{cid}' conflicts with builtin ID")
+                raise refused_value("category_name_taken", f"Custom category '{cid}' conflicts with builtin ID")
         return v
 
     @model_validator(mode="after")
@@ -259,18 +263,23 @@ class Config(_StrictModel):
         # categories dict keys must be known IDs
         unknown_cats = set(self.categories.keys()) - known
         if unknown_cats:
-            raise ValueError(f"Unknown category IDs in 'categories': {sorted(unknown_cats)}. Known: {sorted(known)}")
+            raise refused_value(
+                "unknown_category",
+                f"Unknown category IDs in 'categories': {sorted(unknown_cats)}. Known: {sorted(known)}",
+            )
 
         # disks[*].categories must be known IDs
         for disk in self.disks:
             unknown = set(disk.categories) - known
             if unknown:
-                raise ValueError(f"Disk '{disk.id}' references unknown categories: {sorted(unknown)}")
+                raise refused_value(
+                    "unknown_category", f"Disk '{disk.id}' references unknown categories: {sorted(unknown)}"
+                )
 
         # disk IDs must be unique
         dids = [d.id for d in self.disks]
         if len(dids) != len(set(dids)):
-            raise ValueError(f"Duplicate disk IDs: {dids}")
+            raise refused_value("duplicate_id", f"Duplicate disk IDs: {dids}")
 
         # genre_mapping values must be known IDs
         for provider, mapping in (
@@ -280,21 +289,27 @@ class Config(_StrictModel):
         ):
             unknown = set(mapping.values()) - known
             if unknown:
-                raise ValueError(f"genre_mapping.{provider} references unknown categories: {sorted(unknown)}")
+                raise refused_value(
+                    "unknown_category", f"genre_mapping.{provider} references unknown categories: {sorted(unknown)}"
+                )
 
         if self.genre_mapping.default_movies_category not in known:
-            raise ValueError(f"default_movies_category '{self.genre_mapping.default_movies_category}' unknown")
+            raise refused_value(
+                "unknown_category", f"default_movies_category '{self.genre_mapping.default_movies_category}' unknown"
+            )
         if self.genre_mapping.default_tv_category not in known:
-            raise ValueError(f"default_tv_category '{self.genre_mapping.default_tv_category}' unknown")
+            raise refused_value(
+                "unknown_category", f"default_tv_category '{self.genre_mapping.default_tv_category}' unknown"
+            )
 
         # anime_rule.maps_to must be a known ID
         if self.anime_rule.maps_to not in known:
-            raise ValueError(f"anime_rule.maps_to '{self.anime_rule.maps_to}' unknown")
+            raise refused_value("unknown_category", f"anime_rule.maps_to '{self.anime_rule.maps_to}' unknown")
 
         # category_rules[*].category must be known IDs
         for i, rule in enumerate(self.category_rules):
             if rule.category not in known:
-                raise ValueError(f"category_rules[{i}].category '{rule.category}' unknown")
+                raise refused_value("unknown_category", f"category_rules[{i}].category '{rule.category}' unknown")
 
         return self
 
@@ -336,16 +351,19 @@ class Config(_StrictModel):
         seen_ids: set[int] = set()
         for entry in self.staging_dirs:
             if entry.id in seen_ids:
-                raise ValueError(f"Duplicate staging_dirs id={entry.id}. Each entry must have a unique id.")
+                raise refused_value(
+                    "duplicate_id", f"Duplicate staging_dirs id={entry.id}. Each entry must have a unique id."
+                )
             seen_ids.add(entry.id)
 
         # Exactly one ingest role
         ingest_entries = [e for e in self.staging_dirs if e.role == "ingest"]
         if len(ingest_entries) != 1:
-            raise ValueError(
+            raise refused_value(
+                "one_ingest_folder",
                 f"staging_dirs must have exactly one entry with role='ingest' "
                 f"(found {len(ingest_entries)}). "
-                "One entry (the ingest staging dir) must declare role='ingest'."
+                "One entry (the ingest staging dir) must declare role='ingest'.",
             )
 
         return self

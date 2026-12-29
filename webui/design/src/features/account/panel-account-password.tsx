@@ -12,7 +12,7 @@
 // refusal said from `fr.json` by its code (gap G-1). THE PASSWORD POLICY (the
 // operator, 2026-10-04) is said under the field, and a password breaking it is
 // said before anything is asked.
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { PASSWORD_MINIMUM, passwordShortfall } from "../../lib/password-policy";
@@ -21,6 +21,7 @@ import { panel } from "../../lib/shell-doors";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { registerBlock, type PanelBlockMap } from "../../ui/panel/contract";
 import { actionButton, guidance, surfaceError } from "../../ui/variants";
+import { passwordAsked } from "./password-outcome";
 import { ROSTER_CHANGE } from "./roster-change";
 import { sendNow } from "./send-now";
 import { accountField, accountForm, accountSaid } from "./variants";
@@ -48,6 +49,13 @@ function AccountPasswordBlock({ block }: { block: { type: "accountPassword" } & 
   const flight = useFlights().get(ROSTER_CHANGE);
   const sending = flight === `account-password:${block.account}`;
 
+  // THE PANEL MAY BE LEFT BEFORE THE ANSWER: its line then says nothing to anybody, and a message does.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => void (shown.current = false);
+  }, []);
+
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const form = event.currentTarget;
@@ -57,8 +65,11 @@ function AccountPasswordBlock({ block }: { block: { type: "accountPassword" } & 
       return setOutcome({ kind: "refused", words: t(`refusals.${shortfall}`, { minimum: PASSWORD_MINIMUM }) });
     const flown = fly(ROSTER_CHANGE, `account-password:${block.account}`, async () => {
       setOutcome({ kind: "rest" });
+      const answered = passwordAsked(block.account, block.name);
       const problem = await sendNow("POST", `/api/v1/accounts/${encodeURIComponent(block.account)}/password`, { password });
-      if (problem !== null) return setOutcome({ kind: "refused", words: neverHeldWords(problem, "screens.accounts.reset.refused") });
+      const words = problem === null ? null : neverHeldWords(problem, "screens.accounts.reset.refused");
+      answered(shown.current ? null : words ?? t("screens.accounts.reset.done", { name: block.name }));
+      if (words !== null) return setOutcome({ kind: "refused", words });
       form.reset();
       setOutcome({ kind: "set" });
     });

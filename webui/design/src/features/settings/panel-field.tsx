@@ -27,7 +27,7 @@ import {
   fieldInput, fieldLabel, fieldUnit, listAdd, listItem, listMove, listRemove, panelField, structureEntry, structureLine,
 } from "./variants";
 import { settingInWords } from "../../lib/setting-words";
-import { FieldRefusal, useFieldRefusal } from "./field-refusal";
+import { FieldRefusal, NotSaved, useFieldRefusal } from "./field-refusal";
 import { ScheduleField } from "./schedule-field";
 import { formControl, ruleNote } from "../../ui/variants";
 import { Switch } from "../../ui/switch";
@@ -326,4 +326,9 @@ function FieldBlock({
 
 // Declared to the registry as this module evaluates. The shell imports this
 // file at boot, before any panel can open.
-registerBlock("field", (block) => <FieldBlock block={block} />);
+registerBlock("field", (block) => (
+  <>
+    <FieldBlock block={block} />
+    <NotSaved identifier={settingIdentifier(block.setting)} />
+  </>
+));

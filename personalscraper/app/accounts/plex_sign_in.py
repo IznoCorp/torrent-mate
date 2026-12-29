@@ -403,14 +403,24 @@ class PlexSignInService:
             # _admit's transaction rolled back; the PIN is used outside it.
             store.pins.consume_pin(pin_id, now=now)
             raise
-        if moved:
-            self._bus.emit(AccountRightsChanged(account_ids=(account_id,), cause=RightsChangeCause.PLEX_LINKED))
-        if joined:
-            self._bus.emit(RosterChanged())
+        self._tell_admission(account_id, moved=moved, joined=joined)
         signed_in = self._credentials.open_proven_session(account_id, user_agent=user_agent)
         # A PIN confirmed by the wrong person signs THEM in: the holder hears of every new session.
         self._bus.emit(PlexSessionOpened(account_id=account_id, device=device_label(user_agent)))
         return signed_in
+
+    def _tell_admission(self, account_id: AccountId, *, moved: bool, joined: bool) -> None:
+        """Tell who reads the accounts what a sign-in moved.
+
+        Args:
+            account_id: The account admitted.
+            moved: Its rights are no longer what they were.
+            joined: The identity was met for the first time.
+        """
+        if moved:
+            self._bus.emit(AccountRightsChanged(account_ids=(account_id,), cause=RightsChangeCause.PLEX_LINKED))
+        if joined:
+            self._bus.emit(RosterChanged())
 
     def _access(self, client: PlexAccountClient, token: str, plex: PlexAccount) -> PlexServerAccess:
         """What the identity is to this server, OWNER only when cross-checked.

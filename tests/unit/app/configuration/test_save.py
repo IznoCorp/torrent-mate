@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import threading
 import time
@@ -423,6 +424,44 @@ def test_an_invalid_value_is_refused_with_its_key(rig: Rig, writer: Actor) -> No
     assert refused.value.params == {"keys": ["thresholds.min_free_space_disk_gb"], "codes": ["float_parsing"]}
     assert CANARY not in refused.value.detail
     assert rig.snapshot() == before
+
+
+@pytest.mark.parametrize(
+    ("name", "edits", "code", "limits"),
+    [
+        ("thresholds", {"thresholds.min_free_space_disk_gb": -1}, "greater_than_equal", ["0"]),
+        ("scraper", {"process_clean.verify_seed_pure": True}, "reserved", None),
+        ("schedules", {"schedules.jobs.search.cron": "never"}, "schedule_unread", None),
+        ("web", {"web.plex_forward_url": "a-bare-host"}, "web_address", None),
+        ("acquire", {"acquire.cadence.cutoff_days": 1}, "cutoff_before_last_tier", None),
+    ],
+)
+def test_a_value_a_rule_refuses_says_which_rule_and_its_bound(
+    rig: Rig, writer: Actor, name: str, edits: dict[str, Any], code: str, limits: list[str] | None
+) -> None:
+    """A rule of the models was answered ``value_error``, whatever it was: the screen could not say why."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, name, edits, rig.digest(name))
+
+    assert refused.value.params["codes"] == [code]
+    assert refused.value.params.get("limits") == limits
+    assert rig.snapshot() == before
+
+
+def test_every_rule_of_the_models_is_worded_in_both_languages() -> None:
+    """A code with no words of its own is said « a value is not accepted », which tells the operator nothing."""
+    root = Path(__file__).resolve().parents[4]
+    codes = {
+        code
+        for model in (root / "personalscraper" / "conf" / "models").glob("*.py")
+        for code in re.findall(r'refused_value\(\s*"([a-z_]+)"', model.read_text(encoding="utf-8"))
+    }
+    assert len(codes) > 20
+    for language in ("fr", "en"):
+        catalogue = json.loads((root / f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
+        assert codes <= catalogue["settings"]["invalidReasons"].keys(), language
 
 
 @pytest.mark.parametrize("field", ["path_regex", "title_regex"])

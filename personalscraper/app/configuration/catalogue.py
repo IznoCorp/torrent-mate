@@ -419,13 +419,16 @@ def _walk_model(
         required_only: List only the fields that have no default (an object not set, offered).
 
     Yields:
-        The settings, in the model's field order.
+        The settings, in the model's field order; none for a field marked ``offered: False``, which takes no other
+        value than the one it has.
     """
     for name, field in model.model_fields.items():
         if required_only and not field.is_required():
             continue
         fallback = getattr(default, name) if default is not None else field.get_default(call_default_factory=True)
         marks = field.json_schema_extra if isinstance(field.json_schema_extra, Mapping) else {}
+        if marks.get("offered") is False:
+            continue
         yield from _walk(
             field.annotation,
             held.get(name, _MISSING),

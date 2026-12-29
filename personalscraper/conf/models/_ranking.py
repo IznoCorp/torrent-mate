@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from personalscraper.conf.models._refusals import refused_value
 from personalscraper.core.units import ByteSize
 
 #: Valid keys for ``size_thresholds_by_type`` — "season" is forward-provisioned
@@ -123,8 +124,9 @@ class RankingConfig(BaseModel):
             return v
         unknown = set(v.keys()) - _VALID_SIZE_THRESHOLD_KINDS
         if unknown:
-            raise ValueError(
+            raise refused_value(
+                "unknown_file_type",
                 f"Unknown key(s) in size_thresholds_by_type: {sorted(unknown)}. "
-                f"Valid keys are: {sorted(_VALID_SIZE_THRESHOLD_KINDS)}"
+                f"Valid keys are: {sorted(_VALID_SIZE_THRESHOLD_KINDS)}",
             )
         return v
