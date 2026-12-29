@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from personalscraper.acquire.catalogue import ProviderClients
+from personalscraper.api.metadata._base import SearchResult
 from personalscraper.app.decisions import search as search_module
 from personalscraper.app.decisions.search import ProviderSearchError, search_candidates, v1_candidate_search
 from personalscraper.conf.models.config import Config
@@ -122,3 +123,129 @@ def test_the_acquire_store_is_closed_when_a_provider_is_missing(monkeypatch: pyt
         search_module.build_provider_clients(_CONFIG, _SETTINGS)
 
     context.acquire.close.assert_called_once_with()
+
+
+def _row(title: str, year: int, identifier: str, provider: str = "tvdb", aliases: tuple[str, ...] = ()) -> SearchResult:
+    """One provider result.
+
+    Args:
+        title: Its title.
+        year: Its year.
+        identifier: Its id.
+        provider: Whose it is.
+        aliases: Its other titles.
+
+    Returns:
+        It.
+    """
+    return SearchResult(provider=provider, provider_id=identifier, title=title, year=year, aliases=list(aliases))
+
+
+class _Catalogue:
+    """A provider that keeps to the year asked, as TVDB and TMDB do."""
+
+    def __init__(self, *rows: SearchResult) -> None:
+        """Hold what it lists.
+
+        Args:
+            rows: Them.
+        """
+        self.rows = rows
+        self.asked: list[int | None] = []
+
+    def search_series(self, query: str, year: int | None) -> Sequence[Any]:
+        """Search.
+
+        Args:
+            query: The title.
+            year: The year.
+
+        Returns:
+            What it lists of that year, or of any.
+        """
+        del query
+        self.asked.append(year)
+        return [row for row in self.rows if year in (None, row.year)]
+
+    search_tv = search_movie = search_series
+
+
+@pytest.mark.parametrize("kind", ["tvshow", "movie"])
+def test_a_wrong_year_in_the_folder_hides_no_candidate(kind: str) -> None:
+    """A folder of 1985 whose show is of 1987 is offered it, its year said."""
+    named = _row("Nicky Larson", 1987, "72877", aliases=("City Hunter",))
+    listed: Any = _Catalogue(named, _row("City Hunters", 2006, "212611"))
+    none: Any = _Catalogue()
+    clients = ProviderClients(tvdb=listed, tmdb=listed if kind == "movie" else none)
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, clients)(kind, "City Hunter", 1985)
+
+    assert [(one.title, one.year) for one in found] == [("Nicky Larson", 1987), ("City Hunters", 2006)]
+
+
+def test_a_namesake_of_the_folders_year_hides_not_the_one_called_so() -> None:
+    """Something else of that year does not stand for the title asked: both are offered, each with its year."""
+    listed: Any = _Catalogue(_row("The Making of a Hunter", 1985, "1"), _row("City Hunter", 1987, "2"))
+    clients = ProviderClients(tvdb=listed, tmdb=_none())
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, clients)("tvshow", "City Hunter", 1985)
+
+    assert {(one.provider_id, one.year) for one in found} == {(1, 1985), (2, 1987)}
+
+
+def _none() -> Any:
+    """A provider that lists nothing.
+
+    Returns:
+        It.
+    """
+    return _Catalogue()
+
+
+def test_the_right_year_asks_once_and_offers_that_year_alone() -> None:
+    """A folder whose year is right is offered what it was: no other year is asked."""
+    listed = _Catalogue(_row("Dark", 2017, "1"), _row("Dark", 1999, "2"))
+    clients = ProviderClients(tvdb=listed, tmdb=_none())  # type: ignore[arg-type]
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, clients)("tvshow", "Dark", 2017)
+
+    assert [one.provider_id for one in found] == [1]
+    assert listed.asked == [2017]
+
+
+def test_nothing_found_while_a_provider_is_silent_is_no_answer() -> None:
+    """« The providers have nothing » is said only when each was heard."""
+    down: Any = _Down()
+
+    with pytest.raises(ProviderSearchError):
+        v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=down, tmdb=_none()))("tvshow", "Dark", 2017)
+
+
+def test_the_other_years_not_read_leave_what_was_found() -> None:
+    """The second question failing costs nothing of what the first one gave."""
+
+    class _Once(_Catalogue):
+        """Answers the first question alone."""
+
+        def search_movie(self, query: str, year: int | None) -> Sequence[Any]:
+            """Search, or fail when no year is asked.
+
+            Args:
+                query: The title.
+                year: The year.
+
+            Returns:
+                What it lists.
+
+            Raises:
+                ConnectionError: No year is asked.
+            """
+            if year is None:
+                raise ConnectionError("tmdb down")
+            return super().search_series(query, year)
+
+    once: Any = _Once(_row("Darkness", 2017, "1", provider="tmdb"))
+
+    found = v1_candidate_search(_CONFIG, _SETTINGS, ProviderClients(tvdb=once, tmdb=once))("movie", "Dark", 2017)
+
+    assert [one.provider_id for one in found] == [1]

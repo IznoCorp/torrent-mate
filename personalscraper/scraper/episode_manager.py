@@ -21,6 +21,7 @@ from personalscraper.core.media_types import SUBTITLE_EXTENSIONS
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns, is_merge_landing
 from personalscraper.scraper._subtitle_episodes import same_episodes
+from personalscraper.text_utils import media_processor
 
 log = get_logger("episode_manager")
 
@@ -399,6 +400,37 @@ def create_season_dirs(
     return created
 
 
+#: A special filed under words of its own: ``S00E03 - Opening``, the numbers first. A release names its show first.
+_OWN_SPECIAL_RE: Final = re.compile(r"^[Ss]0{1,2}[Ee]\d{1,4}(?:-[Ee]?\d{1,4})?\s*-\s*(\S.*)$")
+
+#: A title that is the episode's number again, shortened (« Ep 1 »), which says nothing of it.
+_NUMBER_ALONE_RE: Final = re.compile(r"ep?\.?\s*0*(\d+)", re.IGNORECASE)
+
+
+def own_special_title(name: str, episode: int, listed: str | None) -> str | None:
+    """The words a special keeps, because they say something else than the provider's special of that number.
+
+    Nobody numbers the specials alike: ``S00E03`` was an opening song here and is a TV film there, and by the number
+    alone the song took the film's title. Whether two titles name one special in two languages cannot be told either:
+    only the same words are the same special.
+
+    Args:
+        name: The file's name.
+        episode: Its number.
+        listed: The title the provider gives that number; ``None`` when it lists none.
+
+    Returns:
+        Its own words; ``None`` for a name with no title but its number, a release's name, or the title listed.
+    """
+    named = _OWN_SPECIAL_RE.match(unicodedata.normalize("NFC", Path(name).stem))
+    if named is None or is_placeholder_episode_title(named[1], episode):
+        return None
+    if (number := _NUMBER_ALONE_RE.fullmatch(named[1].strip())) and int(number[1]) == episode:
+        return None
+    words, title = ("".join(media_processor(one).split()) for one in (named[1], listed or ""))
+    return None if words == title else named[1].strip()
+
+
 def match_episode_files(
     video_files: list[Path],
     api_episodes: dict[tuple[int, int], dict[str, Any]],
@@ -410,7 +442,8 @@ def match_episode_files(
 ) -> dict[Path, dict[str, Any]]:
     """Match video files to API episode data by season/episode numbers.
 
-    Resolves each file in three cascading passes:
+    A special whose own name says something else than the provider's title keeps its words
+    (:func:`own_special_title`). Every other file is resolved in three cascading passes:
 
     1. **Direct match** — the ``(season, episode)`` parsed from the filename
        exists in ``api_episodes``. Uses the provider title and still_path.
@@ -469,7 +502,7 @@ def match_episode_files(
         Dict mapping video path to match info:
         {path: {"season": int, "episode": int, "api_title": str,
                 "still_path": str, "fallback": bool, "title_fallback": bool}}.
-        ``fallback=True`` signals synthetic data (no provider record) —
+        ``fallback=True`` signals synthetic data (no provider record), or a special kept under its own words —
         downstream NFO generation should skip these entries.
         ``title_fallback=True`` signals a provider title not in the client's language
         (see :func:`kept_filed_title`). Files
@@ -534,8 +567,26 @@ def match_episode_files(
             continue
         episode_range: dict[str, Any] = {"episode_end": span[2]} if span[2] != episode else {}
 
-        # Pass 1: direct API match.
         key = (season, episode)
+        # A special is matched by its words too: its number alone would give it another one's name, sheet and image.
+        # One no provider lists stays where it is (Pass 3), unless a name was to be made up for it.
+        if season == 0 and (key in api_episodes or allow_synthetic_rename):
+            own = own_special_title(video_path.name, episode, api_episodes.get(key, {}).get("title"))
+            if own is not None:
+                log.warning(
+                    "special_keeps_its_words", filename=video_path.name, listed=api_episodes.get(key, {}).get("title")
+                )
+                matched[video_path] = {
+                    "season": season,
+                    "episode": episode,
+                    "api_title": own,
+                    "still_path": "",
+                    "fallback": True,
+                    **episode_range,
+                }
+                continue
+
+        # Pass 1: direct API match.
         if key in api_episodes:
             ep_info = api_episodes[key]
             matched[video_path] = {

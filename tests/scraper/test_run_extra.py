@@ -140,6 +140,8 @@ class TestHasUnscrapedItems:
         (movie / landscape).write_bytes(b"\xff\xd8")
         # 002-TVSHOWS dir absent — exercises the cat_dir.exists() branch.
         assert _has_unscraped_items(settings, config) is False
+        (movie / landscape).rename(movie / "Inception-fanart.jpg")
+        assert _has_unscraped_items(settings, config) is False, "a fanart is a background too"
 
     def test_returns_true_on_tvshow_drift(self, tmp_path: Path) -> None:
         """Complete tvshow.nfo but drift detected → True (line 80 branch)."""

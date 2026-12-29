@@ -134,7 +134,7 @@ class Completeness:
             gaps.append("nfo")
         if not self.artwork.poster:
             gaps.append("poster")
-        if not self.artwork.landscape:
+        if not self.artwork.background:
             gaps.append("landscape")
         if self.has_renamed_video is False:
             gaps.append("renamed_video")

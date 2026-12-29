@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from personalscraper import former_files
+from personalscraper.app.decisions.search import ProviderSearchError
 from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
 from personalscraper.app.library.folder_identity import (
     FolderIdentities,
@@ -38,6 +39,7 @@ from personalscraper.indexer.destructive_journal import list_recent
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from personalscraper.naming_patterns import CASE_RENAME_MARK
+from personalscraper.scraper.decision_candidate import DecisionCandidate
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests.unit.app.tunnels.test_corrected_identity import (
@@ -984,3 +986,29 @@ def test_a_choice_of_the_decisions_screen_that_showed_no_file_is_refused(
     with closing(sqlite3.connect(medium.config.app_db_path)) as conn:
         [(choice,)] = conn.execute("SELECT resolution_json FROM scrape_decision").fetchall()
     assert "former" not in json.loads(choice), "done once: a later rescrape moves nothing"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_providers_not_heard_are_not_providers_with_nothing(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, answered: bool
+) -> None:
+    """What is shown before a choice tells « they have none » from « nobody answered ».
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's patcher.
+        answered: Whether the providers answer.
+    """
+
+    def search(*_asked: object) -> list[DecisionCandidate]:
+        """Find nothing, or fail."""
+        if not answered:
+            raise ProviderSearchError("down")
+        return []
+
+    medium = filed("movie")
+    monkeypatch.setattr(medium.decisions, "_search", search)
+
+    shown = medium.identities.read(_SYSTEM, medium.target, search=True)
+
+    assert (shown.candidates, shown.answered) == ((), answered)

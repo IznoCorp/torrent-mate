@@ -25,9 +25,11 @@ from typing import TYPE_CHECKING, cast
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
 from personalscraper.scraper.search_ranking import TvProvidersFailed, gather_tv_candidates, rank_search_results
+from personalscraper.text_utils import media_processor
 
 if TYPE_CHECKING:
     from personalscraper.acquire.catalogue import ProviderLookup
+    from personalscraper.api.metadata._base import SearchResult
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
@@ -140,6 +142,56 @@ def _process_clients(providers: ProviderLookup) -> tuple[TMDBClient, TVDBClient]
     return cast("TMDBClient", tmdb_client), cast("TVDBClient", tvdb_client)
 
 
+def _named_of_year(row: SearchResult, title: str, year: int) -> bool:
+    """Whether a result is called as asked, and is of the year asked or of the one beside it.
+
+    Args:
+        row: The result.
+        title: The title asked.
+        year: The year asked.
+
+    Returns:
+        Whether it is.
+    """
+    asked = media_processor(title)
+    names = (row.title, row.original_title, *row.aliases)
+    return row.year is not None and abs(row.year - year) <= 1 and any(media_processor(n) == asked for n in names if n)
+
+
+def _with_other_years(
+    title: str, year: int | None, ask: Callable[[int | None], list[SearchResult]]
+) -> list[SearchResult]:
+    """Search a title of a year, then of any year when none of that year is called so.
+
+    THE YEAR COMES FROM A FOLDER'S NAME, which may be wrong, and the providers keep to it: « City Hunter (1985) », a
+    show of 1987, was offered nothing. Its year is shown on each candidate, the others' ranked below, and a person
+    chooses.
+
+    Args:
+        title: The title.
+        year: The year asked, or ``None``.
+        ask: Asks the providers, keeping to a year or to none.
+
+    Returns:
+        The results, those of the year asked and the others.
+
+    Raises:
+        ProviderSearchError: The providers did not answer, and nothing was found before.
+    """
+    rows = ask(year)
+    if year is None or any(_named_of_year(row, title, year) for row in rows):
+        return rows
+    try:
+        every = ask(None)
+    except ProviderSearchError:
+        if not rows:
+            raise
+        return rows
+    known = {(row.provider, str(row.provider_id)) for row in every}
+    known |= {("tmdb", str(row.external_ids["tmdb"])) for row in every if row.external_ids.get("tmdb")}
+    return [*every, *(row for row in rows if (row.provider, str(row.provider_id)) not in known)]
+
+
 def search_candidates(
     config: Config,
     settings: Settings,
@@ -164,9 +216,10 @@ def search_candidates(
         media_kind: ``'movie'`` or ``'tvshow'``.
         title: Search title (the operator-editable guess, not necessarily the
             folder-derived one).
-        year: Optional release/first-air year to disambiguate.
-        raise_when_all_fail: When ``True``, a show search both TV providers fail is a
-            :class:`ProviderSearchError` instead of an empty list (v1's binding,
+        year: Optional release/first-air year to disambiguate: when nothing of that year bears the
+            title, the other years' are offered too, ranked below.
+        raise_when_all_fail: When ``True``, a show search that finds nothing while a TV provider did
+            not answer is a :class:`ProviderSearchError` instead of an empty list (v1's binding,
             :func:`v1_candidate_search`); ``False`` keeps v0's degrade-to-empty.
         providers: The process's providers (v1's binding); ``None``, v0's routes, builds
             request-scoped clients (:func:`build_provider_clients`).
@@ -177,32 +230,47 @@ def search_candidates(
 
     Raises:
         ProviderSearchError: On client-build failure or a provider search error,
-            or both TV providers failing under ``raise_when_all_fail``.
+            or a show found nowhere while a provider failed under ``raise_when_all_fail``.
     """
     tmdb_client, tvdb_client = (
         build_provider_clients(config, settings) if providers is None else _process_clients(providers)
     )
     now_year = datetime.now(tz=UTC).year
 
-    if media_kind == "movie":
+    failed: list[tuple[str, BaseException]] = []
+
+    def ask(asked: int | None) -> list[SearchResult]:
+        """Ask the providers of that kind of medium for the title.
+
+        Args:
+            asked: The year they keep to, or ``None``.
+
+        Returns:
+            What they answer.
+
+        Raises:
+            ProviderSearchError: None answered.
+        """
         try:
-            rows = list(tmdb_client.search_movie(title, year))
-        except Exception as exc:
-            logger.error("decisions_search_movie_failed", error=str(exc))
-            raise ProviderSearchError(f"TMDB search failed: {exc}") from exc
-        ranked = rank_search_results(title, rows, kind="movie", now_year=now_year, query_year=year)
-    else:
-        try:
-            rows = gather_tv_candidates(
-                tvdb_client, tmdb_client, title, year=year, raise_when_all_fail=raise_when_all_fail
+            if media_kind == "movie":
+                return list(tmdb_client.search_movie(title, asked))
+            return gather_tv_candidates(
+                tvdb_client, tmdb_client, title, year=asked, raise_when_all_fail=raise_when_all_fail, failed=failed
             )
         except TvProvidersFailed as exc:
             logger.error("decisions_search_tvshow_unreachable", title=title)
             raise ProviderSearchError("No TV provider answered") from exc
         except Exception as exc:
-            logger.error("decisions_search_tvshow_failed", error=str(exc))
+            logger.error("decisions_search_failed", media_kind=media_kind, error=str(exc))
             raise ProviderSearchError(f"Provider search failed: {exc}") from exc
-        ranked = rank_search_results(title, rows, kind="tv", now_year=now_year, query_year=year)
+
+    rows = _with_other_years(title, year, ask)
+    if not rows and failed and raise_when_all_fail:
+        # The one that answered has nothing, and the other was not heard: nobody knows that there is nothing.
+        raise ProviderSearchError(f"No candidate, and {failed[0][0]} did not answer")
+    ranked = rank_search_results(
+        title, rows, kind="movie" if media_kind == "movie" else "tv", now_year=now_year, query_year=year
+    )
 
     return [_to_candidate(item) for item in ranked[:_DECK_CANDIDATE_LIMIT]]
 

@@ -2891,6 +2891,8 @@ export interface components {
             /** @description the state shown, handed back with the choice */
             seen: string;
             candidates: components["schemas"]["DecisionCandidate"][];
+            /** @description false when the providers were asked and could not be heard: that no candidate is offered then does not say that they have none */
+            providersAnswered: boolean;
         };
         LibraryItem: {
             title: string;

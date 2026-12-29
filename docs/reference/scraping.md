@@ -216,6 +216,8 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   and an episode by their numbers, whatever the title. Season 0's poster is looked for as any
   season's and written `season-specials-poster.jpg`, the name Plex documents for it
   (<https://support.plex.tv/articles/200220717-local-media-assets-tv-shows/>); a `season00-poster.jpg` in place counts.
+- A medium's background is a `fanart`, the one Plex reads, or a `landscape`, the name the application writes
+  (`background_names`, `core/artwork_naming.py`): a real one under either name is held, and no other is fetched.
 - A medium with no poster is filed: `poster_present` is a warning.
 - **A real image the library holds stays when its medium is filed again** (`dispatch/real_images.py`), a film replaced
   or a show merged, under any name Plex reads: poster, season poster, landscape, episode image, and the other kinds of

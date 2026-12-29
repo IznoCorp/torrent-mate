@@ -659,11 +659,30 @@ class ArtworkDownloader:
         images = self._images_of(movie_data, MediaType.MOVIE)
         poster = movie_dir / patterns.format("movie_poster", Title=title)
         landscape = movie_dir / patterns.format("movie_landscape", Title=title)
-        places = [
+        places: list[tuple[_Place, Iterable[str]]] = [
             (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
             (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
         ]
-        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        return self._obtain_each(self._to_fill(places, only), images, reasons)
+
+    def _to_fill(
+        self, places: list[tuple[_Place, Iterable[str]]], only: MissingPart | None
+    ) -> list[tuple[_Place, Iterable[str]]]:
+        """Keep the images asked, less the background a folder holds under another name (``fanart.jpg``).
+
+        Args:
+            places: Each, with where it can be downloaded.
+            only: The one part asked; ``None`` for all of them.
+
+        Returns:
+            Those to put in place: a second background would be read by nothing.
+        """
+        return [
+            (place, addresses)
+            for place, addresses in places
+            if only in (None, place.part)
+            and (place.part is not MissingPart.LANDSCAPE or self._held_otherwise(place) is not ImageState.REAL)
+        ]
 
     def download_tvshow_artwork(
         self,
@@ -716,7 +735,7 @@ class ArtworkDownloader:
             # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
             if self._held_otherwise(place) is not ImageState.REAL:
                 places.append((place, addresses))
-        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
+        return self._obtain_each(self._to_fill(places, only), images, reasons)
 
     def download_episode_image(
         self,

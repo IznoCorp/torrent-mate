@@ -6,6 +6,7 @@ What moves, and what a kill leaves, is held in ``tests/unit/app/tunnels/test_cor
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +114,17 @@ def test_the_files_are_served_by_name_before_a_choice(
         {"path": "/away/Autumn Quarry", "disk": "Disk2", "files": [], "standing": "disk_away"},
     ]
     assert [(one["provider"], one["id"]) for one in served["candidates"]] == [("tmdb", 7)]
+    assert served["providersAnswered"] is True
+
+
+def test_providers_that_did_not_answer_are_said(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No candidate while nobody was heard is not « they have none »."""
+    unheard = replace(_SHOWN, candidates=(), answered=False)
+    monkeypatch.setattr(FolderIdentities, "read", lambda *_args, **_said: unheard)
+
+    served = client.get("/library/identity", params={"folder": _FOLDER, "search": "1"}).json()
+
+    assert (served["candidates"], served["providersAnswered"]) == ([], False)
 
 
 def test_a_choice_carries_the_state_shown_and_says_how_many_folders_it_corrects(

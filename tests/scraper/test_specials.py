@@ -350,3 +350,86 @@ def test_the_specials_are_not_asked_of_a_show_that_has_none(
 
     asked = {call.args[1] for call in client.get_series_episodes.call_args_list}
     assert asked == {1}
+
+
+def test_a_special_that_says_something_else_keeps_its_words(
+    scraper: Scraper, test_config: Config, tmp_path: Path
+) -> None:
+    """The opening song filed as ``S00E02`` is not the TV film the provider numbers so: only the numbers agree."""
+    folder = tmp_path / "Sherlock (2010)"
+    for name in (
+        "Saison 00/S00E01 - unaired pilot!.mkv",
+        "Saison 00/S00E02 - Opening Francais.mkv",
+        "Saison 01/S01E01 - Another Name.mkv",
+    ):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(b"video")
+    (folder / "Saison 00" / "S00E02 - Opening Francais.fr.srt").write_text("text")
+
+    result, _ = _scrape(scraper, folder, by_hand=True)
+
+    assert _videos(result.media_path) == {
+        "Saison 00/S00E01 - Unaired Pilot.mkv",
+        "Saison 00/S00E02 - Opening Francais.mkv",
+        "Saison 01/S01E01 - A Study in Pink.mkv",
+    }
+    specials = {one.name for one in (result.media_path / "Saison 00").iterdir()}
+    assert "S00E02 - Opening Francais.fr.srt" in specials
+    assert "S00E01 - Unaired Pilot.nfo" in specials
+    assert not [one for one in specials if one.startswith("S00E02") and one.endswith((".nfo", "-thumb.jpg"))]
+    status, failed = _verified(test_config, result.media_path)
+    assert status in ("valid", "fixed"), failed
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["root", "release"])
+def test_a_repair_keeps_the_words_of_a_special_too(scraper: Scraper, tmp_path: Path, nested: bool) -> None:
+    """A special left loose in a show already scraped goes to its folder under its own words, with no other's sheet."""
+    folder = tmp_path / "Sherlock (2010)"
+    where = folder / "Sherlock.PACK-GRP" if nested else folder
+    where.mkdir(parents=True)
+    named = '<uniqueid type="tvdb">1</uniqueid>'
+    (folder / "tvshow.nfo").write_text(f"<tvshow><title>Sherlock</title>{named}</tvshow>")
+    (where / "S00E02 - Opening Francais.mkv").write_bytes(b"video")
+
+    assert scraper._repair_tvshow_dir(folder)
+
+    assert _videos(folder) == {"Saison 00/S00E02 - Opening Francais.mkv"}
+    assert not list((folder / "Saison 00").glob("*.nfo"))
+
+
+@pytest.mark.parametrize(
+    ("name", "listed", "title"),
+    [
+        ("S00E03 - Opening Francais.mkv", "A TV Film", "Opening Francais"),
+        ("S00E05- TeleFilm 02.mkv", "Another", "TeleFilm 02"),
+        ("S00E02 - OAV - pt1.mkv", "Another", "OAV - pt1"),
+        ("S00E04 - 24 heures.mkv", "Another", "24 heures"),
+        ("S00E03 - L'Ete, a Paris.mkv", "L'\u00c9t\u00e9 \u00e0 Paris !", "L'\u00c9t\u00e9 \u00e0 Paris !"),
+        ("S00E03 - FireIce.mkv", "Fire/Ice", "Fire/Ice"),
+        ("S00E03 - Episode 3.mkv", "A TV Film", "A TV Film"),
+        ("S00E03 - Ep 3.mkv", "A TV Film", "A TV Film"),
+        ("S00E03.mkv", "A TV Film", "A TV Film"),
+        ("Show.S00E03.1080p.WEB-GRP.mkv", "A TV Film", "A TV Film"),
+        ("S01E03 - Opening Francais.mkv", "The Third", "The Third"),
+    ],
+)
+def test_only_a_special_with_other_words_keeps_them(tmp_path: Path, name: str, listed: str, title: str) -> None:
+    """The same title spelled otherwise, a number alone, a release and an ordinary episode are named as before."""
+    video = tmp_path / name
+    key = (int(name[name.index("S0") + 1 :][:2]), int(name[name.index("E0") + 1 :][:2]))
+
+    matched = match_episode_files([video], {key: {"title": listed, "still_path": "/still.jpg"}})
+
+    assert matched[video]["api_title"] == title
+    assert matched[video]["fallback"] is (title != listed), "nothing of the other episode is written beside it"
+    assert bool(matched[video]["still_path"]) is (title == listed)
+
+
+def test_a_name_made_up_never_takes_the_words_of_a_special(tmp_path: Path) -> None:
+    """Where the setting names what no provider lists, a special that says what it is keeps it."""
+    video = tmp_path / "S00E09 - Opening Francais.mkv"
+
+    matched = match_episode_files([video], {(1, 1): {"title": "First"}}, allow_synthetic_rename=True)
+
+    assert matched[video]["api_title"] == "Opening Francais"
+    assert match_episode_files([video], {(1, 1): {"title": "First"}}) == {}, "off the catalogue: left as it is"

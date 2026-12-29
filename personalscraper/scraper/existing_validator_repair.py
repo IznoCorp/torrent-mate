@@ -12,7 +12,12 @@ from personalscraper.core._contracts import ApiError
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.scraper.episode_manager import _episode_facts, episode_file_stem, episode_name_span
+from personalscraper.scraper.episode_manager import (
+    _episode_facts,
+    episode_file_stem,
+    episode_name_span,
+    own_special_title,
+)
 from personalscraper.scraper.image_sources import told_of, whole_still
 
 if TYPE_CHECKING:
@@ -230,6 +235,8 @@ def _dedup_and_move_root_episode(
     # Rename and move keeper to Saison XX/
     ep_info = root_api_episodes.get((s_num, e_num))
     ep_title = ep_info["title"] if ep_info else f"Episode {e_num}"
+    if s_num == 0:
+        ep_title = own_special_title(keeper.name, e_num, ep_info["title"] if ep_info else None) or ep_title
     season_dir_name = patterns.format("season_dir", Season=s_num)
     new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
     season_dir = show_dir / season_dir_name
@@ -320,6 +327,8 @@ def _build_root_moved_map(
         if span is None or span[:2] != (s_num, e_num):
             continue
         ep_title = ep_info["title"]
+        if s_num == 0 and own_special_title(keeper.name, e_num, ep_title) is not None:
+            continue  # filed under its own words: it is not the episode listed under that number
         season_dir_name = patterns.format("season_dir", Season=s_num)
         new_stem = episode_file_stem(patterns, s_num, e_num, ep_title, span[2])
         # The keeper's own extension, as the move names it: the first candidate's may be another copy's

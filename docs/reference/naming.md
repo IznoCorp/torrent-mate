@@ -63,7 +63,11 @@ Show Name (Year)/
 - **Specials are season 0**: `Saison 00/S00E01 - Title.mkv`, the folder and the number Plex reads as « Specials ».
   They are scraped, named and verified as any season's episodes. Their poster is written `season00-poster.jpg`;
   `season-specials-poster.jpg`, which other tools write and Plex reads alike, counts as it. A special its provider
-  does not list keeps its name: it is never taken for the same number of another season.
+  does not list keeps its name: it is never taken for the same number of another season. One filed under words of its
+  own (`S00E03 - Opening.mkv`) that are not the title the provider gives that number keeps them, and takes neither its
+  sheet nor its image (`own_special_title`, `scraper/episode_manager.py`): nobody numbers the specials alike, and a
+  title in another language cannot be told from another special. A release's name (`Show.S00E03.1080p…`) is read by its
+  number.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
 - Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
   season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three

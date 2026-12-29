@@ -12544,6 +12544,10 @@
             "items": {
               "$ref": "#/components/schemas/DecisionCandidate"
             }
+          },
+          "providersAnswered": {
+            "type": "boolean",
+            "description": "false when the providers were asked and could not be heard: that no candidate is offered then does not say that they have none"
           }
         },
         "required": [
@@ -12552,7 +12556,8 @@
           "year",
           "folders",
           "seen",
-          "candidates"
+          "candidates",
+          "providersAnswered"
         ]
       },
       "LibraryItem": {

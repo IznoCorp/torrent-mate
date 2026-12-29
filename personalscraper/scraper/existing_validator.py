@@ -63,7 +63,7 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.owed import note_unread_titles
-from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
     _extract_season_episode,
@@ -85,7 +85,7 @@ from personalscraper.scraper.existing_validator_repair import (
     _fetch_season_episodes,
     _fetch_season_episodes_tvdb,
 )
-from personalscraper.scraper.held_images import best_of, season_posters
+from personalscraper.scraper.held_images import best_of, held_state, season_posters
 from personalscraper.scraper.rename_service import _cleanup_empty_release_dirs
 from personalscraper.text_utils import sanitize_filename
 
@@ -140,6 +140,19 @@ __all__ = [
 
 #: What the destructive journal says of a sheet the repair of a scraped folder removed.
 _RESIDUAL_SHEET = "not the medium's own sheet"
+
+
+def _lacks_background(folder: Path) -> bool:
+    """Whether a medium's folder holds no real background, under any name (``landscape``, ``fanart``).
+
+    Args:
+        folder: It.
+
+    Returns:
+        Whether one is to be put in place.
+    """
+    state = held_state(folder, MissingPart.LANDSCAPE)
+    return state is None or state.replaceable
 
 
 class ExistingValidatorMixin:
@@ -519,9 +532,8 @@ class ExistingValidatorMixin:
         poster = self.patterns.format("movie_poster", Title=title)
         if image_state(movie_dir / poster).replaceable:
             missing.append(poster)
-        landscape = self.patterns.format("movie_landscape", Title=title)
-        if image_state(movie_dir / landscape).replaceable:
-            missing.append(landscape)
+        if _lacks_background(movie_dir):
+            missing.append(self.patterns.format("movie_landscape", Title=title))
         return missing
 
     def _check_missing_tvshow_artwork(self, show_dir: Path) -> list[str]:
@@ -539,7 +551,7 @@ class ExistingValidatorMixin:
         missing = []
         if image_state(show_dir / self.patterns.tvshow_poster).replaceable:
             missing.append(self.patterns.tvshow_poster)
-        if image_state(show_dir / self.patterns.tvshow_landscape).replaceable:
+        if _lacks_background(show_dir):
             missing.append(self.patterns.tvshow_landscape)
         for season_dir in show_dir.iterdir():
             season_num = season_number_from_dir(season_dir.name) if season_dir.is_dir() else None

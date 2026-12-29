@@ -3720,7 +3720,7 @@
       },
       "FolderIdentity": {
         "additionalProperties": false,
-        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.",
+        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.\n    providers_answered: Whether they answered: ``False`` when they were asked and could not be heard, which is not\n        that they have none.",
         "properties": {
           "candidates": {
             "items": {
@@ -3743,6 +3743,10 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "providersAnswered": {
+            "title": "Providersanswered",
+            "type": "boolean"
           },
           "seen": {
             "title": "Seen",
@@ -3770,7 +3774,8 @@
           "year",
           "folders",
           "seen",
-          "candidates"
+          "candidates",
+          "providersAnswered"
         ],
         "title": "FolderIdentity",
         "type": "object"

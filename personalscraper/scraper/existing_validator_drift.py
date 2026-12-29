@@ -275,7 +275,7 @@ def verify_tvshow_scrape_drift(
     artwork = artwork_status(show_dir, "tvshow")
     if not artwork.poster:
         return False, "poster_missing"
-    if not artwork.landscape:
+    if not artwork.background:
         return False, "landscape_missing"
 
     # 3 + 4. Episode naming + sibling NFO.

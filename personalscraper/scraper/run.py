@@ -19,6 +19,7 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, folder_name
 from personalscraper.config import Settings
+from personalscraper.core.artwork_naming import artwork_status
 from personalscraper.core.event_bus import EventBus, current_run_uid
 from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
@@ -119,12 +120,11 @@ def _has_unscraped_items(settings: Settings, config: Config) -> bool:
                 nfo_path = folder / nfo_name
                 if not _is_nfo_complete(nfo_path):
                     return True
-                # Check essential artwork (poster + landscape)
+                # Check essential artwork (poster + background)
                 poster = PATTERNS.format("movie_poster", Title=title)
                 if not (folder / poster).exists():
                     return True
-                landscape = PATTERNS.format("movie_landscape", Title=title)
-                if not (folder / landscape).exists():
+                if not artwork_status(folder).background:
                     return True
             else:
                 nfo_path = folder / PATTERNS.tvshow_nfo

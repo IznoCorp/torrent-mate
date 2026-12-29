@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from personalscraper.core.artwork_naming import artwork_status, season_of_poster
+from personalscraper.core.artwork_naming import BACKGROUND_KINDS, artwork_status, season_of_poster
 from personalscraper.i18n import t
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.verify.checks.base import CheckResult, CheckStage, Severity
@@ -114,7 +114,7 @@ class PosterPresent:
 
 @register_check
 class ArtworkLandscape:
-    """Check that the landscape artwork exists (informational warning)."""
+    """Check that a background exists, a landscape or a fanart (informational warning)."""
 
     name = "artwork_landscape"
     group = "artwork"
@@ -130,7 +130,8 @@ class ArtworkLandscape:
         (:func:`personalscraper.core.artwork_naming.artwork_status`), the same
         union the poster gate and the rescraper consult (F5 / DESIGN §9), so a
         landscape spelled ``{Folder}-landscape.jpg`` (MediaElch) or bare
-        ``landscape.jpg`` is recognised regardless of media type.
+        ``landscape.jpg`` is recognised regardless of media type, and so is a
+        ``fanart``, the background Plex reads.
 
         Args:
             ctx: Shared check context.
@@ -138,7 +139,7 @@ class ArtworkLandscape:
         Returns:
             Single-element list with the ``artwork_landscape`` result.
         """
-        exists = artwork_status(ctx.media_dir, ctx.media_type).landscape
+        exists = artwork_status(ctx.media_dir, ctx.media_type).background
         if ctx.media_type == "movie":
             parsed_title = _parsed_movie_title(ctx)
             landscape_name = ctx.patterns.format("movie_landscape", Title=parsed_title)
@@ -175,7 +176,7 @@ class ArtworkLandscape:
             artwork = _json.loads(artwork_raw)
         except (TypeError, ValueError):
             artwork = {}
-        if not artwork.get("landscape"):
+        if not any(artwork.get(kind) for kind in BACKGROUND_KINDS):
             return [
                 CheckResult(
                     name="artwork_landscape",
