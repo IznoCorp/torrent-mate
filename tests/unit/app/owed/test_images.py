@@ -129,6 +129,7 @@ def test_one_try_asks_for_every_image_of_the_part(library: Library, monkeypatch:
         assert _kind(kind).obtain(_context(library), medium).outcome is Outcome.OBTAINED
 
     assert asked == [
+        ("Orbit", "season_poster", 0, None),
         ("Orbit", "season_poster", 1, None),
         ("Orbit", "episode_image", 0, 1),
         ("Orbit", "episode_image", 1, 2),

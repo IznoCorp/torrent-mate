@@ -12,11 +12,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from personalscraper.core.artwork_naming import (
     ArtworkStatus,
     artwork_flags,
     artwork_status,
     has_poster,
+    season_of_poster,
 )
 
 
@@ -125,3 +128,27 @@ def test_wrappers_agree_with_status(tmp_path: Path) -> None:
     assert flags["poster"] == status.poster is True
     assert flags["fanart"] == status.fanart is True
     assert has_poster(tmp_path) == status.poster is True
+
+
+@pytest.mark.parametrize(
+    ("name", "season"),
+    [
+        ("season01-poster.jpg", 1),
+        ("Season 10.png", 10),
+        ("season00-poster.jpg", 0),
+        ("season0.jpg", 0),
+        ("season-specials-poster.jpg", 0),
+        ("season-specials-banner.jpg", None),
+        ("poster.jpg", None),
+    ],
+)
+def test_a_season_s_poster_names_it_the_specials_under_two_names(name: str, season: int | None) -> None:
+    """The specials' second name bears no number."""
+    assert season_of_poster(name) == season
+
+
+def test_the_specials_poster_is_never_the_shows(tmp_path: Path) -> None:
+    """« season-specials-poster » ends as a poster's name does: a show without its own would seem to have one."""
+    _touch(tmp_path, "season-specials-poster.jpg")
+
+    assert not has_poster(tmp_path)

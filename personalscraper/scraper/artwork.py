@@ -612,7 +612,7 @@ class ArtworkDownloader:
 
         Show-level images use fixed filenames (poster.jpg, landscape.jpg).
         Season posters use season{NN}-poster.jpg from NamingPatterns, for the
-        seasons whose folder is there, the specials left out: the season's own
+        seasons whose folder is there, the specials included: the season's own
         poster first, else the show's.
 
         Args:
@@ -637,7 +637,7 @@ class ArtworkDownloader:
         own = {one.get("season_number", 0): one.get("poster_path") for one in show_data.get("seasons") or []}
         for folder in sorted(path for path in show_dir.iterdir() if path.is_dir() and SEASON_DIR_RE.match(path.name)):
             number = season_number_from_dir(folder.name)
-            if not number or season not in (None, number):
+            if number is None or season not in (None, number):
                 continue
             dest = show_dir / patterns.format("season_poster", Season=number)
             addresses = chain([own[number]] if own.get(number) else [], images.addresses("poster"))

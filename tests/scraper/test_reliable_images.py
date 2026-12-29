@@ -453,7 +453,7 @@ def test_a_poster_under_another_name_is_no_missing_one(film: Path, frames: list[
 
 
 def test_a_show_says_each_image_it_lacks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """One reason an image: the show's two, then the season's own; the specials have no poster to lack."""
+    """One reason an image: the show's two, then each season's own, the specials' included."""
     monkeypatch.setattr(artwork_module, "frame_of", lambda video, *, upright: None)
     show = tmp_path / "Show (2020)"
     for season in ("Saison 00", "Saison 02"):
@@ -466,6 +466,7 @@ def test_a_show_says_each_image_it_lacks(tmp_path: Path, monkeypatch: pytest.Mon
     assert [one.params for one in said] == [
         {"part": "poster", "cause": "none"},
         {"part": "landscape", "cause": "none"},
+        {"part": "season_poster", "cause": "none", "season": 0},
         {"part": "season_poster", "cause": "none", "season": 2},
     ]
 

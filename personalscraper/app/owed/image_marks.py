@@ -1,6 +1,6 @@
 """What each image of the library is, remembered by its size and its date: the daily look opens none that did not move.
 
-An image never seen is judged by both its ends, which show one cut short; it is decoded only when they do not settle it,
+An image never seen is judged by both its ends, which show one cut short; it is read whole only when they do not settle it,
 or when a file already judged changed.
 """
 
@@ -84,14 +84,14 @@ class ImageMarks:
 
     @staticmethod
     def _by_its_ends(path: Path, size: int) -> ImageState | None:
-        """Judge an image without decoding it.
+        """Judge an image without reading it whole.
 
         Args:
             path: The file.
             size: Its size.
 
         Returns:
-            Its state; ``None`` when only decoding it tells.
+            Its state; ``None`` when only its whole content tells.
         """
         try:
             # Unbuffered: a buffer would read a whole block of the disk for each end.

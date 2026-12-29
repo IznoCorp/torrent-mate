@@ -319,8 +319,8 @@ asked; it renames the episodes of a show owed its titles, which no other rescrap
 **Before the first pass** the sheet reads the folder itself: what it lacks is said to come, at the date the retry will keep.
 
 **The daily look opens no image that did not change** (`image_marks.py`, table `image_mark`, migration 043): each is remembered
-by its size and date. One never seen is judged by its two ends (128 bytes) and decoded only when they do not settle it; one
-that changed is decoded.
+by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
+that changed is read whole.
 
 **An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
 says nothing on the stream: the new date shows at the next read.

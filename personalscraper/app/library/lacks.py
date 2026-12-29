@@ -89,15 +89,8 @@ def lacks_of_folder(
         season = season_number_from_dir(season_dir.name)
         if season is None:
             continue
-        # The specials have no poster of their own: none is looked for.
-        if season != 0:
-            _add(
-                lacks,
-                folder,
-                MissingPart.SEASON_POSTER,
-                best_of(season_posters(folder, season), judge=judge)[1],
-                season=season,
-            )
+        posters = season_posters(folder, season)
+        _add(lacks, folder, MissingPart.SEASON_POSTER, best_of(posters, judge=judge)[1], season=season)
         lacks += _episode_lacks(folder, season_dir, season)
     return tuple(lacks)
 

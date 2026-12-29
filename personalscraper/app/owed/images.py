@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 __all__ = ["IMAGES"]
 
-#: How long one reading serves every kind: the pass asks the same folder once a kind, and a reading decodes images.
+#: How long one reading serves every kind: the pass asks the same folder once a kind, and a reading opens images.
 _READ_SERVES_S: Final = 30 * 60.0
 
 #: The readings of this process, by folder: when, and what was missing.
