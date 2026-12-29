@@ -40,6 +40,8 @@ export type DecisionSubject = {
   kind?: string | null;
   /** Whether the library holds it; left out while nothing says it. */
   owned?: boolean;
+  /** Whether the read that says it is still out. */
+  unread?: boolean;
 };
 
 /** The states of a decision the server opens again: one another replaced is not. */
@@ -130,6 +132,15 @@ function CorrectMedium({ medium }: { medium: string }) {
   );
 }
 
+/** The place of « Corriger », as high as it. */
+function CorrectAwaited() {
+  return (
+    <button className={actionButton({ kind: "panelAction" })} data-part="decision/correct-awaited" disabled>
+      <SkeletonLine width="half" />
+    </button>
+  );
+}
+
 /** The captions of the rows a decision is told in: its choice, among how many, by whom and when. */
 const CAPTIONS = ["chosen", "among", "by", "when"] as const;
 
@@ -152,9 +163,7 @@ function DecisionAwaited({ act }: { act: boolean }) {
           </div>
         ))}
       </div>
-      {act ? <div className={sheetActions()}>
-        <button className={actionButton({ kind: "panelAction" })} disabled><SkeletonLine width="half" /></button>
-      </div> : null}
+      {act ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
   );
 }
@@ -187,6 +196,9 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
     </section>
   );
+  // NEVER SHOWN THEN TAKEN AWAY: what is not in the staging is corrected where the library holds it, known once read.
+  const awaited = correctOffered && subject.unread === true && subject.owned === undefined && decision.mediaId == null &&
+    correctable(decision, subject);
   const state = decisionState(decision.state);
   const rows: [string, string, string][] = [
     decision.state === "resolved" && decision.choice
@@ -223,7 +235,8 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {medium !== null && decision.mediaId == null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
+      {awaited ? <div className={sheetActions()}><CorrectAwaited /></div>
+        : medium !== null && decision.mediaId == null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
         : correctOffered && correctable(decision, subject) ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}

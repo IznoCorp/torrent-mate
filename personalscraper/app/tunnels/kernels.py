@@ -912,7 +912,7 @@ class EngineKernels:
         """Leave a filed folder as the library lists it when what nothing foresaw breaks its correction off.
 
         One that left its name is settled as the next pass would, which only a person may ask: it takes the name of
-        its own sheet, the index told, or its former one back. What broke it off is what is raised, never a failure of this.
+        its own sheet, the index told, or its former one back. What broke it off is raised, never a failure of this.
 
         Args:
             tunnel: The tunnel.
