@@ -375,13 +375,13 @@ def test_episode_a_hundred_is_not_episode_ten(tmp_path: Path) -> None:
 
 
 def test_an_episode_left_as_named_keeps_its_subtitles(tmp_path: Path) -> None:
-    """What came with a video the scrape did not place waits with it, whole: nothing more to say."""
+    """What came with a video the scrape did not place waits with it; the one Plex cannot attach is said."""
     release = "Ashen.Harbour.S01E09.1080p-SBH"
     files = {f"{release}/Subs/eng.srt": b"nine", f"{release}/{release}.fr.srt": b"nine too"}
     _write(tmp_path, {f"{release}/{release}.mkv": b"video"})
     result = _show(tmp_path, {f"{_PACK.format(n=1)}.mkv": (1, 1, "Part 1")}, files)
     assert _subtitles(tmp_path) == files
-    assert result.reasons == []
+    assert _said(result) == {StepReasonCode.SCRAPE_SUBTITLE_LEFT: [f"{release}/Subs/eng.srt"]}
 
 
 def test_an_episode_s_subtitle_is_read_inside_and_a_second_is_kept(tmp_path: Path) -> None:
@@ -448,7 +448,7 @@ def test_attaching_twice_changes_nothing(tmp_path: Path) -> None:
         (b"[Script Info]\nDialogue: 0,0:00:01.00,0:00:02.00,D,,0,0,0,," + _ENGLISH.encode() * 3, ("en",)),
         (_srt("Yes. No. Stop!"), ()),
         # french-ok: Danish, which two languages write alike, then invented words among which three are English
-        (_srt("Jeg er ikke her, og det er på en til deg i den for vi har du et med av som skal"), ()),
+        (_srt("Jeg er ikke her, og det er på en til i den for vi har du et med som skal"), ()),
         (_srt("Zorb quell vantu the mirrel oskav pellin dronta wixel. Farn obbet luzka trennim yolp hask."), ()),
         (b"", ()),
     ],

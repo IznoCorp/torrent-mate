@@ -65,15 +65,20 @@ when a correction renames it.
 **The subtitles a release puts elsewhere** are brought beside their video while it is staged
 (`scraper/_loose_subtitles.py`), a film's and an episode's alike: `Subs/2_English.srt`,
 `Subs/<episode's release>/3_French.srt`, `<episode's release>/Subs/eng.srt`, `French/<release>.srt`. Whose one is, its
-own name says, else the nearest folder that names an episode, else the only episode there is. Its language and its marks
+own name says, else the nearest folder that names an episode, else the only episode there is; the season its folders say
+is the one that counts. IT IS MOVED ON A CERTAINTY ALONE (`scraper/_subtitle_episodes.py`): a season contradicted or not
+read, a name of more episodes than one reading of it holds (« S01E01 & E02 »), folders that disagree, an episode a video
+that was not placed may bear too, leave it where it is. Its language and its marks
 come from its name wherever they stand, then from its folders, then from the file (`scraper/_subtitle_text.py`): an index
-writes it down, a text is told by its small words or its script. The emptied folder goes, and it alone. Two of one
+writes it down, a text is told by its script or its small words, and only when it is clearly ahead of each neighbour
+(Czech and Slovak, Danish and Norwegian). The emptied folder goes, and it alone. Two of one
 language are numbered. Two outcomes are said, as reasons of the scrape:
 
 - `step.scrape.subtitle_left`: whose it is cannot be told, or it is another cut's or another year's. It stays where it is.
 - `step.scrape.subtitle_language_unknown`: beside its video, without a language (images, or too short a text).
 
-A featurette's and a sample's are not the medium's, and one that came with a video the scrape did not place waits with it.
+A featurette's and a sample's are not the medium's, and one beside a video the scrape did not place, under its name, waits
+with it.
 Before the scrape, the cleaning extracts the archives of a `Subs/` folder, and the archive of images one often holds.
 A journey keeps these reasons, with every other problem a scrape that passed said, for its line in Système's history
 (`app/tunnels/remarks.py`).

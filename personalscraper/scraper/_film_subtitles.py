@@ -39,6 +39,8 @@ _CODES: Final[frozenset[str]] = frozenset(LANGUAGE_ALIASES) | frozenset(
     {"ar", "ara", "bg", "bul", "cs", "cze", "ces", "el", "gre", "ell", "fi", "fin", "he", "heb", "hr", "hrv", "hu"}
     | {"hun", "id", "ind", "no", "nor", "nob", "pl", "pol", "ro", "rum", "ron", "sk", "slo", "slk", "sl", "slv"}
     | {"sr", "srp", "sv", "swe", "th", "tha", "tr", "tur", "uk", "ukr", "vi", "vie", "hin"}
+    | {"ca", "cat", "gl", "glg", "eu", "baq", "eus", "et", "lt", "lit", "lv", "lav", "isl", "mk", "mkd", "bs", "bos"}
+    | {"fa", "fas", "msa", "sq", "sqi"}
 )
 
 #: A language written in full, or as a release tag, and the code Plex reads.
@@ -51,8 +53,8 @@ _NAMED: Final[dict[str, str]] = {
     "japanese": "ja",
     "korean": "ko",
     "chinese": "zh",
-    "portuguese": "pt",
-    "dutch": "nl",
+    **dict.fromkeys(("portuguese", "portugues", "brazilian"), "pt"),
+    **dict.fromkeys(("dutch", "flemish", "nederlands"), "nl"),
     "russian": "ru",
     "danish": "da",
     "swedish": "sv",
@@ -64,6 +66,37 @@ _NAMED: Final[dict[str, str]] = {
     "greek": "el",
     "hebrew": "he",
     "hindi": "hi",
+    **dict.fromkeys(("czech", "cesky", "cestina"), "cs"),
+    **dict.fromkeys(("slovak", "slovensky", "slovencina"), "sk"),
+    **dict.fromkeys(("slovenian", "slovene", "slovenscina"), "sl"),
+    **dict.fromkeys(("hungarian", "magyar"), "hu"),
+    **dict.fromkeys(("croatian", "hrvatski"), "hr"),
+    **dict.fromkeys(("serbian", "srpski"), "sr"),
+    "bosnian": "bs",
+    "macedonian": "mk",
+    "albanian": "sq",
+    **dict.fromkeys(("romanian", "romana"), "ro"),
+    "bulgarian": "bg",
+    "ukrainian": "uk",
+    **dict.fromkeys(("catalan", "catala"), "ca"),
+    "galician": "gl",
+    "basque": "eu",
+    "estonian": "et",
+    "latvian": "lv",
+    "lithuanian": "lt",
+    "icelandic": "isl",
+    "indonesian": "id",
+    "malay": "msa",
+    "vietnamese": "vi",
+    "thai": "th",
+    **dict.fromkeys(("persian", "farsi"), "fa"),
+    **dict.fromkeys(("castilian", "castellano"), "es"),
+    **dict.fromkeys(("mandarin", "cantonese"), "zh"),
+    "polski": "pl",
+    "svenska": "sv",
+    "dansk": "da",
+    "norsk": "no",
+    "suomi": "fi",
 }
 
 #: Release tags that say French subtitles wherever they stand in the name.
@@ -117,8 +150,13 @@ _TECHNICAL: Final = re.compile(
     r"\d{3,4}[pi]|4k|bluray|bdrip|brrip|remux|webrip|webdl|hdtv|dvdrip|hdrip|x26[45]|h26[45]|hevc|avc|av1|xvid"
 )
 
-#: A language with its region is one word (``pt-BR``); every other separator splits.
-_WORD: Final = re.compile(r"(?<![^\W_])[a-z]{2}-(?:[A-Z]{2}|Hans|Hant|419)(?![^\W_])|[^\W_]+")
+#: A language with its region is one word (``pt-BR``); every other separator splits. In small letters, « en-fr » is two
+#: languages: only the regions releases write so are one, and « pt.br » whatever parts it, ``br`` alone being Breton.
+_WORD: Final = re.compile(
+    r"(?<![^\W_])(?:[a-z]{2}-(?:[A-Z]{2}|Hans|Hant|419)|(?i:pt[-_. ]br|pt-pt|es-(?:419|mx|es|ar)|en-(?:us|gb|au)"
+    r"|fr-(?:ca|fr|be|ch)|zh-(?:cn|tw|hk|hans|hant)|de-(?:at|ch|de)|nl-(?:be|nl)))(?![^\W_])|[^\W_]+"
+)
+_REGION: Final = re.compile(r"([a-z]{2})[-_. ]([a-z]{2}|hans|hant|419)", re.IGNORECASE)
 _YEAR: Final = re.compile(r"(?:19|20)\d{2}")
 
 
@@ -319,9 +357,24 @@ def _words(text: str) -> list[str]:
         text: The name.
 
     Returns:
-        Them.
+        Them; a language with its region as Plex reads it (« pt_br » is ``pt-BR``).
     """
-    return _WORD.findall(unicodedata.normalize("NFC", text))
+    return [_with_region(word) for word in _WORD.findall(unicodedata.normalize("NFC", text))]
+
+
+def _with_region(word: str) -> str:
+    """A word, or a language and its region in their usual letters.
+
+    Args:
+        word: The word.
+
+    Returns:
+        It.
+    """
+    if (said := _REGION.fullmatch(word)) is None:
+        return word
+    region = said.group(2)
+    return f"{said.group(1).lower()}-{region.upper() if len(region) == 2 else region.capitalize()}"
 
 
 def _folded(text: str) -> tuple[str, ...]:

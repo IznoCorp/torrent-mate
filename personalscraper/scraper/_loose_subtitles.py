@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import re
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -54,6 +53,13 @@ from personalscraper.scraper._film_subtitles import (
     say_subtitles,
     with_language,
 )
+from personalscraper.scraper._subtitle_episodes import (
+    after_episode,
+    episodes_of_name,
+    said_episodes,
+    same_episodes,
+    seasons_allowed,
+)
 
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
@@ -66,14 +72,6 @@ log = get_logger("scraper")
 _SUBTITLE_DIRS: Final[frozenset[str]] = frozenset(
     {"sub", "subs", "subtitle", "subtitles", "vobsub", "vobsubs", "srt", "st", "sous-titre", "sous-titres"}
     | {"sous titre", "sous titres"}
-)
-#: An episode said without its season: « E04 », « Ep 4 », « Episode 4 ».
-_EPISODE_ALONE: Final = re.compile(
-    r"(?<![^\W_])(?:e|ep|[eé]pisode)[ ._-]?(\d{1,3})(?![^\W_])",  # french-ok: a release's own word
-    re.IGNORECASE,
-)
-_SEASON_AND_EPISODE: Final = re.compile(
-    r"s\d{1,4}[ ._-]?e\d{1,4}(?:-?e?\d{1,4})*(?![^\W_])|(?<!\d)\d{1,2}x\d{1,3}(?!\d)", re.IGNORECASE
 )
 
 
@@ -481,33 +479,68 @@ class _Episodes:
         Returns:
             It, or ``None``.
         """
-        near = [
-            video
-            for video in self.videos
-            if video.parent == group.folder and re.match(re.escape(_key(video.stem)) + r"(?![^\W_])", _key(group.stem))
-        ]
+        near = [video for video in self.videos if video.parent == group.folder and _begins_by(group.stem, video.stem)]
         return max(near, key=lambda video: len(video.stem), default=None)
 
-    def waits(self, group: _Group, episodes: Iterable[tuple[int, int]]) -> bool:
-        """Whether a subtitle came with a video that was not placed: it waits with it, and that video is said.
+    def beside_unplaced(self, group: _Group) -> bool:
+        """Whether a subtitle stands beside a video that was not placed, under its name: it waits with it.
 
         Args:
             group: The subtitle.
-            episodes: The episodes its name says.
 
         Returns:
-            Whether it did.
+            Whether it does. That video is said by the scrape, and Plex would attach its subtitle.
         """
+        return any(group.parts == one.parent.parts and _begins_by(group.stem, one.stem) for one in self.unplaced)
+
+    def may_be_unplaced(self, group: _Group, episodes: frozenset[tuple[int, int]]) -> bool:
+        """Whether a subtitle may be the one of a video that was not placed.
+
+        Args:
+            group: The subtitle.
+            episodes: The episodes it says, none when it says none.
+
+        Returns:
+            Whether it may: one that says an episode, when such a video bears it too.
+        """
+        if not episodes:
+            return bool(self.unplaced)
         from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
 
-        wanted = set(episodes)
-        for video in self.unplaced:
-            above = video.parent.parts
-            if above and SEASON_DIR_RE.match(above[-1]) is None and group.parts[: len(above)] == above:
-                return True
-            if wanted & set(covered_episodes(video.name) or ()) or _key(group.stem).startswith(_key(video.stem)):
-                return True
-        return False
+        # What a name certainly says first counts too: « S01E01 & E02 » holds the first at the least.
+        return any(
+            episodes & {*(covered_episodes(one.name) or ()), *covered_episodes(one.name, marked_only=True)}
+            for one in self.unplaced
+        )
+
+    def seasons(self) -> set[int]:
+        """The seasons the show has here, the ones of the videos that wait among them.
+
+        Returns:
+            Them.
+        """
+        waiting = {
+            season
+            for one in self.unplaced
+            for season, _number in episodes_of_name(one.stem) or ()
+            if season is not None
+        }
+        return waiting | {season for season, _number in self.placed}
+
+
+def _begins_by(subtitle: str, video: str) -> bool:
+    """Whether a subtitle is named after a video beside it, and says no other episode.
+
+    Args:
+        subtitle: The subtitle's name, without its extension.
+        video: The video's.
+
+    Returns:
+        Whether it is.
+    """
+    return re.match(re.escape(_key(video)) + r"(?![^\W_])", _key(subtitle)) is not None and same_episodes(
+        subtitle, video
+    )
 
 
 def _is_placed(below: Path) -> bool:
@@ -526,42 +559,6 @@ def _is_placed(below: Path) -> bool:
     )
 
 
-def _episodes_said(group: _Group, seasons: set[int]) -> tuple[frozenset[tuple[int, int]], bool]:
-    """The episodes a subtitle is for, by its name, else by the nearest folder that says them.
-
-    Args:
-        group: The subtitle.
-        seasons: The seasons the show has here: with one alone, « E04 » says enough.
-
-    Returns:
-        Them, none when nothing says them; and whether the subtitle's own name does.
-    """
-    from personalscraper.dispatch import covered_episodes  # noqa: PLC0415 — dispatch imports this package
-
-    for name, own in ((group.stem, True), *((part, False) for part in reversed(group.parts))):
-        if SEASON_DIR_RE.match(name) is not None:
-            continue
-        if covered := covered_episodes(name, marked_only=True) or covered_episodes(name):
-            return frozenset(covered), own
-        if len(seasons) == 1 and (alone := _EPISODE_ALONE.search(unicodedata.normalize("NFC", name))) is not None:
-            return frozenset({(next(iter(seasons)), int(alone.group(1)))}), own
-    return frozenset(), False
-
-
-def _after_episode(name: str) -> str:
-    """What a name says after its episode.
-
-    Args:
-        name: The name.
-
-    Returns:
-        It; nothing when the name says no episode.
-    """
-    name = unicodedata.normalize("NFC", name)
-    said = _SEASON_AND_EPISODE.search(name) or _EPISODE_ALONE.search(name)
-    return name[said.end() :] if said is not None else ""
-
-
 def _episode_marks(group: _Group, found: str) -> _Marks:
     """What the name of a subtitle that says its episode says beside it.
 
@@ -574,7 +571,7 @@ def _episode_marks(group: _Group, found: str) -> _Marks:
     Returns:
         Its marks.
     """
-    after, video = _words(_after_episode(group.stem)), _folded(_after_episode(found))
+    after, video = _words(after_episode(group.stem)), _folded(after_episode(found))
     shared = 0
     while shared < min(len(after), len(video)) and _fold(after[shared]) == video[shared]:
         shared += 1
@@ -585,12 +582,43 @@ def _episode_marks(group: _Group, found: str) -> _Marks:
     return replace(marks, words=tuple(word for word in marks.words if _fold(word) in _KINDS))
 
 
+def _episode_of(group: _Group, episodes: _Episodes, formers: dict[tuple[int, int], str]) -> tuple[Path, _Marks] | None:
+    """The placed video a subtitle is certainly the one of, and what the subtitle says of itself.
+
+    Args:
+        group: The subtitle.
+        episodes: The show's.
+        formers: The name each episode's video was found under.
+
+    Returns:
+        Both; ``None`` when a doubt is left: another season, an episode absent or placed twice, one that waits.
+    """
+    told = said_episodes(group.stem, group.parts, episodes.seasons())
+    if told is None or any(_fold(word) in _NOT_THE_FEATURE for word in _words(group.stem)):
+        return None
+    said, own = told
+    if episodes.may_be_unplaced(group, said):
+        return None
+    if said:
+        video = episodes.video_of(said)
+    else:
+        allowed = seasons_allowed((group.stem, *group.parts))
+        here = {season for season, _number in episodes.placed}
+        alone = len(episodes.videos) == 1 and (allowed is None or here <= allowed)
+        video = episodes.videos[0] if alone else None
+    if video is None:
+        return None
+    former = next((formers[one] for one in sorted(said) if one in formers), "")
+    marks = _episode_marks(group, former) if own else _plain_marks(group.stem)
+    return video, _with_folders(marks, group.parts)
+
+
 def attach_episode_subtitles(show_dir: Path, result: ScrapeResult, *, found: Iterable[Path]) -> bool:
     """Bring each subtitle of a staged show beside its episode, under the name Plex reads.
 
     Run once the episodes are placed. A subtitle goes with the episode its name says, else the one a folder of its
-    path says, else the only one there is. One already beside its video is given the code of the language it says in
-    full. One that came with a video the scrape did not place waits with it.
+    path says, else the only one there is; its folders' season is the one that counts. One already beside its video is
+    given the code of the language it says in full. Any doubt keeps it where it is, and it is said.
 
     Args:
         show_dir: The show's folder.
@@ -608,7 +636,6 @@ def attach_episode_subtitles(show_dir: Path, result: ScrapeResult, *, found: Ite
     attaching = _Attaching(show_dir, result)
     for folder in tree.unread:
         attaching.leave(folder)
-    seasons = {season for season, _number in episodes.placed}
     # Those beside their video first: they keep the first names.
     for group in sorted(tree.groups, key=lambda one: episodes.beside(one) is None):
         if (video := episodes.beside(group)) is not None:
@@ -616,16 +643,11 @@ def attach_episode_subtitles(show_dir: Path, result: ScrapeResult, *, found: Ite
             if not (_is_named(group.stem, video.stem) and _read_marks(_words(suffix))[1].languages):
                 attaching.attach(group, video, _plain_marks(suffix))
             continue
-        said, own = _episodes_said(group, seasons)
-        if episodes.waits(group, said):
+        if episodes.beside_unplaced(group):
             continue
-        only = episodes.videos[0] if not said and len(episodes.videos) == 1 and not episodes.unplaced else None
-        video = episodes.video_of(said) if said else only
-        if video is None or any(_fold(word) in _NOT_THE_FEATURE for word in _words(group.stem)):
+        if (told := _episode_of(group, episodes, formers)) is None:
             attaching.leave(group.said)
-            continue
-        former = next((formers[one] for one in sorted(said) if one in formers), "")
-        marks = _episode_marks(group, former) if own else _plain_marks(group.stem)
-        attaching.attach(group, video, _with_folders(marks, group.parts))
+        else:
+            attaching.attach(group, *told)
     attaching.say()
     return attaching.moved
