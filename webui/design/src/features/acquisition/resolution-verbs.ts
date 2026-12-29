@@ -23,17 +23,19 @@
 import i18next from "i18next";
 import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
-import { onReplayed } from "../../lib/query-client";
+import { onReplayed, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
+import { mediumNamed } from "../../lib/medium-named";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle, folderTitle } from "../../lib/titles";
 import { whenSeen } from "../../lib/when-seen";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
-import { filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
+import { chosenNamed } from "./chosen-name";
+import { decisionOf, DECISIONS_QUERY, filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -112,10 +114,13 @@ function screenFolder(element: HTMLElement | undefined): string {
  * @param outcome What the act came to.
  * @param target The folder.
  * @param title The medium chosen.
+ * @param medium Its name beside the folder's (`chosenNamed`), for the sentence that says both.
  */
-export function sayResolved(outcome: ResolveOutcome | undefined, target: string, title: string): void {
+export function sayResolved(
+  outcome: ResolveOutcome | undefined, target: string, title: string, medium: string = mediumNamed({ title }),
+): void {
   const say = (key: string) =>
-    toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { target: baseTitle(folderTitle(target)), title }) });
+    toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { target: baseTitle(folderTitle(target)), title, medium }) });
   if (typeof outcome === "object") return void toast?.show({ message: outcome.refused });
   if (outcome === "refused") return void say("identifyRefused");
   // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
@@ -133,9 +138,17 @@ onReplayed(({ path, body, answer }) => {
 
 // A CHOICE SENT WITHOUT ITS PAGE — left within its undo's seconds, or made offline — says what it came to.
 onReplayed(({ path, body, answer }) => {
-  const { title } = (body ?? {}) as { title?: string };
-  if (answer === undefined || title === undefined || !/\/decisions\/[^/]+\/resolve$/.test(path)) return;
-  whenSeen(() => toast?.show({ message: i18next.t("verbs.acquisition.keptIdentified", { title }) }));
+  const { title, provider, providerId } = (body ?? {}) as { title?: string; provider?: string; providerId?: number };
+  const decisionId = /\/decisions\/([^/]+)\/resolve$/.exec(path)?.[1];
+  if (answer === undefined || title === undefined || decisionId === undefined) return;
+  // THE WRITE CARRIES NO YEAR: the decision it answered says it, read if this page has not yet. Not waited for here,
+  // the outbox's next write is.
+  const read = sharedQueryClient?.ensureQueryData(DECISIONS_QUERY).catch(() => undefined);
+  void Promise.resolve(read).then(() => {
+    const decision = decisionOf({ decisionId: decodeURIComponent(decisionId), journeyId: null });
+    const medium = chosenNamed({ title, provider, providerId }, decision);
+    whenSeen(() => toast?.show({ message: i18next.t("verbs.acquisition.keptIdentified", { medium }) }));
+  });
 });
 
 /**
@@ -207,10 +220,14 @@ registerVerb("resolve", (choice, element) => {
     provider && Number.isInteger(providerId) ? { provider, providerId, via: "pick", ...(choice ? { title: choice } : {}) } : undefined;
   // « IDENTIFIÉ » IS SAID ONCE THE SERVER ANSWERED: the choice waits out its undo first, and it was announced as done
   // for those seconds, a refusal after them bringing the card back without a word.
-  const undo = queueActions?.pick(target, choice, resolveSubject(), identity,
-    (outcome) => whenSeen(() => sayResolved(outcome, target, choice || target)));
+  const subject = resolveSubject();
+  const chosen = choice || folderTitle(target);
+  const named = identity === undefined ? mediumNamed({ title: chosen })
+    : chosenNamed({ ...identity, title: chosen }, decisionOf(subject), target);
+  const undo = queueActions?.pick(target, choice, subject, identity,
+    (outcome) => whenSeen(() => sayResolved(outcome, target, choice || target, named)));
   store.touch();
-  const message = i18next.t("verbs.acquisition.chosen", { choice: choice || folderTitle(target) });
+  const message = i18next.t("verbs.acquisition.chosen", { medium: named });
   toast?.show(typeof undo === "function"
     ? { message, undo: () => {
         // TOO LATE ONCE IT HAS LEFT, the page hidden meanwhile: « annulé » would be false.

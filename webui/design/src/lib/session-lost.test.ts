@@ -50,3 +50,18 @@ describe("a session gone under the interface", () => {
     expect(why).not.toHaveBeenCalled();
   });
 });
+
+describe("a sign-out the person asked for", () => {
+  it("is no lost session, whatever is refused behind it, until somebody signs in", async () => {
+    const { beginSessionClosing } = await import("./session-closing");
+    const { readAgain } = await import("./query-client");
+    beginSessionClosing();
+    await readAnswering(401, { code: "auth.required" });
+    expect(lost).not.toHaveBeenCalled();
+    expect(why).not.toHaveBeenCalled();
+
+    readAgain();
+    await readAnswering(401, { code: "auth.required" });
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+});

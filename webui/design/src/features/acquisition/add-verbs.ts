@@ -14,6 +14,8 @@ import { baseTitle } from "../../lib/titles";
 import { followVerbs } from "./follow-verbs";
 import { identifying, isAsking, markAdded } from "./add-visit";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
+import { chosenNamed } from "./chosen-name";
+import { decisionOf } from "./decision-queries";
 import { carriedMedium, resolveSubject, sayResolved } from "./resolution-verbs";
 import { replacesHeld } from "./add-held";
 import { resultAt } from "./result-at";
@@ -60,11 +62,13 @@ function identify(result: SearchResult): void {
     return;
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
-  const answered = queueActions?.resolve(target, title, resolveSubject(), ...(identity ? [identity] : []));
+  const subject = resolveSubject();
+  const named = chosenNamed({ ...identity, title, year: result.year }, decisionOf(subject), target);
+  const answered = queueActions?.resolve(target, title, subject, ...(identity ? [identity] : []));
   redraw();
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
   // the folder back, and a folder no decision waited on was only continued — its own sentence says so.
-  void Promise.resolve(answered).then((outcome) => sayResolved(outcome, target, title));
+  void Promise.resolve(answered).then((outcome) => sayResolved(outcome, target, title, named));
 }
 
 /**

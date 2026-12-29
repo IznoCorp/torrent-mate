@@ -19,18 +19,13 @@ import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
-import type { QueueCard } from "../../lib/engine-queue";
 import { idOn } from "../../lib/act-ids";
-import { watchForReblock } from "./journey-reblock";
-import { stoppedAt, stoppedRung } from "./todo-order";
-import { stopSaid } from "./card-markup";
-import { passed, watchPlexCheck } from "./plex-check-watch";
-import { rungName } from "../../lib/current-rung";
-import { shortReasonInWords } from "../../lib/reasons";
+import { stoppedAt } from "./todo-order";
+import { watchPlexCheck } from "./plex-check-watch";
+import { watchRelaunch } from "./relaunch-watch";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
-import { whenSeen } from "../../lib/when-seen";
 import { typedFilmYear } from "./panel-film-year";
 
 /** What both journey operations answer, as the contract declares it. */
@@ -41,29 +36,6 @@ type JourneyAnswer = {
 
 /** Which sentence a verb says, keyed by what it is. */
 type Verb = "requeue" | "rescrape" | "year";
-
-/**
- * What a relaunch that stopped again came to: the same stop, with its cause, or the step it stopped at and why.
- *
- * THE STOP'S DATE SAYS ONLY THAT IT STOPPED: a relaunch can pass the step it was asked for and stop on a later one,
- * which « a échoué de nouveau à la même étape » denied.
- *
- * @param before The card relaunched, if one was served.
- * @param now The card as it is stopped now.
- * @returns The sentence.
- */
-function stoppedAgain(before: QueueCard | undefined, now: QueueCard): string {
-  // AS ITS CARD NAMES IT NOW: relaunched before it was identified, the card named the release.
-  const { title } = now;
-  const [was, rung] = [before === undefined ? undefined : stoppedRung(before), stoppedRung(now)];
-  const same = rung === undefined
-    || (was?.rung === rung.rung && was.reason === rung.reason && before?.failedStep === now.failedStep);
-  if (!same)
-    return i18next.t("verbs.journey.stoppedThere",
-      { title, step: rungName(rung.rung, rung.state), why: stopSaid(now, rung) });
-  const reason = now.failedReason ? shortReasonInWords(now.failedReason) : null;
-  return i18next.t(reason === null ? "verbs.journey.blockedAgain" : "verbs.journey.blockedAgainFor", { title, reason });
-}
 
 /**
  * Asks the backend to resume one tunnel, one way or the other.
@@ -116,35 +88,13 @@ async function resumeJourney(
     const plexCheck = verb === "requeue" && before?.plexMatch !== undefined;
     const said = plexCheck ? i18next.t("verbs.journey.plexCheckBegun", { title: before.title }) : say(verb + "Asked");
     toast?.show({ message: outcome?.queued ? say(verb + "Queued") : said });
-    // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was. WITH ITS
-    // CAUSE, where the card re-read serves one: « a échoué de nouveau » alone left nothing to do but relaunch again.
-    let stopped: QueueCard | undefined;
-    let title = before?.title ?? subject;
+    // A STEP THAT BLOCKS AGAIN IS SAID (row 529), and so is a journey that goes through: the ask answers 202 and the
+    // card goes back to what it was.
     if (plexCheck) {
       watchPlexCheck(client, journeyId, after, before.title);
       // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when.
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
-    } else watchForReblock({
-      key: journeyId,
-      after,
-      reread: async () => {
-        await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
-        const card = await servedCardOfJourney(journeyId);
-        stopped = card;
-        title = card?.title ?? title;
-        return card === undefined || card.closure != null ? null : stoppedAt(card);
-      },
-      said: () => {
-        const now = stopped;
-        if (now !== undefined) whenSeen(() => toast?.show({ message: stoppedAgain(before, now) }));
-      },
-      // AND ONE THAT GOES THROUGH TO THE END IS SAID TOO: silence after a relaunch read as a failure.
-      underWay: () => stopped !== undefined && stopped.closure == null,
-      ended: async () => {
-        if (await passed(journeyId))
-          whenSeen(() => toast?.show({ message: i18next.t("verbs.journey.wentThrough", { title }) }));
-      },
-    });
+    } else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a
     // preference. A panel producer is a function from the cache to a

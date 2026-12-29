@@ -38,9 +38,10 @@ import { speakAsNobody } from "../lib/account";
 import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { sendHeldActs } from "../lib/held-actions";
+import { beginSessionClosing } from "../lib/session-closing";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
-import { forgetAskedChecks } from "../features/acquisition/asked-checks";
+import { forgetAskedOutcomes } from "../features/acquisition/asked-outcomes";
 import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
   alreadyInstalled,
@@ -225,6 +226,8 @@ export async function signOut(): Promise<void> {
 
 /** The sign-out itself, from the panel closed to the gate shown. */
 async function signedOut(): Promise<void> {
+  // FROM HERE NO REFUSAL IS AN EXPIRY: the session ends because it was asked to.
+  beginSessionClosing();
   panel.close();
   // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
   // the session, and the next sign-in registers it again (`features/account/push-device.ts`).
@@ -254,7 +257,7 @@ async function signedOut(): Promise<void> {
   await forgetOutbox();
   // AND WHAT A SCREEN HELD UNSAVED: a sign-out is a leave, and its drafts go with it.
   forgetDrafts();
-  forgetAskedChecks();
+  forgetAskedOutcomes();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
   // page speaks the browser's (before sign-in, the browser's).
   speakAsNobody();

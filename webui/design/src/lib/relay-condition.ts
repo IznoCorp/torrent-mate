@@ -31,24 +31,27 @@ export type RelaySnapshot = {
    * link is alive — a ping as much as an event — so any frame moves it.
    */
   currentSince: number | null;
+  /** Whether the connection was refused by the sign-out the person asked for: nobody is told of an expiry. */
+  signedOut: boolean;
 };
 
 let condition: RelayCondition = "connecting";
 let attempts = 0;
 let buildCommit: string | null = null;
 let currentSince: number | null = null;
+let signedOut = false;
 
 // The snapshot is REBUILT ONLY WHEN SOMETHING CHANGES. `useSyncExternalStore`
 // compares by identity and re-renders on every new object, so a getter that
 // built a fresh one per call would re-render the shell on every unrelated
 // render — and, in React's strict development double-render, loop.
-let snapshot: RelaySnapshot = { condition, attempts, buildCommit, currentSince };
+let snapshot: RelaySnapshot = { condition, attempts, buildCommit, currentSince, signedOut };
 
 const listeners = new Set<() => void>();
 
 /** Rebuilds the snapshot and tells everyone watching. */
 function publish(): void {
-  snapshot = { condition, attempts, buildCommit, currentSince };
+  snapshot = { condition, attempts, buildCommit, currentSince, signedOut };
   for (const listener of [...listeners]) listener();
 }
 
@@ -62,8 +65,12 @@ export function reportCondition(next: {
   attempts?: number;
   buildCommit?: string;
   currentSince?: number;
+  signedOut?: boolean;
 }): void {
-  if (next.condition !== undefined) condition = next.condition;
+  if (next.condition !== undefined) {
+    condition = next.condition;
+    signedOut = next.signedOut === true;
+  }
   if (next.attempts !== undefined) attempts = next.attempts;
   if (next.buildCommit !== undefined) buildCommit = next.buildCommit;
   if (next.currentSince !== undefined) currentSince = next.currentSince;

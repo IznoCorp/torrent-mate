@@ -9,6 +9,7 @@
 // NO HANDLER IS ATTACHED HERE. The document-level delegation answers
 // `data-mediasheet` and `data-panel` on the button tapped, which is
 // why every attribute below is one the delegation reads.
+import { mediumNamed, numberSaid, sameTitle } from "../../lib/medium-named";
 import { TRIAGE_WAITS, awaitsRelease, plexCheckOwed, seasonCode, type LostSeed, type TrackerOutage } from "../../lib/arrival-slots";
 import { filteredWord, grabFailedSentence, heldPickSentence, refusalVerdict } from "../../lib/follow-outcome";
 import { icons } from "../../lib/shell-doors";
@@ -604,16 +605,15 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
  * @returns The sentence.
  */
 function otherMediumSaid(match: NonNullable<MediumCard["plexMatch"]>, title: string): string {
-  if (match.title.localeCompare(title, undefined, { sensitivity: "base" }) !== 0)
+  if (!sameTitle(match.title, title))
     return i18next.t("surfaces.card.plexMatch", { title: match.title });
   if (match.year !== undefined && match.heldYear !== undefined && match.year !== match.heldYear)
-    return i18next.t("surfaces.card.plexMatchYear", { title: match.title, year: match.year, held: match.heldYear });
+    return i18next.t("surfaces.card.plexMatchYear", { medium: mediumNamed(match, [{ title, year: match.heldYear }]), held: match.heldYear });
   const [matched, held] = [match.ids ?? {}, match.heldIds ?? {}] as Record<string, unknown>[];
   const provider = Object.keys(held).find((name) => held[name] != null && matched[name] != null);
   if (provider === undefined) return i18next.t("surfaces.card.plexMatchOther");
-  const numbered = (ids: Record<string, unknown>) => `${provider.toUpperCase()} ${String(ids[provider])}`;
   return i18next.t("surfaces.card.plexMatchNumber",
-    { title: match.title, number: numbered(matched), held: numbered(held) });
+    { title: match.title, number: numberSaid(provider, matched[provider]), held: numberSaid(provider, held[provider]) });
 }
 
 /**

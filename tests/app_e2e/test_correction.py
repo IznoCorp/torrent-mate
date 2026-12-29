@@ -32,7 +32,7 @@ from tests.app_e2e.conftest import AppServer
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from playwright.sync_api import Page
+    from playwright.sync_api import Page, Route
 
     from personalscraper.conf.models.config import Config
 
@@ -491,3 +491,97 @@ def test_a_choice_undone_is_never_sent_whatever_becomes_of_the_page(
     assert page.evaluate(_KEPT) == 0
     assert writes == []
     assert filed.decision()[1]["provider_id"] == 949
+
+
+#: Writes down, from here on, every sentence of the page that speaks of an ended session, however briefly it stood.
+_HEAR_EXPIRY = """() => {
+  window.heard = [];
+  const ended = /session (has )?expired|no longer valid|session has ended|sign in again/i;
+  const look = () => {
+    for (const part of ["shell/connection-notice", "shell/connection-mark", "login/reason", "read-error"])
+      for (const node of document.querySelectorAll(`[data-part="${part}"]`))
+        if (!node.hidden && ended.test(node.textContent)) window.heard.push(node.textContent);
+    const said = document.querySelector("#toastmsg")?.textContent ?? "";
+    if (ended.test(said)) window.heard.push(said);
+  };
+  new MutationObserver(look).observe(document.body,
+    { subtree: true, childList: true, characterData: true, attributes: true });
+}"""
+
+
+@pytest.mark.parametrize("viewport", [(390, 844), (1440, 900)], ids=["phone", "desktop"])
+@pytest.mark.parametrize("chosen", [True, False], ids=["after-a-choice", "alone"])
+def test_a_sign_out_asked_for_is_never_said_an_expired_session(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed, chosen: bool, viewport: tuple[int, int]
+) -> None:
+    """The choice leaves with the sign-out, its reads refused behind it: the sign-in page gives no reason."""
+    page = signed_in_page
+    page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    if chosen:
+        _choose_magnolia(app_server, page, filed)
+        page.locator('[data-part="screen/back"]').click()
+    else:
+        page.goto(app_server.origin + "/media")
+    page.evaluate(_HEAR_EXPIRY)
+    # The reads a choice refreshes are answered once the session is over, as over a slow network.
+    held: list[Route] = []
+    over: list[bool] = []
+
+    def answer(route: Route) -> None:
+        """Hold a read until the sign-in page is up."""
+        if route.request.method == "GET" and not over:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/v1/**", answer)
+
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    page.locator('[data-part="avatar"]').click()
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    page.locator('[role="dialog"] [data-signout]').click()
+    page.locator('[data-part="login"]').wait_for()
+    over.append(True)
+    for route in held:
+        route.continue_()
+    page.wait_for_timeout(1_000)
+
+    assert page.evaluate("window.heard") == []
+    assert page.locator('[data-part="login/reason"]:visible').count() == 0
+    if chosen:
+        _magnolia_is_asked(filed, "pick")
+
+
+@pytest.mark.parametrize("noticed_by", ["a-read-in-flight", "the-next-tap"])
+def test_a_session_that_ended_by_itself_is_said_so(
+    app_server: AppServer, signed_in_page: Page, noticed_by: str
+) -> None:
+    """The session gone from the server while the page is open: the sign-in page comes up, and says why."""
+    page = signed_in_page
+    held: list[Route] = []
+    over: list[bool] = []
+
+    def answer(route: Route) -> None:
+        """Hold the page's first reads, but the account's, until the session is over."""
+        if noticed_by == "a-read-in-flight" and not over and "/auth/" not in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/v1/**", answer)
+    page.goto(app_server.origin + "/media")
+    page.locator('[data-page="discover"]:visible').wait_for()
+    if noticed_by == "the-next-tap":
+        page.wait_for_load_state("networkidle")
+
+    page.context.clear_cookies()
+    over.append(True)
+    for route in held:
+        route.continue_()
+    if noticed_by == "the-next-tap":
+        # In the page, at once: a read of its own may bring the sign-in page up first, and take the button with it.
+        page.evaluate("document.querySelector('[data-page=\"discover\"]')?.click()")
+
+    page.locator('[data-part="login/reason"]:visible').wait_for()
+    assert "expired" in page.locator('[data-part="login/reason"]').inner_text()
+    assert bool(held) == (noticed_by == "a-read-in-flight")

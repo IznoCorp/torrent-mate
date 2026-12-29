@@ -1,4 +1,9 @@
 {
+  "medium": {
+    "titled": "“{{title}}”",
+    "ofYear": "the {{year}} “{{title}}”",
+    "numbered": "“{{title}}” ({{number}})"
+  },
   "server": {
     "login": {
       "title": "TorrentMate Design — sign in",
@@ -3488,7 +3493,7 @@
         "unknown": "unknown origin"
       },
       "plexMatch": "Plex recognised it as “{{title}}”, not as this title.",
-      "plexMatchYear": "Plex recognised it as the {{year}} “{{title}}”, not the {{held}} one.",
+      "plexMatchYear": "Plex recognised it as {{medium}}, not the {{held}} one.",
       "plexMatchNumber": "Plex recognised it as another “{{title}}”: {{number}} in Plex, {{held}} here.",
       "plexMatchOther": "Plex recognised it as another medium of the same title.",
       "plexTitleSuspect": "Plex holds the right identifier, under another title: “{{title}}”. Confirm if it is this medium.",
@@ -4577,7 +4582,7 @@
       "searchNone": "“{{title}}”: no tracker was asked.",
       "completionNotOffered": "“{{title}}”: this series' search is not started from your account, nothing is searched.",
       "tmdbConnected": "TMDB account connected — the reserve is filling up, your ratings are being read.",
-      "identified": "“{{target}}” identified as “{{title}}” — scraping resumes, no follow created.",
+      "identified": "“{{target}}” identified as {{medium}} — scraping resumes, no follow created.",
       "identifyRefused": "“{{target}}” could not be identified: the server refused, the folder is still to handle.",
       "continuedNotIdentified": "“{{target}}” resumes without identification: no decision was waiting on this folder, “{{title}}” was not applied.",
       "decisionsUnread": "“{{target}}” resumes without identification: the waiting decisions could not be read, “{{title}}” was not applied.",
@@ -4681,7 +4686,7 @@
       "left": "“{{title}}” set aside — it is waiting for you, folded at the end of “To handle”.",
       "leftAlready": "“{{title}}” is already set aside: nothing changed.",
       "leftNothing": "“{{title}}” is waiting for no answer: nothing changed.",
-      "chosen": "Choice taken: “{{choice}}” will be sent in a few seconds.",
+      "chosen": "Choice taken: {{medium}} will be sent in a few seconds.",
       "closureSeen": "“{{title}}” marked as seen: its card leaves “To handle”.",
       "closureSeenRefused": "“{{title}}” could not be marked as seen: its card stays in “To handle”.",
       "held": "Offline: the action is kept and will go out when the network is back.",
@@ -4690,7 +4695,7 @@
       "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
       "choiceUndone": "Choice undone: “{{title}}” still waits for your answer.",
       "choiceGone": "Too late to undo: your choice for “{{title}}” has already been sent.",
-      "keptIdentified": "Choice recorded: “{{title}}” is the identity kept."
+      "keptIdentified": "Choice recorded: {{medium}} is the identity kept."
     },
     "media": {
       "seasonResume": {

@@ -58,6 +58,7 @@ import {
   countAttempt,
   reportCondition,
 } from "./relay-condition";
+import { sessionClosing } from "./session-closing";
 
 const REFUSED_CODE = 4401;
 // A clean teardown. Nothing to say, nothing to reconnect to.
@@ -297,7 +298,7 @@ function connect(): void {
       // has that a reader can act on. It also kept the drawn state and the
       // real path saying different things, which is how a maquette starts
       // lying about the application it is.
-      reportCondition({ condition: "refused" });
+      reportCondition({ condition: "refused", signedOut: sessionClosing() });
       return;
     }
       // A CLEAN CLOSE IS ONLY SILENCE IF WE ASKED FOR IT. The server closes

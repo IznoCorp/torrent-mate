@@ -58,4 +58,17 @@ describe("a reconnection before any event", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(latest().url).toBe("wss://tm-design.invalid/api/v1/events?last_id=7-0");
   });
+
+  it.each([true, false])("tells a sign-out asked for from a session that ended by itself (%s)", async (asked) => {
+    const { installRelay, reconnectNow } = await import("./relay");
+    const { readCondition } = await import("./relay-condition");
+    const { beginSessionClosing } = await import("./session-closing");
+    installRelay();
+    latest().say(hello("7-0"));
+    if (asked) beginSessionClosing();
+    latest().dispatchEvent(Object.assign(new Event("close"), { code: 4401 }));
+    expect(readCondition()).toMatchObject({ condition: "refused", signedOut: asked });
+    reconnectNow();
+    expect(readCondition()).toMatchObject({ condition: "connecting", signedOut: false });
+  });
 });

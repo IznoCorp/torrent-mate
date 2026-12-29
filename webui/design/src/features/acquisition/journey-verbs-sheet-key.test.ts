@@ -20,7 +20,7 @@ vi.mock("../../lib/queue", () => ({
   servedCardOfJourney: async () => ({ title: "Silo", closure: null, journeyId: "tunnel-1", acquisitionId: "wanted-1", ladder: [] }),
 }));
 vi.mock("./journey-reblock", () => ({ watchForReblock: () => undefined }));
-vi.mock("./todo-order", () => ({ stoppedAt: () => null }));
+vi.mock("./todo-order", () => ({ stoppedAt: () => null, stoppedRung: () => undefined }));
 
 import { installJourneyVerbs } from "./journey-verbs";
 

@@ -81,7 +81,7 @@ import {
   installSuggestionsLookup,
 } from "../features/acquisition/queries";
 import { installFeatureVerbs } from "./feature-verbs";
-import { resumePlexChecks } from "../features/acquisition/plex-check-watch";
+import { resumeAskedOutcomes } from "../features/acquisition/plex-check-watch";
 import { installVerbs } from "../lib/verbs";
 import { installSwipeArbitration } from "../lib/swipe-arbitration";
 import { installPullIndicator } from "./pull-indicator";
@@ -291,8 +291,8 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
-// A PLEX CHECK ASKED FOR BEFORE THIS PAGE LOADED is watched again: once the events it ends by are heard.
-resumePlexChecks(queryClient);
+// A PLEX CHECK OR A RELAUNCH ASKED FOR BEFORE THIS PAGE LOADED is watched again: once the events it ends by are heard.
+resumeAskedOutcomes(queryClient);
 installRelay();
 // AFTER the relay, because it reconnects one — and it subscribes to the same
 // history instance the scroll restoration does, so it inherits that step's own

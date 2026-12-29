@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
 import { sayRestartUnderWay } from "../lib/restart-under-way";
 
-const link = vi.hoisted(() => ({ condition: "lost" }));
+const link = vi.hoisted(() => ({ condition: "lost", signedOut: false }));
 vi.mock("../lib/relay-condition", () => {
   const read = () => link;
   return { readCondition: read, subscribeToCondition: () => () => undefined, reportCondition: vi.fn() };
@@ -29,6 +29,7 @@ async function notice(): Promise<string> {
 
 beforeEach(() => {
   link.condition = "lost";
+  link.signedOut = false;
 });
 afterEach(() => sayRestartUnderWay(false));
 
@@ -39,6 +40,13 @@ describe("the connection's notice", () => {
     expect(await notice()).toBe("");
     sayRestartUnderWay(false);
     expect(await notice()).not.toBe("");
+  });
+
+  it("is silent about the session the person has just closed, never about one that ended by itself", async () => {
+    link.condition = "refused";
+    expect(await notice()).not.toBe("");
+    link.signedOut = true;
+    expect(await notice()).toBe("");
   });
 
   it("still says a session refused while a restart runs", async () => {
