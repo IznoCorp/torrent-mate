@@ -98,6 +98,14 @@ _ANCHOR: Final = re.compile(
 TRACKER_LABELS: Final[dict[tuple[str, str], AudioTier]] = {
     # docs/reference/_samples/v3x/search-movie.json and search-tv.json: 27 rows, each a MULTi name.
     ("v3x", "Multi (FR inclus)"): AudioTier.FRENCH,
+    # 24 searches of 2026-12-29: « Français » on 84 names carrying a French audio mark and on none carrying
+    # another; the names with no mark (``1917.2019.MVFF…``, ``Les Choristes (2004) 1080p…``) were lost without it.
+    ("v3x", "Français"): AudioTier.FRENCH,  # french-ok: the tracker's own value
+    ("v3x", "VFF"): AudioTier.FRENCH,
+    ("v3x", "VFQ"): AudioTier.FRENCH,
+    ("v3x", "VOF"): AudioTier.FRENCH,
+    # The same searches: « VO » on ten names, none carrying a French mark.
+    ("v3x", "VO"): AudioTier.ORIGINAL,
     # docs/reference/_samples/digitalcore/search-tv.json: 12 rows.
     ("digitalcore", "french"): AudioTier.FRENCH,
     # docs/reference/_samples/v3x/search-movie.json and search-tv.json: one row each.
@@ -171,6 +179,47 @@ def parse_language(name: str) -> str | None:
     return next((token for token in LANGUAGE_PRIORITY if token in found), None)
 
 
+#: The words by which a release names a language other than French and English, French of Canada aside.
+_FOREIGN_WORDS: Final = frozenset(
+    {
+        *("SPANISH", "LATIN", "LATINO", "CASTELLANO", "ESPANOL", "GERMAN", "ITALIAN", "ITA", "POLISH", "RUSSIAN"),
+        *("PORTUGUESE", "BRAZILIAN", "DUTCH", "FLEMISH", "NORDIC", "SWEDISH", "NORWEGIAN", "DANISH", "FINNISH"),
+        *("CZECH", "HUNGARIAN", "ROMANIAN", "GREEK", "TURKISH", "HINDI", "TAMIL", "TELUGU", "KOREAN", "CHINESE"),
+        *("ARABIC", "HEBREW", "UKRAINIAN", "THAI", "VIETNAMESE", "JAPANESE"),
+    }
+)
+
+#: The languages a label names that say nothing of the others a MULTI holds: English is the common value.
+_COMMON_LABELS: Final = frozenset({"ENGLISH", "EN"})
+
+
+def names_other_languages(name: str, label: str | None) -> bool:
+    """Tell whether a release with no French mark names its languages, and French is not one of them.
+
+    ``Mission.Impossible.2025.LATiN.SPANiSH.MULTi.DV.2160p`` holds Spanish and English, and digitalcore labels
+    ``The.Odyssey.2026.1080p.Remux.MULTi.x264-DKS`` « english,spanish ». A name with a French mark beside its MULTI
+    is French whatever else it names, and a label of English alone tells nothing: 40 names of French groups bear it.
+    A name with no mark at all is read by its own words only (``Lamour.ouf.2024.CZECH.HDTV``): the label beside it
+    is :func:`label_tier`'s.
+
+    Args:
+        name: The release's name.
+        label: The tracker's label, or ``None``: one value, or several joined by commas.
+
+    Returns:
+        ``True`` when the languages named leave French out.
+    """
+    marks = language_marks(name)
+    if set(marks) - {"MULTI"}:
+        return False
+    if _FOREIGN_WORDS & {token.upper() for token in _tags(name)}:
+        return True
+    if not marks:
+        return False
+    said = {one.strip().upper() for one in (label or "").split(",")} - _COMMON_LABELS
+    return bool(said) and said <= _FOREIGN_WORDS
+
+
 def tier_of(token: str | None) -> AudioTier | None:
     """Return what a language token says of the audio.
 
@@ -226,6 +275,7 @@ __all__ = [
     "label_text",
     "label_tier",
     "language_marks",
+    "names_other_languages",
     "parse_language",
     "tier_of",
 ]

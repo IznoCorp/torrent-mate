@@ -174,6 +174,13 @@ glob that no longer covers a file. Its reader is the github plugin's screen lane
 When writing a new test, import fixtures from the nearest `conftest.py` in the hierarchy rather
 than duplicating setup logic.
 
+## The release corpus
+
+`tests/fixtures/acquire/release_corpus.json` holds the release names four trackers answered for 25 media, each with
+the verdict the identity, audio and content filters must give it (`tests/acquire/test_release_corpus.py`). A wrong
+release accepted or a right one refused in production is added there first, with the verdict it must have, and seen
+red. It holds names, tracker, language label and category only: no link, no hash, no account figure.
+
 ## Feature Map
 
 `tests/feature_map/<codename>.json` maps `test_design_*.py` tests to the design sections they cover.

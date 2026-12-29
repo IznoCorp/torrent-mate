@@ -355,8 +355,9 @@ def test_an_episode_past_cutoff_keeps_being_searched(store: ConcreteAcquireStore
         ("trackers_unavailable", 3, 1),
         # An outage that lasts: three retries in a row were spent, the row waits its tier.
         ("trackers_unavailable", 4, 0),
-        # A healthy tracker answered « nothing »: no retry ahead of the tier.
-        ("trackers_degraded", 1, 0),
+        # One tracker down beside a healthy one: what it holds was not searched, the same bound holds.
+        ("trackers_degraded", 1, 1),
+        ("trackers_degraded", 4, 0),
         ("no_candidates", 0, 0),
     ],
 )

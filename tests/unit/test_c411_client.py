@@ -192,6 +192,15 @@ class TestC411SearchAgainstLiveSamples:
         kwargs = client._transport.get.call_args.kwargs  # type: ignore[attr-defined]
         assert kwargs["params"]["q"] == "Inception 2010"
 
+    def test_search_asks_for_the_most_the_indexer_serves(self) -> None:
+        """C411 serves 25 rows unless asked for more: the season packs past them were never seen."""
+        client = _make_client()
+        client._transport.get.return_value = _load_xml("search-empty.xml")  # type: ignore[attr-defined]
+
+        client.search("Breaking Bad S05", media_type="tv")
+
+        assert client._transport.get.call_args.kwargs["params"]["limit"] == 100  # type: ignore[attr-defined]
+
     def test_empty_response_returns_empty_list(self) -> None:
         """Channel with no <item> children returns []."""
         client = _make_client()

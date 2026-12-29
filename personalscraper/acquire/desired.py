@@ -62,11 +62,12 @@ class Resolution(IntEnum):
         token = s.strip().lower()
         if token in ("2160p",):
             return cls.R2160P
-        if token in ("1080p",):
+        if token in ("1080p", "1080i"):
             return cls.R1080P
         if token in ("720p",):
             return cls.R720P
-        if token in ("480p",):
+        # Every standard definition is one tier: a 576p DVD passed a 720p floor as « unknown ».
+        if token in ("480p", "480i", "540p", "576p", "576i"):
             return cls.R480P
         if token in ("4k",):
             return cls.R4K

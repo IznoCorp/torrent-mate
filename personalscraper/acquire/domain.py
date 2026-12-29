@@ -532,8 +532,8 @@ class WantedItem:
         last_search_refusals: What the last concluded search found and which profile
             demand refused it (row 857), or ``None``: never searched, a search that did
             not conclude, or a row read by a SELECT that does not fetch the column.
-        outage_streak: How many searches in a row an outage ended (no tracker answered), the last
-            one included; ``0`` once a tracker answered, and for a row read by a SELECT that does
+        outage_streak: How many searches in a row an outage ended (a tracker did not answer), the last
+            one included; ``0`` once every tracker answered, and for a row read by a SELECT that does
             not read the column. It bounds the retries the cadence grants after an outage
             (:data:`personalscraper.acquire.cadence.MAX_OUTAGE_RETRIES`).
         carried: The row was written by the reprise from v0's store, with the status v0 left it
