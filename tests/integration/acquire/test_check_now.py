@@ -44,6 +44,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.units import ByteSize
+from tests._torrent_payloads import payload, payload_name
 
 _TODAY = date(2026, 3, 10)
 _NOW = 1_773_144_000
@@ -103,7 +104,7 @@ def _release(
         leechers=0,
         resolution="1080p",
         language=tag.upper() or None,
-        info_hash=f"hash-{key}",
+        info_hash=payload(f"hash-{key}").info_hash,
         download_url=f"https://c411.test/torrent/{key}",
         is_freeleech=freeleech is True,
         freeleech_stated=freeleech is not None,
@@ -213,8 +214,9 @@ class _World:
                 Its hash.
             """
             source = args[0] if args else kwargs["source"]
-            self.added.append(source.name_for_test)  # type: ignore[attr-defined]
-            return str(source.name_for_test)  # type: ignore[attr-defined]
+            assert isinstance(source, TorrentSource)
+            self.added.append(payload_name(source))
+            return source.info_hash
 
         adder.add.side_effect = add
         orchestrator = GrabOrchestrator(
@@ -291,7 +293,7 @@ class _World:
                 for ref in sorted(asked, key=str)
             ]
 
-        def resolved(result: TrackerResult, *_: object, **__: object) -> MagicMock:
+        def resolved(result: TrackerResult, *_: object, **__: object) -> TorrentSource:
             """Fetch a release's torrent file.
 
             Args:
@@ -302,9 +304,8 @@ class _World:
             Returns:
                 The file.
             """
-            source = MagicMock(spec=TorrentSource)
-            source.name_for_test = result.info_hash
-            return source
+            named = (payload(name) for name in (f"hash-{result.tracker_id}", "pack"))
+            return next(source for source in named if source.info_hash == result.info_hash)
 
         with (
             patch("personalscraper.acquire.detect.poll_catalog", side_effect=polled),
@@ -720,7 +721,9 @@ def _pack(show: MediaRef) -> TrackerResult:
     """
     name = _TITLES[show].replace(" ", ".")
     return dataclasses.replace(
-        _release(show, 0, size_gb=30.0), title=f"{name}.S01.MULTi.1080p.WEB.x264-DEMO", info_hash="pack"
+        _release(show, 0, size_gb=30.0),
+        title=f"{name}.S01.MULTi.1080p.WEB.x264-DEMO",
+        info_hash=payload("pack").info_hash,
     )
 
 
