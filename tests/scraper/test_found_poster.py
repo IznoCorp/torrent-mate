@@ -65,7 +65,7 @@ def _shown_by_plex(folder: Path) -> bytes | None:
     held = unicodedata.normalize("NFC", video.stem).encode()
     for image in sorted(folder.glob("*.jpg")):
         if ARTWORK_KIND_RES["poster"].match(image.name) and (
-            "-" not in image.name or image.stem.encode() == held + b"-poster"
+            "-" not in image.name or _on_the_disk(image.stem).encode() == held + b"-poster"
         ):
             return image.read_bytes()
     return None
