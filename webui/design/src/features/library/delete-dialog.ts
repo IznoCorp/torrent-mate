@@ -24,7 +24,7 @@ import { HELD, quietWhenCancelled, read, sharedQueryClient } from "../../lib/que
 import type { Schemas } from "../../lib/contract-schemas";
 import { keptReason } from "../../lib/kept-reason";
 import { sayQueued, sayQueuedMany } from "../../lib/queued-acts";
-import { broughtTitles, dialog, followedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
+import { broughtTitles, dialog, followedTitles, readFollowedTitles, searchScheduled, stopFollow, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { deleteLibraryItems, libraryIncompleteQuery, type LibraryDeletion } from "./queries";
 import { currentPathname, currentSearch, go } from "../../lib/navigate";
@@ -498,6 +498,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       measure(doomed),
       readVerdicts(doomed),
       readOnTheirWay(doomed),
+      readFollowedTitles?.(),
     ]);
   } catch (failure) {
     quietWhenCancelled(failure);
@@ -555,7 +556,8 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
     const state = verdictOf(one)?.state;
     return { ...one, ...(folders > 1 ? { folders } : {}), ...(state == null ? {} : { state }) };
   });
-  const followingNow = followedTitles?.() ?? [];
+  const follows = followedTitles?.();
+  const followingNow = follows ?? [];
   // THE ONE READING of « is it followed » (`followedAs`, B-676), the sheet's own.
   // An incomplete show is NOT followed: counting it as one made the dialog say
   // « est suivi » and offer « garder le suivi » of a follow that never existed.
@@ -631,6 +633,9 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
   // WHAT STAYS IS SAID APART, under what goes: how many, then each with its reason.
   if (keeping.length > 0)
     body.push({ type: "paragraph", runs: [{ text: counted(keeping.length, "keptLeadOne", "keptLeadMany"), strong: true }] }, ...keptSaid);
+  const searched = (): string => say(searchScheduled?.() === false ? "followedTextStopped" : "followedText");
+  // FOLLOWS THAT COULD NOT BE READ ARE NOT « NONE »: what goes may come back, and the confirmation says so.
+  if (followedTitles !== undefined && follows === undefined) body.push({ type: "warning", strong: say("followsUnread"), text: searched() });
   if (followed.length > 0)
     body.push({
       type: "warning",
@@ -641,7 +646,7 @@ export async function openDeleteDialog(doomed: Doomed[], control?: Element | nul
       // NO « PROCHAINE RECHERCHE » IS PROMISED WHERE NONE IS SCHEDULED: the sentence says the search is stopped.
       // NOR A RETURN WHERE NONE WILL COME: what was filed since it was asked is said apart, by its name beside others.
       text: [
-        ...(comesBack ? [say(searchScheduled?.() === false ? "followedTextStopped" : "followedText")] : []),
+        ...(comesBack ? [searched()] : []),
         ...(brought.length === 0 ? []
           : [say(comesBack ? "followedBroughtNamed" : "followedBrought", { count: brought.length, titles: brought.join(", ") })]),
       ].join(" "),

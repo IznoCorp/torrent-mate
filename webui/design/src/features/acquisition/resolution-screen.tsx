@@ -57,7 +57,7 @@ import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
 import { unreadOf } from "../../lib/unread";
-import { Reading, SurfaceError } from "../../ui/state-surfaces";
+import { Reading, SurfaceError, SurfaceUnread } from "../../ui/state-surfaces";
 import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
 import { Icon } from "../../ui/icon";
@@ -167,9 +167,9 @@ export function ResolutionScreen() {
   // A LIBRARY MEDIUM IS NOT ANSWERED BEFORE ITS FILES ARE SHOWN; a staged one no card names has none to show.
   const identityUnread = target !== null && identity === undefined && !isStaged(identityError);
   // AND CARDS THAT COULD NOT BE READ leave its decision unfound: said, never « aucun média identifié ».
-  const cardsUnread = [unreadOf(stagingRead), unreadOf(queueRead)].filter((one) => one !== null);
+  const cardsUnread = unreadOf(stagingRead, queueRead);
   const unknown = !held && !decision && !settledHere;
-  const unread = identityUnread || !held && decisions === undefined || unknown && (stagingOut || queueOut || cardsUnread.length > 0);
+  const unread = identityUnread || !held && decisions === undefined || unknown && (stagingOut || queueOut || cardsUnread !== null);
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
   const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one !== former);
   // The legacy screen picked its own subject between `decision.folder` and
@@ -203,9 +203,8 @@ export function ResolutionScreen() {
           ) : identityUnread && identityError ? (
             <SurfaceError subject={t("screens.resolution.identitySubject")} failure={identityError}
               onRetry={() => void readIdentity()} />
-          ) : unknown && !identityUnread && cardsUnread.length > 0 ? (
-            <SurfaceError subject={t("screens.resolution.cardsSubject")} failure={cardsUnread[0].failure}
-              onRetry={() => cardsUnread.forEach((one) => one.retry())} />
+          ) : unknown && !identityUnread && cardsUnread !== null ? (
+            <SurfaceUnread subject={t("screens.resolution.cardsSubject")} unread={cardsUnread} />
           ) : unread ? <Reading /> : null}
           {unread ? null : <p className={qualityHint()}>
             {decision

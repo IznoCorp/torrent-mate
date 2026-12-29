@@ -9,6 +9,8 @@
 // its invalidations.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
+import { unreadOf } from "../../lib/unread";
+import type { Right } from "../../lib/rights";
 import type { FiledDecision, Subject } from "../../lib/decision-resolution";
 import { openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
@@ -28,16 +30,19 @@ export function useDecisions() {
   return useQuery(DECISIONS_QUERY);
 }
 
+/** The rights the decisions are read under, any of them (`readDecisions`). */
+export const DECISIONS_RIGHTS: readonly Right[] = ["acquisition.request", "acquisition.see.others"];
+
 /**
  * Whether the decisions are still to come: their first read is out and has not failed once.
  *
- * NOT ONCE IT HAS FAILED: what waits for them would wait for as long as nothing answers.
+ * NOT ONCE IT HAS FAILED, nor while it is then read again: what waits for them would wait for as long as nothing answers.
  *
  * @returns True until they are read, or their read fails.
  */
 export function useDecisionsAwaited(): boolean {
-  const { isPending, failureCount } = useDecisions();
-  return isPending && failureCount === 0;
+  const read = useDecisions();
+  return read.isPending && read.failureCount === 0 && unreadOf(read) === null;
 }
 
 /** The decisions read as a query definition, for a panel that needs it before it draws. */

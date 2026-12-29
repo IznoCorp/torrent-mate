@@ -44,7 +44,7 @@ import { store, useStoreContent, useUiState, writeUiState } from "../../lib/stor
 import { gathered, kindAsked, SEARCH_PAGE, useProviderSearch } from "./search-queries";
 import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, scrollport, searchField, searchInput, section, viewSwitch, viewSwitchButton } from "../../ui/variants";
 import { unreadOf } from "../../lib/unread";
-import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
+import { SkeletonLine, SurfaceError, SurfaceUnread } from "../../ui/state-surfaces";
 import { AddFooter } from "./add-footer";
 import { SearchDegraded } from "./search-degraded";
 import {
@@ -124,7 +124,7 @@ export function AddScreen() {
   // AND ONE ALREADY ASKED FOR, by the queue (`requested-already.ts` reads it): held here, and drawn again when it moves.
   const queueRead = useAcquisitionQueue(currentWorld());
   // EITHER UNREAD, a card says neither: it would pass for a medium nobody follows nor asked for.
-  const heldUnread = [unreadOf(followsRead), unreadOf(queueRead)].filter((one) => one !== null);
+  const heldUnread = unreadOf(followsRead, queueRead);
 
   // Always invoked from INSIDE this screen — search() runs only while
   // AddScreen is mounted, which means the address already reads `/add`.
@@ -322,10 +322,9 @@ export function AddScreen() {
               {" — "}
               {t("screens.add.mostRelevant")}
             </p>
-            {heldUnread.length === 0 ? null : (
+            {heldUnread === null ? null : (
               <div className={emptyNotePlace()}>
-                <SurfaceError subject={t("screens.add.heldSubject")} failure={heldUnread[0].failure}
-                  onRetry={() => heldUnread.forEach((one) => one.retry())} />
+                <SurfaceUnread subject={t("screens.add.heldSubject")} unread={heldUnread} />
               </div>
             )}
             <Markup

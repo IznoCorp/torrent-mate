@@ -5,7 +5,7 @@ import { addVerb, followedWords, resultLine } from "./add-label";
 import { identifying, isAdded, isAsking } from "./add-visit";
 import { replacesHeld } from "./add-held";
 import { followedAlready } from "./followed-already";
-import { requestedAlready } from "./requested-already";
+import { requestedAlready, requestUnread } from "./requested-already";
 import type { Follow, SearchResult } from "./types";
 
 /**
@@ -57,7 +57,7 @@ export function resultCard(
   result: SearchResult, position: string, follows: readonly Follow[] | undefined, withAct = false,
 ): string {
   const spent = isAdded(result) || isAsking(result)
-    || (!identifying() && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null));
+    || (!identifying() && (isFollowed(result, follows) || replacesHeld(result) || requestedAlready(result) !== null || requestUnread(result)));
   return mediumCardMarkup({
     title: result.title,
     k: result.kind,

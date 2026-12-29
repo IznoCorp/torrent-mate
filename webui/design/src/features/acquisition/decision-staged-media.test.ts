@@ -107,6 +107,7 @@ vi.mock("../../lib/queue", async (original) => {
   };
 });
 vi.mock("./decision-queries", () => ({
+  DECISIONS_RIGHTS: ["acquisition.request"], useDecisionsAwaited: () => false,
   useDecisions: () => ({ data: { pending: held.pending, settled: held.settled } }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useParams: () => ({ folder: "Furious.S01E01.MULTi.1080p.WEB-DL" }) }));

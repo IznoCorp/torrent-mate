@@ -1091,7 +1091,8 @@
       "seasonsSubject": "les saisons de cette fiche",
       "followsSubject": "vos suivis",
       "requestsSubject": "vos acquisitions en cours",
-      "followsAndRequestsSubject": "vos suivis et vos acquisitions en cours",
+      "downloadsSubject": "vos téléchargements",
+      "seasonWaitsForRead": "Impossible de dire si cette saison est déjà en route : elle pourra être récupérée une fois cela lu.",
       "askWaitsForRead": "Impossible de savoir si ce média est déjà demandé. Il pourra l'être une fois cela lu.",
       "yearUnread": "année non lue",
       "genresUnread": "Genres non lus",
@@ -3651,6 +3652,7 @@
       "state": "Décision",
       "notApplied": "Ce choix n'est pas appliqué : le dossier garde l'identité qu'il avait.",
       "correct": "Corriger",
+      "notYours": "Votre compte n'a pas accès aux identifications.",
       "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main.",
       "subject": "l'identification de ce média"
     },
@@ -3758,6 +3760,7 @@
       "profileOverridden": "Profil adapté"
     },
     "error": {
+      "again": "Nouvelle lecture en cours…",
       "lead": "Impossible de charger {{subject}}.",
       "body": "\n      Le serveur n'a pas répondu dans le temps imparti. Rien n'est perdu — ce qui\n      est affiché ailleurs reste valide.\n      ",
       "retry": "Réessayer"
@@ -4738,6 +4741,7 @@
         "plexEntryValue": "{{count}} · à vérifier",
         "followedOne": "« {{title}} » est suivi.",
         "followedMany": "{{count}} de ces médias sont suivis.",
+        "followsUnread": "Impossible de dire si ce que vous supprimez est suivi : vos suivis n'ont pas pu être lus.",
         "followedText": "Sans action de votre part, ce qui est suivi sera re-téléchargé à la prochaine recherche.",
         "followedBrought_one": "Il a été rangé depuis sa demande : une fois supprimé, il ne sera plus cherché, et son suivi prendra fin.",
         "followedBrought_other": "Ils ont été rangés depuis leur demande : une fois supprimés, ils ne seront plus cherchés, et leur suivi prendra fin.",

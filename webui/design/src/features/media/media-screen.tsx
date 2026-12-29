@@ -247,8 +247,10 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
   const liveCard = useLiveCard(title, { [provider]: id, ...prov });
   const requestsUnread = useRequestsUnread();
   // WHAT THE RELEASE TAKEN COST: freeleech or counted, as the tracker stated it at the grab.
-  const releaseFreeleech = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
+  const release = useReleaseFreeleech({ [provider]: id, ...prov }, isFilm === true);
   const acquisition = isFilm === true && ownershipKnown && !owns ? liveCard : null;
+  // ONLY WHERE A RELEASE WAS TAKEN: a film neither held nor on its way has none to say it of.
+  const downloadsUnread = owns || acquisition !== null ? release.unread : null;
   // DOWNLOADED AND NEVER TAKEN (its torrent kept for seeding only, or not this instance's): the sheet says it
   // is not filed, never « en cours », and leads to the card that says why. NOT WHERE ANOTHER FILM CAME: what is
   // not filed is not this one.
@@ -320,9 +322,10 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
                 void sheetRead.refetch();
                 followsUnread?.retry();
                 requestsUnread?.retry();
+                downloadsUnread?.retry();
               }}
             />
-          ) : <SheetUnread follows={followsUnread} requests={requestsUnread} />}
+          ) : <SheetUnread follows={followsUnread} requests={requestsUnread} downloads={downloadsUnread} />}
           {!failed && refusal !== undefined ? (
             <ProviderSilent refusal={refusal} onRetry={() => void sheetRead.refetch()} />
           ) : null}
@@ -365,9 +368,10 @@ export function MediaScreen({ readFollows, followsUnread = null, followPauses, c
             isFilm={isFilm}
             owns={owns}
             acquiring={acquisition !== null}
-            releaseFreeleech={releaseFreeleech}
+            releaseFreeleech={downloadsUnread === null ? release.stated : "unread"}
             requestStanding={requestStanding}
             requestUnread={requestsUnread !== null}
+            followUnread={followsUnread !== null}
             followed={followed}
             standing={standing}
             followTitle={followTitle}

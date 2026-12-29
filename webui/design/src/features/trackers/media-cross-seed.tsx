@@ -19,7 +19,7 @@ import { refusalCode } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
 import { unreadOf } from "../../lib/unread";
 import { Chip } from "../../ui/chip";
-import { SurfaceError } from "../../ui/state-surfaces";
+import { SurfaceUnread } from "../../ui/state-surfaces";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
@@ -136,7 +136,7 @@ export function MediaCrossSeed(
         </p>
       ) : null}
       {unread === null ? null : (
-        <SurfaceError subject={t("screens.crossSeed.media.subject")} failure={unread.failure} onRetry={unread.retry} />
+        <SurfaceUnread subject={t("screens.crossSeed.media.subject")} unread={unread} />
       )}
       {engineOff ? (
         <p className={factDetail()} data-part="media/cross-seed-engine-off">

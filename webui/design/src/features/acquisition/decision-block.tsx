@@ -16,11 +16,11 @@ import { dayStampOf } from "../../lib/clock";
 import { registerBlock } from "../../ui/panel/contract";
 import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFacts, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
-import { isForbidden, unreadOf } from "../../lib/unread";
-import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
+import { unreadOf } from "../../lib/unread";
+import { SkeletonLine, SurfaceUnread } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
-import { useDecisions, type Decisions } from "./decision-queries";
+import { DECISIONS_RIGHTS, useDecisions, useDecisionsAwaited, type Decisions } from "./decision-queries";
 import { decisionHeadingPlace } from "./variants";
 import { choiceWords, decisionState, decisionStateDetail, viaLabel } from "./decision-vocabulary";
 import type { SettledDecision } from "./types";
@@ -186,19 +186,23 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
   const read = useDecisions();
-  const { data, isPending, failureCount } = read;
+  const { data } = read;
+  const awaitedRead = useDecisionsAwaited();
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
-  const correctOffered = useRights().holds("pipeline.control");
+  const rights = useRights();
+  const correctOffered = rights.holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
-  if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
+  // NOT SERVED TO THIS ACCOUNT, whatever it may correct: nothing to read again, and nothing said to be missing.
+  const served = !rights.known || rights.holdsAny(DECISIONS_RIGHTS);
+  if (served && awaitedRead && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
   const medium = correctOffered ? sheetMedium(subject) : null;
   // NOT READ IS NOT « NONE »: there may be one. Said of what the library may hold, « Corriger » kept, which needs none of
-  // them; and not to an account they are not served to, whose sheet names no identification.
+  // them.
   const unread = unreadOf(read);
-  if (unread !== null && subject.owned !== false && (medium !== null || !isForbidden(unread.failure))) return (
+  if (served && unread !== null && subject.owned !== false) return (
     <section data-part="decision/unread">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <SurfaceError subject={t("surfaces.decision.subject")} failure={unread.failure} onRetry={unread.retry} />
+      <SurfaceUnread subject={t("surfaces.decision.subject")} unread={unread} />
       {medium !== null ? <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
         : correctOffered && subject.unread === true ? <div className={sheetActions()}><CorrectAwaited /></div> : null}
     </section>
@@ -206,7 +210,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   if (decision === null) return medium === null ? null : (
     <section data-part="decision/none">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
-      <p className={ruleNote()}>{t("surfaces.decision.none")}</p>
+      <p className={ruleNote()}>{t(served ? "surfaces.decision.none" : "surfaces.decision.notYours")}</p>
       <div className={sheetActions()}><CorrectMedium medium={medium} /></div>
     </section>
   );
