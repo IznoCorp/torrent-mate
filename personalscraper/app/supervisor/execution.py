@@ -625,7 +625,7 @@ def rescrape_item(
             # candidate_count, NOT on fixed+skipped+error: an item that is found
             # but has nothing to do legitimately produces 0 work and must NOT be
             # reported as not-found.
-            if result.candidate_count == 0:
+            if nothing is not None:
                 return _end_with_no_candidate(run_rec, console, item_id, nothing)
 
             if run_rec is not None:
