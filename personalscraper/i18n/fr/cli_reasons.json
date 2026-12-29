@@ -163,8 +163,8 @@
       "audio_missingEpisodesUnnumbered": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Le nom d'un de ces fichiers ne dit pas son épisode, aucune autre version ne peut donc être cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
     },
     "follow": {
-      "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
-      "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
+      "film_ended": "« {{name}} » est dans votre médiathèque : ce film quitte vos suivis.",
+      "show_ended": "« {{name}} » est terminée et complète dans votre médiathèque : cette série quitte vos suivis."
     },
     "trailers": {
       "missing": "{{name}} : bande-annonce pas encore là. {{causeSaid}} Prochain essai {{whenSaid}}.",
