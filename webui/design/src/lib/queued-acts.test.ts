@@ -7,7 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
-import { askedOutcomes, forgetAskedOutcomes, keepAsked } from "./asked-outcomes";
+import { askedOutcomes, claimAsked, forgetAskedOutcomes, keepAsked, takeAsked } from "./asked-outcomes";
 import { endWords, endedSince, installQueuedActVerbs, lineWords, queuedActsQuery, sayEnds, sayQueued, type QueuedAct } from "./queued-acts";
 import { showsAct } from "../ui/queued-acts";
 
@@ -70,6 +70,29 @@ describe("the end of an act", () => {
     }, removeEventListener: () => undefined });
     sayEnds(new QueryClient(), [ended({ uid: "a4" })]);
     expect(seen.toasts).toEqual([]);
+  });
+
+  // TWO TABS OPEN: the second learned of the end once the first had said it, and took it for one asked elsewhere.
+  it("is not said by a tab that learns of it after its neighbour said it", () => {
+    keepAsked("a5", { kind: "act", title: "" });
+    expect(takeAsked("a5")).toBe(true);
+    sayEnds(new QueryClient(), [ended({ uid: "a5" })]);
+    expect(seen.toasts).toEqual([]);
+  });
+
+  it("is said by the one tab the browser gives it to, both learning of it at once", async () => {
+    keepAsked("a6", { kind: "act", title: "" });
+    const free = [{}, null];
+    vi.stubGlobal("navigator", { locks: {
+      request: async (_: string, __: object, held: (lock: object | null) => unknown) => void held(free.shift() ?? null),
+    } });
+    sayEnds(new QueryClient(), [ended({ uid: "a6" })]);
+    await vi.waitFor(() => expect(seen.toasts).toHaveLength(1));
+    // The other tab still reads it owed: what the first wrote has not reached it.
+    keepAsked("a6", { kind: "act", title: "" });
+    const neighbour = await claimAsked(["a6"], (taken) => taken.join());
+    vi.unstubAllGlobals();
+    expect(neighbour).toBe("");
   });
 
   it("is said to who asked it alone, and every moved read is asked again for anyone", () => {

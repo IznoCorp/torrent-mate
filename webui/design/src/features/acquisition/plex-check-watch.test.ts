@@ -34,7 +34,7 @@ vi.mock("../../lib/queue", () => ({
 
 import { announce, resetCursor } from "../../lib/relay-events";
 import { installJourneyVerbs } from "./journey-verbs";
-import { forgetAskedOutcomes } from "../../lib/asked-outcomes";
+import { askedOutcomes, forgetAskedOutcomes } from "../../lib/asked-outcomes";
 import { resumeAskedOutcomes } from "./plex-check-watch";
 import { installPlexVerbs } from "./plex-verbs";
 
@@ -181,7 +181,7 @@ describe.each(["journey-requeue", "plex-correct"])("a page loaded again during t
     expect(world.toasts).toEqual(["Vérification Plex terminée : Plex a bien reconnu « Rebelle »."]); // french-ok: rendered
     await reload(() => (world.ladder = [{ rung: "verified", state: "done" }]));
 
-    expect(storage.get("tm-asked-plex-checks")).toBe("{}");
+    expect(askedOutcomes()).toEqual({});
     expect(world.toasts).toEqual([]);
   });
 

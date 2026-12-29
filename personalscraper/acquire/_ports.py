@@ -621,6 +621,10 @@ class SeedSubStore(Protocol):
         """Every hash provenance or an obligation row (released or not) files at *path* or below it."""
         ...
 
+    def filed_paths(self) -> list[tuple[str, str]]:
+        """Return ``(lower-case hash, path)`` of every filing provenance or an obligation row records."""
+        ...
+
     def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
         """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it."""
         ...

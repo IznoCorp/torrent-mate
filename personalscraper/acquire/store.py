@@ -1605,13 +1605,21 @@ class _SeedSubStore:
         Returns:
             The lower-case hashes, ordered; empty for a copy no record names (a film dropped by hand).
         """
+        return tuple(sorted({info_hash for info_hash, filed in self.filed_paths() if is_same_or_under(filed, path)}))
+
+    def filed_paths(self) -> list[tuple[str, str]]:
+        """Return where every torrent was filed: provenance filings and obligation rows, released or not.
+
+        Returns:
+            ``(lower-case hash, path)`` for each record; a torrent may have several.
+        """
         filings = self._conn.execute(
             "SELECT lower(info_hash), dispatch_path FROM staging_provenance WHERE dispatch_path IS NOT NULL"
         ).fetchall()
         rows = self._conn.execute(
             "SELECT lower(info_hash), dispatched_path FROM seed_obligation WHERE dispatched_path IS NOT NULL"
         ).fetchall()
-        return tuple(sorted({info_hash for info_hash, filed in (*filings, *rows) if is_same_or_under(filed, path)}))
+        return [(row[0], row[1]) for row in (*filings, *rows)]
 
     def pathless_filed_under(self, path: Path) -> list[SeedObligation]:
         """Return the unreleased rows with no path whose torrent the provenance files at *path* or below it.

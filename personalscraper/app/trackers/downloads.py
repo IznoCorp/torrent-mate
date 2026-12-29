@@ -23,6 +23,7 @@ from personalscraper.acquire.obligations import Verdict, deadline_of, judge
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.acquire.standing import tracker_economies
 from personalscraper.api.torrent import TorrentErrorCode
+from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
 from personalscraper.app.trackers.media import follow_title, ids_of, taken_instead, wanted_by_hash
@@ -331,6 +332,7 @@ class DownloadsRead:
         switches: Callable[[], Config],
         clock: Callable[[], float] = time.time,
         held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
+        corrected: CorrectedMediaRead | None = None,
     ) -> None:
         """Wire the read.
 
@@ -343,7 +345,9 @@ class DownloadsRead:
             switches: The configuration with its cross-seed switches as they are now.
             clock: Unix epoch seconds now.
             held_poster: Reads what the library holds to draw a medium with; ``None`` reads nothing.
+            corrected: Reads which torrents' folders were corrected since; ``None`` reads nothing.
         """
+        self._corrected = corrected
         self._held_poster = held_poster
         self._config = config
         self._open_store = open_store
@@ -391,6 +395,7 @@ class DownloadsRead:
             held_back = store.stall_watch.withheld([hash_ for hash_, row in wanted.items() if row.status == "grabbed"])
             economies = tracker_economies(self._config.tracker.providers)
             costs = store.grab_costs.by_hashes(held)
+            corrected = CorrectedMedia() if self._corrected is None else self._corrected.read(store, held)
             rows = tuple(
                 self._download(
                     store,
@@ -403,6 +408,7 @@ class DownloadsRead:
                     marks,
                     held_back,
                     costs,
+                    corrected,
                     copy=item.hash.lower() in origins,
                 )
                 for item in client.entries
@@ -440,6 +446,7 @@ class DownloadsRead:
         marks: dict[str, Provenance],
         held_back: dict[str, ReplacementWithheld],
         costs: dict[str, GrabCost],
+        corrected: CorrectedMedia,
         *,
         copy: bool = False,
     ) -> Download:
@@ -456,13 +463,14 @@ class DownloadsRead:
             marks: The entries a publication names, by hash.
             held_back: The grabbed downloads the last reswitch pass held the replacement of back, by hash.
             costs: What each recorded grab cost in ratio, by hash.
+            corrected: The torrents whose folder holds another medium since.
             copy: Whether a cross-seed pair names the entry as its copy.
 
         Returns:
             The row.
         """
         info_hash = item.hash.lower()
-        medium = self._medium(store, source, wanted)
+        medium = self._medium(store, source, wanted, corrected)
         tracker = self._entry_tracker.of(item)
         obligations = owed.unreleased.get(info_hash, [])
         deadline_state, rules_tracker = self._deadline_state(
@@ -591,13 +599,16 @@ class DownloadsRead:
         record = store.provenance.by_hash(info_hash)
         return "downloaded" if record is not None and record.grabbed_at is not None else "crossSeed"
 
-    def _medium(self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None) -> _Medium:
+    def _medium(
+        self, store: AcquireStore, item: TorrentItem, wanted: WantedItem | None, corrected: CorrectedMedia
+    ) -> _Medium:
         """Name the medium an entry carries: its wanted row's, else its tunnel's, else its name's.
 
         Args:
             store: The open store.
             item: The client's entry.
             wanted: The acquisition that grabbed it, if any.
+            corrected: The torrents whose folder holds another medium since.
 
         Returns:
             What is known of it.
@@ -615,7 +626,10 @@ class DownloadsRead:
                 folder=_folder_of(store, item.hash.lower(), tunnel),
                 asked_for=follow_title(store, wanted.followed_id if wanted is not None else None),
             )
-        followed_id = wanted.followed_id if wanted is not None else tunnel.followed_id if tunnel else None
+        # ITS FOLDER CORRECTED SINCE, it is what the library holds there, no longer what its journey filed.
+        since = corrected.key_of(tunnel) if wanted is None else None
+        filed_for = tunnel.followed_id if tunnel is not None and since is None else None
+        followed_id = wanted.followed_id if wanted is not None else filed_for
         title = follow_title(store, followed_id) or item.name
         card = store.follow.card(followed_id) if followed_id is not None else None
         kind: DownloadKind
@@ -626,10 +640,10 @@ class DownloadsRead:
             kind, season, episode, ids = wanted.kind, wanted.season, wanted.episode, wanted.media_ref
         elif tunnel is not None and tunnel.kind is not None:
             kind, season, episode = tunnel.kind.value, tunnel.season, tunnel.episode
-            ids = ids_of(tunnel.media_key)
+            ids = ids_of(since or tunnel.media_key)
         else:
             kind, season, episode = _kind_of_name(item.name)
-            ids = ids_of(tunnel.media_key) if tunnel is not None else None
+            ids = ids_of(since or tunnel.media_key) if tunnel is not None else None
         poster = None if card is None else card.poster_url
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
         # film is never drawn with a poster on one screen and none, or another, on the other.

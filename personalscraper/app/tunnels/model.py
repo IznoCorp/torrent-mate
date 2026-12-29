@@ -31,6 +31,7 @@ __all__ = [
     "FilingPrecedence",
     "FilingUnit",
     "IllegalMove",
+    "LibraryCorrection",
     "LiftedBlock",
     "MediumFiled",
     "Reclassification",
@@ -201,6 +202,27 @@ class MediumFiled(IllegalMove):
     the library folder (O-11). An ``IllegalMove`` that is not a lock, which a route layer answers
     by its own type, never as the lock of a running tunnel.
     """
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryCorrection:
+    """A tunnel opened on a library folder to correct its medium there, as a list reads it.
+
+    Attributes:
+        folder: The library folder, by the name it has now.
+        media_key: The key it carries: the medium chosen once its scrape passed, the former one before.
+        unfinished: Whether its scrape has not passed: only the folder's own sheet then says what it holds.
+        opened_at: When it was opened.
+        release_name: The release that filed the medium, as its journey names it.
+        chosen_at: That release's choice date.
+    """
+
+    folder: str
+    media_key: str | None
+    unfinished: bool
+    opened_at: int
+    release_name: str | None
+    chosen_at: int | None
 
 
 @dataclass(slots=True)

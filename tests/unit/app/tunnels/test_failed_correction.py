@@ -18,8 +18,13 @@ from typing import Any
 
 import pytest
 
+from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.decisions.staged_medium import DecisionMedia
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
+from personalscraper.app.trackers.downloads import DownloadsRead
+from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead
+from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON
 from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.app.tunnels.decisions import DecisionService
@@ -37,10 +42,13 @@ from personalscraper.app.tunnels.read_model import CardReads, CardRequester, Req
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.models.cards import QueueCardModel
 from personalscraper.http_v1.models.decisions import SettledDecisionModel
 from personalscraper.io_utils import atomic_write_text
 from tests.dispatch.test_filing_precedence import config, disk
+from tests.fixtures.acquire_rows import file_journey
+from tests.unit.app.trackers.read_fixtures import FakeClient, Session, config_with, entry
 from tests.unit.app.tunnels.test_card_reads import (
     OWNER,
     FakeAcquisitions,
@@ -48,7 +56,7 @@ from tests.unit.app.tunnels.test_card_reads import (
     FakeFolders,
     _actor,
 )
-from tests.unit.app.tunnels.test_corrected_identity import _CHOSEN, _FORMER, _Chain, _ids_said, chain
+from tests.unit.app.tunnels.test_corrected_identity import _CHOSEN, _FORMER, _HASH, _Chain, _ids_said, chain
 from tests.unit.app.tunnels.test_decisions import _SYSTEM
 
 __all__ = ["chain", "config", "disk"]
@@ -803,3 +811,122 @@ def test_a_former_sheet_that_cannot_be_removed_is_said_and_the_relaunch_ends_the
     assert correction.run() is TunnelRunOutcome.DONE
     assert _ids_said(correction.renamed) == {str(_CHOSEN)}
     assert "Autumn Quarry.nfo" not in _names(correction.renamed)
+
+
+class _Trackers:
+    """What Trackers and a sheet's cross-seed block read of the film's torrent, wired as the application wires them."""
+
+    def __init__(self, correction: _Correction) -> None:
+        """Wire them over the correction's stores.
+
+        Args:
+            correction: The correction.
+        """
+        tunnels, config = correction.film.store.tunnels, config_with(correction.film.config)
+        #: The folders whose own sheet was read.
+        self.sheets: list[Path] = []
+
+        def read_sheet(folder: Path, former: str | None) -> str | None:
+            """Read a folder's sheet, and keep that it was.
+
+            Args:
+                folder: The folder.
+                former: The key its correction carries.
+
+            Returns:
+                What it names.
+            """
+            self.sheets.append(folder)
+            return held_key(folder, former)
+
+        corrected = CorrectedMediaRead(tunnels, read_sheet)
+        pairs = PairsRead(tunnels, lambda: ())
+        session = Session(FakeClient([entry(_HASH, name="Working.Title.1080p.WEB-GRP", tags=["c411"])]))
+
+        def store() -> Any:
+            """Open ``acquire.db``.
+
+            Returns:
+                The store.
+            """
+            return build_acquire_store(config.acquire)
+
+        self._downloads = DownloadsRead(
+            config, store, tunnels, session, pairs=pairs, switches=lambda: config, corrected=corrected
+        )
+        self._sheet = MediaCrossSeedRead(
+            config, store, tunnels, session, pairs=pairs, switches=lambda: config, corrected=corrected
+        )
+
+    def film_of_the_card(self) -> MediaRef | None:
+        """The medium the torrent's card names.
+
+        Returns:
+            Its ids.
+        """
+        [card] = self._downloads.read().downloads
+        return card.ids
+
+    def torrents_of(self, film: int) -> list[str]:
+        """The torrents a film's sheet lists.
+
+        Args:
+            film: Its TMDB id.
+
+        Returns:
+            Their hashes.
+        """
+        return [one.info_hash for one in self._sheet.read(MediaRef(tmdb_id=film), "movie") or ()]
+
+
+@pytest.mark.parametrize("recorded", [True, False], ids=["its folder recorded", "added by hand"])
+def test_a_torrent_names_the_film_its_folder_was_corrected_into(correction: _Correction, recorded: bool) -> None:
+    """A finished correction left its torrent's card on the former film, of nothing the library has."""
+    if recorded:
+        file_journey(correction.film.acquire, _HASH, dispatch_path=str(correction.former), dispatched_at=1)
+    else:
+        journey = correction.journey
+        journey.release_name, journey.chosen_at = correction.film.tunnel.release_name, correction.film.tunnel.chosen_at
+        correction.film.store.tunnels.save(journey)
+    trackers = _Trackers(correction)
+    (correction.former / correction.obstacle).rmdir()
+    assert trackers.film_of_the_card() == MediaRef(tmdb_id=_FORMER)
+    trackers.sheets.clear()
+
+    assert correction.run() is TunnelRunOutcome.DONE
+    climbed = correction.journey
+    climbed.rung = Rung.PLEX  # where a finished correction ends: this chain stops at its scrape
+    correction.film.store.tunnels.save(climbed)
+
+    assert trackers.film_of_the_card() == MediaRef(tmdb_id=_CHOSEN)
+    assert (trackers.torrents_of(_CHOSEN), trackers.torrents_of(_FORMER)) == ([_HASH], [])
+    assert trackers.sheets == [], "a finished correction is known without a look at the disk"
+
+
+@pytest.mark.parametrize("past_its_sheet", [True, False], ids=["past the new sheet", "before it"])
+def test_a_torrent_names_what_the_folder_of_a_stopped_correction_holds(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch, past_its_sheet: bool
+) -> None:
+    """As its journey's card does: the film chosen once its sheet is written, else the former one."""
+    file_journey(correction.film.acquire, _HASH, dispatch_path=str(correction.former), dispatched_at=1)
+    if past_its_sheet:
+        _stop_on_the_former_sheet(correction, monkeypatch)
+    else:
+        assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    trackers = _Trackers(correction)
+
+    assert trackers.film_of_the_card() == MediaRef(tmdb_id=_CHOSEN if past_its_sheet else _FORMER)
+    assert len(trackers.sheets) == 1
+
+
+def test_a_film_filed_since_in_a_corrected_folder_is_itself(correction: _Correction) -> None:
+    """A journey opened after the correction names its own film: the correction was not of it."""
+    file_journey(correction.film.acquire, _HASH, dispatch_path=str(correction.former), dispatched_at=1)
+    (correction.former / correction.obstacle).rmdir()
+    assert correction.run() is TunnelRunOutcome.DONE
+    later = correction.film.tunnel
+    later.created_at, later.media_key = 9000, "tmdb:7"
+    correction.film.store.tunnels.save(later)
+
+    assert _Trackers(correction).film_of_the_card() == MediaRef(tmdb_id=7)
