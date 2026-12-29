@@ -7,7 +7,9 @@ closed the journey, and « Corriger » found no journey. The scrape runs for rea
 
 from __future__ import annotations
 
+import errno
 import itertools
+import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -16,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON
 from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.app.tunnels.decisions import DecisionService
 from personalscraper.app.tunnels.folder_mark import mark_of
@@ -648,3 +651,37 @@ def test_a_store_that_does_not_answer_never_stops_the_supervisors_look(
     monkeypatch.setattr(type(correction.film.store.tunnels), "stranded_corrections", locked)
 
     assert correction.service().take_up_stranded_corrections(_SYSTEM) == 0
+
+
+def test_a_former_sheet_that_cannot_be_removed_is_said_and_the_relaunch_ends_the_correction(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its card said the step alone, and a relaunch no more; the disk writable again, « Relancer » finishes."""
+    (correction.former / correction.obstacle).rmdir()
+    unlink = Path.unlink
+
+    def denied(path: Path, missing_ok: bool = False) -> None:
+        """Refuse to remove the former film's sheet, as a protected file is.
+
+        Args:
+            path: The file.
+            missing_ok: As ``Path.unlink`` takes it.
+
+        Raises:
+            PermissionError: For that sheet.
+        """
+        if path.name == "Autumn Quarry.nfo":
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as protected:
+        protected.setattr(Path, "unlink", denied)
+        assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    said = json.loads(str(correction.journey.block_details[DETAIL_STEP_REASON]))
+    assert (said["code"], said["params"]["cause"]) == ("step.scrape.former_left", "denied")
+    assert "Autumn Quarry.nfo" in _names(correction.renamed)
+
+    assert correction.run() is TunnelRunOutcome.DONE
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+    assert "Autumn Quarry.nfo" not in _names(correction.renamed)

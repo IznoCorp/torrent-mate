@@ -24,9 +24,18 @@ vi.mock("./outbox", async (importOriginal) => ({
 }));
 
 let sent: { path: string; method: string }[];
+// EVERY CHANNEL A CASE OPENS IS CLOSED AFTER IT: an entry installed earlier would hear the next case's sign-out.
+const channels: BroadcastChannel[] = [];
+const Channel = BroadcastChannel;
 
 beforeEach(async () => {
   sent = [];
+  vi.stubGlobal("BroadcastChannel", class extends Channel {
+    constructor(name: string) {
+      super(name);
+      channels.push(this);
+    }
+  });
   // THE PANEL DOOR a sign-out closes first, filled the way the frame fills it.
   const doors = await import("../lib/shell-doors");
   doors.fillPanelDoor({ close: () => {} } as never);
@@ -40,6 +49,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  channels.splice(0).forEach((one) => one.close());
   vi.unstubAllGlobals();
   vi.resetModules();
 });
@@ -302,5 +312,83 @@ describe("a session lost under the interface", () => {
 
     client.setQueryData(accountQuery.queryKey, { id: 1, language: "fr", name: "late" });
     expect(i18next.language).toBe("en");
+  });
+});
+
+// Dev, 2026-12-29: signed out in one tab, the other said « Votre session n'est plus valide… », then « Session expirée ».
+describe("a sign-out asked for in another tab", () => {
+  /** Another tab of the browser, and what it hears. */
+  function otherTab(): { tell: (news: string) => void; heard: string[] } {
+    const channel = new BroadcastChannel("tm-session");
+    const heard: string[] = [];
+    channel.addEventListener("message", ({ data }) => heard.push(data));
+    return { tell: (news) => channel.postMessage(news), heard };
+  }
+
+  /** Installs the entry over a gate, and answers how the gate stands. */
+  async function installed(): Promise<{ up: () => boolean; reason: () => string | undefined }> {
+    const gate = { hidden: true, insertBefore: (line: never) => lines.push(line) };
+    const lines: { textContent: string; hidden: boolean }[] = [];
+    vi.stubGlobal("document", {
+      querySelector: (selector: string) => selector === "#login" ? gate
+        : selector === '[data-part="login/plex"]' ? {} : selector === '[data-part="login/reason"]' ? (lines[0] ?? null) : null,
+      querySelectorAll: () => [], addEventListener: () => {},
+      createElement: () => ({ dataset: {}, className: "", textContent: "", hidden: true, setAttribute: () => {} }),
+    });
+    const { installEntry } = await import("./entry");
+    installEntry();
+    return { up: () => !gate.hidden, reason: () => (lines[0]?.hidden === false ? lines[0].textContent : undefined) };
+  }
+
+  it("lands on the sign-in page with no reason, its held choice sent and its draft gone, and asks nothing", async () => {
+    const drafts = await import("../lib/screen-draft");
+    drafts.sayDrawn("/quality/tvdb:42", { nameKey: "screens.profile.name", waiting: 1, save: async () => true });
+    const { createHeldActions } = await import("../lib/held-actions");
+    const { read } = await import("../lib/query-client");
+    vi.stubGlobal("window", { ...window, setTimeout, clearTimeout });
+    const gate = await installed();
+    const wasUp: boolean[] = [];
+    createHeldActions(60_000).hold({ key: "a", scope: "", send: async () => void wasUp.push(gate.up()),
+      drop: () => {}, putBack: () => {}, drawAgain: () => {} });
+
+    otherTab().tell("signing-out");
+    await vi.waitFor(() => expect(gate.up()).toBe(true));
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ code: "auth.required" }), { status: 401 }));
+    await read("/api/v1/library").catch(() => undefined);
+    await new Promise((resume) => setTimeout(resume, 20));
+
+    expect(wasUp).toEqual([false]);
+    expect(drafts.draftsHeld("/quality/tvdb:42")).toBeNull();
+    expect(gate.reason()).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
+  it("says the session may still be open, when the tab that asked could not confirm its end", async () => {
+    const gate = await installed();
+    const other = otherTab();
+    other.tell("signing-out");
+    other.tell("unconfirmed");
+    const { default: FR } = await import("../i18n/fr.json");
+    await vi.waitFor(() => expect(gate.reason()).toBe(FR.screens.gate.reasonSignOutUnconfirmed));
+  });
+
+  it("is told before the session ends, and only by the tab where it was asked", async () => {
+    const other = otherTab();
+    const { signOut } = await import("./entry");
+    await signOut();
+    await vi.waitFor(() => expect(other.heard).toEqual(["signing-out"]));
+  });
+
+  it("still says a session that ended by itself, once somebody signed in again", async () => {
+    const gate = await installed();
+    const { hideSignIn } = await import("./entry");
+    const { read } = await import("../lib/query-client");
+    otherTab().tell("signing-out");
+    await vi.waitFor(() => expect(gate.up()).toBe(true));
+    hideSignIn(true);
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ code: "auth.required" }), { status: 401 }));
+    await read("/api/v1/library").catch(() => undefined);
+    const { default: FR } = await import("../i18n/fr.json");
+    await vi.waitFor(() => expect(gate.reason()).toBe(FR.screens.gate.reasonExpired));
   });
 });

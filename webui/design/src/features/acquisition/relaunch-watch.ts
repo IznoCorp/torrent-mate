@@ -10,7 +10,7 @@ import { servedCardOfJourney } from "../../lib/queue";
 import { shortReasonInWords } from "../../lib/reasons";
 import { keepAsked, sayAsked, takeAsked, type AskedRelaunch, type StoppedAs } from "./asked-outcomes";
 import { stopSaid } from "./card-markup";
-import { passed } from "./journey-passed";
+import { passed, titleAtTheEnd } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt, stoppedRung } from "./todo-order";
 
@@ -98,6 +98,8 @@ export function followRelaunch(client: QueryClient, journeyId: string, asked: As
     underWay: () => card !== undefined && card.closure == null,
     ended: async () => {
       const through = await passed(journeyId);
+      // AS THE MEDIUM IS NAMED AT THE END, which the page loaded again meanwhile may have read on no card.
+      if (through === true) title = await titleAtTheEnd(client, journeyId) ?? title;
       if (through === true) sayAsked(journeyId, () => i18next.t("verbs.journey.wentThrough", { title }));
       else if (through === false) takeAsked(journeyId);
     },

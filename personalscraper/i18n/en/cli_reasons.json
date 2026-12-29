@@ -81,6 +81,7 @@
       "providers_unavailable": "{{name}}: the information sources do not answer",
       "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
       "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
+      "former_left": "{{name}}: the files of the former title could not be removed from its folder. {{causeSaid}}",
       "failed": "{{name}}: identification failed ({{errorClass}})",
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
@@ -223,6 +224,13 @@
           "disk": "sheet not written, disk error; check it, then run it again",
           "content": "sheet impossible to compose; run it again later, or change the identity",
           "unknown": "sheet impossible to write there; check its disk, then run it again"
+        },
+        "former_left": {
+          "denied": "files of the former title not removed, the disk refuses writing; check it, then run it again",
+          "full": "files of the former title not removed, the disk is full; free some space, then run it again",
+          "gone": "files of the former title not removed, folder not found; check its disk, then run it again",
+          "disk": "files of the former title not removed, disk error; check it, then run it again",
+          "unknown": "files of the former title not removed; check their disk, then run it again"
         },
         "rename_failed": {
           "unknown": "folder not renamed; check its disk, then run it again"

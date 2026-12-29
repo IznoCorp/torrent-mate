@@ -28,8 +28,8 @@ const SCRAPED = "step.scrape.scraped";
 /** The code whose `errorClass` is worded by the exception's own class when the catalogue knows it. */
 const DETAILS_FAILED = "step.scrape.details_failed";
 
-/** The code of a sheet that could not be written, whose `cause` words what to do. */
-const SHEET_UNWRITTEN = "step.scrape.nfo_failed";
+/** The codes of a medium's files that could not be written, or removed, whose `cause` words what to do. */
+const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.former_left"];
 
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
@@ -96,8 +96,8 @@ export function reasonInWords(reason: StepReason): string {
     const own = `reasons.errorClass.${errorClass}`;
     values.errorClassSaid = i18next.exists(own) ? i18next.t(own) : i18next.t("reasons.errorClass.unknown", { errorClass });
   }
-  // A SHEET THAT WAS NOT WRITTEN says what kept it from being, and what to do of it.
-  if (reason.code === SHEET_UNWRITTEN) {
+  // A SHEET NOT WRITTEN, or a former one not removed, says what kept it from being, and what to do of it.
+  if (UNWRITTEN.includes(reason.code)) {
     const own = `reasons.sheetCause.${String(reason.params.cause)}`;
     values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.sheetCause.unknown");
   }

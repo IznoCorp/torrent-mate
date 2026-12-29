@@ -59,6 +59,8 @@ beforeEach(async () => {
   vi.stubGlobal("document", { querySelector: (selector: string) => parts[selector] ?? null, createElement: () => element() });
   vi.stubGlobal("window", { addEventListener: () => {}, matchMedia: () => ({ matches: false }), setTimeout: () => 0 });
   vi.stubGlobal("location", { pathname: "/media", search: "?cat=movies", replace: (address: string) => replaced.push(address) });
+  // ONE TAB: the entries earlier cases installed would otherwise hear this one sign out.
+  vi.stubGlobal("BroadcastChannel", undefined);
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal("FormData", class { get(): string { return "typed@example.invalid"; } });
   session = { code: "auth.account_deleted" };

@@ -585,3 +585,48 @@ def test_a_session_that_ended_by_itself_is_said_so(
     page.locator('[data-part="login/reason"]:visible').wait_for()
     assert "expired" in page.locator('[data-part="login/reason"]').inner_text()
     assert bool(held) == (noticed_by == "a-read-in-flight")
+
+
+def _sign_out(page: Page) -> None:
+    """Sign out from the avatar's panel."""
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    page.locator('[data-part="avatar"]').click()
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    page.locator('[role="dialog"] [data-signout]').click()
+    page.locator('[data-part="login"]').wait_for()
+
+
+def test_a_sign_out_asked_for_in_one_tab_ends_the_others_with_no_reason(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """The browser signs out: the other tab lands on the sign-in page at once, its own choice sent first."""
+    page = signed_in_page
+    other = page.context.new_page()
+    page.goto(app_server.origin + "/media")
+    _choose_magnolia(app_server, other, filed)
+    other.evaluate(_HEAR_EXPIRY)
+
+    _sign_out(page)
+
+    other.locator('[data-part="login"]').wait_for(timeout=2_000)
+    other.wait_for_timeout(2_000)
+    assert other.evaluate("window.heard") == []
+    assert other.locator('[data-part="login/reason"]:visible').count() == 0
+    _magnolia_is_asked(filed, "pick")
+
+
+def test_a_session_ended_from_elsewhere_is_said_so_in_every_tab(app_server: AppServer, signed_in_page: Page) -> None:
+    """No tab of this browser asked for it: each says that its session is over."""
+    page = signed_in_page
+    tabs = [page, page.context.new_page()]
+    for tab in tabs:
+        tab.goto(app_server.origin + "/media")
+        tab.locator('[data-page="discover"]:visible').wait_for()
+        tab.wait_for_load_state("networkidle")
+
+    assert page.request.post(app_server.origin + "/api/v1/auth/logout").ok
+
+    for tab in tabs:
+        tab.evaluate("document.querySelector('[data-page=\"discover\"]')?.click()")
+        tab.locator('[data-part="login/reason"]:visible').wait_for()
+        assert "expired" in tab.locator('[data-part="login/reason"]').inner_text()

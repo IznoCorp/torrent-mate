@@ -21,7 +21,7 @@ from personalscraper.api._contracts import CircuitOpenError
 from personalscraper.api.metadata.title_mode import TitleMode, title_mode
 from personalscraper.api.metadata.tvdb import ProviderTitleUnreadableError
 from personalscraper.reports.reasons import StepReason, StepReasonCode
-from personalscraper.scraper._shared import ScrapeResult, refuse_unwritten_sheet
+from personalscraper.scraper._shared import ScrapeResult, refuse_former_left, refuse_unwritten_sheet
 from personalscraper.scraper._writeback import recover_artwork
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.run import _build_scrape_report
@@ -147,6 +147,27 @@ def test_a_sheet_not_written_says_what_kept_it_from_being(
     assert result.refusal == StepReason(
         StepReasonCode.SCRAPE_NFO_FAILED,
         {"name": movie_dir.name, "errorClass": type(raised).__name__, "cause": cause},
+    )
+
+
+@pytest.mark.parametrize(
+    ("raised", "cause"),
+    [
+        (PermissionError(errno.EACCES, "denied"), "denied"),
+        (FileNotFoundError(errno.ENOENT, "gone"), "gone"),
+        (OSError(errno.EIO, "i/o"), "disk"),
+        (OSError("the record of the files written cannot be read"), "unknown"),
+    ],
+)
+def test_a_former_file_left_says_what_kept_it(raised: OSError, cause: str, tmp_path: Path) -> None:
+    """An error the system gave no number for is not said to be the disk's."""
+    result = ScrapeResult(media_path=tmp_path, media_type="movie")
+
+    refuse_former_left(result, raised)
+
+    assert result.refusal == StepReason(
+        StepReasonCode.SCRAPE_FORMER_LEFT,
+        {"name": tmp_path.name, "errorClass": type(raised).__name__, "cause": cause},
     )
 
 

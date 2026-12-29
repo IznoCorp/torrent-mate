@@ -94,6 +94,7 @@ class StepReasonCode(StrEnum):
     SCRAPE_PROVIDERS_UNAVAILABLE = "step.scrape.providers_unavailable"  # name
     SCRAPE_RENAME_FAILED = "step.scrape.rename_failed"  # name, errorClass
     SCRAPE_NFO_FAILED = "step.scrape.nfo_failed"  # name, errorClass, cause: denied, full, gone, disk or content
+    SCRAPE_FORMER_LEFT = "step.scrape.former_left"  # name, errorClass, cause: denied, full, gone, disk or unknown
     SCRAPE_FAILED = "step.scrape.failed"  # name, errorClass
     SCRAPE_MERGE_INCOMPLETE = "step.scrape.merge_incomplete"  # name, count
     SCRAPE_VIDEO_RENAME_FAILED = "step.scrape.video_rename_failed"  # name, file, errorClass
@@ -213,6 +214,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,
         StepReasonCode.SCRAPE_RENAME_FAILED,
         StepReasonCode.SCRAPE_NFO_FAILED,
+        StepReasonCode.SCRAPE_FORMER_LEFT,
         StepReasonCode.SCRAPE_FAILED,
         StepReasonCode.SCRAPE_MERGE_INCOMPLETE,
         StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,

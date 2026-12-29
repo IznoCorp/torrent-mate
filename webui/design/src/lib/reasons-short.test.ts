@@ -72,6 +72,14 @@ describe("the short form of a reason", () => {
     expect(reasonInWords(stored)).toContain(i18next.t("reasons.sheetCause.unknown"));
   });
 
+  it("says what kept the former title's files in place, with the same words", () => {
+    const denied = { code: "step.scrape.former_left" as const, params: { name: NAME, errorClass: "PermissionError", cause: "denied" } };
+    expect(shortReasonInWords(denied)?.replace(/\u00a0/g, " ")).toBe("fichiers de l'ancien titre non retirés, le disque refuse l'écriture ; vérifiez-le, puis relancez"); // french-ok: the words of the catalogue
+    expect(reasonInWords(denied)).toContain(i18next.t("reasons.sheetCause.denied"));
+    for (const cause of ["full", "gone", "disk", "unknown"])
+      expect(shortReasonInWords({ ...denied, params: { name: NAME, cause } }), cause).toMatch(/puis relancez$/); // french-ok: the words of the catalogue
+  });
+
   it.each(["fr", "en"])("is a few words, with no name, no way out and no full stop (%s)", async (language) => {
     await i18next.changeLanguage(language);
     for (const cause of [...Object.keys(SHORT), "unknown"]) {

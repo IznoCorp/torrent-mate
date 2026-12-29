@@ -28,7 +28,8 @@
 import { emptyForm, forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
 import { hideLayers } from "./layers";
 import i18next from "../i18n";
-import { forgetOutbox } from "./outbox";
+import { forgetOutbox, keptByOtherTabs } from "./outbox";
+import { onOtherTab, tellOtherTabs, type TabNews } from "./session-tabs";
 import { store } from "../lib/store-access";
 import { bridge, panel, toast } from "../lib/shell-doors";
 import { addressSeam } from "../lib/addresses";
@@ -38,7 +39,7 @@ import { speakAsNobody } from "../lib/account";
 import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
 import { sendHeldActs } from "../lib/held-actions";
-import { beginSessionClosing } from "../lib/session-closing";
+import { beginSessionClosing, sessionClosing } from "../lib/session-closing";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
 import { forgetAskedOutcomes } from "../features/acquisition/asked-outcomes";
@@ -228,17 +229,19 @@ export async function signOut(): Promise<void> {
 async function signedOut(): Promise<void> {
   // FROM HERE NO REFUSAL IS AN EXPIRY: the session ends because it was asked to.
   beginSessionClosing();
+  tellOtherTabs("signing-out");
   panel.close();
   // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
   // the session, and the next sign-in registers it again (`features/account/push-device.ts`).
   rememberSignedOut();
   // WHAT WAITS OUT ITS « Annuler » LEAVES WITH THE SESSION STILL OPEN: it was said taken.
-  await sendHeldActs();
+  await Promise.all([sendHeldActs(), otherTabsSent()]);
   // THIS DEVICE'S PUSH GOES BEFORE THE LOGOUT, while the session can still ask for it: a logout that
   // never reaches v1 (row 459: an iPhone standalone PWA sent nothing) would otherwise leave the
   // subscription live for notifications nobody signed in is meant to receive. Best-effort and bounded.
   await revokeThisDevice();
   const confirmed = await endServerSession();
+  if (!confirmed) tellOtherTabs("unconfirmed");
   // AND THE CACHED SHELL GOES WITH THE SESSION. Before L11 the worker cached
   // one page — the offline notice — and signing out left nothing behind. It now
   // caches the DOCUMENT and every bundle, taken from an AUTHENTICATED context,
@@ -266,6 +269,41 @@ async function signedOut(): Promise<void> {
   showSignIn(false, false, confirmed ? undefined : SIGN_OUT_UNCONFIRMED);
   // A SIGN-OUT IS A LEAVE, not a lost session: whoever signs in next starts at
   // their own entry page, not at the place the previous person left.
+  forgetPlace();
+}
+
+/** How long a sign-out waits for what the other tabs send, and how often it looks. */
+const OTHER_TABS_WAIT_MS = 3_000;
+const OTHER_TABS_LOOK_MS = 50;
+
+/** Waits until no other tab keeps a choice it was told, before the session that made it ends; within a bound. */
+async function otherTabsSent(): Promise<void> {
+  const until = Date.now() + OTHER_TABS_WAIT_MS;
+  while (await keptByOtherTabs() && Date.now() < until)
+    await new Promise((resume) => setTimeout(resume, OTHER_TABS_LOOK_MS));
+}
+
+/**
+ * Follows a sign-out asked for in another tab, by the rules of the tab that asks: what was said taken is sent while the
+ * session is open, what was typed goes, and the sign-in page gives no reason.
+ *
+ * @param news What that tab told.
+ */
+async function followOtherTab(news: TabNews): Promise<void> {
+  if (news === "unconfirmed") {
+    if (sessionClosing()) sayReason(SIGN_OUT_UNCONFIRMED);
+    return;
+  }
+  // THIS TAB SIGNS OUT TOO, or follows already.
+  if (sessionClosing()) return;
+  beginSessionClosing();
+  await sendHeldActs();
+  await forgetOutbox();
+  forgetDrafts();
+  forgetAskedOutcomes();
+  landOnGate();
+  // ITS CONNECTION MAY HAVE BEEN CUT FIRST, and the page taken for one whose session expired.
+  sayReason(undefined);
   forgetPlace();
 }
 
@@ -412,6 +450,7 @@ export function installEntry(): void {
 
   onSessionLost(landOnGate);
   onSessionLostBecause(sayReason);
+  onOtherTab((news) => void followOtherTab(news));
 
   node("#installclose")?.addEventListener("click", () => {
     hideInstall();
