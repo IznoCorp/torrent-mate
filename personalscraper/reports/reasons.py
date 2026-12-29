@@ -104,6 +104,8 @@ class StepReasonCode(StrEnum):
     SCRAPE_FAILED = "step.scrape.failed"  # name, errorClass
     SCRAPE_MERGE_INCOMPLETE = "step.scrape.merge_incomplete"  # name, count
     SCRAPE_VIDEO_RENAME_FAILED = "step.scrape.video_rename_failed"  # name, file, errorClass
+    SCRAPE_SUBTITLE_LEFT = "step.scrape.subtitle_left"  # name, files: list, whose they are unknown, kept in place
+    SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN = "step.scrape.subtitle_language_unknown"  # name, files: list, beside the video
     SCRAPE_ORPHAN_VIDEO_KEPT = "step.scrape.orphan_video_kept"  # name, file, errorClass
     SCRAPE_ROOT_VIDEOS_KEPT = "step.scrape.root_videos_kept"  # name, count: no proven merge, none removed
     SCRAPE_MERGE_IDENTITY_UNVERIFIED = "step.scrape.merge_identity_unverified"  # name, newName
@@ -233,6 +235,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_FAILED,
         StepReasonCode.SCRAPE_MERGE_INCOMPLETE,
         StepReasonCode.SCRAPE_VIDEO_RENAME_FAILED,
+        StepReasonCode.SCRAPE_SUBTITLE_LEFT,
+        StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN,
         StepReasonCode.SCRAPE_ORPHAN_VIDEO_KEPT,
         StepReasonCode.SCRAPE_ROOT_VIDEOS_KEPT,
         StepReasonCode.SCRAPE_MERGE_IDENTITY_UNVERIFIED,

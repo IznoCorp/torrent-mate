@@ -1665,6 +1665,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance/owed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the library's filed media still miss
+         * @description A medium filed without its trailer, or a show filed under another language's episode titles, is tried again by the hourly job `owed-retry`, a few at a time, until it comes or its tries end. Each thing missing says why the last try gave nothing and when the next one is.
+         */
+        get: operations["readOwedMedia"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staging/quarantine": {
         parameters: {
             query?: never;
@@ -3466,6 +3486,8 @@ export interface components {
             };
             /** @description when this medium's metadata was last read from the providers, as an ISO date. NULL when it has never been read in this session, which is what the sheet's « Métadonnées rafraîchies » row shows its constant for. The row printed a FIXED date as a fact before this field existed, which is NE-DOIT-PAS-1 in one line. */
             metadataRefreshedAt?: string | null;
+            /** @description what the filed medium still misses and when each thing is tried again; ABSENT when nothing */
+            owed?: components["schemas"]["OwedThing"][];
             /** @description whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none. */
             trailerFiled?: boolean;
             /** @description the title the sheet is filed under */
@@ -3492,6 +3514,39 @@ export interface components {
             name: string;
             /** @description its size, in bytes */
             sizeBytes: number;
+            /** @description its quality, its audio and its subtitles; null while no pass of the index has read the file, or since it was replaced */
+            tracks: components["schemas"]["VideoTracks"] | null;
+        };
+        /** @description what a video holds, read from the file itself and never from its name */
+        VideoTracks: {
+            /** @description `2160p`, `1080p`, `720p` or `480p`; null when the file states no frame size */
+            resolution: string | null;
+            /** @description its video codec (`HEVC`, `x264`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description its audio tracks, in order */
+            audio: components["schemas"]["AudioTrack"][];
+            /** @description its subtitles: those inside the file, then the files beside it */
+            subtitles: components["schemas"]["SubtitleTrack"][];
+        };
+        /** @description one audio track of a video */
+        AudioTrack: {
+            /** @description its language's ISO 639 code; null when the file names none */
+            language: string | null;
+            /** @description its codec (`DDP`, `DTS`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description how many channels it has */
+            channels: number | null;
+            /** @description whether it carries Dolby Atmos */
+            atmos: boolean;
+        };
+        /** @description one subtitle of a video */
+        SubtitleTrack: {
+            /** @description its language's ISO 639 code; null when nothing names it */
+            language: string | null;
+            /** @description whether it holds the forced lines only */
+            forced: boolean;
+            /** @description whether it is a file beside the video */
+            external: boolean;
         };
         /** @description what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`) */
         MediaFiles: {
@@ -3507,6 +3562,8 @@ export interface components {
             sideBytes: number;
             /** @description how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total */
             unread: number;
+            /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
+            unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {
@@ -4846,7 +4903,7 @@ export interface components {
          * @description WHAT AN IN-APP NOTICE TELLS, as a code the interface words in the account's language — the same code its push carries (`PushCode`), save `system.supervisor.boot_refused`, whose push carries `system.supervisor_down`. Parameters: `device` for `account.sign_in.device`; none for `account.sign_in.unknown_device`; none for `system.supervisor.boot_refused`, raised for every Admin account when the supervisor's boot is refused for good (its library store or its acquisition store is refused, PM2 leaves it stopped) — the cause is in the server log. EVERY `system.*` PUSH IS KEPT as a notice of each account it was sent to (the right `system.view` held, the type's switch on), under the push's own code with the push's parameters as text, whatever became of the sends: what a phone rang for (a full disk, a service down, a failed step or scheduled job) stays readable once its cause is gone. The interface words such a notice from the `push` namespace, as the device does. A warning repeated while its cause lasts is one unread notice, not one per pass.
          * @enum {string}
          */
-        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down";
+        NoticeCode: "account.sign_in.device" | "account.sign_in.unknown_device" | "system.supervisor.boot_refused" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.supervisor_down";
         /** @description ONE IN-APP NOTICE OF THE SIGNED-IN ACCOUNT. */
         Notice: {
             /** @description its key */
@@ -4862,10 +4919,10 @@ export interface components {
             readAt?: number;
         };
         /**
-         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
+         * @description THE CODE A PUSH CARRIES (`webpush.data.code`, fcm-api.md « Message shape ») — never a sentence: the device's worker words it from the `push` namespace of the catalogue `webpush.data.language` names — the RECIPIENT ACCOUNT's `Language`, filled by the server per account (FG-2 A); absent or unknown, the worker words it in English (OPEN-2 B). A code is its NotificationType, or the type and one variant segment (`obligation.met.seed_time`): the variant carries the why the message says, the type is what the reader switches. A variant the worker holds no words for is worded by its type's own line, where the type has one. `crossseed.failed.<reason>` names the pair's failure; the bare `crossseed.failed` is the line of a reason a device does not know. `obligation.breached.<cause>` names why the seeding stopped while it was owed: the torrent was removed through the application (`removed_here`), it left the client outside it (`gone_from_client`), or its files left the disk (`files_gone`); the bare `obligation.breached` is the line of a cause a device does not know, and no deadline that passes raises one. Parameters, all strings or numbers, never words: `title` (the medium's title as the engine composes it) and `tracker` for every `obligation.*`, `tracker.*` and `crossseed.failed` code; `title` for `acquisition.arrived` and `acquisition.to_handle` (with its season and episode there), `count` for `acquisition.to_handle.several`; `disk` for `system.disk_full`; `disk` and `item` (the followed download that waits for room, as the engine names it: the follow's title with its season and episode, else the release) for `system.disk_full.followed` (the free space read under the floor that download needs) and `system.disk_full.unreadable` (the free space could not be read: no figure is said, the disk is not known to be full); `service` for `system.service_down`; `count` (the error lines the health check found in the log, within its lookback window) for `system.service_down.log_errors`, none for `system.service_down.log_unreadable` (the health check could not read the log); `disk` (the configured ids of the library disks the mount probe refuses, joined by a comma) for `system.service_down.disk_unmounted` (one disk) and `system.service_down.disks_unmounted` (several); none for `system.service_down.media_owed` (something the filed media miss, a trailer most often, has been failing to come for more than a day; what exists nowhere is never told so); `step` for `system.run_failed`; `job` for `system.run_failed.job` (a scheduled job failed: its id as the schedulers name it, `search`, `health-check`, which the device words from the catalogue's `push.jobs`; pushed once until a pass of the job succeeds again; the health check that FOUND anomalies pushes its findings as `system.service_down` and is not such a failure); none for `system.supervisor_down`; `device` for `account.sign_in.device` (the browser and system the session's user agent names, « Firefox · macOS »), none for `account.sign_in.unknown_device`.
          * @enum {string}
          */
-        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "acquisition.to_handle.several" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
+        PushCode: "obligation.met.seed_time" | "obligation.met.ratio" | "obligation.released.removed_here" | "obligation.released.gone_from_client" | "obligation.breached.removed_here" | "obligation.breached.gone_from_client" | "obligation.breached.files_gone" | "tracker.ratio_low" | "tracker.disabled" | "crossseed.failed" | "crossseed.failed.fetch_failed" | "crossseed.failed.magnet_not_supported" | "crossseed.failed.parse_failed" | "crossseed.failed.inject_failed" | "crossseed.failed.obligation_write_failed" | "crossseed.failed.verify_timeout" | "crossseed.failed.recheck_failed" | "crossseed.failed.creation_failed" | "crossseed.failed.publish_failed" | "acquisition.arrived" | "acquisition.to_handle" | "acquisition.to_handle.several" | "system.run_failed" | "system.run_failed.job" | "system.disk_full" | "system.disk_full.followed" | "system.disk_full.unreadable" | "system.service_down" | "system.service_down.key_refused" | "system.service_down.log_errors" | "system.service_down.log_unreadable" | "system.service_down.disk_unmounted" | "system.service_down.disks_unmounted" | "system.service_down.media_owed" | "system.supervisor_down" | "account.sign_in.device" | "account.sign_in.unknown_device";
         /**
          * @description WHY A REQUEST WAS REFUSED, as a closed code (X4: no sentence on the wire). The interface says it in its own words, read from fr.json by this code; `params` carries the values those words name. The set grows per lot: an operation whose lot has not landed its codes yet may refuse without one. ANTI-ENUMERATION (O-K1-4): the two doors refuse with ONE code, `auth.refused`, whatever the cause — an unknown e-mail, a wrong password, a Plex-linked account's password, a Plex identity without access to the server — so no attempt tells which e-mails the server knows. ONE CODE IS ANSWERED PAST THAT CHECK, `auth.access_disabled`: an account an Admin cut (`setAccountAccess`) is refused it only once its credentials — or its Plex identity — are PROVEN, so it tells nothing to someone who does not hold them. TWO CODES ARE ANSWERED TO A SESSION COOKIE ONLY, never by a door: `auth.account_deleted` and `auth.password_reset` say why a session an administrator's act ended signs nobody in any more, to the browser that presents its cookie, for thirty days; any other cookie value reads `auth.required`.
          * @enum {string}
@@ -5108,13 +5165,38 @@ export interface components {
             /** @description the last scan's mode, as a code */
             mode: string | null;
         };
+        /** @description ONE THING A FILED MEDIUM MISSES, tried again by itself where the medium is filed. */
+        OwedThing: {
+            /**
+             * @description what; `episode_titles`: the episodes bear another language's titles, their own list not having answered at the filing
+             * @enum {string}
+             */
+            kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo";
+            /**
+             * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`); null before the first try
+             * @enum {string|null}
+             */
+            cause: "none_found" | "failed" | "asked" | null;
+            /** @description when it is tried again, epoch seconds; null when it is tried no more */
+            nextTryAt: number | null;
+        };
+        /** @description A MEDIUM OF THE LIBRARY THAT MISSES SOMETHING. */
+        OwedMedium: {
+            ref: components["schemas"]["MediaRef"];
+            /** @enum {string} */
+            kind: "movie" | "show";
+            title: string;
+            year: number | null;
+            /** @description what it misses, one at least */
+            things: components["schemas"]["OwedThing"][];
+        };
         /** @description One scheduled job (K8-G1, DESIGN § 2.6). */
         SchedulerFact: {
             /**
              * @description the job; the interface names it
              * @enum {string}
              */
-            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep";
+            id: "index-full" | "index-enrich" | "backfill-ids" | "suggestions-refresh" | "follow-detect" | "search" | "grab" | "health-check" | "seed-sweep" | "seed-purge" | "library-catalogue-refresh" | "cross-seed-sweep" | "owed-retry";
             enabled: boolean;
             /** @description its cadence, a 5-field cron expression; the interface words it */
             cron: string;
@@ -5153,7 +5235,7 @@ export interface components {
          * @description why a step did what it did (K8-G8); the interface words each, with its parameters
          * @enum {string}
          */
-        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.folder_lost" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.audio_missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
+        StepReasonCode: "step.more" | "step.crashed" | "step.skipped" | "step.stopped" | "step.folder_lost" | "step.ingest.copied" | "step.ingest.moved" | "step.ingest.copied_obligation_unknown" | "step.ingest.orphan_entry" | "step.ingest.content_missing" | "step.ingest.all_content_missing" | "step.ingest.insufficient_space" | "step.ingest.client_removal_failed" | "step.ingest.transfer_failed" | "step.ingest.transfer_refused" | "step.ingest.symlink_refused" | "step.ingest.dest_collision" | "step.ingest.source_left" | "step.ingest.item_failed" | "step.ingest.aborted" | "step.ingest.no_torrent_client" | "step.ingest.client_off" | "step.ingest.client_locked_out" | "step.ingest.client_auth_refused" | "step.ingest.client_unreachable" | "step.ingest.failed" | "step.sort.moved" | "step.sort.would_move" | "step.sort.seed_pure" | "step.sort.not_own" | "step.sort.seed_only" | "step.sort.destination_refused" | "step.sort.already_exists" | "step.sort.merge_landing_kept" | "step.sort.folder_unlisted" | "step.sort.failed" | "step.sort.parked_left" | "step.clean.extracted" | "step.clean.would_extract" | "step.clean.extract_failed" | "step.clean.extract_no_video" | "step.clean.sample_stripped" | "step.clean.would_strip_sample" | "step.clean.sample_strip_failed" | "step.clean.sample_dir_kept" | "step.clean.left_out" | "step.clean.would_leave_out" | "step.clean.leave_out_failed" | "step.clean.unknown_kept" | "step.clean.renamed" | "step.clean.would_rename" | "step.clean.rename_propagated" | "step.clean.would_propagate_rename" | "step.clean.merged" | "step.clean.merge_incomplete" | "step.clean.merge_identity_unverified" | "step.clean.rename_failed" | "step.clean.deduplicated" | "step.clean.dedup_failed" | "step.scrape.scraped" | "step.scrape.artwork_recovered" | "step.scrape.repaired" | "step.scrape.unmatched" | "step.scrape.queued_for_decision" | "step.scrape.already_done" | "step.scrape.no_category" | "step.scrape.category_defaulted" | "step.scrape.season_unread" | "step.scrape.skipped" | "step.scrape.match_failed" | "step.scrape.details_failed" | "step.scrape.providers_unavailable" | "step.scrape.rename_failed" | "step.scrape.nfo_failed" | "step.scrape.former_left" | "step.scrape.failed" | "step.scrape.merge_incomplete" | "step.scrape.video_rename_failed" | "step.scrape.subtitle_left" | "step.scrape.subtitle_language_unknown" | "step.scrape.orphan_video_kept" | "step.scrape.root_videos_kept" | "step.scrape.merge_identity_unverified" | "step.scrape.join_name_taken" | "step.scrape.library_folder_taken" | "step.scrape.artwork_failed" | "step.scrape.artwork_recovery_failed" | "step.scrape.episode_nfo_failed" | "step.scrape.episode_nfo_unreadable" | "step.scrape.episode_exists" | "step.scrape.episodes_not_renamed" | "step.scrape.episodes_unmatched" | "step.scrape.episode_coverage_unknown" | "step.scrape.medium_gone" | "step.scrape.folder_unreadable" | "step.cleanup.removed" | "step.cleanup.would_remove" | "step.cleanup.remove_failed" | "step.enforce.name_sanitized" | "step.enforce.name_collision" | "step.enforce.ds_store_removed" | "step.enforce.resource_fork_removed" | "step.enforce.sanitize_failed" | "step.enforce.nfo_renamed" | "step.enforce.extra_nfo_removed" | "step.enforce.nfo_unreadable" | "step.enforce.duplicate_artwork_removed" | "step.enforce.orphan_episode_moved" | "step.enforce.episode_move_failed" | "step.enforce.empty_dir_removed" | "step.enforce.orphan_poster_removed" | "step.enforce.tvshow_nfo_missing" | "step.enforce.merge_landing_kept" | "step.enforce.collision_kept" | "step.enforce.incoherent" | "step.verify.valid" | "step.verify.fixed" | "step.verify.blocked" | "step.verify.audio_missing" | "step.trailers.state_locked" | "step.trailers.state_write_failed" | "step.dispatch.moved" | "step.dispatch.merged" | "step.dispatch.replaced" | "step.dispatch.no_category" | "step.dispatch.illegal_names" | "step.dispatch.disk_full" | "step.dispatch.no_disk_with_room" | "step.dispatch.replace_identity_conflict" | "step.dispatch.merge_identity_conflict" | "step.dispatch.identity_unverified" | "step.dispatch.merge_landing_kept" | "step.dispatch.folder_unlisted" | "step.dispatch.existing_copy_unknown" | "step.dispatch.seed_obligations_unknown" | "step.dispatch.seed_owed" | "step.dispatch.seed_rules_unwritten" | "step.dispatch.seed_client_unread" | "step.dispatch.aside_left" | "step.dispatch.removal_unfinished" | "step.dispatch.superseded" | "step.dispatch.destination_refused" | "step.dispatch.failed" | "step.dispatch.orphans_cleaned" | "step.dispatch.would_clean_orphans" | "step.dispatch.merge_backup_left";
         /** @description One reason of a step: a code and its facts. */
         StepReason: {
             code: components["schemas"]["StepReasonCode"];
@@ -9189,6 +9271,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StagingDestination"][];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            500: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    readOwedMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the media that miss something, by title */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        media: components["schemas"]["OwedMedium"][];
+                    };
                 };
             };
             400: components["responses"]["Problem"];

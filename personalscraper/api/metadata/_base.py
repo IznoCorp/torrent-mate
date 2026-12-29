@@ -375,6 +375,8 @@ class EpisodeInfo:
             the provider's default language because the client's has none, a placeholder
             (« Episode N »), or empty. An already filed episode is never renamed to such a
             title.
+        title_unread: ``True`` when *title* is a fallback only because the list in the client's language
+            did not answer: that language may name the episode, and is to be asked again.
     """
 
     episode_number: int
@@ -386,6 +388,7 @@ class EpisodeInfo:
     still_url: str = ""
     external_ids: dict[str, str] = field(default_factory=dict)
     title_fallback: bool = False
+    title_unread: bool = False
 
 
 @dataclass(frozen=True)

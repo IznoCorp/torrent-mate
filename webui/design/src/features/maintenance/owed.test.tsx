@@ -1,0 +1,90 @@
+// What the filed media still miss, said in one sentence each, in Maintenance and on the medium's own sheet.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18next from "../../i18n";
+import type { Schemas } from "../../lib/contract-schemas";
+import { owedWords } from "../../lib/owed-words";
+import { MediaHero } from "../media/media-hero";
+import { OwedSection } from "./owed";
+
+vi.mock("../../lib/shell-doors", () => ({ icons: {}, redraw: () => undefined, bridge: { back: () => undefined } }));
+
+type Thing = Schemas["OwedThing"];
+const NOW = new Date(2027, 0, 3, 9, 0);
+const at = (hours: number) => NOW.getTime() / 1000 + hours * 3600;
+const trailer = (over: Partial<Thing> = {}): Thing => ({ kind: "trailer", cause: "failed", nextTryAt: at(72), ...over });
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW });
+  await i18next.changeLanguage("fr");
+});
+afterEach(() => vi.useRealTimers());
+
+/** The visible text of some markup. */
+const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+
+describe("what is said of one thing missing", () => {
+  it.each([
+    [{}, "Bande-annonce à venir, prochain essai le 6 janvier."], // french-ok: the sentence the reader must see
+    [{ cause: null, nextTryAt: at(-1) }, "Bande-annonce à venir, prochain essai dans l'heure."], // french-ok: idem
+    [{ cause: "none_found" }, "Aucune bande-annonce trouvée, nouvel essai le 6 janvier."], // french-ok: idem
+    [{ cause: "none_found", nextTryAt: null }, "Aucune bande-annonce trouvée."], // french-ok: idem
+    [{ nextTryAt: null }, "La bande-annonce n'a pas pu être récupérée."], // french-ok: idem
+  ] as [Partial<Thing>, string][])("%j", (over, said) => {
+    expect(owedWords(trailer(over))).toBe(said);
+  });
+
+  it("has words for every kind and every state, in both languages", async () => {
+    for (const language of ["fr", "en"]) {
+      await i18next.changeLanguage(language);
+      for (const kind of ["trailer", "episode_titles", "poster", "landscape", "season_poster", "episode_image", "episode_nfo"] as const) {
+        for (const cause of [null, "none_found", "failed", "asked"] as const) {
+          for (const nextTryAt of [null, at(1)]) expect(owedWords({ kind, cause, nextTryAt })).not.toContain("owed.");
+        }
+      }
+    }
+  });
+});
+
+describe("the maintenance section", () => {
+  const drawn = (media: Schemas["OwedMedium"][]) => {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/maintenance/owed"], { media });
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(OwedSection)));
+  };
+
+  it("lists each medium with what it waits for, and the way to its sheet", () => {
+    const html = drawn([{
+      ref: { provider: "tmdb", providerId: "603" }, kind: "movie", title: "Demo", year: 1999, things: [trailer()],
+    }]);
+    expect(text(html)).toContain("Demo (1999) Bande-annonce à venir, prochain essai le 6 janvier."); // french-ok: idem
+    expect(html).toContain('data-mediasheet="Demo" data-provider="tmdb" data-provider-id="603" data-kind="movie"');
+  });
+
+  it("says nothing while no medium misses anything", () => {
+    expect(drawn([])).toBe("");
+  });
+});
+
+describe("the medium's sheet", () => {
+  const drawn = (over: object, played: { key: string; name: string } | null = null) => text(renderToStaticMarkup(createElement(MediaHero, {
+    title: "Demo", sheet: over as never, isFilm: true, backdrop: null, poster: null, trailer: played as never, inFlight: false, failed: false,
+  })));
+  const NONE = "Aucune bande-annonce fournie par le fournisseur."; // french-ok: idem
+
+  it("says when the trailer is tried again, in place of « none »", () => {
+    const said = drawn({ owed: [trailer()] });
+    expect(said).toContain("Bande-annonce à venir"); // french-ok: idem
+    expect(said).not.toContain(NONE);
+  });
+
+  it("says it over a provider's trailer too: the file is what is missing", () => {
+    expect(drawn({ owed: [trailer()] }, { key: "abcdef", name: "Trailer" })).toContain("Bande-annonce à venir"); // french-ok: idem
+  });
+
+  it("says what it said where nothing is owed", () => {
+    expect(drawn({})).toContain(NONE);
+  });
+});

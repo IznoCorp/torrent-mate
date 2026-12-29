@@ -27,6 +27,7 @@ from personalscraper.cli import app
 from personalscraper.core.delete_permit import AllowAllPermit
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch._types import DispatchResult
+from personalscraper.dispatch.filing_signal import announce_filing_begins
 from personalscraper.models import StepReport
 from tests._doubles.write_hold import free_hold
 
@@ -201,6 +202,26 @@ class TestStandaloneDispatchFillsTheCatalogue:
         assert args[1] is contexts[0].provider_registry
         assert args[2] == run.return_value[1]
         assert kwargs == {"dry_run": False}
+
+    def test_the_command_writes_down_what_a_filing_owes_before_its_copy(self) -> None:
+        """Failing after the move, the command leaves the filing owed: the library is told by the supervisor."""
+        folder = Path("/d1/Show")
+
+        def _files_then_fails(*_args: Any, **_kwargs: Any) -> None:
+            announce_filing_begins("d1", folder)
+            raise RuntimeError("the index raised after the move")
+
+        with (
+            _patch_boundary(None),
+            patch("personalscraper.dispatch.run.run_dispatch", _files_then_fails),
+            patch("personalscraper.app.tunnels.filed_index._keep") as keep,
+            patch.object(_BOUNDARY_MOD, "write_hold", new_callable=free_hold),
+        ):
+            result = runner.invoke(app, ["dispatch"])
+
+        assert result.exit_code != 0
+        (written,) = [call.args[1] for call in keep.call_args_list]
+        assert (written.disk, written.folder, written.filed) == ("d1", str(folder), False)
 
     def test_a_dry_run_is_handed_on_as_a_preview(self) -> None:
         """``--dry-run`` reaches the fill, which then writes nothing."""

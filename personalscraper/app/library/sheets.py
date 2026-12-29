@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.acquire.catalogue import CatalogueEpisode, ProviderLookup
 from personalscraper.acquire.follow_posters import FollowPosters, poster_for
@@ -44,11 +44,16 @@ from personalscraper.app.library.facts import (
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
+from personalscraper.app.owed.model import medium_keys
 from personalscraper.core.artwork_naming import artwork_inventory
 from personalscraper.core.completeness import MediaType, media_completeness
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
+from personalscraper.owed import OwedKindId
+
+if TYPE_CHECKING:
+    from personalscraper.app.owed.reads import OwedThing
 
 log = get_logger("app.library.sheets")
 
@@ -282,6 +287,7 @@ class MediaSheets:
         clock: Callable[[], float] = time.time,
         language_posters: Callable[[], FollowPosters] = dict,
         language_synopses: SynopsesReader = no_synopses,
+        owed: Callable[[tuple[str, ...]], tuple[OwedThing, ...]] = lambda _keys: (),
     ) -> None:
         """Hold the index, the catalogue view and the providers; nothing is opened yet.
 
@@ -292,7 +298,9 @@ class MediaSheets:
             clock: Epoch seconds; the provider cache's clock.
             language_posters: Reads the posters the follows hold (the metadata language's); none by default.
             language_synopses: Reads the synopses held in the metadata language; none by default.
+            owed: Reads what a filed medium still misses, by its keys; nothing by default.
         """
+        self._owed = owed
         self._language_posters = language_posters
         self._language_synopses = language_synopses
         self._index = index
@@ -351,6 +359,10 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
+        owed = self._owed(medium_keys(held.kind, dict(held.ids))) if held is not None else ()
+        if any(one.kind is OwedKindId.TRAILER for one in owed) and _folder_trailer(mounted, answer.kind):
+            # It came by another way (a person, a new filing) since the retry last looked.
+            owed = tuple(one for one in owed if one.kind is not OwedKindId.TRAILER)
         return MediaSheetFacts(
             title=held.title if held is not None else details.title,
             kind=answer.kind,
@@ -385,6 +397,7 @@ class MediaSheets:
             language_poster_url=(
                 poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None
             ),
+            owed=owed,
         )
 
     @requires("readMediaPoster")

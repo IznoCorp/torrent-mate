@@ -645,7 +645,7 @@ def parse_media_details(raw: dict[str, Any], provider: str) -> MediaDetails:
 # -- Episode parser ----------------------------------------------------------
 
 
-def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> EpisodeInfo:
+def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False, title_unread: bool = False) -> EpisodeInfo:
     """Map a TVDB episode object → EpisodeInfo.
 
     Populates :attr:`EpisodeInfo.external_ids` with whatever per-episode
@@ -659,6 +659,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> Episo
         raw: A single episode from ``episodes[]``.
         title_fallback: ``True`` when the caller filled ``name`` from the default language;
             an episode with no name at all is a fallback too.
+        title_unread: ``True`` when the client's language did not answer: its name is unknown, not absent.
 
     Returns:
         Populated EpisodeInfo.
@@ -689,6 +690,7 @@ def parse_episode(raw: dict[str, Any], *, title_fallback: bool = False) -> Episo
         still_url=raw.get("image") or "",
         external_ids=external_ids,
         title_fallback=title_fallback or not title.strip(),
+        title_unread=title_unread,
     )
 
 
@@ -701,6 +703,7 @@ def parse_season_details(
     tv_id: str,
     season_number: int,
     fallback_ids: Collection[object] = (),
+    titles_unread: bool = False,
 ) -> SeasonDetails:
     """Map TVDB episodes response → SeasonDetails.
 
@@ -711,12 +714,16 @@ def parse_season_details(
         season_number: Season number.
         fallback_ids: TVDB episode ids whose name is not in the client's language (filled
             from the default language, or absent).
+        titles_unread: ``True`` when the list in the client's language did not answer.
 
     Returns:
         Populated SeasonDetails.
     """
     episodes_raw = raw.get("episodes", []) or []
-    episodes = [parse_episode(ep, title_fallback=ep.get("id") in fallback_ids) for ep in episodes_raw]
+    episodes = [
+        parse_episode(ep, title_fallback=ep.get("id") in fallback_ids, title_unread=titles_unread)
+        for ep in episodes_raw
+    ]
     return SeasonDetails(
         provider=provider,
         tv_id=tv_id,

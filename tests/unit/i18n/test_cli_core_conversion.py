@@ -254,7 +254,13 @@ def test_health_check_ok_line_is_translated(
     """``commands/health_check.py``: the healthy verdict is ``cli_core.health_check.ok``."""
     from personalscraper.commands import health_check as hc
 
-    for detector in ("_check_daemons", "_check_recent_errors", "_check_stuck_lock", "_check_unmounted_disks"):
+    for detector in (
+        "_check_daemons",
+        "_check_recent_errors",
+        "_check_stuck_lock",
+        "_check_unmounted_disks",
+        "_check_media_owed",
+    ):
         monkeypatch.setattr(hc, detector, lambda *args, **kwargs: [])
     ctx = SimpleNamespace(obj=SimpleNamespace(config=None))
 

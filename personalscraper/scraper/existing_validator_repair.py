@@ -47,6 +47,8 @@ def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
         "still_path": "",
         # Not in the client's language: never a name to rename an already filed episode to.
         "title_fallback": ep.title_fallback or not ep.title,
+        # The client's language did not answer: the show is owed its titles.
+        "title_unread": ep.title_unread,
     }
     for provider, value in ep.external_ids.items():
         if not value:
@@ -130,6 +132,10 @@ def _fetch_season_episodes_tvdb(
         see :func:`_repair_episode_payload`).
     """
     return _read_seasons("tvdb", lambda season: tvdb.get_series_episodes(tvdb_id, season), season_numbers, failed)
+
+
+#: The public name of the read above: the retry of a show's titles asks the list as the repair does.
+fetch_season_episodes_tvdb = _fetch_season_episodes_tvdb
 
 
 def _root_keeper(candidates: list[Path]) -> tuple[Path, list[Path]] | None:

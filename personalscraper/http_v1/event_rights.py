@@ -131,6 +131,8 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readRecommendationSources",
             "readDeletionJournal",
             "readPipeline",
+            # The retry of what the filed media miss ended.
+            "readOwedMedia",
             "readMediaSheet",
             "readMediaSeasons",
             "readMediaFiles",
@@ -174,6 +176,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
             "readLibraryMembership",
             "readLibraryDuplicates",
             "readOffCatalogue",
+            "readOwedMedia",
             "readMediaSheet",
             "readMediaSeasons",
             "readMediaFiles",

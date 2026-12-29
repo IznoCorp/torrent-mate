@@ -91,6 +91,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.rescrape import LibraryRescrape
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.library.sheets import MediaSheets
+    from personalscraper.app.owed.reads import OwedReads
     from personalscraper.app.store.boot_repository import BootRepository, ConfigurationBoot
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.model import CrossSeedJob
@@ -691,8 +692,9 @@ def build_app_services(
         requesters=AcquireRequesters(acquire_db),
         tunnels=config.pipeline.tunnels,
     )
+    owed = _build_owed(config, app_store)
     view, library, sheets, rescrape, deletion = _build_library_services(
-        config, lookup, plex, runs, event_bus, app_store
+        config, lookup, plex, runs, event_bus, app_store, owed
     )
     sessions = SessionService(app_store, idle_days=config.web.session_idle_days)
     accounts = RosterService(app_store, event_bus)
@@ -722,6 +724,7 @@ def build_app_services(
         deletion=deletion,
         same_id=same_id,
         off_catalogue=off_catalogue,
+        owed=owed,
         corrections=corrections,
         catalogue_view=view,
         app_store=app_store,
@@ -1755,6 +1758,7 @@ def _build_library_services(
     runs: RunService,
     event_bus: EventBus,
     app_store: AppStore,
+    owed: OwedReads,
 ) -> tuple[CatalogueView, LibraryReads, MediaSheets, LibraryRescrape, LibraryDeletion]:
     """Build the library's services over one catalogue view, one index, the providers and Plex.
 
@@ -1779,6 +1783,7 @@ def _build_library_services(
         runs: The run service the rescrape asks through.
         event_bus: The process's bus, where a deletion is published.
         app_store: The environment's ``app.db``, where a deletion reads who writes the library.
+        owed: What the filed media still miss, which a sheet says.
 
     Returns:
         The catalogue view (which owns and closes the catalogue store and the ownership
@@ -1853,6 +1858,7 @@ def _build_library_services(
         providers=providers,
         language_posters=language_posters,
         language_synopses=language_synopses,
+        owed=owed.of,
     )
     return (
         view,
@@ -1906,6 +1912,25 @@ def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelSer
         ranking=config.ranking,
         identify=tunnels.decisions.identify_anew,
     )
+
+
+def _build_owed(config: Config, app_store: AppStore) -> OwedReads:
+    """Build the reads of what the filed media still miss.
+
+    Args:
+        config: The configuration, naming the index and the kinds wanted.
+        app_store: The environment's ``app.db``.
+
+    Returns:
+        Them; nothing is opened yet.
+    """
+    from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — the library tree loads here
+    from personalscraper.app.owed.reads import OwedReads  # noqa: PLC0415 — idem
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return OwedReads(store=app_store, index=LibraryIndex(index_db), config=config, kinds=KINDS)
 
 
 def _build_off_catalogue(

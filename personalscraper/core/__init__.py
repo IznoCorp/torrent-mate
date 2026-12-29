@@ -3,6 +3,7 @@
 Public API (resolved lazily, so importing ``personalscraper.core`` pulls nothing):
   ApiError — the base of every provider-call failure
   CircuitOpenError — a call refused while its provider's circuit is open
+  MediaType — a film or a show, as a provider lists it
 """
 
 from __future__ import annotations
@@ -13,17 +14,20 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from personalscraper.core._contracts import ApiError as ApiError
     from personalscraper.core._contracts import CircuitOpenError as CircuitOpenError
+    from personalscraper.core._contracts import MediaType as MediaType
 
 #: Public name -> the module that defines it, imported on first access: an eager import here would
 #: pull that module's tree into every ``import`` of the package (``--help`` included).
 _LAZY: dict[str, str] = {
     "ApiError": "personalscraper.core._contracts",
     "CircuitOpenError": "personalscraper.core._contracts",
+    "MediaType": "personalscraper.core._contracts",
 }
 
 __all__ = [
     "ApiError",
     "CircuitOpenError",
+    "MediaType",
 ]
 
 

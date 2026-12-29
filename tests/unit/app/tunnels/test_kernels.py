@@ -42,6 +42,7 @@ from personalscraper.app.tunnels.model import (
     TunnelKind,
 )
 from personalscraper.app.tunnels.plex import PlexMatchRung
+from personalscraper.app.tunnels.remarks import take_remarks
 from personalscraper.app.tunnels.steps import PlacedKernel, PlacementChanged, RungSuperseded
 from personalscraper.app.tunnels.video_owners import videos_brought
 from personalscraper.conf.models.config import Config
@@ -836,6 +837,23 @@ def test_a_scrape_awaiting_a_decision_is_refused(config: Config, monkeypatch: py
 
     with pytest.raises(RungRefused, match="awaits a decision: ambiguous"):
         _kernels(config).scrape(_tunnel(), medium)
+
+
+def test_a_scrape_that_passed_keeps_what_it_left_for_a_person(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A subtitle it could not place waits for the journey's line; the next scrape's remarks replace it."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    left = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": ["Subs/eng.srt"]})
+    done = StepReason(StepReasonCode.SCRAPE_REPAIRED, {})
+    tunnel = _tunnel()
+    said = []
+    for reasons in ([left, done], []):
+        _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=reasons))
+        _kernels(config).scrape(tunnel, medium)
+        said.append(take_remarks(config.paths.data_dir, tunnel.id))
+        _kernels(config).scrape(tunnel, medium)
+    params = {"name": "Inception (2010)", "files": ["Subs/eng.srt"]}
+    assert said == [[{"code": "step.scrape.subtitle_left", "params": params}], []]
+    assert take_remarks(config.paths.data_dir, tunnel.id) == []
 
 
 @pytest.mark.parametrize(

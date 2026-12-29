@@ -64,7 +64,7 @@ from personalscraper.dispatch._types import (
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import announce_destination, following_item
-from personalscraper.dispatch.filing_signal import announce_filing_complete, stop_if_asked
+from personalscraper.dispatch.filing_signal import announce_filing_begins, announce_filing_complete, stop_if_asked
 from personalscraper.dispatch.media_index import IndexEntry
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import (
@@ -1433,6 +1433,7 @@ def _dispatch_item_holding(
         # dispatched media BEFORE the FS move, so a crash mid-move never loses
         # the safety constraint. Fail-soft (never raises).
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        announce_filing_begins(existing.disk, dest)
         # Row 820: what the filing adds, the episodes held aside left out. Read before the intent row, so
         # nothing new stands between the intent and the transfer; the reading never raises.
         adds_media = gone or _adds_media(spec, src, dest, kept_newer, leave)
@@ -1545,6 +1546,7 @@ def _dispatch_item_holding(
         # seed, so record its obligation BEFORE the FS move. No permit consult
         # here — there is no pre-existing library content to delete.
         acquired_events = _record_dispatch(dispatcher, src, dest, leave, precedence)
+        announce_filing_begins(target_disk.id, dest)
         success = dispatcher._move_new(src, dest, capability=cap, leave=leave)
         result.action = "moved" if success else "error"
         if success:

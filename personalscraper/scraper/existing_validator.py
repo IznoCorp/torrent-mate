@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper._fs_utils import name_key
 from personalscraper.logger import get_logger
@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.scraper._shared import ScrapeResult
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.written_files import WrittenFiles
 
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.nfo_utils import extract_nfo_metadata
+from personalscraper.owed import note_unread_titles
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import (
     LEFT_BY_A_RENAME,
@@ -140,9 +142,21 @@ class ExistingValidatorMixin:
     dry_run: bool
     _registry: ProviderRegistry
     _journal: DestructionPort
+    _attach_subtitles: Callable[[Path, ScrapeResult, list[Path]], bool]
     _written: WrittenFiles
     _artwork: ArtworkDownloader
     _generate_episode_nfos: Callable[..., list[str]]  # from TvServiceNfoMixin (Phase 27.2 S3 extraction)
+
+    def _note_unread_titles(self, tvdb_id: int, episodes: dict[tuple[int, int], dict[str, Any]]) -> None:
+        """Remember that the show is owed its titles when its own list did not answer.
+
+        Args:
+            tvdb_id: The show.
+            episodes: The episodes the repair files with.
+        """
+        config = getattr(self, "config", None)
+        if config is not None and not self.dry_run:
+            note_unread_titles(config.app_db_path, tvdb_id, episodes)
 
     def _repair_season_dir(self, show_dir: Path) -> tuple[set[tuple[int, int]], bool]:
         """Collect organised episodes and replace them when a new root duplicate exists.
@@ -297,6 +311,7 @@ class ExistingValidatorMixin:
                     external_ids=ScraperExternalIds(tmdb_id=tmdb_id, imdb_id=imdb_id),
                 )
                 root_api_episodes = _fetch_season_episodes_tvdb(tvdb_client, tvdb_id, season_nums, failed)
+                self._note_unread_titles(tvdb_id, root_api_episodes)
             else:
                 assert tmdb_id is not None
                 from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -423,6 +438,7 @@ class ExistingValidatorMixin:
                 )
                 season_nums = _seasons_to_request(dir_seasons, local_seasons, _provider_season_numbers(show_data))
                 api_episodes = _fetch_season_episodes_tvdb(tvdb_client, tvdb_id, season_nums, failed)
+                self._note_unread_titles(tvdb_id, api_episodes)
             else:
                 assert tmdb_id is not None
                 from personalscraper.scraper._movie_convert import _coerce_to_show_data
@@ -623,7 +639,7 @@ class ExistingValidatorMixin:
         """
         return verify_tvshow_scrape_drift(show_dir, nfo_path, self.patterns)
 
-    def _repair_tvshow_dir(self, show_dir: Path, reasons: list[StepReason] | None = None) -> bool:
+    def _repair_tvshow_dir(self, show_dir: Path, result: ScrapeResult | None = None) -> bool:
         """Repair a TV show directory with valid NFO.
 
         1. Remove the residual NFOs the application wrote at the root (never tvshow.nfo).
@@ -632,15 +648,19 @@ class ExistingValidatorMixin:
            Dedup rule: when multiple root files match the same SxxExx, keep the
            newest by mtime and delete the others before organizing.
         4. Organize unstructured episodes from non-season subdirs (if TMDB ID available).
+        5. Bring beside its episode each subtitle a staged show's releases put elsewhere.
 
         Args:
             show_dir: Path to the TV show directory.
-            reasons: When given, receives each season the provider did not answer for.
+            result: The scrape's result, given each season the provider did not answer for and what is to be said of
+                the subtitles; without one, the subtitles are not looked at.
 
         Returns:
             True if any repair was applied.
         """
         repaired = False
+        reasons = None if result is None else result.reasons
+        found = [one for one in show_dir.rglob("*") if one.suffix.lstrip(".").lower() in VIDEO_EXTENSIONS]
 
         # 1. Remove residual NFOs at root (keep tvshow.nfo)
         for nfo in show_dir.glob("*.nfo"):
@@ -661,6 +681,9 @@ class ExistingValidatorMixin:
 
         # 4. Organise unstructured episodes from non-season subdirs
         if self._repair_artwork(show_dir, reasons):
+            repaired = True
+
+        if result is not None and self._attach_subtitles(show_dir, result, found):
             repaired = True
 
         # Always clean residual torrent dirs (even if no unorganized episodes)

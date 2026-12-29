@@ -46,6 +46,7 @@ from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
+from personalscraper.app.tunnels.remarks import keep_remarks, take_remarks
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.pipeline import PipelineConfig, TunnelsConfig
@@ -401,6 +402,28 @@ def test_a_filed_medium_is_one_settled_line_with_its_title_and_its_duration(worl
     assert detail is not None
     assert [step.reasons for step in detail.steps] == [(), (), ()]
     assert detail.subject == "Some.Movie.2024.1080p"
+
+
+def test_a_passage_says_what_its_scrape_left_for_a_person(world: _World) -> None:
+    """On the scrape's step alone, once: the next line of the same journey says nothing of it."""
+    said = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN, {"files": ["Some Movie.sup"]})
+
+    def scrape(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        keep_remarks(world.config.paths.data_dir, tunnel.id, "Some Movie (2024)", [said])
+        return medium
+
+    world.tunnel(release_name="Some.Movie.2024.1080p")
+    uid = world.run({**_passes(world, Rung.INGEST), Rung.SCRAPE: scrape, **_passes(world, Rung.DISPATCH)})
+    detail = RunHistory(world.app_db, world.library_db).run(uid)
+    assert detail is not None
+    assert detail.outcome is RunOutcome.SUCCESS
+    named = StepReason(said.code, {"name": "Some Movie (2024)", "files": ["Some Movie.sup"]})
+    assert [(step.name, step.reasons) for step in detail.steps] == [
+        ("ingest", ()),
+        ("scrape", (named,)),
+        ("dispatch", ()),
+    ]
+    assert take_remarks(world.config.paths.data_dir, _TUNNEL) == []
 
 
 def test_a_filing_without_its_trailer_is_a_success_with_that_step_skipped(world: _World) -> None:

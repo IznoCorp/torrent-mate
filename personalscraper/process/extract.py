@@ -36,7 +36,9 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
     SAMPLE_MAX_BYTES,
+    SUBTITLE_EXTENSIONS,
     VIDEO_EXTENSIONS,
+    is_archive_filename,
     is_sample_filename,
     is_sample_path,
 )
@@ -219,6 +221,23 @@ def _has_real_video(directory: Path) -> bool:
     return False
 
 
+def _holds_subtitles_only(members: list[Path]) -> bool:
+    """Say whether an extracted set was a release's subtitles: a scene release packs them apart, in ``Subs/``.
+
+    Args:
+        members: What came out of the set.
+
+    Returns:
+        True when a subtitle, or the archive its images are in, is among them, and no video: a set that held a
+        video is judged by that video.
+    """
+    kinds = [member.suffix.lstrip(".").lower() for member in members]
+    return not any(kind in VIDEO_EXTENSIONS for kind in kinds) and any(
+        kind in SUBTITLE_EXTENSIONS or is_archive_filename(member.name)
+        for kind, member in zip(kinds, members, strict=True)
+    )
+
+
 def _remove_extracted_set(volumes: list[Path], base: str, release_dir: Path, journal: DestructionPort) -> None:
     """Delete ONLY the just-extracted set's volumes (+ its ``.sfv``).
 
@@ -277,8 +296,10 @@ def extract_release_archives(
     - Nothing is written over: the set is extracted in a hidden landing beside the
       archives, and a member whose name is held by a file of another content
       refuses the set (the file and the archives stay).
-    - Archives are removed only after a real video is verified present, so a
-      backend that exits 0 without producing a video keeps its source.
+    - Archives are removed only after a real video is verified present, or once
+      what came out is the release's subtitles (``Subs/*.rar``, whose own archive of
+      images is then extracted in turn): a backend that exits 0 without producing
+      either keeps its source.
     Fail-soft throughout: a missing ``unrar`` backend, a corrupt/locked archive,
     a symlink member, or a no-video result logs a warning, leaves the archives in
     place, and counts as an error — the ``no_archive_files`` verify check then
@@ -298,7 +319,9 @@ def extract_release_archives(
     if not category_dir.exists():
         return report
 
-    for entry in _find_rar_entrypoints(category_dir):
+    entries = _find_rar_entrypoints(category_dir)
+    # The list grows: an archive that came out of another is extracted after it.
+    for entry in entries:
         release_dir = entry.parent
         if not entry.exists():
             # A prior iteration's set-scoped removal already consumed this set.
@@ -326,6 +349,7 @@ def extract_release_archives(
                 rf.extractall(path=str(landing))
             if brought is not None:
                 brought.note(landing, release_dir.name)
+            members = _landed_members(landing)
             _place_landed_members(landing, release_dir)
             _clear_landing(landing, journal)
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)
@@ -346,14 +370,15 @@ def extract_release_archives(
             )
             continue
 
-        # Only delete the archives once a real video is verified present.
-        if not _has_real_video(release_dir):
+        # Only delete the archives once a real video, or the release's subtitles, are verified present.
+        if not _has_real_video(release_dir) and not _holds_subtitles_only(members):
             log.warning("process_extract_no_video", archive=entry.name, directory=release_dir.name)
             report.error_count += 1
             report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACT_NO_VIDEO, {"name": entry.name}))
             continue
 
         _remove_extracted_set(volumes, base, release_dir, journal)
+        entries += [one for one in _find_rar_entrypoints(release_dir) if one not in entries]
         log.info("process_extract_done", archive=entry.name, directory=release_dir.name)
         report.success_count += 1
         report.reasons.append(StepReason(StepReasonCode.CLEAN_EXTRACTED, {"name": entry.name}))

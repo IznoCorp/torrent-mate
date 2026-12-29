@@ -254,6 +254,7 @@ class SchedulerFact(ContractModel):
         "seed-purge",
         "library-catalogue-refresh",
         "cross-seed-sweep",
+        "owed-retry",
     ]
     enabled: bool
     cron: str

@@ -34,19 +34,24 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.units import ByteSize
 from personalscraper.indexer.duplicates import IndexCopy, IndexFile
+from personalscraper.indexer.library_view import audio_language
 from personalscraper.indexer.release_linker import parse_episode_span
 
 __all__ = [
     "CopyReport",
     "CopyVerdict",
     "FileFacts",
+    "AudioTrack",
     "FolderContent",
     "GroupReport",
     "KeptWhole",
+    "SubtitleTrack",
+    "VideoTracks",
     "indexed_videos",
     "is_video",
     "read_folder",
     "settle",
+    "tracks_of",
     "translate",
 ]
 
@@ -539,6 +544,19 @@ def _audio_spellings(codec: str | None) -> tuple[str, ...] | None:
     return _AUDIO_CODECS.get(raw) or next((found for start, found in _AUDIO_PREFIXES if raw.startswith(start)), None)
 
 
+def _shown_audio(codec: str | None) -> str | None:
+    """Name an audio codec for a person: its release token, read without the id's profile too (``FF-2`` is AAC).
+
+    Args:
+        codec: The container's codec id.
+
+    Returns:
+        The token; the id itself when it is unknown.
+    """
+    known = _audio_spellings(codec) or _audio_spellings((codec or "").split("-")[0])
+    return known[0] if known else codec
+
+
 def _video_facts(file: IndexFile) -> tuple[str | None, tuple[str, ...], list[str]]:
     """The file's resolution token, its video codec's spellings and what could not be read."""
     video = next((one for one in file.streams if one.kind == "video"), None)
@@ -697,6 +715,118 @@ def translate(
         if one.name in videos
     )
     return tuple(_translate(one, sidecars.get(one.name, []), ranking, kind) for one in files)
+
+
+@dataclass(frozen=True)
+class AudioTrack:
+    """One audio track of a video.
+
+    Attributes:
+        language: Its language's code, ``None`` when the file names none.
+        codec: Its codec's release token, the file's own id when it is unknown, ``None`` when it has none.
+        channels: Its channels, or ``None``.
+        atmos: Whether it carries Dolby Atmos.
+    """
+
+    language: str | None
+    codec: str | None
+    channels: int | None
+    atmos: bool
+
+
+@dataclass(frozen=True)
+class SubtitleTrack:
+    """One subtitle of a video.
+
+    Attributes:
+        language: Its language's code, ``None`` when nothing names it.
+        forced: Whether it is the forced one.
+        external: Whether it is a file beside the video.
+    """
+
+    language: str | None
+    forced: bool
+    external: bool
+
+
+@dataclass(frozen=True)
+class VideoTracks:
+    """What a video holds, as the index read it.
+
+    Attributes:
+        resolution: ``"2160p"``, ``"1080p"``, ``"720p"``, ``"480p"``, or ``None``.
+        codec: Its video codec's release token, the file's own id when it is unknown, or ``None``.
+        audio: Its audio tracks, in order.
+        subtitles: Its subtitles, those of the file then those beside it.
+    """
+
+    resolution: str | None
+    codec: str | None
+    audio: tuple[AudioTrack, ...]
+    subtitles: tuple[SubtitleTrack, ...]
+
+
+def tracks_of(copy: IndexCopy, content: FolderContent, kind: str) -> dict[str, VideoTracks]:
+    """What each video of a copy holds: what a person reads of its quality.
+
+    Args:
+        copy: The copy.
+        content: Its folder on disk.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        ``{the video's path below the folder: its tracks}``. A video no pass has read, or replaced since, is left out.
+    """
+    sidecars = _sidecars(content, kind)
+    found: dict[str, VideoTracks] = {}
+    for file in copy.files:
+        changed = content.modified.get(file.name) != file.mtime_ns // 1_000_000_000
+        if file.unread or not file.streams or changed or not is_video(file.name):
+            continue
+        video = next((one for one in file.streams if one.kind == "video"), None)
+        resolution, codecs, _missing = _video_facts(file)
+        found[file.name] = VideoTracks(
+            resolution=resolution,
+            codec=codecs[0] if codecs else (video.codec if video is not None else None),
+            audio=tuple(
+                AudioTrack(
+                    language=audio_language(file.name, one.lang),
+                    codec=_shown_audio(one.codec),
+                    channels=one.channels,
+                    atmos=one.is_atmos,
+                )
+                for one in file.streams
+                if one.kind == "audio"
+            ),
+            subtitles=(
+                *(
+                    SubtitleTrack(language_code(one.lang), one.forced, external=False)
+                    for one in file.streams
+                    if one.kind == "subtitle"
+                ),
+                # A stray of a show's folder may be any episode's: :func:`unplaced_subtitles` says it.
+                *(SubtitleTrack(one.language, one.forced, external=True) for one in sidecars[file.name] if one.certain),
+            ),
+        )
+    return found
+
+
+def unplaced_subtitles(content: FolderContent, kind: str) -> tuple[SubtitleTrack, ...]:
+    """The subtitle files of a show's folder that no episode is known to go with.
+
+    Args:
+        content: The folder on disk.
+        kind: ``"movie"`` or ``"show"``.
+
+    Returns:
+        Them; none for a film, whose one video they all go with.
+    """
+    if kind == "movie":
+        return ()
+    videos = {str(PurePosixPath(video).with_suffix("")): video for video in content.videos}
+    stems = [str(PurePosixPath(one).with_suffix("")) for one in content.subtitles]
+    read = [_sidecar(PurePosixPath(stem).name, attached=False) for stem in stems if _owner(stem, videos) is None]
+    return tuple(SubtitleTrack(language, forced, external=True) for language, forced in read)
 
 
 def _unalike_content(copy: CopyReport, kind: str) -> tuple[KeptWhole, str] | None:

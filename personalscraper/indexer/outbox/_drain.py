@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from personalscraper.indexer.config import IndexerConfig
-from personalscraper.indexer.outbox._apply import _OP_HANDLERS, _apply_trailer_download
+from personalscraper.indexer.outbox._apply import _OP_HANDLERS, MediumNotKnownYet, _apply_trailer_download
 from personalscraper.indexer.outbox._disk import _disk_is_mounted
 from personalscraper.indexer.outbox._types import DrainStats
 from personalscraper.indexer.repos import log_repo, outbox_repo
@@ -287,7 +287,8 @@ def _apply_row_with_retry(
     Returns:
         ``'done'`` on success, ``'failed'`` after retry exhaustion,
         ``'skip'`` if the op is unknown or the payload is malformed,
-        ``'taken'`` if the row was no longer ``pending`` once its transaction began.
+        ``'taken'`` if the row was no longer ``pending`` once its transaction began,
+        ``'waiting'`` if the index does not hold the row's medium yet: the row is left ``pending``.
     """
     try:
         payload: dict[str, Any] = json.loads(row.payload_json)
@@ -325,6 +326,9 @@ def _apply_row_with_retry(
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
+        except MediumNotKnownYet as exc:
+            log.info("indexer.outbox.waiting", row_id=row.id, op=row.op, reason=str(exc))
+            return "waiting"
         except sqlite3.OperationalError as exc:
             if "database is locked" in str(exc).lower():
                 if delay is not None:
@@ -552,7 +556,10 @@ def _trailer_row_settled(conn: sqlite3.Connection, row: IndexOutboxRow) -> bool:
         return False
     if not present:
         return listed_absent(trailer, mount)
-    _apply_trailer_download(conn, payload)
+    try:
+        _apply_trailer_download(conn, payload)
+    except MediumNotKnownYet:
+        return False
     held = conn.execute(
         "SELECT 1 FROM item_attribute WHERE key = 'trailer_found' AND value = ? LIMIT 1", (trailer_path,)
     ).fetchone()
@@ -655,6 +662,13 @@ def _replay_pending_ops(conn: sqlite3.Connection, disk_id: int, stats: DrainStat
                 except Exception:
                     conn.execute("ROLLBACK")
                     raise
+            except MediumNotKnownYet:
+                # Back to the outbox, where the wait is bounded and counted: here it would end in the silent purge.
+                conn.execute("BEGIN IMMEDIATE")
+                outbox_repo.insert(conn, source="scanner", op=op_row.op, payload_json=op_row.payload_json)
+                outbox_repo.mark_replayed(conn, op_row.id)
+                conn.execute("COMMIT")
+                break
             except sqlite3.OperationalError as exc:
                 if "database is locked" in str(exc).lower() and delay is not None:
                     log.warning(
@@ -712,6 +726,8 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
     - At the start of drain, for every disk that has ``pending_op`` rows whose
       ``replayed_at IS NULL`` and whose ``is_mounted=1``, those rows are
       replayed first.
+    - A row whose medium the index does not hold yet stays ``pending`` for the next
+      drains, for :data:`FAILED_RETRY_WINDOW_S`; then it is marked ``'failed'``.
     - TTL purge of ``pending_op`` rows older than 30 days is run at the end.
     - On each successful row application, a ``scan_event`` row with
       ``event='outbox.<op>'`` is inserted atomically so the quick-mode
@@ -724,7 +740,7 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
 
     Returns:
         :class:`DrainStats` with counts of applied, deduped, deferred,
-        failed, and replayed rows.
+        failed, waiting, and replayed rows.
     """
     stats = DrainStats()
 
@@ -752,10 +768,13 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
         log.warning("indexer.outbox.requeue_failed", error=str(exc), error_type=type(exc).__name__)
 
     # --- Fetch pending outbox rows (in batches of 100 to bound memory) ---
+    # Each row is met once: one left pending waits for the next drain.
+    last_id = 0
     while True:
-        rows = outbox_repo.fetch_pending(conn, limit=100)
+        rows = outbox_repo.fetch_pending(conn, limit=100, after_id=last_id)
         if not rows:
             break
+        last_id = rows[-1].id
 
         # Build dedup map: key → id of the latest (highest id) row.
         # Older rows for the same key are stale and should be marked done
@@ -841,6 +860,11 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
             if outcome == "taken":
                 # Another drain settled it: counted neither applied nor failed, left as that drain wrote it.
                 continue
+            if outcome == "waiting":
+                if row.created_at >= int(time.time()) - FAILED_RETRY_WINDOW_S:
+                    stats.waiting += 1
+                    continue
+                outcome = "failed"  # its medium never came: library-doctor counts it
             if outcome == "done":
                 stats.applied += 1
             elif outcome == "failed":
@@ -882,6 +906,7 @@ def drain(conn: sqlite3.Connection, config: IndexerConfig) -> DrainStats:
         deduped=stats.deduped,
         deferred=stats.deferred,
         failed=stats.failed,
+        waiting=stats.waiting,
         replayed=stats.replayed,
     )
     return stats

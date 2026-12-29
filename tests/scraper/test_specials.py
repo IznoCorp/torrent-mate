@@ -15,7 +15,6 @@ from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.filing_port import NoFiledRecords
 from personalscraper.naming_patterns import NamingPatterns
-from personalscraper.reports.reasons import StepReason
 from personalscraper.scraper._match_tv import _candidate_has_any_season
 from personalscraper.scraper.confidence import MatchResult
 from personalscraper.scraper.episode_manager import match_episode_files
@@ -319,13 +318,13 @@ def test_a_season_that_does_not_answer_costs_itself_alone(
     else:
         client.get_tv.return_value = replace(_show(), provider="tmdb")
         client.get_tv_season.side_effect = season
-    reasons: list[StepReason] = []
+    result = ScrapeResult(media_path=folder, media_type="tvshow")
 
-    assert scraper._repair_tvshow_dir(folder, reasons)
+    assert scraper._repair_tvshow_dir(folder, result)
 
     left = "Sherlock.PACK-GRP/Sherlock.S00E01.mkv" if nested else "Sherlock.S00E01.mkv"
     assert _videos(folder) == {"Saison 01/S01E01 - A Study in Pink.mkv", left}
-    said = [(str(one.code), one.params["season"]) for one in reasons]
+    said = [(str(one.code), one.params["season"]) for one in result.reasons]
     assert said == ([] if status == 404 else [("step.scrape.season_unread", 0)])
 
 

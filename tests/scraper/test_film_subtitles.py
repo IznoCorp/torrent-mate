@@ -468,7 +468,8 @@ def test_a_name_given_once_is_never_changed_again(tmp_path: Path, title: str, sa
             years=(1950,),
             dry_run=False,
         )
-        assert result.reasons == []
+        # Those that say no language hold none that can be read: it is said, and nothing else is.
+        assert {one.code for one in result.reasons} <= {StepReasonCode.SCRAPE_SUBTITLE_LANGUAGE_UNKNOWN}
         return _subtitles(folder)
 
     first = scraped(f"{_RELEASE}.mkv")
