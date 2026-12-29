@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, cast
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
-from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.nfo_utils import extract_nfo_metadata
@@ -43,9 +42,9 @@ def repair_missing_image(
     *,
     config: Config,
     registry: ProviderRegistry,
+    journal: DestructionPort | None,
     season: int | None = None,
     episode: int | None = None,
-    journal: DestructionPort | None = None,
 ) -> StepReason | None:
     """Try once more to put one image of a filed medium in place.
 
@@ -58,9 +57,9 @@ def repair_missing_image(
         part: Which image: any part but ``EPISODE_NFO``.
         config: The configuration: the images' language, the stores.
         registry: The metadata providers.
+        journal: The destructive journal, which records an image written over; without one, none is written over.
         season: Its season, for a season's poster or an episode's image.
         episode: Its episode, for an episode's image.
-        journal: The destructive journal, for an image written over; the environment's when left out.
 
     Returns:
         ``None`` once a real image is there, read again on the disk; else why none is, with the same facts to try
@@ -79,7 +78,7 @@ def repair_missing_image(
         db_path=config.indexer.db_path,
         written=WrittenFiles(config.app_db_path),
         registry=registry,
-        journal=journal or AppDestructionJournal(config.app_db_path),
+        journal=journal,
     )
     try:
         if held_state(folder, part, season, episode) is None:

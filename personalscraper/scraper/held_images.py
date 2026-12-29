@@ -7,12 +7,11 @@ image of the video beside a real one: the best counts.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names
+from personalscraper.core.artwork_naming import IMAGE_SUFFIXES, artwork_names, season_of_poster
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
 from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
@@ -26,11 +25,9 @@ __all__ = [
     "held_state",
     "images_showing",
     "season_folders",
-    "season_of_poster",
     "season_posters",
 ]
 
-_SEASON_POSTER_RE: Final = re.compile(r"^season[ ]?0*(\d+)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
 _THUMB: Final = "-thumb"
 #: Which image counts when several stand side by side.
 _BEST_FIRST: Final = (ImageState.REAL, ImageState.UNREAD, ImageState.STAND_IN, ImageState.BROKEN)
@@ -92,21 +89,8 @@ def season_posters(folder: Path, season: int) -> list[Path]:
         one
         for place in (folder, *season_folders(folder, season))
         for one in sorted(place.iterdir())
-        if (named := _SEASON_POSTER_RE.match(one.name)) and int(named[1]) == season
+        if season_of_poster(one.name) == season
     ]
-
-
-def season_of_poster(name: str) -> int | None:
-    """The season an image's name says it is the poster of.
-
-    Args:
-        name: The file's name.
-
-    Returns:
-        It; ``None`` when it says none.
-    """
-    named = _SEASON_POSTER_RE.match(name)
-    return int(named[1]) if named else None
 
 
 def episode_file(folder: Path, season: int, episode: int) -> Path | None:

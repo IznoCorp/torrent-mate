@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 from typing import Final
 
-from personalscraper.core.artwork_naming import artwork_names
+from personalscraper.core.artwork_naming import artwork_names, season_of_poster
 from personalscraper.core.image_file import ImageState, image_state
 from personalscraper.io_utils import atomic_write_bytes
 from personalscraper.logger import get_logger
@@ -154,7 +154,6 @@ def _shown_alike(image: Path, source: Path, dest: Path) -> list[Path]:
     from personalscraper.scraper.held_images import (  # noqa: PLC0415
         episode_images,
         season_folders,
-        season_of_poster,
         season_posters,
     )
 

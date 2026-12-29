@@ -57,6 +57,23 @@ SEASON_ARTWORK_RE = re.compile(r"^season\d+-", re.IGNORECASE)
 IMAGE_SUFFIXES: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 
 
+#: A season's poster, beside its show's or in its own folder.
+_SEASON_POSTER_RE = re.compile(r"^season[ ]?0*(\d+)(?:-poster)?\.(?:jpe?g|png)$", re.IGNORECASE)
+
+
+def season_of_poster(name: str) -> int | None:
+    """The season an image's name says it is the poster of.
+
+    Args:
+        name: The file's name.
+
+    Returns:
+        It; ``None`` when it says none.
+    """
+    named = _SEASON_POSTER_RE.match(name)
+    return int(named[1]) if named else None
+
+
 def artwork_names(names: Iterable[str], kind: str) -> list[str]:
     """List every file of one kind, under whatever name a person, a tool or the application gave it.
 
@@ -241,4 +258,5 @@ __all__ = [
     "artwork_names",
     "artwork_status",
     "has_poster",
+    "season_of_poster",
 ]

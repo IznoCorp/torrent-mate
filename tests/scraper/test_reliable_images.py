@@ -535,6 +535,20 @@ def repairs(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Web]:
     yield web
 
 
+def _again(folder: Path, part: MissingPart, **facts: Any) -> StepReason | None:
+    """Try an image again, with a journal that answers unless the test gives another.
+
+    Args:
+        folder: The medium's folder.
+        part: Which image.
+        **facts: What else the repair takes.
+
+    Returns:
+        What it answers.
+    """
+    return missing_images.repair_missing_image(folder, part, **{"journal": RecordingJournal(), **facts})
+
+
 def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: _Web, frames: list[Path]) -> None:
     """Its sheet names it: its provider is asked again, and the real poster replaces the video's.
 
@@ -550,21 +564,21 @@ def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: 
     registry.get.return_value.get_movie.return_value = dict(_FILM)
     facts: dict[str, Any] = {"config": test_config, "registry": registry, "journal": RecordingJournal()}
 
-    still = missing_images.repair_missing_image(film, MissingPart.POSTER, **facts)
+    still = _again(film, MissingPart.POSTER, **facts)
     assert still == StepReason(
         _STAND_IN, {"name": "Film (2020)", "part": "poster", "cause": "failed", "errorClass": "HTTPError"}
     )
 
     repairs.answers["p.jpg"] = jpeg()
-    assert missing_images.repair_missing_image(film, MissingPart.POSTER, **facts) is None
+    assert _again(film, MissingPart.POSTER, **facts) is None
     assert image_state(film / "Film-poster.jpg") is ImageState.REAL
     assert not (film / "Film-landscape.jpg").exists(), "the one image asked, no other"
 
 
-def test_a_repair_writes_over_nothing_when_the_environment_s_journal_is_away(
+def test_a_repair_writes_over_nothing_when_the_journal_is_away(
     film: Path, test_config: Config, repairs: _Web, frames: list[Path]
 ) -> None:
-    """No journal is given: the environment's own is asked, and this one has no store."""
+    """The journal has no store: the image of the video stays."""
     (film / "Film.nfo").write_text(
         '<movie><title>Film</title><uniqueid type="tmdb" default="true">7</uniqueid></movie>', encoding="utf-8"
     )
@@ -574,7 +588,9 @@ def test_a_repair_writes_over_nothing_when_the_environment_s_journal_is_away(
     registry.providers_for.return_value = [_Provider("tmdb", [_poster("https://t.test/p.jpg")])]
     registry.get.return_value.get_movie.return_value = dict(_FILM)
 
-    said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=registry)
+    said = _again(
+        film, MissingPart.POSTER, config=test_config, registry=registry, journal=RecordingJournal(reachable=False)
+    )
     assert said is not None and said.params["cause"] == "untraced"
     assert (film / "Film-poster.jpg").read_bytes() == stand_in()
 
@@ -587,7 +603,7 @@ def test_a_provider_down_keeps_the_image_missing(film: Path, test_config: Config
     registry = MagicMock()
     registry.get.return_value.get_movie.side_effect = RuntimeError("down")
 
-    said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=registry)
+    said = _again(film, MissingPart.POSTER, config=test_config, registry=registry)
 
     facts = {"name": "Film (2020)", "part": "poster", "cause": "failed", "errorClass": "RuntimeError"}
     assert said == StepReason(_MISSING, facts)
@@ -608,8 +624,8 @@ def test_an_episode_s_image_is_repaired(
     repairs.answers["e.jpg"] = jpeg(size=(160, 90))
     facts: dict[str, Any] = {"config": test_config, "registry": MagicMock(), "season": 1}
 
-    said = missing_images.repair_missing_image(season.parent, MissingPart.EPISODE_IMAGE, episode=3, **facts)
-    gone = missing_images.repair_missing_image(season.parent, MissingPart.EPISODE_IMAGE, episode=4, **facts)
+    said = _again(season.parent, MissingPart.EPISODE_IMAGE, episode=3, **facts)
+    gone = _again(season.parent, MissingPart.EPISODE_IMAGE, episode=4, **facts)
 
     assert (said, image_state(season / "S01E03 - T-thumb.jpg")) == (None, ImageState.REAL)
     assert gone is not None
@@ -620,7 +636,7 @@ def test_a_part_that_is_no_image_is_refused(film: Path, test_config: Config) -> 
     """An episode's sheet is no image, and a season's poster needs its season."""
     for part in (MissingPart.EPISODE_NFO, MissingPart.SEASON_POSTER):
         with pytest.raises(ValueError, match="no image to repair"):
-            missing_images.repair_missing_image(film, part, config=test_config, registry=MagicMock())
+            _again(film, part, config=test_config, registry=MagicMock())
 
 
 @pytest.mark.parametrize(
@@ -636,7 +652,7 @@ def test_a_repair_with_nothing_to_illustrate_is_no_success(
     show.mkdir()
     (show / "tvshow.nfo").write_text("<tvshow><title>Show</title></tvshow>", encoding="utf-8")
 
-    said = missing_images.repair_missing_image(show, part, config=test_config, registry=_nobody(), **facts)
+    said = _again(show, part, config=test_config, registry=_nobody(), **facts)
 
     assert said is not None
     assert (said.code, said.params["cause"]) == (_MISSING, "gone")
@@ -662,7 +678,7 @@ def test_a_repair_that_could_ask_nobody_does_not_say_nobody_has_it(
     if sheet is not None:
         (film / "Film.nfo").write_text(sheet, encoding="utf-8")
 
-    said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=_nobody())
+    said = _again(film, MissingPart.POSTER, config=test_config, registry=_nobody())
 
     assert said is not None
     assert (said.code, said.params["cause"]) == (_STAND_IN, "unasked")
@@ -681,8 +697,14 @@ def test_a_repair_whose_season_was_not_answered_says_so(
     registry = MagicMock()
     registry.get.return_value.get_series_episodes.side_effect = ConnectionError("down")
 
-    said = missing_images.repair_missing_image(
-        season.parent, MissingPart.EPISODE_IMAGE, config=test_config, registry=registry, season=1, episode=3
+    said = _again(
+        season.parent,
+        MissingPart.EPISODE_IMAGE,
+        config=test_config,
+        journal=RecordingJournal(),
+        registry=registry,
+        season=1,
+        episode=3,
     )
 
     assert said is not None
@@ -697,7 +719,7 @@ def test_a_repair_never_calls_an_unjudged_image_a_success(
     for name in ("Film-poster.jpg", "poster.jpg"):
         (film / name).write_bytes(jpeg())
 
-        said = missing_images.repair_missing_image(film, MissingPart.POSTER, config=test_config, registry=_nobody())
+        said = _again(film, MissingPart.POSTER, config=test_config, registry=_nobody())
 
         assert said is not None
         assert said.code.value == "step.scrape.image_unread"
