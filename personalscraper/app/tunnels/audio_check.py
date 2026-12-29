@@ -7,7 +7,9 @@ grabbed. One added by hand is said, never held back: a person chose it.
 
 « Keep » lets the files through. « Look for another » does three things, in this order: the request goes back to the
 search with this release excluded, the files go to the staging's quarantine, journaled, and the journey ends (a season
-pack goes on with its other episodes, only the wrong ones being asked again). NO SEARCH STARTS WITHOUT THAT ANSWER.
+pack goes on with its other episodes, only the wrong ones being asked again). Then the search « Chercher maintenant »
+asks is asked, by the same service, in the name of the account that answered; what it was answered, a run or a refusal,
+is kept with the answer. NO SEARCH STARTS WITHOUT THAT ANSWER.
 
 THE TORRENT IS NOT TOUCHED: neither removed from the client nor its seeding obligation written. The staging holds a copy
 of its files; the quarantine deletes nothing a torrent needs, and what goes from the client is the deletion authority's
@@ -18,25 +20,29 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from personalscraper.app.errors import AppRefusal, RefusalCode
 from personalscraper.app.tunnels.blocks import RungOwned, RungRefused
 from personalscraper.app.tunnels.model import AudioVerdict, Tunnel
 from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
     NoOther,
+    SearchAsked,
     StreamReader,
     VideoRead,
     answer_given,
     audio_reason,
     is_show,
+    keep_search,
     own_videos,
     place_back,
     read_streams,
     read_videos,
+    search_owed,
     tracks_said,
     unplace,
     with_companions,
@@ -52,9 +58,13 @@ if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
     from personalscraper.core.event_bus import EventBus
 
-__all__ = ["AudioCheck", "JourneysOnPath"]
+__all__ = ["AskSearch", "AudioCheck", "JourneysOnPath"]
 
 log = get_logger("app.tunnels.audio_check")
+
+#: Asks the search of a follow in an account's name: the account, then the ``followed_series`` row. Answers its
+#: run's uid; raises :class:`AppRefusal` when it is refused.
+type AskSearch = Callable[[str, int], str]
 
 #: What the run's row names as the check that refused.
 _CHECK = "audio_missing"
@@ -86,6 +96,8 @@ class AudioCheck:
         journeys: What names the journeys of a folder; anything else knows the journey alone.
         destruction: The destructive journal; without it nothing is set aside.
         event_bus: Where a season's return to its episodes is announced.
+        ask_search: What asks the search once another release is to be looked for; without it none is asked, and the
+            answer says so.
         reader: What reads a file's tracks.
     """
 
@@ -94,6 +106,7 @@ class AudioCheck:
     journeys: object
     destruction: DestructionPort | None
     event_bus: EventBus
+    ask_search: AskSearch | None = None
     reader: StreamReader = read_streams
 
     def judge(self, tunnel: Tunnel, folder: Path, *, code: RunErrorCode = RunErrorCode.VERIFY_BLOCKED) -> None:
@@ -129,11 +142,14 @@ class AudioCheck:
             if not read and not unsure and not own.orphans:
                 # Cut short once every file had gone: what is left to do is the end of the journey.
                 self._ask_again(tunnel, None)
+                self._search(tunnel)
                 raise RungOwned(f"another release is asked for: the files of {folder.name} are set aside")
             if wrong:
                 self._replace(tunnel, folder, read, wrong, on_folder, code)
                 rest = [one for one in read if one not in wrong]
                 tunnel.tracks_read = tracks_said(tunnel, folder, rest, self._accepted(tunnel))
+            if wrong or self._parted(tunnel):
+                self._search(tunnel)
             return
         if wrong:
             raise self._question(tunnel, folder, code, self._no_other(tunnel, read, wrong))
@@ -356,6 +372,7 @@ class AudioCheck:
             raise RungRefused("the deletion journal is unavailable: some files are not set aside yet") from exc
         self._forget(tunnel, folder, whole=whole, all_of_it=numbers is None)
         if numbers is None:
+            self._search(tunnel)
             raise RungOwned(f"another release is asked for: the files of {folder.name} are set aside")
 
     def _ask_again(self, tunnel: Tunnel, episodes: set[int] | None) -> None:
@@ -407,6 +424,50 @@ class AudioCheck:
                     store.wanted.append_tried_hash(row.id, release)
         for event in announced:
             self.event_bus.emit(event)
+
+    def _parted(self, tunnel: Tunnel) -> bool:
+        """Whether episodes of a season's release are asked one by one without it already.
+
+        It tells an act cut short between its files and its search from an answer that had nothing to set aside.
+
+        Args:
+            tunnel: The journey.
+
+        Returns:
+            Whether one is.
+        """
+        wanted = self._wanted(tunnel)
+        if wanted is None or wanted.kind != "season" or tunnel.info_hash is None or self.store is None:
+            return False
+        rows, release = self.store.wanted, tunnel.info_hash.lower()
+        return any(
+            one.season == wanted.season and one.id is not None and release in rows.list_tried_hashes(one.id)
+            for one in rows.list_for_followed(wanted.followed_id, kind="episode")
+        )
+
+    def _search(self, tunnel: Tunnel) -> None:
+        """Ask the search of the request put back, once, and keep what it was answered.
+
+        THE FILES ARE SET ASIDE ALREADY: a search that does not start stops nothing here. It is said, with its cause.
+
+        Args:
+            tunnel: The journey, its files set aside.
+        """
+        account = search_owed(tunnel)
+        wanted = self._wanted(tunnel)
+        if account is None or wanted is None or wanted.followed_id is None:
+            return
+        try:
+            if self.ask_search is None:
+                raise RuntimeError("nothing asks a search here")
+            asked = SearchAsked(self.ask_search(account, wanted.followed_id), None)
+        except AppRefusal as refusal:
+            log.info("tunnel.search_refused", tunnel_id=tunnel.id, code=refusal.code)
+            asked = SearchAsked(None, (refusal.code or RefusalCode.INTERNAL).value)
+        except Exception:
+            log.exception("tunnel.search_not_asked", tunnel_id=tunnel.id)
+            asked = SearchAsked(None, RefusalCode.INTERNAL.value)
+        keep_search(tunnel, asked)
 
     def _set_aside(
         self,

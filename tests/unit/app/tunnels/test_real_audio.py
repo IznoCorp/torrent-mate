@@ -17,15 +17,18 @@ import pytest
 
 from personalscraper.acquire.domain import SeedObligation, WantedItem, WantedKind
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
+from personalscraper.app.errors import AppConflict, RefusalCode
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.tunnels.blocks import step_reason_kept
 from personalscraper.app.tunnels.model import AudioVerdict, BlockReason, FilingUnit, Tunnel, TunnelState
 from personalscraper.app.tunnels.real_audio import (
     AudioAnswer,
+    SearchAsked,
     answer_details,
     awaits_audio,
     may_look_again,
     read_videos,
+    search_asked,
 )
 from personalscraper.app.tunnels.steps import TunnelRunOutcome
 from personalscraper.app.tunnels.video_owners import videos_brought
@@ -43,6 +46,8 @@ __all__ = ["config", "disk", "run", "store"]
 
 type Run = Callable[..., TunnelRunOutcome]
 
+#: The account that answers.
+_WHO = "account-a"
 _SHOW = MediaRef(tvdb_id=403245)
 _ENGLISH = [Track("eng")]
 _BOTH = [Track("eng"), Track("fre")]
@@ -190,7 +195,7 @@ def _answer(store: AppStore, name: str, answer: AudioAnswer) -> None:
     """
     tunnel = _read(store, name)
     assert awaits_audio(tunnel)
-    tunnel.block_details = {**tunnel.block_details, **answer_details(answer)}
+    tunnel.block_details = {**tunnel.block_details, **answer_details(answer, _WHO)}
     tunnel.resume(2000)
     store.tunnels.save(tunnel)
 
@@ -526,6 +531,153 @@ def test_only_the_wrong_episode_of_a_season_is_asked_again(
     asked = [one for one in acquire.wanted.list_pending() if one.kind == "episode"]
     assert [(one.season, one.episode) for one in asked] == [(1, 2)]
     assert acquire.wanted.list_tried_hashes(asked[0].id or 0) == ("p" * 40,)
+
+
+# --------------------------------------------------------------------------- the search it asks
+
+
+class _Searches:
+    """What asks a search, recorded: the account, the follow, and how the request stood when it was asked."""
+
+    def __init__(self, acquire: ConcreteAcquireStore, folder: Path, refusal: Exception | None = None) -> None:
+        """Record nothing yet.
+
+        Args:
+            acquire: The acquisition store.
+            folder: The staged folder the files leave.
+            refusal: What the ask raises, if it does.
+        """
+        self._acquire, self._folder, self._refusal = acquire, folder, refusal
+        self.asked: list[tuple[str, int]] = []
+        self.seen: list[tuple[int, list[str]]] = []
+
+    def __call__(self, account_id: str, followed_id: int) -> str:
+        """Record an ask.
+
+        Args:
+            account_id: Whose it is.
+            followed_id: The follow.
+
+        Returns:
+            The run's uid.
+
+        Raises:
+            Exception: The refusal given, if any.
+        """
+        self.asked.append((account_id, followed_id))
+        waiting = [one for one in self._acquire.wanted.list_pending() if one.followed_id == followed_id]
+        self.seen.append((len(waiting), sorted(one.name[:6] for one in self._folder.rglob("*.mkv"))))
+        if self._refusal is not None:
+            raise self._refusal
+        return "run-1"
+
+
+def _search_kept(store: AppStore, name: str) -> SearchAsked | None:
+    """What a journey keeps of the search its answer asked.
+
+    Args:
+        store: The store.
+        name: The journey.
+
+    Returns:
+        It.
+    """
+    return search_asked(_read(store, name).blocks[-1].details)
+
+
+def test_another_release_asked_for_is_searched_at_once(
+    store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path
+) -> None:
+    """The files gone and the request waiting again, its search is asked in the name of who answered, and kept.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: Another release asked for starts the search « Search now » starts, once its files are set aside.
+    """
+    lobe, searches = SimpleNamespace(store=acquire, delete_authority=None), _Searches(acquire, lone)
+    run("a", lobe, searches)
+    assert searches.asked == []  # nothing is searched before a person answers
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe, searches) is TunnelRunOutcome.DONE
+
+    wanted = acquire.wanted.get(_read(store, "a").wanted_id or 0)
+    assert wanted is not None and searches.asked == [(_WHO, wanted.followed_id)]
+    assert searches.seen == [(1, [])]
+    assert _search_kept(store, "a") == SearchAsked("run-1", None)
+
+
+def test_a_file_kept_searches_nothing(store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path) -> None:
+    """« Keep » asks no search."""
+    lobe, searches = SimpleNamespace(store=acquire, delete_authority=None), _Searches(acquire, lone)
+    run("a", lobe, searches)
+    _answer(store, "a", AudioAnswer.KEEP)
+    run("a", lobe, searches)
+
+    assert (searches.asked, _search_kept(store, "a")) == ([], None)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "said"),
+    [
+        (AppConflict("paused", code=RefusalCode.FOLLOW_PAUSED), "follow.paused"),
+        (sqlite3.OperationalError("database is locked"), "internal"),
+    ],
+)
+def test_a_search_that_does_not_start_is_said_and_undoes_nothing(
+    store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path, refusal: Exception, said: str
+) -> None:
+    """Refused or failed, its cause is kept for the screen; the files are set aside and the request waits."""
+    lobe, searches = SimpleNamespace(store=acquire, delete_authority=None), _Searches(acquire, lone, refusal)
+    run("a", lobe, searches)
+    _answer(store, "a", AudioAnswer.REPLACE)
+
+    assert run("a", lobe, searches) is TunnelRunOutcome.DONE
+
+    wanted = acquire.wanted.get(_read(store, "a").wanted_id or 0)
+    assert wanted is not None and wanted.status == "pending" and not lone.exists()
+    assert _search_kept(store, "a") == SearchAsked(None, said)
+
+
+def test_the_episodes_of_a_season_asked_again_are_searched_once(
+    config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run
+) -> None:
+    """Read at the verification and again at the filing, the release asks one search, the others still to file."""
+    show = _pack(config, store, acquire)
+    lobe, searches = SimpleNamespace(store=acquire, delete_authority=None), _Searches(acquire, show)
+    run("p", lobe, searches)
+    _answer(store, "p", AudioAnswer.REPLACE)
+
+    assert run("p", lobe, searches) is TunnelRunOutcome.DONE
+
+    assert len(searches.asked) == 1
+    assert searches.seen == [(1, ["S01E01", "S01E03"])]
+    assert _search_kept(store, "p") == SearchAsked("run-1", None)
+
+
+def test_a_season_cut_short_before_its_search_asks_it_when_taken_up_again(
+    config: Config,
+    disk: Path,
+    store: AppStore,
+    acquire: ConcreteAcquireStore,
+    run: Run,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wrong episode is gone already: what is left of the answer is its search, and it is not lost."""
+    show = _pack(config, store, acquire)
+    lobe, searches = SimpleNamespace(store=acquire, delete_authority=None), _Searches(acquire, show)
+    run("p", lobe, searches)
+    _answer(store, "p", AudioAnswer.REPLACE)
+    with monkeypatch.context() as cut:
+        cut.setattr("personalscraper.app.tunnels.audio_check.AudioCheck._forget", _refuse_after(0))
+        run("p", lobe, searches)
+    assert not (show / _TWO).exists() and searches.asked == []
+    resumed = _read(store, "p")
+    resumed.resume(3000)
+    store.tunnels.save(resumed)
+
+    assert run("p", lobe, searches) is TunnelRunOutcome.DONE
+
+    assert len(searches.asked) == 1
 
 
 # --------------------------------------------------------------------------- whose file it is

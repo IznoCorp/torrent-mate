@@ -947,7 +947,7 @@ export interface paths {
         put?: never;
         /**
          * Keep a medium without the audio asked, or look for another release
-         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it: the search itself runs at its next pass, or when a person asks it. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
+         * @description the answer to a journey whose verification read the files and found, for certain, none of the audio its request accepts (`failedReason.code` `step.verify.audio_missing`). `keep` files them as they are. `replace` sets this release's files aside in the quarantine, puts the request back to wait on a search and excludes this release from it; once they are set aside, the search `searchForFollow` asks is asked by the same service in the caller's name, and the journey's lifted block says in `search` which run it is, or why none started. That run is followed as that operation's is. Of a season held in one release, only the episodes named are set aside and asked again, the others are filed. The torrent, and what it owes its tracker, are not touched. `replace` is refused where `failedReason.params.request` says why no other release can be looked for: `closed`, the request is over; `shared`, several releases may have brought the file and nothing says which; `given_up`, one of the season's episodes is no longer awaited; `unnumbered`, nothing says the episode of one of its files. Any other journey is refused 409 `journey.audio_not_awaited`
          */
         post: operations["answerJourneyAudio"];
         delete?: never;
@@ -4830,6 +4830,8 @@ export interface components {
             resumedAt: number;
             /** @description whether the rung was stopped on purpose, by the pipeline's stop or by an act that needed its medium: nothing had failed. Absent on any other block */
             stopped?: boolean;
+            /** @description what the search was answered which a person's « look for another release » asked, on the block of that answer. Absent on any other block, and until it is asked */
+            search?: components["schemas"]["SearchAsked"];
         };
         /**
          * @description ONE FCM NOTIFICATION TYPE — the unit a reader switches on or off (the operator, 2026-10-03: « des canaux de notification, de façon à pouvoir couper les notifications FCM de certains types tout en gardant les autres »). Each type: the right an account must hold to receive it, the event that raises it, where its tap lands.
@@ -5724,6 +5726,13 @@ export interface components {
         CorrectionBody: {
             /** @description the correction's `seen`, as it was shown: its number alone does not say of what file it is */
             seen: string;
+        };
+        /** @description WHAT A SEARCH ASKED FOR A PERSON WAS ANSWERED: its run, or the refusal that kept it from starting. One of the two */
+        SearchAsked: {
+            /** @description the search's run, followed as the one `searchForFollow` answers; null when it was refused */
+            runUid: string | null;
+            /** @description the `RefusalCode` it was refused with, null when it was asked: what `searchForFollow` refuses with, or `internal` when it could not be asked */
+            refused: string | null;
         };
     };
     responses: {

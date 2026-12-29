@@ -23,7 +23,7 @@ const QUEUE = ["/api/v1/acquisition/to-handle"];
  * @param card The card.
  * @returns Its stop; undefined where it stood on none.
  */
-function stopOf(card: QueueCard | undefined): StoppedAs | undefined {
+export function stopOf(card: QueueCard | undefined): StoppedAs | undefined {
   const rung = card === undefined ? undefined : stoppedRung(card);
   return rung === undefined ? undefined
     : { rung: rung.rung, reason: rung.reason ?? undefined, failedStep: card?.failedStep ?? undefined };
@@ -39,7 +39,7 @@ function stopOf(card: QueueCard | undefined): StoppedAs | undefined {
  * @param now The card as it is stopped now.
  * @returns The sentence.
  */
-function stoppedAgain(was: StoppedAs | undefined, now: QueueCard): string {
+export function stoppedAgain(was: StoppedAs | undefined, now: QueueCard): string {
   // AS ITS CARD NAMES IT NOW: relaunched before it was identified, the card named the release.
   const { title } = now;
   const rung = stoppedRung(now);

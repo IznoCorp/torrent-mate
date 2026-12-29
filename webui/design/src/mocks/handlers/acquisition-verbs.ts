@@ -26,7 +26,9 @@ import { mediumOfKey } from "../follow-key";
 import { forgetLadder, ladderOf } from "./ladder";
 import { SETTLED_LISTS, beginCheck, waitsOnPlex } from "./plex-question";
 import { acquisitionKey } from "../../lib/arrival-slots";
+import { openSearchRun } from "../search-runs";
 import { mockState } from "../state";
+import { emit } from "../stream";
 import { accountName } from "../account";
 import { refused, type MockRoute } from "../router";
 import type { components } from "../../contract/types";
@@ -236,6 +238,24 @@ function closeFiledJourney(key: string): void {
   abandoned.set(state, (abandoned.get(state) ?? new Set<string>()).add(key));
 }
 
+/** How long the layer takes to set a release's files aside, in milliseconds. */
+const SET_ASIDE_MILLISECONDS = 500;
+
+/**
+ * Sets a journey's release aside and asks the search of another, which the journey then names (`SearchAsked`).
+ *
+ * @param key The key its card served.
+ */
+function searchAnother(key: string): void {
+  const ladder = structuredClone(stagesOf(key));
+  closeFiledJourney(key);
+  const now = Date.now() / 1000;
+  const asked = { reason: "step_error" as const, since: now, resumedAt: now, search: { runUid: openSearchRun(), refused: null } };
+  if (ladder.length > 0) ladder[0].blocks = [...(ladder[0].blocks ?? []), asked];
+  mockState().journeyStages[key] = ladder;
+  setTimeout(() => emit("TunnelDone"), SET_ASIDE_MILLISECONDS);
+}
+
 /**
  * Why a journey cannot be abandoned, in the server's order: ended, then not filed, then running.
  *
@@ -357,8 +377,8 @@ export function acquisitionVerbRoutes(): MockRoute[] {
         const card = mockState().blocked.find((one) => acquisitionKey(one) === key && asksAudio(one.failedReason));
         if (card === undefined || (answer === "replace" && !mayLookAgain(card.failedReason)))
           return refused(CONFLICT, NO_AUDIO_AWAITED, "journey.audio_not_awaited");
-        // SET ASIDE, its journey ends and its request waits on a search; KEPT, it goes on to the library.
-        if (answer === "replace") closeFiledJourney(key);
+        // SET ASIDE, its journey ends and another is searched for; KEPT, it goes on to the library.
+        if (answer === "replace") searchAnother(key);
         else {
           delete card.failedStep;
           delete card.failedReason;

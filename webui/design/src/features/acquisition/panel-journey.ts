@@ -613,7 +613,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
             ton: "primary" as const,
             target: { "journey-requeue": title, [JOURNEY_ID]: carriedId(own?.journeyId) },
           }]),
-          ...(tunnelled ? [{
+          // NOR ON A STOP THAT ASKS ABOUT ITS AUDIO: scraped again, the same files ask the same.
+          ...(tunnelled && !asksAudio(own?.failedReason) ? [{
             text: translate("panels.journey.rescrape"),
             icone: icons.search,
             target: { "journey-rescrape": title, [JOURNEY_ID]: carriedId(own?.journeyId) },

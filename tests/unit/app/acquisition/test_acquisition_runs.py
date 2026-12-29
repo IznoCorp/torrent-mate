@@ -218,6 +218,19 @@ def test_a_search_is_queued_for_its_follow_and_joined_when_asked_again(world: Fo
     assert _queued(world) == [(first, AcquisitionJob(JobKind.SEARCH, followed_id=row))]
 
 
+def test_a_search_of_a_follow_named_by_its_row_is_the_same_search(world: FollowWorld) -> None:
+    """What the engine asks by row joins what the interface asked by key, and is refused the same."""
+    row = _followed(world)
+
+    assert _triggers(world).search_follow(actor(ALICE), row) == _triggers(world).search(actor(ALICE), SHOW)
+    assert _queued(world) == [(_queued(world)[0][0], AcquisitionJob(JobKind.SEARCH, followed_id=row))]
+    with pytest.raises(AppForbidden) as other:
+        _triggers(world).search_follow(actor(BOB), row)
+    with pytest.raises(AppNotFound):
+        _triggers(world).search_follow(actor(ALICE), row + 1)
+    assert other.value.code is RefusalCode.ACQUISITION_NOT_REQUESTER
+
+
 def test_a_search_of_a_paused_follow_is_refused_and_queues_nothing(world: FollowWorld) -> None:
     """No pass takes a paused follow's rows: its search is refused by its own code, never an idle pass.
 

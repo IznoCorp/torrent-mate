@@ -114,6 +114,7 @@ if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.reconcile import ReconcileSummary
     from personalscraper.app.acts.service import HandActs
+    from personalscraper.app.tunnels.audio_check import AskSearch
     from personalscraper.app.tunnels.kernels import FilingRecords
     from personalscraper.app.tunnels.steps import RungKernels, TunnelRunContext
     from personalscraper.conf.models.config import Config
@@ -690,7 +691,11 @@ def acquisition_body(opener: EngineOpener = open_engine) -> Body:
 
 
 def _open_engine_kernels(
-    config: Config, settings: Settings, *, filings: FilingRecords | None = None
+    config: Config,
+    settings: Settings,
+    *,
+    filings: FilingRecords | None = None,
+    ask_search: AskSearch | None = None,
 ) -> AbstractContextManager[RungKernels]:
     """Open the engine's kernels over the CLI's per-invocation boundary.
 
@@ -698,13 +703,44 @@ def _open_engine_kernels(
         config: Loaded configuration.
         settings: Loaded settings.
         filings: The records of what is in place, which the dispatch files by (K4b DESIGN § 2.8).
+        ask_search: What asks the search of a request whose release a person set aside.
 
     Returns:
         The kernels' context.
     """
     from personalscraper.app.tunnels.kernels import open_engine_kernels  # noqa: PLC0415 — the engine loads only for a tunnel
 
-    return open_engine_kernels(config, settings, filings=filings)
+    return open_engine_kernels(config, settings, filings=filings, ask_search=ask_search)
+
+
+def _ask_search(config: Config, settings: Settings, account_id: str, followed_id: int) -> str:
+    """Ask the search « Chercher maintenant » asks of a follow, by the very service the web asks it of.
+
+    Args:
+        config: Loaded configuration.
+        settings: Loaded settings.
+        account_id: The account it is asked in the name of.
+        followed_id: The follow's row.
+
+    Returns:
+        The uid of the request answering the ask.
+
+    Raises:
+        AppRefusal: ``right.missing`` for an account that is no more, or the search's own refusals.
+    """
+    from personalscraper.app.accounts.ids import AccountId  # noqa: PLC0415 — idem
+    from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — loads the whole application
+    from personalscraper.app.errors import AppForbidden, RefusalCode  # noqa: PLC0415 — idem
+    from personalscraper.core.event_bus import EventBus  # noqa: PLC0415 — only a worker that runs a body builds one
+
+    services = build_app_services(config, settings, event_bus=EventBus())
+    try:
+        actor = services.sessions.current_actor(AccountId(account_id))
+        if actor is None:
+            raise AppForbidden("The account that answered may do nothing now.", code=RefusalCode.RIGHT_MISSING)
+        return services.acquisition.triggers.search_follow(actor, followed_id)
+    finally:
+        services.close()
 
 
 @contextmanager
@@ -785,7 +821,9 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         job = request.tunnel_job
         tunnel_id = TunnelId(job.tunnel_id)
         data_dir = config.paths.data_dir
-        open_kernels = opener or partial(_open_engine_kernels, filings=store.tunnels)
+        open_kernels = opener or partial(
+            _open_engine_kernels, filings=store.tunnels, ask_search=partial(_ask_search, config, settings)
+        )
         mark = kill_mark(data_dir, request.uid)
 
         def killed() -> bool:
