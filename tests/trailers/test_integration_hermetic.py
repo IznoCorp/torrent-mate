@@ -71,7 +71,7 @@ def _make_config(tmp_path: Path, *, seasons_enabled: bool = False) -> MagicMock:
     return cfg
 
 
-def _copy_fixture_on_download(url: str, output_path: Path) -> DownloadResult:
+def _copy_fixture_on_download(url: str, output_path: Path, **_options: object) -> DownloadResult:
     """Side-effect for YtdlpDownloader.download -- copies sample fixture to output path.
 
     Simulates a successful yt-dlp download by copying the pre-built mp4 fixture

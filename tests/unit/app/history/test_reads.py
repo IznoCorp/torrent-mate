@@ -12,7 +12,7 @@ import pytest
 from personalscraper.app.errors import AppUnavailable
 from personalscraper.app.history import run_reader
 from personalscraper.app.history.reads import RunErrorCode, RunHistory
-from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
+from personalscraper.app.history.run_reader import PipelineStepRecord, RunHistoryIndex, RunRow
 from personalscraper.app.tunnels.blocks import PARAM_STEP_REASON, step_reason_json
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.pipeline_history import PipelineRunWriter
@@ -739,3 +739,48 @@ def test_a_child_s_output_stays_an_uncoded_error(db_path: Path) -> None:
 
     assert detail is not None
     assert (detail.error, detail.error_code, detail.error_params) == ("disk I/O", None, None)
+
+
+def _batch(name: str, status: str = "success", **counts: int) -> dict[str, Any]:
+    """One step of a batch run, as the pipeline records it.
+
+    Args:
+        name: The step.
+        status: The status recorded.
+        counts: Its counts.
+
+    Returns:
+        The ``steps_json`` entry.
+    """
+    return {"name": name, "status": status, "success_count": 0, "error_count": 0, **counts}
+
+
+def test_a_batch_run_whose_step_counted_errors_ended_incomplete_wherever_it_is_read(db_path: Path) -> None:
+    """Recorded ``success`` over « 1 en erreur », it contradicted itself: the step and the run say it, past rows too."""
+    steps = [_batch("sort", success_count=2), _batch("scrape", success_count=1, error_count=1)]
+    _row(db_path, "partly", started_at=1000.0, steps=steps)
+    history = RunHistory(db_path)
+
+    (listed,) = history.page().runs
+    detail = history.run("partly")
+
+    assert detail is not None
+    for read in (listed, detail):
+        assert read.outcome == "incomplete"
+        assert [(step.name, step.status) for step in read.steps] == [("sort", "success"), ("scrape", "incomplete")]
+    assert listed.failed_step is None
+    with RunHistoryIndex(db_path).reader() as reader:
+        last = reader.last_pipeline_run()
+    assert last is not None and last.outcome == "incomplete"
+
+
+@pytest.mark.parametrize("outcome", ["success", "error", "killed"])
+def test_a_run_with_no_item_in_error_and_one_that_failed_keep_their_outcome(db_path: Path, outcome: str) -> None:
+    """Nothing failed, it stays a success; it crashed or was cut, what its items counted softens nothing."""
+    status = "success" if outcome == "success" else "error"
+    errors = 0 if outcome == "success" else 1
+    _row(db_path, "run", started_at=1000.0, outcome=outcome, steps=[_batch("scrape", status, error_count=errors)])
+
+    (listed,) = RunHistory(db_path).page().runs
+
+    assert (listed.outcome, listed.steps[0].status) == (outcome, status)

@@ -12,7 +12,7 @@
 // said, with a way back, never drawn as an empty passage.
 import { Chip } from "../../ui/chip";
 import { chipTone } from "../../ui/fact-rows";
-import { OUTCOME_TONE, endedAfterRun, lateMoment, outcomeWord, passageOutcome } from "./outcome";
+import { OUTCOME_TONE, endedAfterRun, lateMoment, outcomeWord, passageOutcome, stepOutcome } from "./outcome";
 import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Fragment, type ReactElement } from "react";
@@ -242,6 +242,7 @@ export function StepRow({
   const { t } = useTranslation();
   const known = step.status !== undefined;
   const live = step.status === RUNNING;
+  const ended = stepOutcome(step);
   const counted = known && !live ? countsInWords(step as StepTiming, t) : "";
   // A STEP THAT ENDED AFTER THE PASSAGE SAYS SO, WITH ITS HOUR (row 882): never « non terminée » for a Plex check
   // that settled once the passage had ended.
@@ -258,7 +259,7 @@ export function StepRow({
           {known ? (
             <Chip
               tone={STEP_TONE[step.status as string] ?? "neutral"}
-              label={t(`screens.run.stepStatus.${step.status}`, { defaultValue: step.status })}
+              label={t(ended.word, { defaultValue: step.status, ...ended.params })}
             />
           ) : (
             t("screens.run.stepStatus.unknown")

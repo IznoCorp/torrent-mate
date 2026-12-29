@@ -576,6 +576,28 @@ def test_an_artwork_recovery_that_fails_names_the_class(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize("action", ["scraped", "artwork_recovered", "skipped_already_done"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        StepReasonCode.SCRAPE_IMAGE_MISSING,
+        StepReasonCode.SCRAPE_IMAGE_STAND_IN,
+        StepReasonCode.SCRAPE_ARTWORK_RECOVERY_FAILED,
+    ],
+)
+def test_a_poster_to_come_is_no_item_in_error(tmp_path: Path, action: str, code: StepReasonCode) -> None:
+    """The medium is filed without it, it is said, and it is asked again by itself: the run ended well.
+
+    Contract: a run whose only lack is a poster to come is not said to have ended with an item in error.
+    """
+    result = ScrapeResult(media_path=tmp_path, media_type="movie", action=action)
+    result.reasons.append(StepReason(code, {"part": "poster"}))
+
+    report = _build_scrape_report([result])
+
+    assert (report.error_count, [one.code for one in report.reasons if one.code is code]) == (0, [code])
+
+
 @pytest.mark.parametrize("season_pack", [False, True])
 def test_an_episode_nfo_that_fails_names_the_episode(tmp_path: Path, season_pack: bool) -> None:
     """One code per episode NFO that could not be written, a season pack's included."""

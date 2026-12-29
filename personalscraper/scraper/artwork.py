@@ -256,10 +256,6 @@ class _Listed:
     unanswered: tuple[str, ...] = ()
 
 
-class FolderBusy(Exception):
-    """The medium's folder could not be taken to write an image: the whole try waits, no image of it is judged."""
-
-
 class ArtworkDownloader:
     """Put a medium's images in place: from its providers in order, else from its own video.
 

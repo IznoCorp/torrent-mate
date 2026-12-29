@@ -500,6 +500,34 @@ class TestExitCodes:
 
         assert result.exit_code == code, result.output
 
+    @pytest.mark.parametrize("crashed", [False, True])
+    def test_a_run_whose_items_alone_failed_says_how_many_and_still_exits_1(
+        self,
+        store: AppStore,
+        history_db: Path,
+        pipeline_run: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        crashed: bool,
+    ) -> None:
+        """Its step and its end say they ended with items in error; a run that crashed says it failed, as before."""
+        monkeypatch.setenv(_UID_ENV, "partly-uid")
+
+        def _end() -> None:
+            writer = PipelineRunWriter(history_db)
+            writer.insert("partly-uid", trigger="cli", dry_run=False, pid=4242, if_absent=True)
+            writer.update_step("partly-uid", "scrape", 10.0, 11.0, "success", success_count=1, error_count=2)
+            writer.finalize("partly-uid", "error" if crashed else "success")
+            _settle(store, "partly-uid", Settlement.ERROR)
+
+        with patch(_SLEEP, _script(lambda: _admit(store, "partly-uid"), _end)):
+            result = runner.invoke(app, ["run"])
+
+        assert result.exit_code == 1, result.output
+        assert t("cli_core.run.step_with_errors", step="scrape", number=2) in result.output
+        with_errors = t("cli_core.run.finished_with_errors", uid="partly-uid", number=2)
+        failed = t("cli_core.run.finished", uid="partly-uid", settlement="error")
+        assert (with_errors in result.output, failed in result.output) == (not crashed, crashed)
+
     def test_error_with_a_trailer_abort_row_exits_2(
         self, store: AppStore, history_db: Path, pipeline_run: MagicMock, monkeypatch: pytest.MonkeyPatch
     ) -> None:

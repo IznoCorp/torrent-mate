@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.core import MediaType
 from personalscraper.core.completeness import trailer_present
+from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.owed import OwedKindId
@@ -128,8 +129,8 @@ def _paused_until(state_file: Path) -> float | None:
 def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     """Ask the trailer download for this one medium, in its library folder.
 
-    The download never writes over a trailer. What it remembers of an earlier try is dropped first: the dates are
-    kept here.
+    The download never writes over a trailer, and holds the folder only to place the one it brings. What it remembers
+    of an earlier try is dropped first: the dates are kept here.
 
     Args:
         context: What a try may use.
@@ -148,11 +149,13 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         year=item.year,
         season_number=None,
     )
-    download = TrailersOrchestrator(config, None, event_bus=context.event_bus, registry=context.registry)
+    download = TrailersOrchestrator(
+        config, None, event_bus=context.event_bus, registry=context.registry, holding=context.holding
+    )
     try:
         TrailerStateStore(state_file=state_file).clear(key)
         download.run(items=[item])
-    except TrailerStateLocked as exc:
+    except (TrailerStateLocked, FolderBusy) as exc:
         return Attempt(Outcome.BUSY, str(exc))
 
     said = next((reason or status for _, status, reason in download.item_results), None)
@@ -167,7 +170,7 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     if said == "skipped_by_filter":
         return Attempt(Outcome.BLOCKED, "the disk has no room for a trailer", disk_full=True)
     # A search that failed says nothing of the trailer.
-    if said is None and "error" in failures:
+    if said is None and "unanswered" in failures:
         return Attempt(Outcome.UNANSWERED, detail)
     return Attempt(Outcome.FAILED, detail or "the download said nothing")
 
@@ -189,6 +192,7 @@ TRAILER: Final = OwedKind(
     lane="youtube",
     obtain=_obtain,
     lacks=_lacks,
+    holds_folder=False,
     enabled=lambda config: config.trailers.enabled,
     # A refusal often lasts a few hours: two tries the same day, then the configured days.
     retries=lambda config: (3 * HOUR_S, 12 * HOUR_S, *_days(config)),

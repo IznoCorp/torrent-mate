@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING, Any, cast
 from personalscraper.api.metadata.registry._errors import UnknownProviderError
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.image_file import ImageState
+from personalscraper.lock import FolderBusy
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
-from personalscraper.scraper.artwork import ArtworkDownloader, FolderBusy
+from personalscraper.scraper.artwork import ArtworkDownloader
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
 from personalscraper.scraper.held_images import episode_file, held_state
 from personalscraper.written_files import WrittenFiles

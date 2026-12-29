@@ -121,6 +121,21 @@ class TestRunTrailers:
             )
         assert result.status == "partial"
 
+    @pytest.mark.parametrize("cause", ["bot_detected", "unanswered", "http_error", "ytdlp_error", "no_trailer"])
+    def test_a_trailer_to_come_is_no_item_in_error(self, config, tmp_path, cause):
+        """The medium is filed without it, and it is asked again by itself: the run ended well.
+
+        Contract: a run whose only lack is a trailer to come is not said to have ended with an item in error.
+        """
+        with patch("personalscraper.trailers.orchestrator.TrailersOrchestrator") as MockOrch:
+            mock_orch = MockOrch.return_value
+            mock_orch.run.return_value = {"downloaded": 0, "error": 0, cause: 1}
+            mock_orch.failed_items = [("movie:tmdb:1", cause, "")]
+            result = run_trailers(
+                config, staging_dir=tmp_path, verified=[], event_bus=EventBus(), registry=_mk_registry()
+            )
+        assert (result.status, result.error_count, result.counts[cause]) == ("partial", 0, 1)
+
     def test_success_status_when_no_failures(self, config, tmp_path):
         """run_trailers() returns status='success' when no errors or bot detections."""
         with patch("personalscraper.trailers.orchestrator.TrailersOrchestrator") as MockOrch:

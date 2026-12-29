@@ -3683,7 +3683,7 @@ export interface components {
          */
         DecisionRoute: "pick" | "search_override";
         /**
-         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
+         * @description How a run ended, or that it has not. `incomplete` is a run that did not fail and did not do all it was asked: a repair that deferred items, a scan that left a requested disk unread, a pipeline run whose steps counted items in error (each step's `errorCount`), told so for the runs recorded before too; it carries no error. `warned` is a check that ran to its end and found something to look at: what it found is its output, and it carries no error. `running` is a real answer: a run the history lists while it is still going. `queued` is another, answered for one run read by its uid between the ask and a worker taking it (the history's list never holds it).
          * @enum {string}
          */
         RunOutcome: "success" | "error" | "killed" | "incomplete" | "warned" | "running" | "paused" | "queued";
@@ -3695,7 +3695,7 @@ export interface components {
         /** @description One step of a run, as a LIST row needs it: its name, its status and its counts. */
         StepCounts: {
             name: string;
-            /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
+            /** @description how it ended, as the run recorded it; `incomplete` for one that went to its end with items in error (`errorCount`). One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
             /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
             endedAfterRun?: boolean;
@@ -3718,7 +3718,7 @@ export interface components {
         /** @description One step of a run, in full: its counts, when it ran, and the reason for each item it did or did not do (§8 — « chaque rien a sa raison »). */
         StepTiming: {
             name: string;
-            /** @description how it ended, as the run recorded it. One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
+            /** @description how it ended, as the run recorded it; `incomplete` for one that went to its end with items in error (`errorCount`). One medium's passage also says `blocked` (the rung it stayed blocked at) and `unfinished` (a rung it left without ending it) */
             status: string;
             /** @description it ended after the run was recorded as ended: one medium's Plex check that settled after its passage, its status and end read from its tunnel. Absent or false for every other step */
             endedAfterRun?: boolean;

@@ -20,7 +20,7 @@ import { FactRows } from "../../ui/fact-rows";
 import { guidance } from "../../ui/variants/layout";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { detectionWords, type DetectionCounts } from "./detection-words";
-import { blockedStep, endedAfterRun, lateFailure, passageOutcome } from "./outcome";
+import { blockedStep, endedAfterRun, itemsInError, lateFailure, passageOutcome } from "./outcome";
 import { usePipelineHistory, usePipelineState } from "./queries";
 import { commandName } from "../../lib/command-name";
 import { momentOf } from "../../lib/clock";
@@ -175,11 +175,11 @@ export function whatItDid(run: RunSummary,
   const parts = [stopped];
   // NOTHING IS A SENTENCE OF ITS OWN. « 0 rangé » reads as a report that counted
   // something; « rien de nouveau » is what the run actually found — never said
-  // of a run that stopped before filing anything.
+  // of a run that stopped before filing anything, nor of one whose items were in error.
   // ONE MEDIUM'S PASSAGE COUNTS NO MEDIA: its row's word says it is blocked, and a
   // passage that filed nothing still processed the medium its row names.
   if (dispatched > 0) parts.push(say("screens.system.runSorted", { count: dispatched }));
-  else if (stopped === null && !run.subject) parts.push(say("screens.system.runNothing", { count: 0 }));
+  else if (stopped === null && !run.subject && itemsInError(run) === 0) parts.push(say("screens.system.runNothing", { count: 0 }));
   if (blocked > 0 && !run.subject) parts.push(say("screens.system.runBlocked", { count: blocked }));
   if (duration !== "") parts.push(duration);
   // ITS RELEASE, LAST: two passages of one show differ by it when nothing else does.
