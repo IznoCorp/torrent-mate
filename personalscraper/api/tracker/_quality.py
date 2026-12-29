@@ -25,7 +25,9 @@ from personalscraper.api.tracker._language import parse_language
 #: (``$``-anchored) — most tracker titles carry no extension, so it stays
 #: ``None`` for them (this is expected, not a miss).
 _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
-    "resolution": re.compile(r"\b(2160p|1080p|720p|480p|4k|uhd)\b", re.IGNORECASE),
+    # The number of lines is what the release is; 4K and UHD also name its SOURCE (``1080p.UHD.BluRay``,
+    # ``UHD.BluRay.1080p``): see :data:`_FALLBACKS`.
+    "resolution": re.compile(r"\b(2160p|1080[pi]|720p|576[pi]|540p|480[pi])\b", re.IGNORECASE),
     # ``H 264``, ``H-265`` and ``AVC`` are written as often as ``H.264``: unread, a release said no codec at all.
     "codec": re.compile(r"\b([xh][-. ]?26[45]|hevc|avc|av1|xvid|divx)\b", re.IGNORECASE),
     # A bare WEB is a source too (``1080p.WEB.H264``): last, so WEB-DL and WEBRip are read first, a
@@ -35,13 +37,24 @@ _TITLE_PATTERNS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     # ``DTS.HD.MA`` is DTS-HD: its dot was read as the end of a plain DTS (row 834). E-AC3 is written
-    # DDP, DD+ or EAC3, with or without its channels.
+    # DDP, DD+ or EAC3, with or without its channels. The channels may be glued to any codec (``AAC2.0``,
+    # ``DDP2.0``). Atmos is no codec: ``Atmos.TrueHD.7.1`` read as « Atmos » scored nothing (:data:`_FALLBACKS`).
     "audio": re.compile(
-        r"\b(truehd|atmos|dts[-. ]?hd|dts|e-?ac-?3|ddp?\+?(?:[. ]?[57]\.1)?|aac|ac3|flac|mp3)(?![a-z0-9])",
+        r"\b(truehd|dts[-. ]?hd|dts|e-?ac-?3|ddp?\+?(?:[. ]?[57]\.1)?|aac|ac3|flac|mp3)"
+        r"(?=[. ]?\d\.\d|ma\b|[^a-z0-9]|$)",
         re.IGNORECASE,
     ),
     "format": re.compile(r"\.(mkv|mp4|avi|m4v|wmv|mov)$", re.IGNORECASE),
 }
+
+#: The 2160-line marks that also name a source, read as the resolution only when no number of lines is written.
+_ULTRA_HD = re.compile(r"\b(4k|uhd)\b", re.IGNORECASE)
+
+#: Dolby Atmos, the audio's mark when no codec carries one.
+_ATMOS = re.compile(r"\b(atmos)\b", re.IGNORECASE)
+
+#: What is read, by field, when the field's own pattern finds nothing.
+_FALLBACKS: dict[str, re.Pattern[str]] = {"resolution": _ULTRA_HD, "audio": _ATMOS}
 
 #: Where a release's name stops being the medium's title: a year, a season or a resolution.
 _FIRST_MARKER = re.compile(r"(?<=[\W_])(?:19\d\d|20\d\d|S\d{1,2}(?:E\d{1,3})*|\d{3,4}p)(?=[\W_]|$)", re.IGNORECASE)
@@ -74,6 +87,8 @@ def parse_title_quality(title: str) -> dict[str, str | None]:
     for field, pattern in _TITLE_PATTERNS.items():
         # The source is read after the medium's title first: a title word (« Charlotte's Web ») is no source.
         match = (pattern.search(tags) if field == "source" else None) or pattern.search(title)
+        if match is None and field in _FALLBACKS:
+            match = _FALLBACKS[field].search(title)
         out[field] = match.group(1) if match else None
     # The language comes from the one parser the hard filter reads too (row 857): read after
     # the medium's title, so a title word (« French ») is no mark.

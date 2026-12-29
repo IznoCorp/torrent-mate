@@ -348,3 +348,53 @@ class TestByIdKeepsItsFailures:
 
         with pytest.raises(AppUnavailable):
             _service(client, object()).by_id(_ACTOR, "tmdb", 603, "movie")
+
+
+class _ByTitle(_Tmdb):
+    """A TMDB that finds a film only by a title it bears, as the real one: a year typed with it is not one."""
+
+    def search_movie(self, query: str, year: object = None, **_kw: object) -> list[SearchResult]:
+        """Answer the films whose title holds every word asked, of the year asked when one is.
+
+        Args:
+            query: The title searched.
+            year: The year searched, or ``None``.
+            _kw: Ignored.
+
+        Returns:
+            The films found.
+        """
+        return [
+            one
+            for one in self.movies
+            if set(query.lower().split()) <= set(one.title.lower().split()) and year in (None, one.year)
+        ]
+
+
+@pytest.mark.parametrize(
+    ("query", "first"),
+    [
+        ("nosferatu 1922", "653"),
+        ("dune (1984)", "841"),
+        ("blade runner 2049", "335984"),
+        ("wonder woman 1984", "464052"),
+        ("1917", "530915"),
+        ("dune", "438631"),
+    ],
+)
+def test_a_year_typed_after_the_title_finds_the_film_of_that_year(query: str, first: str) -> None:
+    """« nosferatu 1922 » found nothing: the year was searched as a word of the title. A title's own number stays."""
+    films = [
+        _movie("426063", "Nosferatu", 2024),
+        _movie("653", "Nosferatu", 1922),
+        _movie("438631", "Dune", 2021, 90.0),
+        _movie("841", "Dune", 1984, 10.0),
+        _movie("335984", "Blade Runner 2049", 2017),
+        _movie("78", "Blade Runner", 1982),
+        _movie("464052", "Wonder Woman 1984", 2020),
+        _movie("297762", "Wonder Woman", 2017),
+        _movie("530915", "1917", 2019),
+    ]
+    page = _service(_ByTitle(films, []), _Tvdb()).search(_ACTOR, query, kind="movie")
+    assert str(page.results[0].provider_id) == first
+    assert len({one.provider_id for one in page.results}) == len(page.results), "each film once"

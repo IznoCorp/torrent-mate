@@ -26,6 +26,7 @@ Nothing in this module is imported by the scrape path.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,16 @@ WEIGHT_EXACT = 0.05
 # scrape path reads the same shape as evidence of a wrong match.
 BONUS_PREFIX = 0.15
 BONUS_TOKEN_SUBSET = 0.12
+
+# AN EXACT TITLE COMES FIRST. « La Jetée » listed the Spanish show « El embarcadero », an alias of which is the title
+# asked, before the film of that name; « dune » listed the third part before the film called « Dune ». A lead of a
+# quarter outweighs every other difference between two scores.
+EXACT_LEAD = 0.25
+#: The share of the best-known candidate's popularity an exact title needs to lead. Below it the short title is an
+#: obscure namesake, and the operator means the known one (« monarch », « spider man »).
+EXACT_KNOWN_SHARE = 0.3
+#: What a provider adds after a title to tell namesakes apart: « The Office (US) », « Shogun (2024) ».
+_DISAMBIGUATOR = re.compile(r"\s*\([^()]*\)\s*$")
 
 #: Age past which the recency component contributes nothing. Wide on purpose: a
 #: 40-year-old classic should still be findable, just not boosted.
@@ -193,6 +204,26 @@ def _exact_title_component(query: str, result: SearchResult) -> float:
     return 1.0 if any(media_processor(t) == normalised_query for t in _candidate_titles(result)) else 0.0
 
 
+def _leads(query: str, result: SearchResult, popularity_max: float) -> bool:
+    """Tell whether a candidate is called exactly what was typed, and is known enough to be the one meant.
+
+    Its own titles only: an alias is how it is called elsewhere, and the screen does not show it.
+
+    Args:
+        query: The raw operator query.
+        result: The candidate.
+        popularity_max: The highest popularity in the lot, 0.0 when the lot lacks the signal.
+
+    Returns:
+        ``True`` when it goes before every candidate that is not.
+    """
+    asked = media_processor(query)
+    if not asked or popularity_max <= 0.0 or (result.popularity or 0.0) < EXACT_KNOWN_SHARE * popularity_max:
+        return False
+    named = [title for title in (result.title, result.original_title) if title]
+    return any(asked in (media_processor(title), media_processor(_DISAMBIGUATOR.sub("", title))) for title in named)
+
+
 def _clamp(value: float) -> float:
     """Bound a composite score to [0.0, 1.0].
 
@@ -268,7 +299,8 @@ def rank_search_results(
         return []
 
     popularities = [r.popularity for r in results if r.popularity is not None and r.popularity > 0.0]
-    log_max = math.log1p(max(popularities)) if popularities else 0.0
+    popularity_max = max(popularities, default=0.0)
+    log_max = math.log1p(popularity_max)
 
     scored = [
         RankedResult(
@@ -283,6 +315,13 @@ def rank_search_results(
         )
         for result in results
     ]
+    # A year asked already tells the namesakes apart, and its caller shows the plain score.
+    leading = [query_year is None and _leads(query, item.result, popularity_max) for item in scored]
+    if any(leading):
+        scored = [
+            replace(item, score=(1.0 - EXACT_LEAD) * item.score + EXACT_LEAD * leads)
+            for item, leads in zip(scored, leading, strict=True)
+        ]
     scored.sort(key=lambda item: item.score, reverse=True)
     return scored
 
