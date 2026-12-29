@@ -66,10 +66,10 @@ def test_resolution_floor_drops_below_minimum() -> None:
 
 
 def test_resolution_none_fails_open() -> None:
-    """LOAD-BEARING: None-resolution (REMUX, COMPLETE.BLURAY) must pass the filter."""
+    """LOAD-BEARING: None-resolution (REMUX, a name that states none) must pass the filter."""
     profile = QualityProfile(min_resolution=Resolution.R1080P)
     results = [
-        _result("Movie.COMPLETE.BLURAY.DTS-GRP", resolution=None),
+        _result("Movie.BluRay.DTS-GRP", resolution=None),
         _result("Movie.REMUX.DTS-GRP", resolution=None),
         _result("Movie.720p", resolution="720p"),
     ]
@@ -116,7 +116,7 @@ def test_require_known_resolution_drops_absent_field() -> None:
         min_resolution=Resolution.R1080P,
         require_known_resolution=False,
     )
-    none_result = _result("Movie.COMPLETE.BLURAY.NoResTag-GRP", resolution=None)
+    none_result = _result("Movie.BluRay.NoResTag-GRP", resolution=None)
     known_result = _result("Movie.1080p.BluRay", resolution="1080p")
 
     # require_known_resolution=True: None-resolution is dropped (fail-closed).

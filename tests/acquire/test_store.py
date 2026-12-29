@@ -903,7 +903,7 @@ def test_record_search_outcome_persists_and_get_returns(store: ConcreteAcquireSt
 
 
 def test_record_search_outcome_counts_the_outages_in_a_row(store: ConcreteAcquireStore) -> None:
-    """Each search an outage ended adds one to the row's streak; a search a tracker answered ends it."""
+    """Each search an outage ended adds one to the row's streak; a search every tracker answered ends it."""
     wid = store.wanted.add(
         WantedItem(
             media_ref=MediaRef(tvdb_id=103),
@@ -927,8 +927,7 @@ def test_record_search_outcome_counts_the_outages_in_a_row(store: ConcreteAcquir
         assert streak() == expected
     assert [row.outage_streak for row in store.wanted.list_pending() if row.id == wid] == [3]
     store.wanted.record_search_outcome(wid, "trackers_degraded", None)
-    assert streak() == 0, "a healthy tracker answered: the outage is over for this row"
-    store.wanted.record_search_outcome(wid, "trackers_unavailable", None)
+    assert streak() == 4, "one tracker is still down: the outage goes on for this row"
     store.wanted.record_search_outcome(wid, "no_candidates", 0)
     assert streak() == 0
 

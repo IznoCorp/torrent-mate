@@ -11,7 +11,7 @@ Import direction: this module imports only from ``personalscraper.api`` and
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from personalscraper.core.ownership import NullOwnershipChecker
 
@@ -95,6 +95,12 @@ class AcquireContext:
         other_film: Tells whether another film bears a followed film's title
             (:class:`~personalscraper.acquire.other_film.ProviderOtherFilm`), or ``None``.
             BORROWED like ``film_year``, and handed on the same way.
+        other_film_named: Tells whether a release's title is another film's own than a followed film's
+            (:meth:`~personalscraper.acquire.other_film.ProviderOtherFilm.names_another`), or ``None``.
+            BORROWED like ``film_year``, and handed on the same way.
+        known_titles: Reads the other titles a provider knows a followed medium by
+            (:class:`~personalscraper.acquire.known_titles.ProviderKnownTitles`), or ``None``.
+            BORROWED like ``film_year``, and handed on the same way.
     """
 
     tracker_registry: TrackerRegistry
@@ -107,6 +113,8 @@ class AcquireContext:
     film_year: Callable[[MediaRef], int | None] | None = None
     other_series: Callable[[MediaRef, str], bool | None] | None = None
     other_film: Callable[[MediaRef, Sequence[str | None], int | None], bool | None] | None = None
+    other_film_named: Callable[[MediaRef, str], bool | None] | None = None
+    known_titles: Callable[[MediaRef, Literal["movie", "show"], str], tuple[str, ...]] | None = None
 
     def close(self) -> None:
         """Close OWNED resources: tracker_registry, store, and ownership.

@@ -8,6 +8,7 @@ ran and did not pass raises :class:`RungRefused`, which the rung runner blocks `
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -21,6 +22,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from personalscraper.app.store.store import AppStore
+from personalscraper.app.tunnels.blocks import RungWithout
 from personalscraper.app.tunnels.kernels import (
     EngineKernels,
     RungBlocked,
@@ -961,6 +963,29 @@ def test_the_trailers_step_is_restricted_to_the_medium(config: Config, monkeypat
 
     assert _kernels(config).trailers(_tunnel(), medium) is None
     assert [(item.path, item.status) for item in handed[0]] == [(medium, "success")]
+
+
+@pytest.mark.parametrize(
+    ("report", "obtained"),
+    [
+        (StepReport(name="trailers", counts={"downloaded": 1}), True),
+        (StepReport(name="trailers", counts={"already_present": 1}), True),
+        (StepReport(name="trailers", counts={"downloaded": 0}), True),  # nothing owed: it has its trailer
+        (StepReport(name="trailers", status="skipped"), True),
+        (StepReport(name="trailers", counts={"downloaded": 0, "no_trailer": 1}), False),
+        (StepReport(name="trailers", counts={"deferred": 1}, status="partial"), False),
+        (StepReport(name="trailers", status="error"), False),
+    ],
+)
+def test_the_trailers_outcome_reaches_the_journey(
+    config: Config, monkeypatch: pytest.MonkeyPatch, report: StepReport, obtained: bool
+) -> None:
+    """The report was thrown away, and the rung always said the trailer fetched."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    monkeypatch.setattr("personalscraper.trailers.step.run_trailers", lambda *_args, **_kwargs: report)
+
+    with contextlib.nullcontext() if obtained else pytest.raises(RungWithout):
+        _kernels(config).trailers(_tunnel(), medium)
 
 
 # ---------------------------------------------------------------------------

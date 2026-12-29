@@ -43,7 +43,7 @@ from personalscraper.app.supervisor.model import (
 )
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
-from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished
+from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
 from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.remarks import keep_remarks, take_remarks
@@ -424,6 +424,25 @@ def test_a_passage_says_what_its_scrape_left_for_a_person(world: _World) -> None
         ("dispatch", ()),
     ]
     assert take_remarks(world.config.paths.data_dir, _TUNNEL) == []
+
+
+def test_a_filing_without_its_trailer_is_a_success_with_that_step_skipped(world: _World) -> None:
+    """The trailer did not come: the passage is no failure, and its step does not say it was fetched."""
+    world.tunnel(release_name="Some.Movie.2024.1080p")
+
+    def without(tunnel: Tunnel, medium: Path | None) -> Path | None:
+        raise RungWithout("no trailer came")
+
+    world.run({**_passes(world, Rung.INGEST, Rung.DISPATCH), Rung.TRAILERS: without})
+
+    (row,) = world.rows()
+    assert row.outcome is RunOutcome.SUCCESS
+    assert (row.failed_step, row.blocked_count) == (None, 0)
+    assert [(step.name, step.status) for step in row.steps] == [
+        ("ingest", "success"),
+        ("trailers", "skipped"),
+        ("dispatch", "success"),
+    ]
 
 
 def test_a_followed_medium_is_titled_by_its_follow(world: _World) -> None:

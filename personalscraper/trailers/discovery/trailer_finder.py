@@ -1,126 +1,70 @@
-"""Provider-agnostic / YouTube-fallback trailer discovery orchestrator.
+"""Where a medium's trailer may be: every address worth trying, best first.
 
-Implements a two-tier strategy (DESIGN §4):
-  1. Try the configured VideoProvider via ``registry.locked(VideoProvider, match)``
-     for each language (fr-FR before en-US, etc.).
-  2. Fall back to ``YoutubeSearch`` when the provider returns no usable videos.
+1. The trailers, then the teasers, TMDB holds for the medium, in each language of the settings in turn,
+   then in the medium's original language.
+2. The uploads a YouTube search answers, only those that are the medium's trailer
+   (:mod:`personalscraper.trailers.discovery.upload_judge`): asked with its title, then with its original
+   title when the first gave none.
 
-Results are cached via ``TrailersCache`` (backed by ``JsonTTLCache``)
-so repeated calls for the same media are answered from disk.
+An address is asked for only once those before it failed (:meth:`TrailerFinder.candidates` is a
+generator): a trailer that comes at the first try costs one TMDB read. Nothing is downloaded here.
 
-No downloading happens here — this module returns a YouTube URL string
-or ``None``.
-
-Cache-poisoning protection (C5/C6):
-- ``_fetch_videos_via_registry`` uses ``registry.locked(VideoProvider, match)``
-  to obtain a provider.  The provider's ``get_videos()`` is used for the
-  Protocol path; for TV seasons the TMDB-specific ``_fetch_videos_strict`` is
-  accessed via duck-typing as a transitional measure (no season support in the
-  VideoProvider Protocol).
-- ``_youtube_fallback`` re-raises transport / breaker-open / yt-dlp parser errors
-  so ``find()`` can skip caching the ``__no_result__`` sentinel on outage.  Only a
-  successful query with genuinely no results is cached as ``__no_result__``.
-- ``TrailersCache.contains_search`` is TTL-aware, so an expired entry is treated as a
-  cache miss and triggers a fresh YouTube search.
+What the providers answered is kept a week (``TrailersCache``). An outage is never kept as « nothing »:
+a failed TMDB read is left out of the cache, and so is a failed search.
 """
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, cast
 
 import requests
 import yt_dlp.utils
 
 from personalscraper.api._contracts import ApiError, CircuitOpenError
+from personalscraper.api.metadata._base import original_language_of
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.trailers_cache import TrailersCache
+from personalscraper.trailers.discovery.upload_judge import trailers_among
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import Video
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.trailers.discovery.youtube_search import YoutubeSearch
 
 logger = get_logger(__name__)
 
-# YouTube watch URL template — only valid for ``site == "YouTube"`` entries.
-_YT_WATCH_URL = "https://www.youtube.com/watch?v={key}"
-
-# Default season-level YouTube query format. French: matches the project's
-# primary library language. Callers can override via TrailerFinder.find when a
-# different season-aware template is needed.
-_DEFAULT_SEASON_QUERY_FORMAT = "{title} {year} saison {season} bande annonce"
+#: The address of a video, by the site TMDB names.
+_ADDRESSES = {"youtube": "https://www.youtube.com/watch?v={key}", "vimeo": "https://vimeo.com/{key}"}
 
 
-def _best_video(videos: list[Video]) -> Video | None:
-    """Select the best YouTube video from a TMDB video list.
+def _trailers_first(videos: list[Video]) -> list[Video]:
+    """The videos worth trying: the trailers then the teasers, the official ones first in each.
 
-    Non-YouTube entries are dropped first (TMDB /videos includes Vimeo and
-    DailyMotion entries; a ``watch?v=`` URL only makes sense for YouTube).
-    Within the YouTube subset the preference order is:
-
-      1. Official Trailer
-      2. Any Trailer
-      3. Official Teaser
-      4. Any Teaser
-      5. Any remaining YouTube video
+    A clip, a featurette or a making-of is no trailer, and is left out.
 
     Args:
-        videos: Raw list of Video instances from TMDB (may include non-YouTube).
+        videos: What TMDB holds, in its order.
 
     Returns:
-        The best matching Video instance, or None when no YouTube video exists.
+        Them, best first.
     """
-    youtube_only = [v for v in videos if v.site == "youtube"]
-    if not youtube_only:
-        return None
-
-    # Preference passes — return on first non-empty result.
-    for predicate in (
-        lambda v: v.type == "Trailer" and v.official,
-        lambda v: v.type == "Trailer",
-        lambda v: v.type == "Teaser" and v.official,
-        lambda v: v.type == "Teaser",
-        lambda v: True,  # any YouTube video
-    ):
-        matches = [v for v in youtube_only if predicate(v)]
-        if matches:
-            return matches[0]
-
-    return None  # unreachable given the `any` pass, but satisfies mypy
-
-
-def _video_to_url(video: Video) -> str:
-    """Build a YouTube watch URL from a Video entry.
-
-    Args:
-        video: TMDB Video dataclass instance (``site`` must be ``"YouTube"``).
-
-    Returns:
-        Full ``https://www.youtube.com/watch?v=<key>`` URL string.
-    """
-    return _YT_WATCH_URL.format(key=video.key)
+    kinds = {"trailer": 0, "teaser": 1}
+    return sorted((v for v in videos if v.type in kinds and v.key), key=lambda v: (kinds[v.type], not v.official))
 
 
 class TrailerFinder:
-    """Orchestrates provider-agnostic / YouTube-fallback trailer discovery.
+    """Names the addresses a medium's trailer may be fetched from.
 
-    For each configured language the finder queries the VideoProvider via
-    ``registry.locked(VideoProvider, match)`` (cache-first), picks the best
-    YouTube-hosted video, and returns early on the first hit. If the provider
-    yields nothing, it falls back to ``YoutubeSearch`` and caches the result.
-
-    Supports season-level discovery: when ``season_number`` is provided to
-    ``find()``, the TMDB season-specific endpoint is used instead of the
-    show-level one (via duck-typing on the locked provider, since the
-    VideoProvider Protocol does not expose season-level lookups), and the
-    YouTube fallback query uses the season format.
+    With a season, TMDB's own list for that season is read, and the search names it.
 
     Attributes:
-        _registry: ProviderRegistry for resolving VideoProvider per match.
-        _youtube_search: YoutubeSearch instance for fallback queries.
-        _cache: TrailersCache for video lists and YouTube results.
-        _languages: Ordered list of BCP-47 language tags (tried in order).
+        _registry: Resolves the provider holding a medium's videos.
+        _youtube_search: The YouTube search.
+        _cache: What both answered, for a week.
+        _languages: The languages of the settings, in order.
     """
 
     def __init__(
@@ -146,176 +90,217 @@ class TrailerFinder:
         self._cache = cache
         self._languages = languages
 
-    def find(
+    def candidates(
         self,
-        tmdb_id: int,
+        tmdb_id: int | None,
         media_type: str,
         *,
         title: str,
         year: int | None,
         season_number: int | None = None,
-    ) -> str | None:
-        """Discover the best YouTube trailer URL for the given media.
-
-        Strategy (DESIGN §4):
-          1. For each language in ``self._languages``:
-             a. Check ``TrailersCache`` for a cached video list.
-             b. On miss, call ``_fetch_videos_via_registry()`` which resolves
-                the VideoProvider via ``registry.locked(VideoProvider, match)``.
-                Store the result only when no transport/circuit error occurred.
-             c. Run ``_best_video()`` on the (cached) list.
-             d. Return immediately on the first hit.
-          2. If the provider yields nothing across all languages:
-             a. Check ``TrailersCache`` for a cached YouTube search result
-                (TTL-aware via ``contains_search``).
-             b. On miss, call ``_youtube_fallback_strict()`` and cache the result
-                (including a no-result sentinel so we don't re-query soon).
-                On transport/breaker-open/parser error, skip cache write and
-                fall through to return None.
-             c. Return the URL or None.
-
-        Season-level behaviour (``season_number is not None``):
-          - Uses the TMDB season-specific endpoint via duck-typing on the locked
-            provider (``_fetch_videos_strict``), since the VideoProvider Protocol
-            does not expose season-level lookups.
-          - Cache keys include the season number automatically via the
-            ``media_type`` suffix written by ``_cache_media_type()``.
-          - YouTube fallback uses a season-specific query format.
+        imdb_id: str | None = None,
+        tvdb_id: str | None = None,
+        search_after_providers: bool = True,
+    ) -> Iterator[str]:
+        """Yield the addresses of the medium's trailer, best first, each once.
 
         Args:
-            tmdb_id: TMDB numeric identifier for the movie or TV show.
+            tmdb_id: The medium's TMDB id, or ``None``: it is then asked of TMDB by the other ids.
             media_type: ``"movie"`` or ``"tv"``.
-            title: Human-readable title (used for YouTube fallback query).
-            year: Release year, or None.  Used in YouTube fallback query.
-            season_number: When provided, targets season-specific videos
-                           and a season-aware YouTube query.
+            title: The medium's title.
+            year: Its year, or ``None``.
+            season_number: The season asked, or ``None`` for a film or a whole show.
+            imdb_id: Its IMDb id, if known.
+            tvdb_id: Its TVDB id, if known.
+            search_after_providers: Search YouTube once TMDB's own videos were all tried; the search
+                always runs when TMDB holds none.
 
-        Returns:
-            A ``https://www.youtube.com/watch?v=<id>`` URL, or ``None`` when
-            no trailer could be found via either tier.
+        Yields:
+            Addresses to try.
+
+        Raises:
+            CircuitOpenError: TMDB, or the YouTube search, is not asked for now.
+            Exception: What failed, once every address that could be read was yielded: a medium whose
+                sources could not all be read is not a medium without a trailer.
         """
-        # ------------------------------------------------------------------
-        # Tier 1: Provider video lookup (per language, cache-first)
-        # ------------------------------------------------------------------
-        # The cache key for seasons uses a synthetic media_type like
-        # "tv-season-3" so season-level results don't collide with show-level.
+        unread: list[Exception] = []
+        if tmdb_id is None:
+            tmdb_id = self._tmdb_id_by(imdb_id, tvdb_id, media_type)
+        seen: set[str] = set()
+        original_language: str | None = None
+        original_title: str | None = None
+        if tmdb_id is not None:
+            for language in self._languages:
+                yield from self._provider_urls(tmdb_id, media_type, season_number, language, seen, unread)
+            original_language, original_title = self._original(tmdb_id, media_type)
+            if original_language and original_language not in {tag.split("-")[0].lower() for tag in self._languages}:
+                yield from self._provider_urls(tmdb_id, media_type, season_number, original_language, seen, unread)
+        if seen and not search_after_providers:
+            return
+        titles = [title]
+        if original_title and original_title.casefold() != title.casefold():
+            titles.append(original_title)
+        for asked in titles:
+            found = self._searched(asked, titles, year, season_number, unread)
+            yield from (url for url in found if url not in seen)
+            if found:
+                return
+        if unread:
+            raise unread[-1]
+        if not seen:
+            logger.info("trailer_not_found", title=title, year=year)
+
+    def _provider_urls(
+        self,
+        tmdb_id: int,
+        media_type: str,
+        season_number: int | None,
+        language: str,
+        seen: set[str],
+        unread: list[Exception],
+    ) -> Iterator[str]:
+        """Yield the addresses of the trailers TMDB holds in one language, those not yielded yet.
+
+        Args:
+            tmdb_id: The medium's TMDB id.
+            media_type: ``"movie"`` or ``"tv"``.
+            season_number: The season asked, or ``None``.
+            language: The language.
+            seen: The addresses already yielded; those of this call are added.
+            unread: What failed; a read of TMDB that did is added.
+
+        Yields:
+            Addresses, best first; none when TMDB could not be read.
+        """
         cache_media_type = self._cache_media_type(media_type, season_number)
-
-        for language in self._languages:
-            cached = self._cache.get_tmdb_videos(tmdb_id, cache_media_type, language)
-            if cached is None:
-                # Cache miss — fetch via registry.locked(VideoProvider, match)
-                # so we can distinguish a genuine empty result from an outage error.
-                try:
-                    videos = self._fetch_videos_via_registry(
-                        media_type=media_type,
-                        tmdb_id=tmdb_id,
-                        season_number=season_number,
-                        language=language,
-                    )
-                except CircuitOpenError:
-                    # Circuit breaker is OPEN — re-raise so the orchestrator can
-                    # tally circuit_open and skip the cache write.  Swallowing it
-                    # here would leave counts["circuit_open"] permanently at zero
-                    # (dead observability counter).
-                    raise
-                except (ApiError, requests.RequestException, json.JSONDecodeError) as exc:
-                    # Provider transport / HTTP / decode error — do NOT cache the
-                    # empty list.  Log and continue to the next language or fall
-                    # through to the YouTube fallback.
-                    logger.warning(
-                        "trailer_provider_fetch_error_skip_cache",
-                        tmdb_id=tmdb_id,
-                        media_type=cache_media_type,
-                        language=language,
-                        error=str(exc),
-                        error_type=type(exc).__name__,
-                    )
-                    continue
-                # Genuine result (empty or not) — safe to cache.
-                self._cache.set_tmdb_videos(tmdb_id, cache_media_type, language, videos)
-                cached = videos
-
-            best = _best_video(cached)
-            if best is not None:
-                url = _video_to_url(best)
-                logger.info(
-                    "trailer_found_tmdb",
+        videos = self._cache.get_tmdb_videos(tmdb_id, cache_media_type, language)
+        if videos is None:
+            try:
+                videos = self._fetch_videos_via_registry(
+                    media_type=media_type, tmdb_id=tmdb_id, season_number=season_number, language=language
+                )
+            except CircuitOpenError:
+                raise
+            except (ApiError, requests.RequestException, json.JSONDecodeError, TypeError) as exc:
+                if isinstance(exc, ApiError) and exc.http_status == 404:
+                    return  # TMDB does not know this season, or this medium
+                logger.warning(
+                    "trailer_provider_fetch_error_skip_cache",
                     tmdb_id=tmdb_id,
                     media_type=cache_media_type,
                     language=language,
-                    video_type=best.type,
-                    url=url,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
                 )
-                return url
+                unread.append(exc)
+                return
+            self._cache.set_tmdb_videos(tmdb_id, cache_media_type, language, videos)
+        for video in _trailers_first(videos):
+            url = _ADDRESSES[video.site].format(key=video.key)
+            if url not in seen:
+                seen.add(url)
+                logger.info("trailer_found_tmdb", tmdb_id=tmdb_id, language=language, video_type=video.type, url=url)
+                yield url
 
-        # ------------------------------------------------------------------
-        # Tier 2: YouTube search fallback
-        # ------------------------------------------------------------------
-        # Use TTL-aware contains_search so expired entries are treated as misses.
-        if self._cache.contains_search(title, year):
-            cached_yt = self._cache.get_youtube_search(title, year)
-            # Sentinel "__no_result__" means we already searched and found nothing.
-            if cached_yt == "__no_result__" or cached_yt is None:
-                logger.info(
-                    "trailer_cache_no_result",
-                    title=title,
-                    year=year,
-                )
-                return None
-            return cached_yt
+    def _original(self, tmdb_id: int, media_type: str) -> tuple[str | None, str | None]:
+        """The medium's original language and title, as TMDB names them.
 
-        # Build the search query; use season-specific format when applicable.
+        Args:
+            tmdb_id: Its TMDB id.
+            media_type: ``"movie"`` or ``"tv"``.
+
+        Returns:
+            Both, each ``None`` when unknown or when TMDB could not be read.
+        """
+        kept = self._cache.get_original(tmdb_id, media_type)
+        if kept is not None:
+            return kept
         try:
-            yt_url = self._youtube_fallback_strict(title, year, season_number)
-        except CircuitOpenError:
-            # Circuit breaker is OPEN — re-raise so the orchestrator can tally
-            # circuit_open.  The cache write below is skipped inherently because
-            # the exception unwinds the stack before we reach it.
-            raise
-        except (
-            requests.RequestException,
-            KeyError,
-            AttributeError,
-            TypeError,
-            yt_dlp.utils.DownloadError,  # re-raised by _fallback_search (sub-phase 11.2)
-        ) as exc:
-            # Transport error / yt-dlp parser bug / download error — do NOT cache
-            # the __no_result__ sentinel so we retry on the next run.
-            # DownloadError is re-raised by _fallback_search (sub-phase 11.2) and
-            # propagates through _youtube_fallback_strict; without this catch it
-            # would escape find() entirely and crash the orchestrator.
-            logger.warning(
-                "trailer_youtube_fallback_error_skip_cache",
-                title=title,
-                year=year,
-                error=str(exc),
-                error_type=type(exc).__name__,
-            )
-            return None
+            client = cast("TMDBClient", self._registry.get("tmdb"))
+            details = client.get_movie(str(tmdb_id)) if media_type == "movie" else client.get_tv(str(tmdb_id))
+            language, title = details.original_language, details.original_title
+        except Exception as exc:  # noqa: BLE001 — it only widens the search: the trailers go on without it
+            logger.warning("trailer_original_unread", tmdb_id=tmdb_id, error=str(exc), error_type=type(exc).__name__)
+            return None, None
+        original = (original_language_of(language), title if isinstance(title, str) and title else None)
+        self._cache.set_original(tmdb_id, media_type, *original)
+        return original
 
-        # Cache the outcome: real URL or __no_result__ sentinel.
-        self._cache.set_youtube_search(title, year, yt_url)
+    def _tmdb_id_by(self, imdb_id: str | None, tvdb_id: str | None, media_type: str) -> int | None:
+        """Ask TMDB the id of a medium known by another provider alone.
 
-        if yt_url is not None:
-            logger.info(
-                "trailer_found_youtube",
-                title=title,
-                year=year,
-                url=yt_url,
-            )
-        else:
-            logger.info(
-                "trailer_not_found",
-                title=title,
-                year=year,
-            )
+        Args:
+            imdb_id: Its IMDb id, if known.
+            tvdb_id: Its TVDB id, if known.
+            media_type: ``"movie"`` or ``"tv"``.
 
-        return yt_url
+        Returns:
+            Its TMDB id, or ``None``: the medium goes to the search.
+        """
+        for source, value in (("tvdb", tvdb_id), ("imdb", imdb_id)):
+            if not value:
+                continue
+            try:
+                client = cast("TMDBClient", self._registry.get("tmdb"))
+                ids = client.find_ids_by_tvdb(value) if source == "tvdb" else client.find_ids_by_imdb(value)
+                found = ids.get(media_type)
+            except Exception as exc:  # noqa: BLE001 — the search remains
+                logger.warning("trailer_tmdb_id_unread", source=source, error=str(exc), error_type=type(exc).__name__)
+                continue
+            if isinstance(found, int):
+                return found
+        return None
 
-    # ------------------------------------------------------------------
-    # Private helpers
-    # ------------------------------------------------------------------
+    def _searched(
+        self,
+        asked: str,
+        titles: list[str],
+        year: int | None,
+        season_number: int | None,
+        unread: list[Exception],
+    ) -> list[str]:
+        """Search YouTube with one title, and keep the uploads that are the medium's trailer.
+
+        Args:
+            asked: The title searched.
+            titles: The titles an upload may carry.
+            year: The medium's year, or ``None``.
+            season_number: The season asked, or ``None``.
+            unread: What failed; a search that did is added.
+
+        Returns:
+            Their addresses, best first; none when the search failed, which is not kept.
+
+        Raises:
+            CircuitOpenError: The search is not asked for now.
+        """
+        query_title = asked if season_number is None else f"{asked} saison {season_number}"  # french-ok: a query
+        uploads = self._cache.get_search(query_title, year)
+        if uploads is None:
+            self._youtube_search.guard()
+            try:
+                uploads = self._youtube_search.search(query_title, year)
+            except (
+                yt_dlp.utils.DownloadError,
+                requests.RequestException,
+                OSError,
+                KeyError,
+                AttributeError,
+                TypeError,
+            ) as exc:
+                logger.warning(
+                    "trailer_youtube_search_failed",
+                    title=asked,
+                    year=year,
+                    error=str(exc),
+                    error_type=type(exc).__name__,
+                )
+                unread.append(exc)
+                return []
+            self._cache.set_search(query_title, year, uploads)
+        kept = trailers_among(uploads, titles, year, season_number)
+        logger.info("trailer_searched", title=asked, year=year, answered=len(uploads), kept=[u.id for u in kept])
+        return [_ADDRESSES["youtube"].format(key=upload.id) for upload in kept]
 
     def _fetch_videos_via_registry(
         self,
@@ -342,7 +327,7 @@ class TrailerFinder:
             List of Video instances (may be empty for a genuine no-result).
 
         Raises:
-            ApiError: On non-404 provider HTTP errors.
+            ApiError: On a provider HTTP error, or when the provider is not to be asked for now.
             CircuitOpenError: If the provider circuit breaker is OPEN.
         """
         from personalscraper.api._contracts import MediaType
@@ -357,12 +342,7 @@ class TrailerFinder:
         )
         locked = self._registry.locked(VideoProvider, match)  # type: ignore[type-abstract, type-var]
         if locked is None:
-            logger.warning(
-                "trailer_video_provider_unresolved",
-                tmdb_id=tmdb_id,
-                media_type=str(mt),
-            )
-            return []
+            raise ApiError(provider="tmdb", http_status=0, message="TMDB is not asked for now")
 
         if season_number is not None:
             # TV season trailers — TMDB-specific endpoint not in Protocol.
@@ -382,135 +362,6 @@ class TrailerFinder:
 
         # Movies + main TV — provider-agnostic Protocol path
         return locked.provider.get_videos(locked.bound_id, mt, language)
-
-    def _youtube_fallback_strict(
-        self,
-        title: str,
-        year: int | None,
-        season_number: int | None,
-    ) -> str | None:
-        """Build the YouTube query, call YoutubeSearch, and propagate errors.
-
-        Unlike ``YoutubeSearch.search()`` (which is fail-soft), this method
-        re-raises transport errors, breaker-open signals, and ``KeyError`` /
-        ``AttributeError`` from yt-dlp parser bugs so ``find()`` can skip
-        caching the ``__no_result__`` sentinel on outage.
-
-        Only a successful call whose search returned zero results returns
-        ``None`` — that is the only case that should be cached as
-        ``__no_result__``.
-
-        Args:
-            title: Media title.
-            year: Release year, or None.
-            season_number: Season number for season-specific query, or None.
-
-        Returns:
-            YouTube URL string, or ``None`` when the search genuinely returned
-            no results.
-
-        Raises:
-            CircuitOpenError: When the YouTube circuit breaker is OPEN before
-                the call, or when it transitions closed → open during this call
-                (re-raised from ``_call_youtube_search``).
-            KeyError: On yt-dlp parser schema drift — missing expected dict field
-                (re-raised from ``_fallback_search`` via ``_call_youtube_search``).
-            AttributeError: On yt-dlp parser schema drift — unexpected None value
-                (re-raised from ``_fallback_search`` via ``_call_youtube_search``).
-            TypeError: On yt-dlp parser schema drift — unexpected type in result
-                (re-raised from ``_fallback_search`` via ``_call_youtube_search``).
-            requests.RequestException: On network / transport errors (re-raised
-                from ``_fallback_search`` via ``_call_youtube_search``).
-            OSError: On OS-level I/O errors during the yt-dlp download probe
-                (re-raised from ``_fallback_search`` via ``_call_youtube_search``).
-            yt_dlp.utils.DownloadError: On yt-dlp download errors (re-raised
-                from ``_fallback_search`` via ``_call_youtube_search``).
-        """
-        if season_number is not None:
-            year_str = str(year) if year else ""
-            query_text = _DEFAULT_SEASON_QUERY_FORMAT.format(
-                title=title,
-                year=year_str,
-                season=season_number,
-            )
-            # Create a one-shot searcher with a passthrough format so the
-            # pre-formatted season query is used verbatim.
-            from personalscraper.trailers.discovery.youtube_search import YoutubeSearch  # noqa: PLC0415
-
-            passthrough_searcher = YoutubeSearch(
-                "{title}",
-                api_key=self._youtube_search._api_key,
-                quota_cache=self._youtube_search._quota,
-                breaker=self._youtube_search._breaker,
-                daily_quota_units=self._youtube_search.daily_quota_units,
-                search_list_cost_units=self._youtube_search.search_list_cost_units,
-            )
-            return self._call_youtube_search(passthrough_searcher, query_text, None)
-
-        return self._call_youtube_search(self._youtube_search, title, year)
-
-    def _call_youtube_search(
-        self,
-        searcher: YoutubeSearch,
-        title: str,
-        year: int | None,
-    ) -> str | None:
-        """Call ``searcher.search()`` and re-raise transient errors.
-
-        ``YoutubeSearch.search()`` is fail-soft (never raises) for most paths,
-        but after sub-phase 11.2 ``_fallback_search`` re-raises parser/transport
-        errors.  This wrapper adds two layers of circuit-open detection:
-
-        1. Pre-call guard: if the breaker is already OPEN, raise immediately so
-           ``find()`` can skip caching ``__no_result__``.
-        2. Post-call check: if the breaker *transitioned* closed → open during
-           this call (a fresh transport failure that tripped the threshold),
-           raise ``CircuitOpenError`` post-hoc so the cache write is skipped.
-           Without this, a ``None`` return from ``search()`` on the very call
-           that opens the breaker would be indistinguishable from "no results".
-
-        Args:
-            searcher: ``YoutubeSearch`` instance to call.
-            title: Media title for the query.
-            year: Release year or None.
-
-        Returns:
-            YouTube URL string, or ``None`` when the search returned no results.
-
-        Raises:
-            CircuitOpenError: When the YouTube circuit breaker is OPEN before
-                the search call, or when it opened during this call.
-            KeyError: On yt-dlp parser schema drift (re-raised from
-                ``_fallback_search``).
-            AttributeError: On yt-dlp parser schema drift (re-raised from
-                ``_fallback_search``).
-            TypeError: On yt-dlp parser schema drift (re-raised from
-                ``_fallback_search``).
-            requests.RequestException: On network transport errors (re-raised
-                from ``_fallback_search``).
-            OSError: On OS-level I/O errors (re-raised from ``_fallback_search``).
-        """
-        # guard() raises CircuitOpenError(provider, remaining_seconds) when OPEN.
-        searcher._breaker.guard()
-
-        # Snapshot breaker state before the call to detect a fresh trip.
-        was_open_before = not searcher._breaker.can_proceed()
-
-        result = searcher.search(title, year)
-
-        # If the breaker transitioned closed → open during this call, a fresh
-        # transport failure tripped the threshold.  Raise so find() skips caching
-        # __no_result__ — the None return is not a genuine "no results" signal.
-        is_open_after = not searcher._breaker.can_proceed()
-        if not was_open_before and is_open_after:
-            logger.warning(
-                "trailer_youtube_breaker_opened_during_call",
-                title=title,
-                year=year,
-            )
-            raise CircuitOpenError("breaker opened during call", 0.0)
-
-        return result
 
     @staticmethod
     def _cache_media_type(media_type: str, season_number: int | None) -> str:

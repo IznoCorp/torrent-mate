@@ -420,6 +420,10 @@ class WantedSubStore(Protocol):
         """Return ``wanted`` rows stuck in 'searching' older than the threshold."""
         ...
 
+    def list_for_episode(self, followed_id: int, *, season: int, episode: int) -> list[WantedItem]:
+        """Return every ``wanted`` row of one episode, any status, ordered by id."""
+        ...
+
     def list_for_followed(self, followed_id: int, *, kind: WantedKind) -> list[WantedItem]:
         """Return EVERY ``wanted`` row of one follow (any status), ordered by id.
 

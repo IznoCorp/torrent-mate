@@ -1,22 +1,31 @@
-"""yt-dlp wrapper with cookies handling and retry-without-cookies fallback.
+"""yt-dlp wrapper: one address downloaded, tried again once when the refusal is a passing one.
 
 Provides:
 - ``CookieConfig``: reads YOUTUBE_COOKIES_FILE / YOUTUBE_COOKIES_FROM_BROWSER
   from env, validates filesystem permissions (APFS-only, mode 600 check).
-- ``YtdlpDownloader``: calls ``yt_dlp.YoutubeDL(opts).download([url])``
-  with retry-without-cookies on bot-detection failure.
+- ``YtdlpDownloader``: calls ``yt_dlp.YoutubeDL(opts).download([url])``.
 - ``DownloadResult``: typed result with status, output path, error message.
 
-yt-dlp is invoked via its Python API only — no subprocess, no shell interpolation.
+What a refusal says decides what follows. A 403 on the video's data comes and goes on the same video
+(measured on 2026-12-29: five trailers refused that way in the night all came at the next try): the
+address is extracted afresh and tried once more. « Not a bot » is said to the machine, not to the video:
+it is reported as such and never insisted on. The rest (removed, private, age-restricted) is the video's.
+
+yt-dlp is invoked via its Python API only — no subprocess, no shell interpolation. It runs YouTube's
+challenges itself with the ``yt-dlp-ejs`` scripts and whichever JavaScript runtime the machine has.
 """
 
 from __future__ import annotations
 
+import importlib.metadata
 import os
+import re
 import shutil
 import signal
 import stat
+import sysconfig
 import tempfile
+import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -33,8 +42,20 @@ logger = get_logger(__name__)
 # path.resolve() dereferences the symlink, so we must also recognise the canonical prefix.
 _APFS_NATIVE_PREFIXES = ("/Users", "/opt", "/private", "/tmp", "/var")
 
-# Bot-detection patterns sourced from yt-dlp error messages.
-_BOT_DETECTION_PHRASES = ("sign in", "not a bot", "confirm your age")
+# What yt-dlp says when YouTube refuses the machine. « Sign in to confirm your age » or « Private video.
+# Sign in if… » is about one video, and is not of them.
+_BOT_DETECTION_PHRASES = ("not a bot", "http error 429", "too many requests", "rate-limited")
+
+# The JavaScript runtimes yt-dlp may use, found on the PATH or beside the interpreter, in its own order.
+_JS_RUNTIMES = ("deno", "node", "bun", "quickjs")
+
+# The distribution of the challenge scripts, and what yt-dlp's own metadata says of the version it runs.
+_SOLVER_PACKAGE = "yt-dlp-ejs"
+_SOLVER_WANTED = re.compile(rf"{_SOLVER_PACKAGE}==(\d+\.\d+)")
+
+# Before a refused address is tried again, and the least time worth leaving to that second try.
+_SECOND_TRY_WAIT_SEC = 3
+_SECOND_TRY_LEAST_SEC = 20
 
 # Default wall-clock timeout for a single download attempt (DESIGN §12).
 _DEFAULT_WALL_CLOCK_SEC = 180
@@ -64,7 +85,7 @@ def _is_apfs_native(path: Path) -> bool:
     return any(path_str.startswith(prefix) for prefix in _APFS_NATIVE_PREFIXES)
 
 
-def _is_bot_detection_error(message: str) -> bool:
+def is_machine_refusal(message: str) -> bool:
     """Return True if the error message indicates YouTube bot-detection.
 
     Args:
@@ -75,6 +96,28 @@ def _is_bot_detection_error(message: str) -> bool:
     """
     lower = message.lower()
     return any(phrase in lower for phrase in _BOT_DETECTION_PHRASES)
+
+
+def missing_solver() -> str | None:
+    """Name what yt-dlp lacks to solve YouTube's challenges: without it, some formats are refused.
+
+    yt-dlp ignores scripts whose major or minor version is not the one it names: those lack as well.
+
+    Returns:
+        ``"yt-dlp-ejs"`` (the scripts), with the version wanted when another one is installed,
+        ``"javascript runtime"``, or ``None`` when it has both.
+    """
+    try:
+        installed = importlib.metadata.version(_SOLVER_PACKAGE)
+    except importlib.metadata.PackageNotFoundError:
+        return _SOLVER_PACKAGE
+    named = _SOLVER_WANTED.search(" ".join(importlib.metadata.requires("yt-dlp") or ()))
+    if named is not None and installed.split(".")[:2] != named[1].split("."):
+        return f"{_SOLVER_PACKAGE} {named[1]}"
+    beside = sysconfig.get_path("scripts")
+    names = [name if name != "quickjs" else "qjs" for name in _JS_RUNTIMES]
+    found = any(shutil.which(name) or shutil.which(name, path=beside) for name in names)
+    return None if found else "javascript runtime"
 
 
 class _WallClockTimeout(Exception):
@@ -235,11 +278,12 @@ class DownloadResult:
 
 
 class YtdlpDownloader:
-    """yt-dlp Python API wrapper with cookie handling and bot-detection retry.
+    """yt-dlp Python API wrapper with cookie handling and one second try.
 
-    Downloads a single video URL to a given output path. Retries once without
-    cookies when bot-detection is triggered. Never raises — always returns a
-    DownloadResult.
+    Downloads a single video URL to a given output path. A 403 on the data is tried
+    again once from a fresh extraction; a refusal of the machine, once without the
+    cookies when some were given. Both tries share one time limit. Never raises —
+    always returns a DownloadResult.
 
     A SIGALRM-based wall-clock timeout (Unix only) guards against hung downloads.
     On non-Unix platforms the alarm is skipped; socket_timeout_sec acts as a
@@ -254,8 +298,8 @@ class YtdlpDownloader:
         max_filesize_bytes: Maximum allowed download size in bytes. Passed to yt-dlp
             as ``max_filesize``. Caller wires this from
             ``config.trailers.filters.max_filesize_mb`` × 1 MiB.
-        max_wall_clock_sec: Wall-clock SIGALRM timeout for a single download attempt
-            (Unix only). On Windows the alarm is skipped; ``socket_timeout_sec``
+        max_wall_clock_sec: Wall-clock SIGALRM timeout for one address, its second try
+            included (Unix only). On Windows the alarm is skipped; ``socket_timeout_sec``
             provides best-effort protection. NOTE: SIGALRM only fires on the main
             thread, so calling ``download()`` from a worker thread silently disables
             the wall-clock guard.
@@ -330,6 +374,7 @@ class YtdlpDownloader:
             "socket_timeout": self._socket_timeout_sec,
             "retries": self._retries,
             "max_filesize": self._max_filesize_bytes,
+            "js_runtimes": {name: {} for name in _JS_RUNTIMES},
             "quiet": True,
             # Forward yt-dlp warnings; we already silence the progress bar via `quiet`.
             "no_warnings": False,
@@ -344,7 +389,7 @@ class YtdlpDownloader:
 
         return opts
 
-    def _attempt_download(self, url: str, output_path: Path, opts: dict[str, Any]) -> None:
+    def _attempt_download(self, url: str, output_path: Path, opts: dict[str, Any], within_sec: int) -> None:
         """Execute a single yt-dlp download call with a wall-clock timeout guard.
 
         Uses SIGALRM on Unix platforms for a hard wall-clock cutoff. On non-Unix
@@ -355,6 +400,7 @@ class YtdlpDownloader:
             url: Video URL to download.
             output_path: Destination file path (passed via opts["outtmpl"]).
             opts: yt-dlp options dict.
+            within_sec: The seconds it may take.
 
         Raises:
             _WallClockTimeout: When the SIGALRM fires before yt-dlp finishes.
@@ -368,7 +414,7 @@ class YtdlpDownloader:
         if has_sigalrm:
             # Install the timeout handler and arm the alarm.
             old_handler = signal.signal(signal.SIGALRM, _raise_wall_clock_timeout)
-            signal.alarm(self._max_wall_clock_sec)
+            signal.alarm(within_sec)
 
         try:
             with yt_dlp.YoutubeDL(cast("Any", opts)) as ydl:
@@ -450,9 +496,9 @@ class YtdlpDownloader:
         try:
             staged = work / output_path.name
             result = self._download_staged(url, staged)
-            if result.status is not DownloadStatus.SUCCESS:
+            if result.status is not DownloadStatus.SUCCESS or result.output_path is None:
                 return result
-            return self._place(staged, output_path)
+            return self._place(result.output_path, output_path)
         finally:
             try:
                 shutil.rmtree(work)
@@ -532,12 +578,12 @@ class YtdlpDownloader:
             logger.warning("ytdlp_trailers_dir_kept", path=str(made_folder), error=str(exc))
 
     def _download_staged(self, url: str, output_path: Path) -> DownloadResult:
-        """Run yt-dlp against a path of the work folder, with the retry without cookies.
+        """Run yt-dlp against a path of the work folder, twice at most.
 
-        Tries with cookies first; if bot-detection error occurs, retries
-        once without cookies. After each successful yt-dlp call, verifies that the expected
-        output file exists and is non-empty (C3). Whatever yt-dlp leaves beside it goes with
-        the work folder (:meth:`download`).
+        The second try is for a refusal that may pass: a 403 on the data (from a fresh extraction, in a
+        folder of its own so that nothing of the first is resumed), or a refusal of the machine met with
+        cookies (without them). After each successful yt-dlp call, verifies that the expected output file
+        exists and is non-empty (C3). Whatever yt-dlp leaves goes with the work folder (:meth:`download`).
 
         Args:
             url: YouTube (or other yt-dlp-supported) video URL.
@@ -546,84 +592,50 @@ class YtdlpDownloader:
         Returns:
             DownloadResult with status and optional path or error message.
         """
-        # --- First attempt (with cookies if configured) ---
-        opts = self._build_opts(output_path, include_cookies=True)
+        ends_at = time.monotonic() + self._max_wall_clock_sec
+        first = self._try(url, output_path, with_cookies=True, within_sec=self._max_wall_clock_sec)
+        without_cookies = first.status is DownloadStatus.BOT_DETECTED and self._cookie_config is not None
+        if not without_cookies and first.status is not DownloadStatus.HTTP_ERROR:
+            return first
+        left = int(ends_at - time.monotonic()) - _SECOND_TRY_WAIT_SEC
+        if left < _SECOND_TRY_LEAST_SEC:
+            return first
+        logger.info("ytdlp_second_try", url=url, refused=first.error_message, without_cookies=without_cookies)
+        time.sleep(_SECOND_TRY_WAIT_SEC)
+        again = output_path.parent / "again"
+        again.mkdir()
+        return self._try(url, again / output_path.name, with_cookies=not without_cookies, within_sec=left)
+
+    def _try(self, url: str, output_path: Path, *, with_cookies: bool, within_sec: int) -> DownloadResult:
+        """Run yt-dlp once, and say what came of it.
+
+        Args:
+            url: The address.
+            output_path: The trailer's path in the work folder.
+            with_cookies: Give yt-dlp the cookies, when some are configured.
+            within_sec: The seconds it may take.
+
+        Returns:
+            The result: ``BOT_DETECTED`` when YouTube refuses the machine, ``HTTP_ERROR`` for an HTTP
+            refusal of the data, ``YTDLP_ERROR`` for the rest.
+        """
         try:
-            self._attempt_download(url, output_path, opts)
+            self._attempt_download(url, output_path, self._build_opts(output_path, with_cookies), within_sec)
         except _WallClockTimeout:
-            logger.warning("ytdlp_download_timeout", url=url, wall_clock_sec=self._max_wall_clock_sec)
+            logger.warning("ytdlp_download_timeout", url=url, wall_clock_sec=within_sec)
+            return DownloadResult(status=DownloadStatus.YTDLP_ERROR, error_message="wall-clock timeout")
+        except Exception as exc:  # noqa: BLE001 — yt-dlp raises untyped errors
+            message = str(exc)
+            if is_machine_refusal(message):
+                logger.warning("ytdlp_bot_detected", url=url, error=message, with_cookies=with_cookies)
+                return DownloadResult(status=DownloadStatus.BOT_DETECTED, error_message=message)
+            refused = "http error" in message.lower()
+            logger.warning("ytdlp_download_error", url=url, error=message, error_type=type(exc).__name__)
             return DownloadResult(
-                status=DownloadStatus.YTDLP_ERROR,
-                error_message="wall-clock timeout",
+                status=DownloadStatus.HTTP_ERROR if refused else DownloadStatus.YTDLP_ERROR, error_message=message
             )
-        except Exception as exc:  # yt-dlp raises untyped DownloadError
-            error_msg = str(exc)
-            if not _is_bot_detection_error(error_msg):
-                # Non-bot error — do not retry.
-                logger.warning(
-                    "ytdlp_download_error",
-                    url=url,
-                    error=error_msg,
-                    error_type=type(exc).__name__,
-                    exc_info=True,
-                )
-                return DownloadResult(
-                    status=DownloadStatus.YTDLP_ERROR,
-                    error_message=error_msg,
-                )
-            # --- Bot-detection: retry without cookies ---
-            logger.warning(
-                "ytdlp_bot_detected_retrying",
-                url=url,
-                error=error_msg,
-                hint="retrying without cookies",
-            )
-            opts_no_cookies = self._build_opts(output_path, include_cookies=False)
-            try:
-                self._attempt_download(url, output_path, opts_no_cookies)
-            except _WallClockTimeout:
-                logger.warning(
-                    "ytdlp_download_timeout_no_cookies",
-                    url=url,
-                    wall_clock_sec=self._max_wall_clock_sec,
-                )
-                return DownloadResult(
-                    status=DownloadStatus.YTDLP_ERROR,
-                    error_message="wall-clock timeout (retry without cookies)",
-                )
-            except Exception as retry_exc:
-                retry_msg = str(retry_exc)
-                # I3: re-classify the retry exception — only genuine bot-detection
-                # signals are BOT_DETECTED; transport errors get YTDLP_ERROR so
-                # the state store applies normal retry-after semantics.
-                if _is_bot_detection_error(retry_msg):
-                    logger.warning("ytdlp_bot_detected_retry_failed", url=url, error=retry_msg, exc_info=True)
-                    return DownloadResult(
-                        status=DownloadStatus.BOT_DETECTED,
-                        error_message=retry_msg,
-                    )
-                logger.warning(
-                    "ytdlp_retry_transport_error",
-                    url=url,
-                    error=retry_msg,
-                    error_type=type(retry_exc).__name__,
-                )
-                return DownloadResult(
-                    status=DownloadStatus.YTDLP_ERROR,
-                    error_message=retry_msg,
-                )
-            # Retry succeeded — fall through to C3 verification below.
-            logger.info("ytdlp_download_success_no_cookies", url=url, output_path=str(output_path))
-            # C3: verify the retry output file before declaring success.
-            verify_result = self._verify_output(output_path)
-            if verify_result is not None:
-                return verify_result
-            return DownloadResult(status=DownloadStatus.SUCCESS, output_path=output_path)
-
-        # First attempt succeeded — C3: verify the output file before declaring success.
-        verify_result = self._verify_output(output_path)
-        if verify_result is not None:
-            return verify_result
-
+        refused_output = self._verify_output(output_path)
+        if refused_output is not None:
+            return refused_output
         logger.info("ytdlp_download_success", url=url, output_path=str(output_path))
         return DownloadResult(status=DownloadStatus.SUCCESS, output_path=output_path)

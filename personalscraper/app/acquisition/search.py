@@ -88,6 +88,9 @@ _NOT_FOUND: Final[int] = 404
 #: The kinds a lookup by identifier asks, the shows first.
 _LOOKUP_KINDS: Final[tuple[SearchKind, ...]] = ("tv", "movie")
 
+#: A search typed as a title followed by a year, in brackets or not.
+_YEAR_TYPED: Final[re.Pattern[str]] = re.compile(r"(?P<title>.*\S)\s+[(\[]?(?P<year>(?:18[89]|19\d|20\d)\d)[)\]]?")
+
 #: The field a malformed identifier is refused on.
 _ID_FIELD: Final[str] = "id"
 
@@ -474,12 +477,19 @@ class ProviderSearch:
             AppUnavailable: ``provider.unavailable`` when the registry cannot be built or the
                 movie chain fails; ``provider.key_refused`` when the provider refused its key.
         """
+        dated = _YEAR_TYPED.fullmatch(query.strip())
+        # A YEAR TYPED AFTER A TITLE (« nosferatu 1922 ») is on no provider's title: searched as typed it finds
+        # nothing, or a documentary. The title alone is searched too, the year told apart. Both are asked: a number
+        # may be the title's own (« blade runner 2049 »).
+        stem, year = (dated["title"], int(dated["year"])) if dated is not None else (None, None)
         candidates: list[SearchResult] = []
         failed: list[tuple[str, BaseException]] = []
         with self._clients() as (tmdb_client, tvdb_client):
             if kind in (None, "movie"):
                 try:
                     candidates.extend(tmdb_client.search_movie(query, None))
+                    if stem is not None:
+                        candidates.extend(tmdb_client.search_movie(stem, year))
                 except Exception as exc:
                     logger.error("acquisition_search_movie_failed", error=str(exc))
                     raise provider_refusal(_MOVIE_PROVIDER, exc) from exc
@@ -491,6 +501,11 @@ class ProviderSearch:
                     candidates.extend(
                         gather_tv_candidates(tvdb_client, tmdb_client, query, raise_when_all_fail=True, failed=failed)
                     )
+                    if stem is not None:
+                        later: list[tuple[str, BaseException]] = []
+                        candidates.extend(gather_tv_candidates(tvdb_client, tmdb_client, stem, year=year, failed=later))
+                        said = {provider for provider, _failure in failed}
+                        failed.extend(one for one in later if one[0] not in said)
                 except TvProvidersFailed as exc:
                     # Nobody answered for shows. A lot that is films only is partial, served (and
                     # cached, v0's rule); a lot with nothing at all is a failure, never an empty answer.
@@ -503,7 +518,14 @@ class ProviderSearch:
         # production 2026-08-05: 'monarch' put « Monarch City » (popularity 2.19, merely the best
         # of a weak film lot) ahead of « Monarch: Legacy of Monsters » (popularity 34.45), a 16x
         # gap erased, with recency then breaking the tie the wrong way.
-        ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=datetime.now(tz=UTC).year)
+        now_year = datetime.now(tz=UTC).year
+        candidates = list({(one.provider, one.media_type, one.provider_id): one for one in candidates}.values())
+        ranked = rank_search_results(query, candidates, kind=kind or "all", now_year=now_year)
+        if stem is not None:
+            by_title = rank_search_results(stem, candidates, kind=kind or "all", now_year=now_year, query_year=year)
+            # Each at the better of its two readings, so « blade runner 2049 » keeps the film of that name first.
+            best = {id(one.result): one for one in sorted([*ranked, *by_title], key=lambda one: one.score)}
+            ranked = sorted((best[id(one)] for one in candidates), key=lambda one: one.score, reverse=True)
         degraded = tuple(
             DegradedProvider(provider, "key_refused" if refuses_key(failure) else "unavailable")
             for provider, failure in failed

@@ -1073,8 +1073,8 @@ class _WantedSubStore:
         Status transitions are NOT this method's job — the orchestrator owns
         the status column. This method ONLY records what happened.
 
-        The row's ``outage_streak`` is kept with the verdict: one more when no tracker
-        answered (:data:`~personalscraper.acquire.cadence.OUTAGE_OUTCOMES`), back to zero on
+        The row's ``outage_streak`` is kept with the verdict: one more when a tracker did
+        not answer (:data:`~personalscraper.acquire.cadence.OUTAGE_OUTCOMES`), back to zero on
         any other outcome. The cadence reads it to bound the retries an outage earns.
 
         Args:
@@ -1266,6 +1266,33 @@ class _WantedSubStore:
             ORDER BY id
             """,
             (followed_id, kind),
+        ).fetchall()
+        return [_row_to_wanted(r) for r in rows]
+
+    def list_for_episode(self, followed_id: int, *, season: int, episode: int) -> list[WantedItem]:
+        """Return every ``wanted`` row of one episode, any status, ordered by id.
+
+        Args:
+            followed_id: FK to the ``followed_series`` row.
+            season: Season number.
+            episode: Episode number.
+
+        Returns:
+            The episode's rows, oldest first.
+        """
+        self._conn.row_factory = sqlite3.Row
+        rows = self._conn.execute(
+            """
+            SELECT id, followed_id, media_ref_json, kind, season, episode,
+                   status, criteria_json, enqueued_at, last_search_at, attempts,
+                   grabbed_hash, last_search_outcome, last_search_found, last_search_refusals_json,
+                   outage_streak, carried,
+                   absorbed_by, trigger
+            FROM wanted
+            WHERE followed_id = ? AND kind = 'episode' AND season = ? AND episode = ?
+            ORDER BY id
+            """,
+            (followed_id, season, episode),
         ).fetchall()
         return [_row_to_wanted(r) for r in rows]
 

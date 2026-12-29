@@ -34,6 +34,8 @@ import unicodedata
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from personalscraper.acquire.domain import WantedItem
 
 #: The apostrophe forms: straight, typographic (left and right), modifier letter, grave and acute.
@@ -52,6 +54,9 @@ _PUNCTUATION_BUT_HYPHENS = re.compile(r"(?!(?<=\w)-(?=\w))(?:[^\w\s]|_)")
 _LIGATURES = str.maketrans(
     {"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE", "ß": "ss", "ø": "o", "Ø": "O"}
 )  # french-ok: the characters folded, no text
+
+#: A letter of the Latin script, accented or not: a release name is written in it.
+_LATIN = re.compile(r"[A-Za-z\u00c0-\u024f]")
 
 #: A run of whitespace, collapsed to one space once a sign became a space.
 _WHITESPACE_RUN = re.compile(r"\s+")
@@ -169,25 +174,49 @@ def build_glued_search_query(item: WantedItem, title: str | None, year: int | No
     return None if query == build_search_query(item, title, year) else query
 
 
+def _in_another_script(title: str) -> bool:
+    """Tell whether a title has letters and none is Latin (« 1917 » has none at all, and is searched as it is).
+
+    Args:
+        title: The title.
+
+    Returns:
+        ``True`` when no release name can carry it as it is written.
+    """
+    return any(char.isalpha() for char in title) and not _LATIN.search(title)
+
+
 def search_spellings(
-    item: WantedItem, title: str | None, original_title: str | None, year: int | None = None
+    item: WantedItem,
+    title: str | None,
+    original_title: str | None,
+    year: int | None = None,
+    *,
+    other_titles: Callable[[], Sequence[str]] | None = None,
 ) -> list[tuple[str, str]]:
     """List, in order, the queries a search may send a tracker: at most two spellings of two titles.
 
     A tracker is sent the next one only while it answered nothing to take. The original title
-    comes second because some trackers only match what the release NAME carries (#435).
+    comes second because some trackers only match what the release NAME carries (#435). One in another script
+    than the Latin is on no release's name (« ワンピース S23E25 » was asked of four trackers for nothing): the
+    provider's first Latin title, the English one when it has one, is asked in its place.
 
     Args:
         item: The claimed wanted item.
         title: The display title, or ``None``.
         original_title: The original-language title, or ``None``.
         year: The movie's release year, or ``None``.
+        other_titles: Reads the other titles the provider knows the medium by, English first; asked only for an
+            original title in another script. ``None`` to ask nothing.
 
     Returns:
         ``(kind, query)`` pairs without repeat, ``kind`` one of ``first``,
         ``original_title`` and ``glued``.
     """
     spellings = [("first", build_search_query(item, title, year))]
+    if original_title and title and _in_another_script(original_title):
+        known = other_titles() if other_titles is not None else ()
+        original_title = next((one for one in known if _LATIN.search(one)), None)
     if original_title:
         spellings.append(("original_title", build_search_query(item, original_title, year)))
     for one in (title, original_title):

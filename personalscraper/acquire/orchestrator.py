@@ -80,6 +80,7 @@ from personalscraper.acquire._filters import (
     season_year_window,
     states_a_year,
     unmarked_language,
+    without_shows,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
@@ -943,6 +944,8 @@ class GrabOrchestrator:
         accepted_audio: frozenset[str] = DEFAULT_ACCEPTED_AUDIO,
         cost_limits: CostLimits = NO_COST_LIMITS,
         other_series_resolver: Callable[[WantedItem, str], bool | None] | None = None,
+        known_titles_resolver: Callable[[WantedItem], tuple[str, ...]] | None = None,
+        other_film_named_resolver: Callable[[WantedItem, str], bool | None] | None = None,
         seed_time_resolver: Callable[[str], int | None] | None = None,
         other_film_resolver: Callable[[WantedItem], bool | None] | None = None,
     ) -> None:
@@ -1016,6 +1019,10 @@ class GrabOrchestrator:
                 (``acquire.max_release_size_gb``, ``acquire.freeleech_only_trackers``): hard
                 filters of the search, of the grab's own choice and of a release a person
                 names. None by default.
+            other_film_named_resolver: Tells, for a claimed FILM ``WantedItem`` and a release's parsed title, whether
+                that title is another film's own: the release is then refused. ``None`` refuses nothing.
+            known_titles_resolver: Reads, for a claimed ``WantedItem``, the other titles the provider knows its
+                medium by, English first: a release that bears one is its own. ``None`` knows none.
             other_series_resolver: Tells, for a claimed EPISODE or SEASON ``WantedItem`` and a
                 release's title, whether that title is the exact title of ANOTHER series the
                 provider knows (row 798): ``True`` refuses the release, ``False`` and ``None``
@@ -1029,6 +1036,8 @@ class GrabOrchestrator:
         self._seed_time_resolver = seed_time_resolver
         self._other_film_resolver = other_film_resolver
         self._other_series_resolver = other_series_resolver
+        self._known_titles_resolver = known_titles_resolver
+        self._other_film_named_resolver = other_film_named_resolver
         self._cost_limits = cost_limits
         self._tracker_ratio_state_resolver = tracker_ratio_state_resolver
         self._original_language_resolver = original_language_resolver
@@ -1231,6 +1240,7 @@ class GrabOrchestrator:
             if (resolver := self._other_series_resolver) is not None
             else None
         )
+        other_titles = self._other_titles_of(item)
         if item.kind == "episode" and item.season is not None and item.episode is not None:
             raw_before_filter = list(results)  # R2: snapshot for season conversion
             results = filter_to_episode(
@@ -1240,6 +1250,7 @@ class GrabOrchestrator:
                 titles=[title, original_title],
                 year_window=year_window,
                 other_series=other_series,
+                other_titles=other_titles,
             )
             if not results:
                 return _QueryAttempt(
@@ -1264,6 +1275,7 @@ class GrabOrchestrator:
                 titles=[title, original_title],
                 year_window=year_window,
                 other_series=other_series,
+                other_titles=other_titles,
             )
             if not results:
                 # A SEASON row's fruitless search states its own outcome —
@@ -1284,7 +1296,14 @@ class GrabOrchestrator:
             # conforme »), never a wrong-movie grab. The filter gets EVERY
             # known title (#435): releases are commonly named in the original
             # language while the follow carries the localized display title.
-            narrowed = filter_to_movie(results, [title, original_title], year)
+            named = self._other_film_named_resolver
+            narrowed = filter_to_movie(
+                without_shows(results, [title, original_title]),
+                [title, original_title],
+                year,
+                other_titles=other_titles,
+                other_film=None if named is None else lambda release_title: named(item, release_title),
+            )
             # What the filter dropped named another film: counted, so the refusal can say it (row 970).
             return _QueryAttempt(
                 results=narrowed,
@@ -1326,6 +1345,14 @@ class GrabOrchestrator:
         """
         unread: list[_SearchChainResult] = []
         result = self._search_chain_read(item, profile, exclude_hashes=exclude_hashes, unread=unread, picked=picked)
+        if result.top is not None and unread:
+            # The best of what was READ: a better release may be at the tracker that did not answer.
+            log.warning(
+                "acquire.search.chosen_without_every_tracker",
+                kind=item.kind,
+                stated=unread[0].exit_path,
+                raw_hits=result.raw_count,
+            )
         if result.top is not None or result.exit_path in INCONCLUSIVE_OUTCOMES or not unread:
             return result
         log.info(
@@ -1451,7 +1478,7 @@ class GrabOrchestrator:
         # --- First attempt: the display-title query. Hard failures (outage,
         # auth, circuit, degraded) state their verdict immediately — retrying
         # them with another spelling would muddle an honest diagnosis. ---
-        spellings = search_spellings(item, title, original_title, year)
+        spellings = search_spellings(item, title, original_title, year, other_titles=self._other_titles_of(item))
         first_query = spellings[0][1]
         first = self._query_and_narrow(item, first_query, title, original_title, year)
         if first.hard_stop is not None:
@@ -1823,6 +1850,18 @@ class GrabOrchestrator:
         if held is None:
             return ranked, 0
         return above_held(ranked, held, self._ranking, media_kind=item.kind)
+
+    def _other_titles_of(self, item: WantedItem) -> Callable[[], tuple[str, ...]] | None:
+        """Give the identity filters the reader of the medium's other titles, asked only when they need it.
+
+        Args:
+            item: The claimed wanted item.
+
+        Returns:
+            The reader, or ``None`` when no resolver is wired.
+        """
+        resolver = self._known_titles_resolver
+        return None if resolver is None else lambda: resolver(item)
 
     def _original_language_of(self, item: WantedItem) -> str | None:
         """Read the medium's original language through the resolver, when one is wired.
@@ -2370,6 +2409,7 @@ __all__ = [
     "INCONCLUSIVE_OUTCOMES",
     "filter_to_episode",
     "filter_to_movie",
+    "without_shows",
     "filter_to_season",
     "rank_candidates",
     "season_year_window",

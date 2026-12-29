@@ -131,9 +131,8 @@ GET https://c411.org/api?t=tvsearch&q=<query>&apikey=<key>
 
 ### What the client sends
 
-`t`, `q` and `apikey`, nothing else: `t=movie` or `t=tvsearch` from the media type, `t=search`
-otherwise; the year is appended to `q` for a movie search only. It sends no `cat`, no id parameter
-and no `limit`.
+`t`, `q`, `limit=100` (the maximum; the default of 25 cut the season packs off a loose query) and `apikey`, nothing else: `t=movie` or `t=tvsearch` from the media type, `t=search`
+otherwise; the year is appended to `q` for a movie search only. It sends no `cat` and no id parameter.
 
 ### Response (capture)
 

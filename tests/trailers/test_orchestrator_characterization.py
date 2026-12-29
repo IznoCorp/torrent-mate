@@ -221,9 +221,9 @@ def _drive(
             report the ``trailer_placed`` filesystem effect).
         skip: When True, patch ``should_skip`` to return True.
         disk_full: When True, patch ``shutil.disk_usage`` to report zero free.
-        find_return: Return value for ``finder.find`` (``None`` is a valid
+        find_return: Return value for the finder (``None`` is a valid
             value meaning "no trailer found"); ``_UNSET`` leaves the guard.
-        find_raise: Exception for ``finder.find`` to raise, if any.
+        find_raise: Exception for the finder to raise, if any.
         download: Fake ``download(url, dest)`` implementation.
 
     Returns:
@@ -234,15 +234,16 @@ def _drive(
         patch.object(orchestrator._downloader, "download", side_effect=download),
     ]
     if find_raise is not None:
-        contexts.append(patch.object(orchestrator._finder, "find", side_effect=find_raise))
+        contexts.append(patch.object(orchestrator._finder, "candidates", side_effect=find_raise))
     elif find_return is not _UNSET:
-        contexts.append(patch.object(orchestrator._finder, "find", return_value=find_return))
+        found = [find_return] if find_return else []
+        contexts.append(patch.object(orchestrator._finder, "candidates", return_value=found))
     else:
         contexts.append(
             patch.object(
                 orchestrator._finder,
-                "find",
-                side_effect=AssertionError("finder.find must not be called in this scenario"),
+                "candidates",
+                side_effect=AssertionError("the finder must not be called in this scenario"),
             )
         )
     if skip:
@@ -391,7 +392,8 @@ _LADDER: list[Any] = [
             "failed_kinds": ["bot_detected"],
             "counts": {"bot_detected": 1},
             "state_status": "bot_detected",
-            "state_attempts": 1,
+            # The machine was refused, not the medium: no attempt is spent.
+            "state_attempts": 0,
             # BOT_DETECTED does not write a next_retry_at cooldown (always retried).
             "next_retry_set": False,
             "trailer_placed": False,

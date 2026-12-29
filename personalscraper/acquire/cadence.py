@@ -11,20 +11,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-#: The search outcomes an OUTAGE leaves: NO tracker answered (every queried one failed, none could be
-#: asked, or the search API itself failed). The search said nothing about the medium, so it is retried one
-#: hot interval later instead of a whole tier later, :data:`MAX_OUTAGE_RETRIES` times in a row at most.
+#: The search outcomes an OUTAGE leaves: a tracker, or all of them, did not answer, and nothing to take was
+#: found at the others. What it holds was not searched, so the row is retried one hot interval later instead of
+#: a whole tier later, :data:`MAX_OUTAGE_RETRIES` times in a row at most.
 #:
-#: ``trackers_degraded`` is left out on purpose: one tracker failed while another answered « nothing », so a
-#: tracker did speak for the medium and the row waits its tier. A tracker that fails for a week while the
-#: others answer (HTTP 429, a payload that no longer parses) would otherwise put every empty search of every
-#: row on the hot interval, on the healthy accounts as on the failing one. A dead swarm (``no_seeders``) and
+#: ``trackers_degraded`` (one tracker failed while another answered « nothing ») is among them: the release may
+#: be at the tracker that failed, and an old row waited a week for it. A tracker that fails for a week does not
+#: put every empty search on the hot interval, on the healthy accounts as on the failing one: past the bound
+#: the row waits its tier. A dead swarm (``no_seeders``) and
 #: a refused key (``tracker_auth``) are inconclusive too but are no outage: asking again sooner changes
 #: neither, and a refused key asked every pass is how an account gets banned.
-OUTAGE_OUTCOMES: frozenset[str] = frozenset({"trackers_unavailable", "circuit_open", "search_api_error"})
+OUTAGE_OUTCOMES: frozenset[str] = frozenset(
+    {"trackers_unavailable", "trackers_degraded", "circuit_open", "search_api_error"}
+)
 
 #: How many times in a row a row is retried at the hot interval after an outage. Past it the outage is no
-#: passing one: the row falls back to its own tier until a search a tracker answered (which ends the streak).
+#: passing one: the row falls back to its own tier until a search every tracker answered (which ends the streak).
 MAX_OUTAGE_RETRIES = 3
 
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from rapidfuzz import fuzz
 
@@ -45,6 +45,7 @@ from personalscraper.api.metadata._tmdb_parsers import (
     parse_search_result,
     parse_season_details,
     parse_title_card,
+    parse_titles,
     parse_video,
 )
 from personalscraper.api.transport._auth import BearerAuth
@@ -374,6 +375,29 @@ class TMDBClient(
             return False
         return True
 
+    def titles_of(self, media_type: Literal["movie", "tv"], provider_id: int) -> tuple[str, ...]:
+        """Read every title TMDB knows a medium by, in one call.
+
+        Args:
+            media_type: ``"movie"`` or ``"tv"``.
+            provider_id: Its TMDB id.
+
+        Returns:
+            Its English title first when a translation gives one, then its titles, its translations' and its
+            alternative ones, each once.
+
+        Raises:
+            ApiError: TMDB failed or does not know the id.
+        """
+        params: dict[str, object] = {
+            "language": self._language,
+            "append_to_response": "translations,alternative_titles",
+        }
+        raw = self._transport.get(f"/{media_type}/{provider_id}", params=params)
+        if not isinstance(raw, dict):
+            raise TypeError(f"Expected dict response, got {type(raw).__name__}")
+        return parse_titles(raw)
+
     def find_ids_by_imdb(self, imdb_id: str) -> dict[str, int]:
         """Resolve an IMDb id to the TMDB ids it numbers, one per kind.
 
@@ -391,7 +415,36 @@ class TMDBClient(
         Raises:
             TypeError: The provider answered something that is not an object.
         """
-        raw = self._transport.get(f"/find/{imdb_id}", params={"external_source": "imdb_id"})
+        return self._find_ids(imdb_id, "imdb_id")
+
+    def find_ids_by_tvdb(self, tvdb_id: str) -> dict[str, int]:
+        """Resolve a TVDB id to the TMDB ids it numbers, one per kind, as :meth:`find_ids_by_imdb` does.
+
+        Args:
+            tvdb_id: The TVDB id (e.g. ``"121361"``).
+
+        Returns:
+            The TMDB id of each kind it resolves to; empty when it resolves to none.
+
+        Raises:
+            TypeError: The provider answered something that is not an object.
+        """
+        return self._find_ids(tvdb_id, "tvdb_id")
+
+    def _find_ids(self, external_id: str, source: str) -> dict[str, int]:
+        """Read ``GET /find/{external_id}`` for one source of ids.
+
+        Args:
+            external_id: The id.
+            source: TMDB's name of the ids' source.
+
+        Returns:
+            The TMDB id of each kind, the first result of each.
+
+        Raises:
+            TypeError: The provider answered something that is not an object.
+        """
+        raw = self._transport.get(f"/find/{external_id}", params={"external_source": source})
         if not isinstance(raw, dict):
             raise TypeError(f"Expected dict response, got {type(raw).__name__}")
         found: dict[str, int] = {}
@@ -543,41 +596,23 @@ class TMDBClient(
             language: ISO 639-1 language filter.
 
         Returns:
-            List of Video objects.
-        """
-        return self._fetch_videos(f"/{media_type}/{media_id}/videos", language)
+            List of Video objects; none for a medium TMDB does not know.
 
-    def _fetch_videos(self, endpoint: str, language: str) -> list[Video]:
-        """Fetch videos, fail-soft on any error.
-
-        Trailer scrape is a best-effort feature: any transport, circuit, parser, or
-        unexpected error is logged at WARNING level and converted to an empty list so
-        the caller cannot distinguish "TMDB down" from "no videos" without consulting
-        the log channel `api.tmdb`.
-
-        Args:
-            endpoint: Videos API path.
-            language: ISO 639-1 language filter.
-
-        Returns:
-            List of Video objects (empty on any error).
+        Raises:
+            ApiError: On any other TMDB HTTP error: an outage is not « no video », which a caller keeps.
+            CircuitOpenError: If the TMDB circuit breaker is OPEN.
+            TypeError: On unexpected response shape.
         """
         try:
-            return self._fetch_videos_strict(endpoint, language)
-        except Exception as exc:  # noqa: BLE001 — fail-soft trailer fetch; observability via log.warning
-            log.warning(
-                "tmdb_fetch_videos_failed",
-                endpoint=endpoint,
-                language=language,
-                error=str(exc),
-                error_type=type(exc).__name__,
-            )
-            return []
+            return self._fetch_videos_strict(f"/{media_type}/{media_id}/videos", language)
+        except ApiError as exc:
+            if exc.http_status == 404:
+                return []
+            raise
 
     def _fetch_videos_strict(self, endpoint: str, language: str) -> list[Video]:
         """Fetch videos with full error propagation.
 
-        Unlike ``_fetch_videos``, this method does not catch parser errors.
         Transport errors, circuit-open, and API errors propagate to the caller.
 
         Args:
@@ -597,7 +632,7 @@ class TMDBClient(
         if not isinstance(raw, dict):
             raise TypeError(f"TMDB videos: expected dict, got {type(raw).__name__}")
         results = raw.get("results", []) or []
-        return [parse_video(v) for v in results]
+        return [video for raw_video in results if (video := parse_video(raw_video)) is not None]
 
     # -- Protocol: get_keywords ---------------------------------------------
 

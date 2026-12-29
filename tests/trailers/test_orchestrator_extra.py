@@ -26,7 +26,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.trailers.orchestrator import (
     TrailersOrchestrator,
     _LibraryEntry,
-    _trailer_already_on_disk,
+    trailer_already_on_disk,
 )
 from personalscraper.trailers.scanner import ScanItem
 
@@ -171,7 +171,7 @@ class TestSeasonalLibraryAwareCheck:
                 "personalscraper.trailers.orchestrator.trailer_path_for_season",
                 return_value=seasonal_trailer,
             ),
-            patch.object(orch._finder, "find") as mock_find,
+            patch.object(orch._finder, "candidates") as mock_find,
             patch.object(orch._downloader, "download") as mock_dl,
         ):
             counts = orch.run()
@@ -221,7 +221,7 @@ class TestDiskUsageOSError:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[item]),
-            patch.object(orch._finder, "find", return_value="https://yt/X"),
+            patch.object(orch._finder, "candidates", return_value=["https://yt/X"]),
             patch.object(orch._downloader, "download", return_value=result),
             patch(
                 "personalscraper.trailers.orchestrator.shutil.disk_usage",
@@ -274,7 +274,7 @@ class TestNfoWriteFailureWarning:
 
         with (
             patch.object(orch._scanner, "scan_staging", return_value=[item]),
-            patch.object(orch._finder, "find", return_value="https://yt/X"),
+            patch.object(orch._finder, "candidates", return_value=["https://yt/X"]),
             patch.object(orch._downloader, "download", return_value=result),
             patch(
                 "personalscraper.trailers.orchestrator.write_trailer_url_to_nfo",
@@ -376,10 +376,10 @@ class TestBuildFinderGenericException:
 
 
 class TestBuildFinderYoutubeKeyMissing:
-    """Cover line 656 — youtube API key missing warning log."""
+    """The finder is built without a YouTube API key."""
 
-    def test_youtube_api_key_missing_warning_logged(self, tmp_path: Path) -> None:
-        """When YOUTUBE_API_KEY is missing, _build_finder logs a warning and continues.
+    def test_the_finder_is_built_without_the_key(self, tmp_path: Path) -> None:
+        """No YOUTUBE_API_KEY: the search goes through yt-dlp, and nothing is warned per medium.
 
         Args:
             tmp_path: Pytest tmp_path fixture.
@@ -577,7 +577,7 @@ class TestLookupLibraryItemNoneIndex:
 
 
 class TestTrailerAlreadyOnDisk:
-    """Tests for _trailer_already_on_disk() — the decision that guards a download.
+    """Tests for trailer_already_on_disk() — the decision that guards a download.
 
     A show whose trailer was placed by an earlier release keeps it in a
     lowercase ``trailers/`` folder. The storage mounts are case-sensitive, so
@@ -598,7 +598,7 @@ class TestTrailerAlreadyOnDisk:
         """The regression: the download that duplicated the trailer is not taken."""
         show_dir, canonical = self._show_with_legacy_trailer(tmp_path)
         assert (
-            _trailer_already_on_disk(
+            trailer_already_on_disk(
                 show_dir,
                 canonical,
                 media_type="tvshow",
@@ -615,7 +615,7 @@ class TestTrailerAlreadyOnDisk:
         canonical.parent.mkdir(parents=True)
         canonical.write_bytes(b"\0" * 4096)
         assert (
-            _trailer_already_on_disk(show_dir, canonical, media_type="tvshow", season_number=None, min_size_bytes=1024)
+            trailer_already_on_disk(show_dir, canonical, media_type="tvshow", season_number=None, min_size_bytes=1024)
             is True
         )
 
@@ -624,7 +624,7 @@ class TestTrailerAlreadyOnDisk:
         show_dir = tmp_path / "Ahsoka (2023)"
         (show_dir / "Saison 01").mkdir(parents=True)
         assert (
-            _trailer_already_on_disk(
+            trailer_already_on_disk(
                 show_dir,
                 show_dir / "Trailers" / "Ahsoka (2023).mp4",
                 media_type="tvshow",
@@ -639,7 +639,7 @@ class TestTrailerAlreadyOnDisk:
         show_dir, _ = self._show_with_legacy_trailer(tmp_path)
         season_path = show_dir / "Saison 02" / "Trailers" / "Ahsoka (2023) - Saison 02.mp4"
         assert (
-            _trailer_already_on_disk(show_dir, season_path, media_type="tvshow", season_number=2, min_size_bytes=1024)
+            trailer_already_on_disk(show_dir, season_path, media_type="tvshow", season_number=2, min_size_bytes=1024)
             is False
         )
 
@@ -649,7 +649,7 @@ class TestTrailerAlreadyOnDisk:
         (movie_dir / "trailers").mkdir(parents=True)
         (movie_dir / "trailers" / "whatever.mp4").write_bytes(b"\0" * 4096)
         assert (
-            _trailer_already_on_disk(
+            trailer_already_on_disk(
                 movie_dir,
                 movie_dir / "Fight Club (1999)-trailer.mp4",
                 media_type="movie",
