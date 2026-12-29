@@ -48,6 +48,7 @@ from personalscraper.acquire.events import (
     SeedObligationReleased,
     SeedObligationSatisfied,
 )
+from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.lost_files import Disk, Loss, LossMarks, client_says, disk_says, judge_loss
 from personalscraper.api.torrent._base import lookup_scoped
 from personalscraper.logger import get_logger
@@ -705,8 +706,8 @@ class ObligationSweepReport:
         written_absent: ``unknown`` rows the back-fill wrote, marked absent, for a filed torrent gone
             from the client.
         backfill_skipped: Torrents held with no row possible (tracker unresolved, no ``added_on``).
-        backfill_error: ``True`` when the back-fill failed (a store read raised): it wrote what it
-            had written, and the pass judged the rows as before.
+        backfill_error: ``True`` when the back-fill failed (a store read raised, or a row it owed could not
+            be written): it wrote what it had written, and the pass judged the rows as before.
         files_unknown: Obligations whose files could not be told there or gone (a volume not mounted, a save
             folder gone, a listing refused, a lost seed the client did not list): left as they were.
     """
@@ -860,9 +861,12 @@ def sweep_obligations(
         except Exception:  # noqa: BLE001 — fail-soft: a back-fill that fails leaves the sweep's own work to run
             log.warning("acquire.obligations.backfill_error", exc_info=True)
             backfill_error = True
+    # Read before the rows: a mark whose row is not listed below has none left, whatever a grab writes meanwhile.
+    marked = unconfirmed(store)
     open_rows = store.seed.list_unreleased()
     pairs = _running_pairs(store)
     obliged = {o.info_hash.lower() for o in open_rows}
+    confirm(store, *(marked.keys() - obliged))
     wanted = obliged | {p.entry_hash for p in pairs if p.entry_hash is not None}
     # The back-fill's counts, carried by every report the pass returns.
     tally = ObligationSweepReport(
@@ -874,7 +878,7 @@ def sweep_obligations(
         backfilled=backfill.backfilled,
         written_absent=backfill.written_absent,
         backfill_skipped=backfill.skipped,
-        backfill_error=backfill_error,
+        backfill_error=backfill_error or backfill.failed > 0,
     )
     marks = LossMarks(store)
     marks.forget_closed([row.id for row in open_rows if row.id is not None])
@@ -887,8 +891,10 @@ def sweep_obligations(
         log.warning("acquire.obligations.client_error", open=len(open_rows), exc_info=True)
         return replace(tally, open=len(open_rows), client_error=True)
     by_hash = {i.hash.lower(): i for i in items}
+    # Listed: these torrents did enter the client, their rows are obligations like any other.
+    confirm(store, *(marked.keys() & by_hash.keys()))
 
-    satisfied = marked_absent = released = files_unknown = 0
+    satisfied = marked_absent = released = files_unknown = withdrawn = 0
     for obligation in open_rows:
         if obligation.id is None:  # a row read back from the store always has one
             continue
@@ -948,6 +954,11 @@ def sweep_obligations(
         if obligation.absent_since is None:
             marked_absent += store.seed.mark_absent(obligation.id, now)
         elif now - obligation.absent_since >= confirm_absent_after_s:
+            # Written before an add that never landed (a crash, an answer lost): nothing left the client, so
+            # nothing is released nor said broken. The row goes, unless the same release is being added again.
+            if obligation.info_hash.lower() in marked:
+                withdrawn += withdraw(store, obligation.info_hash, marked[obligation.info_hash.lower()])
+                continue
             # The torrent is confirmed gone. Owed at the moment it left (the wall clock read up to the first
             # pass that missed it), its obligation was broken: stamped before the release closes the row, so
             # Trackers, the push and the journal say so. Unknown rules, a row never seen seeding and a row
@@ -996,6 +1007,7 @@ def sweep_obligations(
         backfill_skipped=tally.backfill_skipped,
         backfill_error=tally.backfill_error,
         files_unknown=files_unknown,
+        withdrawn=withdrawn,
     )
     return replace(
         tally,

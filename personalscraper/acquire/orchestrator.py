@@ -101,8 +101,9 @@ from personalscraper.acquire.held_copy import above_held, is_held_release, servi
 from personalscraper.acquire.profile_override import language_scored, ranking_for
 from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
-from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, whole_hashes
+from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._ranking import rank
@@ -681,6 +682,9 @@ class GrabOutcome:
         already_held: On the success path, whether the client held the torrent before the add, which then
             downloaded nothing (a duplicate add is an idempotent success); ``None`` when the client could
             not say, and off the success path. Read by the ratio cost's record alone.
+        not_added: On a failure path, whether the client is KNOWN not to hold the torrent an add was tried
+            for: it answered the add with a refusal and does not list it. ``False`` when nothing was tried,
+            or when nothing proves it (an add whose answer never came may still land).
     """
 
     disposition: Literal["success", "retryable", "not_found", "terminal"]
@@ -691,6 +695,7 @@ class GrabOutcome:
     tags: tuple[str, ...] = ()
     found: int | None = None
     already_held: bool | None = None
+    not_added: bool = False
     searched: SearchVerdict | None = None
     """What the grab's own re-search concluded, on a ``not_found`` path: recorded as a search pass's verdict is."""
 
@@ -718,6 +723,46 @@ def _already_held(client: TorrentAdder, source: TorrentSource) -> bool | None:
     except Exception as exc:  # noqa: BLE001 — a measure's reading: the add that follows meets the error itself
         log.warning("acquire.grab.held_unread", error=type(exc).__name__)
     return None
+
+
+def _in_client(client: TorrentAdder, info_hash: str, scope: ClientScope | None) -> bool | None:
+    """Say whether the client holds a torrent of this instance, after its add failed.
+
+    Args:
+        client: The torrent client.
+        info_hash: The torrent's info-hash.
+        scope: What this instance owns in the client: a hash held for another one is not ours.
+
+    Returns:
+        ``True`` held, ``False`` not held, ``None`` when the client could not say.
+    """
+    if not isinstance(client, TorrentLister):
+        return None
+    try:
+        own, _foreign = lookup_scoped(client, {info_hash.lower()}, scope)
+        return any(item.hash.lower() == info_hash.lower() for item in own)
+    except Exception as exc:  # noqa: BLE001 — the add already failed: that it cannot be read back is « unknown »
+        log.warning("acquire.grab.add_unread", info_hash=info_hash, error=type(exc).__name__)
+        return None
+
+
+def _answered(exc: Exception) -> bool:
+    """Say whether a failed add was refused by an answer, so that nothing of it can land later.
+
+    Args:
+        exc: What the add raised.
+
+    Returns:
+        ``True`` for a circuit already open (nothing was sent), an HTTP refusal (4xx), and a refusal the client
+        module read in an answer (raised with no cause); ``False`` for a call that broke on the way, a server's
+        error or a gateway's included (5xx): the client may have taken the torrent before it.
+    """
+    if isinstance(exc, CircuitOpenError):
+        return True
+    if isinstance(exc, TorrentUnreachableError):
+        return False
+    status = getattr(exc, "http_status", 0)
+    return 400 <= status < 500 or (status == 0 and exc.__cause__ is None)
 
 
 def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
@@ -1995,7 +2040,7 @@ class GrabOrchestrator:
         item: WantedItem,
         profile: QualityProfile,
         *,
-        on_intent: Callable[[str], None] | None = None,
+        on_intent: Callable[[str, str], None] | None = None,
         exclude_hashes: frozenset[str] = frozenset(),
         release: str | None = None,
         release_id: str | None = None,
@@ -2037,8 +2082,9 @@ class GrabOrchestrator:
             profile: The effective :class:`QualityProfile` for the hard-filter
                 stage (resolved by the service before dispatch).
             on_intent: Optional pre-add hook (D2) called with the chosen
-                release's info-hash right before ``add()``. The service writes
-                the intent hash onto the still-'searching' row there, so a crash
+                release's info-hash and its tracker right before ``add()``. The
+                service writes the intent hash onto the still-'searching' row and
+                the release's seeding obligation there, so a crash
                 in the add→confirm window leaves a row that can be REPLAYED
                 (confirmed against the client) instead of an orphan torrent.
                 Skipped when the chosen result carries no info-hash; a raise
@@ -2164,6 +2210,8 @@ class GrabOrchestrator:
         # open item #8: add() now emits the sentinel, so the former two-step
         # (add then a separate add_tags) is gone — no category is forced to
         # dodge a gap, and a torrent is never added-but-untagged.
+        intent_hash: str | None = None
+        not_added = False
         try:
             # A fetch failure is CANDIDATE-specific, so the walk tries a few
             # ranked siblings rather than starving the item on one dead
@@ -2223,28 +2271,24 @@ class GrabOrchestrator:
                 return self._retryable(media_ref, "fetch_failed", chosen=chosen)
             source, top = attempt.source, attempt.chosen
             # D2 — reserve the hash BEFORE handing the torrent to the client.
-            # ``resolve_source`` has just cross-checked the fetched payload
-            # against ``top.info_hash``, so the value written here is the hash
-            # the client is about to report. A raise here means the intent could
-            # not be persisted: the add is skipped on purpose (an unrecorded add
-            # is exactly the orphan this closes).
+            # A raise here means the intent could not be persisted: the add is
+            # skipped on purpose (an unrecorded add is exactly the orphan this
+            # closes).
             #
-            # A tracker that publishes no hash (digitalcore, a Torznab result
-            # without one) is no reason to skip the intent: the payload in hand
-            # has its own hash, the very one the client will report, so the
-            # reconciliation finds the torrent by it. A stop between the add and
-            # the status write otherwise left a hash-less 'searching' row, which
-            # the stale sweep hands back to the search: the same release was
-            # grabbed a second time. With no hash at all the add does not run.
+            # The hash is the PAYLOAD's own, the very one the client will
+            # report, never the tracker's: a tracker may publish none, or one in
+            # base32, in capitals or plainly wrong (the cross-check of
+            # ``resolve_source`` skips a value it cannot read). An intent and an
+            # obligation under any other spelling name no torrent of the client:
+            # the sweep would withdraw the row while the torrent seeds. With no
+            # hash derivable the add does not run, whatever the tracker says.
             if on_intent is not None:
-                intent_hash = top.info_hash
-                if not intent_hash:
-                    try:
-                        intent_hash = source.info_hash
-                    except ValueError:
-                        log.warning("acquire.grab.hash_underivable", provider=top.provider)
-                        return self._retryable(media_ref, "hash_underivable", chosen=top)
-                on_intent(intent_hash)
+                try:
+                    intent_hash = source.info_hash
+                except ValueError:
+                    log.warning("acquire.grab.hash_underivable", provider=top.provider)
+                    return self._retryable(media_ref, "hash_underivable", chosen=top)
+                on_intent(intent_hash, top.provider)
             # --- Apply per-torrent caps when configured (O4) ---
             limits = _build_limits(
                 self._bandwidth,
@@ -2263,17 +2307,27 @@ class GrabOrchestrator:
             # A sandbox's add is refused on a hash already present: the guard above proved this one free.
             scoped = isinstance(self._scope, TorrentScope)
             already_held = False if scoped else _already_held(self._torrent_client, source)
-            added = _add_in_scope(
-                self._torrent_client,
-                source,
-                provider=top.provider,
-                scope=self._scope,
-                limits=limits,
-            )
-            info_hash = added
+            try:
+                info_hash = _add_in_scope(
+                    self._torrent_client,
+                    source,
+                    provider=top.provider,
+                    scope=self._scope,
+                    limits=limits,
+                )
+            except (ApiError, CircuitOpenError) as exc:
+                # A failed add is not a torrent that is not there: an answer lost on the way leaves it in the
+                # client, seeding for a request that would take another one. The client itself says.
+                landed = None if intent_hash is None else _in_client(self._torrent_client, intent_hash, self._scope)
+                if landed is not True:
+                    not_added = landed is False and _answered(exc)
+                    raise
+                assert intent_hash is not None  # only a known hash is looked up
+                log.warning("acquire.grab.add_failed_but_held", info_hash=intent_hash, error=str(exc))
+                info_hash = intent_hash
         except CircuitOpenError:
             # Sibling of ApiError — MUST precede the ApiError clause.
-            return self._retryable(media_ref, "circuit_open", chosen=top)
+            return replace(self._retryable(media_ref, "circuit_open", chosen=top), not_added=not_added)
         except TrackerAuthError as exc:
             # 401/403: passkey/config broken — won't self-heal by retrying now.
             # Emit the operator-routable signal (follows the
@@ -2286,14 +2340,14 @@ class GrabOrchestrator:
                     media_ref=media_ref,
                 )
             )
-            return self._terminal(media_ref, "tracker_auth", chosen=top)
+            return replace(self._terminal(media_ref, "tracker_auth", chosen=top), not_added=not_added)
         except TorrentFetchError:
             # Download/validation failure — transient, retry next run.
-            return self._retryable(media_ref, "fetch_failed", chosen=top)
+            return replace(self._retryable(media_ref, "fetch_failed", chosen=top), not_added=not_added)
         except ApiError:
             # Any other add/transport failure (incl. idempotent Conflict that a
             # client surfaces as the existing hash on return, not a raise).
-            return self._retryable(media_ref, "add_failed", chosen=top)
+            return replace(self._retryable(media_ref, "add_failed", chosen=top), not_added=not_added)
 
         # --- Success: return the outcome; the SERVICE emits GrabSucceeded
         # AFTER a successful mark_grabbed (emit-after-persist — DESIGN §15 /
@@ -2302,7 +2356,7 @@ class GrabOrchestrator:
         # the row 'searching', and stale-recovery re-grabbed (idempotent add)
         # then emitted a SECOND GrabSucceeded. By deferring the emit to follow
         # persistence, a mark_grabbed crash means NO emit happened and the
-        # single re-grab emits exactly once. (NO seed write — DESIGN §9.)
+        # single re-grab emits exactly once.
         log.info(
             "acquire.grab.succeeded",
             info_hash=info_hash,
