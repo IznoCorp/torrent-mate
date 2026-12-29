@@ -1661,7 +1661,7 @@ def test_standard_nfo_named_after_the_folder_gives_the_item(tmp_path: Path) -> N
     movie = _legacy_movie(
         tmp_path,
         "Sample Film (1995).nfo",
-        '<movie><title>Sample Film : Extended</title><uniqueid type="tmdb">777</uniqueid></movie>',
+        '<movie><title>Sample : Film</title><uniqueid type="tmdb">777</uniqueid></movie>',
     )
 
     item_id = scan_and_stage_dir(conn, movie, _movie_cfg(tmp_path), CID.MOVIES, "movie", now_s=1000)
@@ -1674,7 +1674,7 @@ def test_standard_nfo_named_after_the_folder_gives_the_item(tmp_path: Path) -> N
     display = conn.execute(
         "SELECT value FROM item_attribute WHERE item_id = ? AND key = ?", (item_id, item_repo._ATTR_DISPLAY_TITLE)
     ).fetchone()
-    assert display is not None and display["value"] == "Sample Film : Extended"
+    assert display is not None and display["value"] == "Sample : Film"
 
 
 @pytest.mark.parametrize(

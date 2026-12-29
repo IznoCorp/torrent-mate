@@ -295,6 +295,26 @@ def _less_precise(tag: str, now: list[ET.Element], held: list[ET.Element]) -> bo
     return after.endswith(_YEAR_ONLY) and before[:4] == after[:4] and len(before) == len(after) and before != after
 
 
+def _tells_another(previous: ET.Element, fresh: ET.Element) -> bool:
+    """Tell whether the previous NFO of a film or a show tells another one, whatever ids it names.
+
+    A sheet written from another medium's answer, whose ids alone were repaired since, keeps that medium's plot,
+    genres and posters: carried over, they would never leave.
+
+    Args:
+        previous: The root of the NFO on disk.
+        fresh: The root of the regenerated one.
+
+    Returns:
+        True when they share no title and their years are more than one apart. A translation keeps the year.
+    """
+    before, now = _year(previous), _year(fresh)
+    was, is_now = _names(previous, "title", "originaltitle"), _names(fresh, "title", "originaltitle")
+    return (
+        before is not None and now is not None and abs(before - now) > 1 and bool(was and is_now) and not was & is_now
+    )
+
+
 def _same_medium(previous: ET.Element, fresh: ET.Element) -> bool:
     """Tell whether two NFOs can be about one medium.
 
@@ -304,7 +324,8 @@ def _same_medium(previous: ET.Element, fresh: ET.Element) -> bool:
 
     Returns:
         False when they are of two kinds, name two episode numbers, or agree on no provider's id while
-        contradicting one. When they name no provider in common, their titles and years decide.
+        contradicting one, or when the previous one tells another medium under the right ids. When they name
+        no provider in common, their titles and years decide.
     """
     if previous.tag != fresh.tag:
         return False
@@ -315,7 +336,7 @@ def _same_medium(previous: ET.Element, fresh: ET.Element) -> bool:
     before, now = _ids(previous), _ids(fresh)
     agree = [now[provider].casefold() == value.casefold() for provider, value in before.items() if provider in now]
     if agree:
-        return any(agree)
+        return any(agree) and not (fresh.tag != _EPISODE and _tells_another(previous, fresh))
     tied = _episode_tied_without_ids if fresh.tag == _EPISODE else _tied_without_ids
     return tied(previous, fresh, bool(before))
 

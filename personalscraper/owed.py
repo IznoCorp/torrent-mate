@@ -13,14 +13,18 @@ from collections.abc import Iterable, Mapping
 from contextlib import closing
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Any, Final
 
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.logger import get_logger
 
-__all__ = ["OwedKindId", "is_owed", "note_owed", "note_unread_titles"]
+__all__ = ["POSTER_UNTOLD", "OwedKindId", "is_owed", "note_owed", "note_unread_titles"]
 
 log = get_logger("owed")
+
+#: What a film is owed when its poster was written under a name Plex finds: that Plex be told. The film lacks nothing,
+#: so it is no kind of :class:`OwedKindId`, and no screen lists it.
+POSTER_UNTOLD: Final = "poster_untold"
 
 
 class OwedKindId(StrEnum):
@@ -39,7 +43,7 @@ class OwedKindId(StrEnum):
     EPISODE_NFO = "episode_nfo"
 
 
-def note_owed(app_db: Path | None, medium: str, kind: OwedKindId, detail: str) -> None:
+def note_owed(app_db: Path | None, medium: str, kind: str, detail: str) -> None:
     """Remember that a medium is owed something; a write that fails is logged and never fails the act it follows.
 
     A thing already owed is due at once again, and owed since now: what was tried before is of the former filing, whose
@@ -48,7 +52,7 @@ def note_owed(app_db: Path | None, medium: str, kind: OwedKindId, detail: str) -
     Args:
         app_db: ``app.db``; ``None``, or a file not there, remembers nothing.
         medium: The medium's key, ``"<movie|tvshow>:<provider>:<id>"``.
-        kind: What it is owed.
+        kind: What it is owed, an :class:`OwedKindId` or :data:`POSTER_UNTOLD`.
         detail: Why, technical.
     """
     if app_db is None or not app_db.exists():
@@ -62,7 +66,7 @@ def note_owed(app_db: Path | None, medium: str, kind: OwedKindId, detail: str) -
                 " ON CONFLICT (medium, kind) DO UPDATE SET since = excluded.since, cause = 'failed',"
                 " detail = excluded.detail, attempts = 0,"
                 " next_try = excluded.next_try, failing_since = COALESCE(failing_since, excluded.failing_since)",
-                (medium, kind.value, now, detail, now, now),
+                (medium, str(kind), now, detail, now, now),
             )
     except sqlite3.Error as exc:
         log.error("owed.not_noted", medium=medium, kind=kind, error=str(exc))
