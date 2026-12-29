@@ -90,7 +90,7 @@ def repair_missing_image(
         else:
             said = _repair_medium(folder, part, season, artwork, registry)
         if not said and (state := held_state(folder, part, season, episode, decode=True)) is not ImageState.REAL:
-            said = [_still_missing(part, season, episode, "gone")]
+            said = [_still_missing(part, season, episode, "gone" if state is None else "failed")]
             if state is ImageState.UNREAD:
                 said = [StepReason(StepReasonCode.SCRAPE_IMAGE_UNREAD, _facts(part, season, episode))]
     except OSError as exc:
