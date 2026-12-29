@@ -1,8 +1,9 @@
-"""The names of what a dispatch leaves on a library disk while it works: never a medium.
+"""The names of what the application leaves on a library disk while it works: never a medium.
 
 One home, below every layer: the dispatch writes these folders and files and sweeps them
 (:mod:`personalscraper.dispatch.crash_recovery`, :mod:`personalscraper.dispatch.copy_hold`), the indexer
-walks past them. A name added here is skipped by every walk of the indexer.
+walks past them. One is not a dispatch's: the empty file an emptied category folder holds while Plex scans it
+(:mod:`personalscraper.app.library.category_folders`). A name added here is skipped by every walk of the indexer.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ REPLACE_OLD_PREFIX: Final = ".tmp_replace_old_"
 COPY_RECORD_PREFIX: Final = ".tmp_copy_"
 #: Name of the merge-backup snapshot directory left inside a media folder.
 MERGE_BACKUP_NAME: Final = ".merge_backup"
+#: Name of the empty file put in an emptied category folder for the time of a Plex scan.
+PLEX_SCAN_MARK: Final = ".tmp_plex_scan"
 
 #: The prefixes no file or folder of a medium carries.
 DISPATCH_PREFIXES: Final = (
@@ -38,11 +41,12 @@ DISPATCH_PREFIXES: Final = (
     REPLACE_NEW_PREFIX,
     REPLACE_OLD_PREFIX,
     COPY_RECORD_PREFIX,
+    PLEX_SCAN_MARK,
 )
 
 
 def is_dispatch_mark(name: str) -> bool:
-    """Whether an entry of a library disk is a dispatch's own, never a medium's.
+    """Whether an entry of a library disk is the application's own, never a medium's.
 
     Args:
         name: The entry's bare name.
@@ -71,6 +75,7 @@ __all__ = [
     "DISPATCH_TMP_PREFIX",
     "LEGACY_DISPATCH_TMP_PREFIX",
     "MERGE_BACKUP_NAME",
+    "PLEX_SCAN_MARK",
     "REPLACE_NEW_PREFIX",
     "REPLACE_OLD_PREFIX",
     "inside_dispatch_mark",

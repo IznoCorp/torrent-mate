@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from personalscraper.app.errors import AppUnavailable
-from personalscraper.app.library.category_folders import restore_category_folders
+from personalscraper.app.library.category_folders import CategoryFolders
 from personalscraper.app.library.deletion import PlexSteps, TrashKept, follow_up_plex
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
@@ -84,7 +84,8 @@ class PlexGone:
         plex: The Plex client.
         index: The library: which disks it knows unmounted, and what a missing category held.
         store: ``app.db``, where what Plex may still list is kept; ``None`` keeps nothing.
-        config: The disks, whose category folders are made again; ``None`` makes none.
+        config: The disks, whose category folders are made again, and marked while Plex scans one left empty;
+            ``None`` does neither.
         sleep: Pauses for a number of seconds.
         monotonic: Monotonic seconds.
         clock: The epoch clock.
@@ -125,11 +126,10 @@ class PlexGone:
         Returns:
             Each one's section steps.
         """
-        config = self.config
         steps = follow_up_plex(
             self.plex,
             gone,
-            restore=None if config is None else lambda section: restore_category_folders(config, self.index, section),
+            folders=self._folders(),
             disk_unmounted=self.disk_unmounted(),
             clean_bundles=clean_bundles and not is_sandboxed(),
             own_sections_only=is_sandboxed(),
@@ -155,6 +155,8 @@ class PlexGone:
             How many it was told again, and how many it still lists; with them, how many disks the daily look could not
             read whole, when there are some. Nothing when nothing is kept.
         """
+        if (folders := self._folders()) is not None:
+            folders.sweep()
         if self.store is None:
             return {}
         unread = self._look()
@@ -179,6 +181,10 @@ class PlexGone:
             self.tell(listed)
         counts = {"plex_told_again": len(listed), "plex_still_lists": len(self.store.plex_gone.rows())}
         return counts | ({"plex_disks_unread": unread} if unread else {})
+
+    def _folders(self) -> CategoryFolders | None:
+        """The category folders of the disks, ``None`` without a configuration."""
+        return None if self.config is None else CategoryFolders(self.config, self.index, clock=self.clock)
 
     def disk_unmounted(self) -> bool:
         """Whether a disk the index knows is not mounted.
