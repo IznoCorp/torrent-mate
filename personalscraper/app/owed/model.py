@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -58,8 +59,9 @@ class Outcome(StrEnum):
     ``OBTAINED``: the medium misses it no more. ``NOTHING``: it exists nowhere today. ``FAILED``: it exists, or may,
     and did not come. ``ASKED``: another act was asked to do it, and the next try looks whether it did. ``REFUSED``:
     the source refuses this machine, whatever the medium: its whole lane waits and no try is spent. ``UNANSWERED``: a
-    source is down, or there is no room: this medium waits and no try is spent. ``BUSY``: the folder is in use: the
-    next pass looks again.
+    source is down: this medium waits and no try is spent. ``BLOCKED``: the medium's own disk or folder is away or
+    refuses it: the same, and its place in the pass goes to the next. ``MORE``: a part of it was tried, and the next
+    pass goes on: no try is spent. ``BUSY``: the folder is in use: the next pass looks again.
     """
 
     OBTAINED = "obtained"
@@ -68,6 +70,8 @@ class Outcome(StrEnum):
     ASKED = "asked"
     REFUSED = "refused"
     UNANSWERED = "unanswered"
+    BLOCKED = "blocked"
+    MORE = "more"
     BUSY = "busy"
 
 
@@ -79,11 +83,17 @@ class Attempt:
         outcome: It.
         detail: Its own words, technical.
         until: For a refusal, when the source says it may be asked again (epoch), if it does.
+        progress: Where it stopped, for the next pass to go on from.
+        came: Whether something was put in the folder, whatever is still missing.
+        disk_full: Whether the disk has no room: the other media it holds are not tried in this pass.
     """
 
     outcome: Outcome
     detail: str | None = None
     until: float | None = None
+    progress: str | None = None
+    came: bool = False
+    disk_full: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,11 +104,13 @@ class OwedMedium:
         keys: Its names, ``"<movie|tvshow>:<provider>:<id>"``, the one it is remembered under first.
         item: Its row of the index.
         folder: Its folder, resolved inside its disk.
+        progress: Where the last try stopped, when it goes on over several passes.
     """
 
     keys: tuple[str, ...]
     item: IndexItem
     folder: Path
+    progress: str | None = None
 
 
 @dataclass(frozen=True)
@@ -111,6 +123,8 @@ class OwedContext:
         event_bus: Where what is written is told.
         ask_rescrape: Asks the rescrape of one item of the library; it runs after this pass lets go of the folder.
         journal: The destructive journal: a file written over in the library is traced there.
+        holding: Takes the folder of the medium being tried, for a kind that holds it for its writes alone; it raises
+            ``FolderBusy`` when another work has it. The pass gives it.
     """
 
     config: Config
@@ -118,6 +132,7 @@ class OwedContext:
     event_bus: EventBus
     ask_rescrape: Callable[[ItemId], object]
     journal: DestructionPort
+    holding: Callable[[], AbstractContextManager[None]] = nullcontext
 
 
 @dataclass(frozen=True)
@@ -127,8 +142,8 @@ class OwedKind:
     Attributes:
         id: Its name.
         lane: The source it comes from: refused once, every kind of this lane waits.
-        obtain: Tries to get it into the medium's folder, whose locks are held. It answers ``OBTAINED`` when it is
-            already there, and never replaces what is.
+        obtain: Tries to get it into the medium's folder, whose locks are held unless ``holds_folder`` says no. It
+            answers ``OBTAINED`` when it is already there, and never replaces what is.
         lacks: Whether the medium misses it, read on the disk; ``None`` when the disk does not show it: only what the
             filing noted is then tried. It answers ``None`` when it cannot tell.
         enabled: Whether the configuration wants it.
@@ -137,6 +152,8 @@ class OwedKind:
         per_run: How many tries one pass makes.
         backlog_per_run: How many of them go to media filed long ago.
         pause_s: The wait between two tries.
+        holds_folder: Whether the folder is held during the whole try. A kind of many files takes it by itself, for each
+            write: a filing never waits behind its downloads.
     """
 
     id: OwedKindId
@@ -156,6 +173,7 @@ class OwedKind:
     per_run: int = 4
     backlog_per_run: int = 2
     pause_s: float = 30.0
+    holds_folder: bool = True
 
 
 def medium_keys(kind: Literal["movie", "show"], ids: dict[str, int | str]) -> tuple[str, ...]:

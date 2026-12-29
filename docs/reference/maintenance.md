@@ -307,7 +307,10 @@ comes or its tries end.
   before it is found is of the backlog.
 - **Tried**: four tries a pass at most, two of them for the backlog, spaced (about 48 a day for the backlog). The medium's
   folder is held as a filing holds it (tunnel lock, then library lock); nothing is tried while a writer runs or the folder is
-  in use, nor when the folder's own sheet names another medium. Nothing there is ever replaced.
+  in use, nor when the folder's own sheet names another medium. A real file there is never replaced.
+- **Refused by its disk** (`BLOCKED`: no room, no right, folder or disk away): the medium waits an hour, no try is spent and its
+  place in the pass goes to the next. After a disk with no room, the other media it holds are left for the next pass. A folder
+  that went away during a try is never taken for one that lacks nothing.
 - **Kept** by the medium's provider id: a restart and a renamed folder change nothing; a medium deleted, or corrected into
   another, is owed nothing any more. An index that lists nothing, or a disk away, drops nothing.
 - **A failure** goes along the kind's ladder; **nothing exists** has its own, longer one; **an outage** is a wait of an hour and
@@ -334,7 +337,10 @@ says nothing on the stream: the new date shows at the next read.
 The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
 sheet shows (`app/library/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
 stands in for a real one is still owed. A missing episode sheet asks the show's rescrape, which writes it; a special's is not
-asked for, since no rescrape writes one. The library block of the sheet says when each is asked for again.
+asked for, since no rescrape writes one. One try asks for twelve images at most, and begins none after two minutes; the next
+pass goes on after the last one (`owed.progress`, migration 047) and the ladder counts the whole round as one try. A provider
+lists a season once a try. The providers are asked and the video is read without the folder's locks, which each write takes
+for itself: when a filing has the folder, the try stops there and goes on at the next pass. The library block of the sheet says when each is asked for again.
 
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
 writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.

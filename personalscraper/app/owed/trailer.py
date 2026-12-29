@@ -164,8 +164,10 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         return Attempt(Outcome.REFUSED, detail, until=_paused_until(state_file))
     if said == "no_trailer":
         return Attempt(Outcome.NOTHING)
-    # A search that failed says nothing of the trailer, and a disk without room refuses every one.
-    if said == "skipped_by_filter" or (said is None and "error" in failures):
+    if said == "skipped_by_filter":
+        return Attempt(Outcome.BLOCKED, "the disk has no room for a trailer", disk_full=True)
+    # A search that failed says nothing of the trailer.
+    if said is None and "error" in failures:
         return Attempt(Outcome.UNANSWERED, detail)
     return Attempt(Outcome.FAILED, detail or "the download said nothing")
 

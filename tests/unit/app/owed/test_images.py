@@ -4,21 +4,29 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from personalscraper.app.owed import image_marks, images
 from personalscraper.app.owed.image_marks import ImageMarks
 from personalscraper.app.owed.kinds import KINDS
 from personalscraper.app.owed.model import Outcome, OwedKind, OwedMedium
 from personalscraper.app.owed.trailer import TRAILER
+from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.core.image_file import ImageState, image_state
+from personalscraper.lock import is_library_folder_held, is_tunnel_lock_held, tunnel_locks_dir_for
 from personalscraper.owed import OwedKindId
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.scraper import missing_images
+from personalscraper.scraper.artwork import FolderBusy
+from personalscraper.written_files import WrittenFiles
 from tests._images import jpeg, stand_in
 
-from .conftest import DAY, Library
+from .conftest import DAY, HOUR, Library
 from .test_kinds import _context, _medium
 
 _KINDS = {kind.id: kind for kind in KINDS}
@@ -313,3 +321,176 @@ def test_an_image_never_seen_is_decoded_only_when_its_ends_do_not_settle_it(
     marks.keep()
     assert ImageMarks(library.config.app_db_path).state(place) is state
     assert len(asked) == int(decoded)
+
+
+def _long_show(library: Library, episodes: int) -> tuple[OwedMedium, Path]:
+    """A show just filed whose episodes have no image.
+
+    Args:
+        library: The library.
+        episodes: How many it has.
+
+    Returns:
+        It, and its folder.
+    """
+    item = library.index.item("Orbit", kind="show", tvdb="501", created=int(library.now - 2 * HOUR))
+    library.index.episodes(item, 1, list(range(1, episodes + 1)), folder="series/Orbit/Saison 01")
+    folder = library.root / "series" / "Orbit"
+    (folder / "Saison 01").mkdir(parents=True)
+    (folder / "tvshow.nfo").write_text(
+        '<tvshow><title>Orbit</title><uniqueid type="tvdb" default="true">501</uniqueid></tvshow>'
+    )
+    for number in range(1, episodes + 1):
+        (folder / "Saison 01" / f"S01E{number:02d} - T.mkv").write_bytes(b"x")
+    return _medium(library, item, folder), folder
+
+
+def _episode_row(library: Library) -> OwedRow | None:
+    """What is owed of the show's episode images."""
+    return next((row for row in library.store.owed.rows() if row.kind == "episode_image"), None)
+
+
+def test_a_try_asks_a_season_once_and_holds_the_folder_for_its_writes_alone(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A filing of the show waited behind every download, and its provider was asked once an episode."""
+    _show_medium, folder = _long_show(library, 3)
+    data = Path(library.config.paths.data_dir)
+    listed: list[int] = []
+    held: dict[str, set[bool]] = {"network": set(), "write": set()}
+
+    def is_held() -> bool:
+        return is_library_folder_held(folder, data) or is_tunnel_lock_held(folder, tunnel_locks_dir_for(data))
+
+    def season(_client: object, _show: int, seasons: list[int], _failed: list[int]) -> dict[tuple[int, int], Any]:
+        held["network"].add(is_held())
+        listed.extend(seasons)
+        return {(1, number): {"still_path": f"http://img/{number}.jpg"} for number in range(1, 4)}
+
+    def get(_session: object, _url: str, **_kwargs: Any) -> Any:
+        held["network"].add(is_held())
+        return SimpleNamespace(content=jpeg(size=(160, 90)), raise_for_status=lambda: None)
+
+    note = WrittenFiles.note
+    monkeypatch.setattr(missing_images, "_fetch_season_episodes_tvdb", season)
+    monkeypatch.setattr(requests.Session, "get", get)
+    monkeypatch.setattr(WrittenFiles, "note", lambda self, path: (held["write"].add(is_held()), note(self, path))[1])
+    library.registry = MagicMock()
+
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+
+    assert len(list(folder.rglob("*-thumb.jpg"))) == 3
+    assert listed == [1]
+    assert held == {"network": {False}, "write": {True}}
+    assert not is_held()
+
+
+def test_a_show_of_many_episodes_is_asked_for_over_several_passes(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Twelve a try; the next pass goes on after the last one, and the whole round counts for one try."""
+    asked: list[int] = []
+
+    def repair(_folder: Path, _part: MissingPart, *, episode: int, **_kwargs: Any) -> StepReason:
+        asked.append(episode)
+        return StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"cause": "none"})
+
+    monkeypatch.setattr(images, "repair_missing_image", repair)
+    _long_show(library, 30)
+    seen = []
+    for _ in range(3):
+        library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+        row = _episode_row(library)
+        assert row is not None and row.next_try is not None
+        seen.append((len(asked), row.attempts, row.next_try - library.now))
+        library.now += HOUR
+
+    assert asked == list(range(1, 31))
+    assert seen == [(12, 0, 0.0), (24, 0, 0.0), (30, 1, 8 * DAY)]
+
+
+def test_a_try_begins_no_image_past_its_time(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A provider that hangs keeps the pass no longer than two minutes and the image under way."""
+    clock = iter([0.0, 50.0, 130.0])
+    asked: list[int] = []
+    medium, _folder = _long_show(library, 5)
+    monkeypatch.setattr(images, "repair_missing_image", lambda *_a, episode, **_k: asked.append(episode))
+    monkeypatch.setattr(images.time, "monotonic", lambda: next(clock))
+
+    attempt = _kind(OwedKindId.EPISODE_IMAGE).obtain(_context(library), medium)
+
+    assert (attempt.outcome, asked) == (Outcome.MORE, [1, 2])
+
+
+def test_a_filing_that_comes_during_a_try_stops_it_and_the_next_pass_goes_on(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write that finds the folder taken writes nothing."""
+    asked: list[int] = []
+    taken = True
+
+    def repair(_folder: Path, _part: MissingPart, *, episode: int, **_kwargs: Any) -> StepReason:
+        if episode == 3 and taken:
+            raise FolderBusy("the folder is in use")
+        asked.append(episode)
+        return StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"cause": "none"})
+
+    monkeypatch.setattr(images, "repair_missing_image", repair)
+    _long_show(library, 5)
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+    assert asked == [1, 2]
+
+    taken = False
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+    assert asked == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("cause", ["gone", "disk", None])
+def test_a_folder_that_goes_away_during_a_try_is_never_said_obtained(
+    library: Library, monkeypatch: pytest.MonkeyPatch, cause: str | None
+) -> None:
+    """Its line and its history went, and nothing asked for its images again."""
+    _long_show(library, 2)
+
+    def repair(folder: Path, _part: MissingPart, **_kwargs: Any) -> StepReason | None:
+        if folder.exists():
+            folder.rename(library.root / "away")
+        return _still(cause)
+
+    monkeypatch.setattr(images, "repair_missing_image", repair)
+    library.work(_kind(OwedKindId.EPISODE_IMAGE)).run()
+
+    row = _episode_row(library)
+    assert row is not None
+    assert (row.attempts, row.next_try) == (0, library.now + HOUR)
+
+
+@pytest.mark.parametrize(("cause", "tried"), [("denied", 5), ("full", 1)])
+def test_a_medium_its_disk_refuses_gives_its_place_to_the_next(
+    library: Library, monkeypatch: pytest.MonkeyPatch, cause: str, tried: int
+) -> None:
+    """Four recent media one disk refused took every try of their kind each hour; a full disk refuses them all."""
+    asked: list[str] = []
+
+    def repair(folder: Path, _part: MissingPart, **_kwargs: Any) -> StepReason | None:
+        asked.append(folder.name)
+        if folder.name == "Film5":
+            (folder / "poster.jpg").write_bytes(jpeg())
+            return None
+        return _still(cause)
+
+    monkeypatch.setattr(images, "repair_missing_image", repair)
+    for number in range(1, 6):
+        library.movie(f"Film{number}", str(number), age=2 * HOUR)
+    library.work(_kind(OwedKindId.POSTER)).run()
+
+    assert len(asked) == tried
+    assert ("Film5" in asked) is (cause == "denied")
+
+
+def test_a_link_whose_target_is_away_is_not_a_missing_image(library: Library) -> None:
+    """A person's image kept elsewhere: written over, the link would be lost."""
+    place = library.root / "poster.jpg"
+    place.symlink_to(library.root / "elsewhere" / "poster.jpg")
+
+    assert ImageMarks(library.config.app_db_path).state(place) is ImageState.UNREAD

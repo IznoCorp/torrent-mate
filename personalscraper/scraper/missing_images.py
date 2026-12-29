@@ -7,6 +7,8 @@ it is of (:class:`~personalscraper.reports.reasons.MissingPart`). Those three fa
 
 from __future__ import annotations
 
+from collections.abc import Callable, Hashable
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -19,7 +21,7 @@ from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._shared import unwritten_cause
 from personalscraper.scraper._writeback import canonical_details
-from personalscraper.scraper.artwork import ArtworkDownloader
+from personalscraper.scraper.artwork import ArtworkDownloader, FolderBusy
 from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes, _fetch_season_episodes_tvdb
 from personalscraper.scraper.held_images import episode_file, held_state
 from personalscraper.written_files import WrittenFiles
@@ -31,9 +33,40 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["repair_missing_image"]
+__all__ = ["ProvidersAsked", "repair_missing_image"]
 
 log = get_logger("scraper.missing_images")
+
+
+class ProvidersAsked:
+    """What the providers said of one medium, kept while several of its images are repaired: each is asked once."""
+
+    def __init__(self) -> None:
+        """Nothing is asked yet."""
+        self._said: dict[Hashable, Any] = {}
+
+    def once(self, what: Hashable, ask: Callable[[], Any]) -> Any:
+        """Ask, or give again what was said, a failure included.
+
+        Args:
+            what: Names the question.
+            ask: Asks it.
+
+        Returns:
+            The answer.
+
+        Raises:
+            Exception: What the question raised, the first time or again.
+        """
+        if what not in self._said:
+            try:
+                self._said[what] = ask()
+            except Exception as exc:  # noqa: BLE001 — a provider raises many classes: each is its answer, given again
+                self._said[what] = exc
+        said = self._said[what]
+        if isinstance(said, Exception):
+            raise said
+        return said
 
 
 def repair_missing_image(
@@ -45,12 +78,15 @@ def repair_missing_image(
     journal: DestructionPort | None,
     season: int | None = None,
     episode: int | None = None,
+    asked: ProvidersAsked | None = None,
+    holding: Callable[[], AbstractContextManager[None]] = nullcontext,
 ) -> StepReason | None:
     """Try once more to put one image of a filed medium in place.
 
     The medium's own provider is asked again, then the others of the settings, and an image of the video stands in
     when none has it. A real image in place is never touched; one that does not decode, or that stands in, is replaced.
-    The index is told of what is written. The caller holds the folder's lock.
+    The index is told of what is written. The caller holds the folder's lock, or ``holding`` takes it for the one write:
+    the providers are asked, and the video read, without it.
 
     Args:
         folder: The medium's folder, in the library or the staging.
@@ -60,6 +96,8 @@ def repair_missing_image(
         journal: The destructive journal, which records an image written over; without one, none is written over.
         season: Its season, for a season's poster or an episode's image.
         episode: Its episode, for an episode's image.
+        asked: What the providers said for the medium's other images, repaired in the same try.
+        holding: Takes the folder for a write.
 
     Returns:
         ``None`` once a real image is there, read again on the disk; else why none is, with the same facts to try
@@ -68,6 +106,7 @@ def repair_missing_image(
     Raises:
         ValueError: The part is no image, or lacks its season or episode.
         SandboxGuardError: In a sandbox, the folder is outside its own places.
+        FolderBusy: ``holding`` could not take the folder: nothing was written.
     """
     needs = {MissingPart.SEASON_POSTER: (season,), MissingPart.EPISODE_IMAGE: (season, episode)}.get(part, ())
     if part is MissingPart.EPISODE_NFO or None in needs:
@@ -79,20 +118,24 @@ def repair_missing_image(
         written=WrittenFiles(config.app_db_path),
         registry=registry,
         journal=journal,
+        holding=holding,
     )
+    asked = asked or ProvidersAsked()
     try:
         if held_state(folder, part, season, episode) is None:
             # That season, or that episode, is not in the folder any more: nothing was looked for.
             return _named(folder, _still_missing(part, season, episode, "gone"))
         if part is MissingPart.EPISODE_IMAGE:
             assert season is not None and episode is not None  # checked above
-            said = _repair_episode(folder, season, episode, artwork, registry)
+            said = _repair_episode(folder, season, episode, artwork, registry, asked)
         else:
-            said = _repair_medium(folder, part, season, artwork, registry)
+            said = _repair_medium(folder, part, season, artwork, registry, asked)
         if not said and (state := held_state(folder, part, season, episode, decode=True)) is not ImageState.REAL:
             said = [_still_missing(part, season, episode, "gone" if state is None else "failed")]
             if state is ImageState.UNREAD:
                 said = [StepReason(StepReasonCode.SCRAPE_IMAGE_UNREAD, _facts(part, season, episode))]
+    except FolderBusy:
+        raise
     except OSError as exc:
         log.warning("missing_image_folder_unread", folder=folder.name, part=part.value, error=str(exc))
         said = [_still_missing(part, season, episode, unwritten_cause(exc), type(exc).__name__)]
@@ -152,7 +195,12 @@ def _still_missing(
 
 
 def _repair_medium(
-    folder: Path, part: MissingPart, season: int | None, artwork: ArtworkDownloader, registry: ProviderRegistry
+    folder: Path,
+    part: MissingPart,
+    season: int | None,
+    artwork: ArtworkDownloader,
+    registry: ProviderRegistry,
+    asked: ProvidersAsked,
 ) -> list[StepReason]:
     """Put a poster, a landscape or a season's poster in place.
 
@@ -162,6 +210,7 @@ def _repair_medium(
         season: The season of a season's poster.
         artwork: What writes the images.
         registry: The providers.
+        asked: What they said already.
 
     Returns:
         Why it is still missing; empty once it is there.
@@ -171,7 +220,7 @@ def _repair_medium(
     said: list[StepReason] = []
     show = folder / PATTERNS.tvshow_nfo
     kind, sheet = ("tvshow", show) if show.is_file() else ("movie", movie_nfo_of(folder, PATTERNS))
-    details = canonical_details(sheet, folder, kind=kind, registry=registry)
+    details = asked.once("details", lambda: canonical_details(sheet, folder, kind=kind, registry=registry))
     if kind == "movie":
         artwork.download_movie_artwork(details, folder, PATTERNS, reasons=said, only=part)
     else:
@@ -180,7 +229,12 @@ def _repair_medium(
 
 
 def _repair_episode(
-    folder: Path, season: int, episode: int, artwork: ArtworkDownloader, registry: ProviderRegistry
+    folder: Path,
+    season: int,
+    episode: int,
+    artwork: ArtworkDownloader,
+    registry: ProviderRegistry,
+    asked: ProvidersAsked,
 ) -> list[StepReason]:
     """Put an episode's image in place, beside its file.
 
@@ -190,6 +244,7 @@ def _repair_episode(
         episode: The episode.
         artwork: What writes the images.
         registry: The providers.
+        asked: What they said already: a season is listed once for all its episodes.
 
     Returns:
         Why it is still missing; empty once it is there.
@@ -197,6 +252,33 @@ def _repair_episode(
     video = episode_file(folder, season, episode)
     if video is None:
         return [_still_missing(MissingPart.EPISODE_IMAGE, season, episode, "gone")]
+    listed, answered, unanswered = asked.once(("season", season), lambda: _listing(folder, season, registry))
+    address = listed.get((season, episode), {}).get("still_path", "")
+    dest = video.with_name(f"{video.stem}-thumb.jpg")
+    return artwork.download_episode_image(
+        address,
+        dest,
+        video,
+        season,
+        episode,
+        answered=answered,
+        unanswered=("ConnectionError",) if unanswered else (),
+    )[1]
+
+
+def _listing(
+    folder: Path, season: int, registry: ProviderRegistry
+) -> tuple[dict[tuple[int, int], dict[str, Any]], bool, bool]:
+    """Ask the show's own provider for the episodes of a season.
+
+    Args:
+        folder: The show's folder, whose sheet names it.
+        season: The season.
+        registry: The providers.
+
+    Returns:
+        The episodes, whether a provider could be asked, and whether it did not answer.
+    """
     named = extract_nfo_metadata(folder / PATTERNS.tvshow_nfo)
     listed: dict[tuple[int, int], dict[str, Any]] = {}
     unanswered: list[int] = []
@@ -211,14 +293,4 @@ def _repair_episode(
             listed = _fetch_season_episodes(tmdb, int(named["tmdb_id"]), [season], unanswered)
     except UnknownProviderError:
         asked = False
-    address = listed.get((season, episode), {}).get("still_path", "")
-    dest = video.with_name(f"{video.stem}-thumb.jpg")
-    return artwork.download_episode_image(
-        address,
-        dest,
-        video,
-        season,
-        episode,
-        answered=asked,
-        unanswered=("ConnectionError",) if unanswered else (),
-    )[1]
+    return listed, asked, bool(unanswered)

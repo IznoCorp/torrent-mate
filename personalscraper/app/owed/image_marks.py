@@ -63,6 +63,9 @@ class ImageMarks:
         Returns:
             Its state; ``UNREAD`` when the disk did not give it, which is not kept.
         """
+        if path.is_symlink():
+            # Its target may be away, or moved: it is judged by the one rule each time, and nothing of it is kept.
+            return image_state(path)
         try:
             found = path.stat()
         except (FileNotFoundError, NotADirectoryError):
