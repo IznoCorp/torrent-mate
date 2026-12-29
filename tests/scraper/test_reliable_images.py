@@ -224,7 +224,11 @@ def test_an_image_that_is_none_is_replaced(tmp_path: Path, held: bytes) -> None:
 
 
 def test_a_real_image_is_never_replaced(tmp_path: Path) -> None:
-    """A poster that decodes stays, and nothing is asked."""
+    """A poster that decodes stays, and nothing is asked.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a real image in place is never replaced.
+    """
     dest, web = tmp_path / "poster.jpg", _Web({"p.jpg": jpeg(200)})
     dest.write_bytes(jpeg(10))
 
@@ -263,7 +267,11 @@ def test_a_refused_write_leaves_what_was_there(tmp_path: Path, monkeypatch: pyte
 
 
 def test_a_film_without_a_poster_at_the_first_provider_asks_the_next(film: Path, frames: list[Path]) -> None:
-    """Films never asked TVDB: the film is found there by its other ids, and its poster taken."""
+    """Films never asked TVDB: the film is found there by its other ids, and its poster taken.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: the providers are asked in the settings' order.
+    """
     tmdb, tvdb = _Provider("tmdb", []), _Provider("tvdb", [_poster("https://tvdb.test/p.jpg")], movie_id="99")
 
     said = _film_poster(_downloader(_Web({"tvdb.test/p.jpg": jpeg()}), tmdb, tvdb), film, _FILM)
@@ -295,7 +303,11 @@ def test_an_address_that_fails_leads_to_the_next(film: Path, frames: list[Path])
 
 
 def test_a_banner_is_no_poster(film: Path, frames: list[Path]) -> None:
-    """A provider lists a 758 by 140 banner among the posters: the next one, a poster's shape, is taken."""
+    """A provider lists a 758 by 140 banner among the posters: the next one, a poster's shape, is taken.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: an image is of its place's shape.
+    """
     posters = [_poster("https://t.test/banner.jpg"), _poster("https://t.test/p.jpg")]
     web = _Web({"banner.jpg": jpeg(size=(758, 140)), "/p.jpg": jpeg()})
 
@@ -331,7 +343,11 @@ def test_a_server_that_does_not_answer_is_asked_once(film: Path, frames: list[Pa
 
 
 def test_a_film_nobody_has_a_poster_for_gets_one_of_its_video(film: Path, frames: list[Path]) -> None:
-    """« Les singes en Bretagne »: no poster anywhere; the video's stands in, marked, and it is said."""
+    """« Les singes en Bretagne »: no poster anywhere; the video's stands in, marked, and it is said.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a frame of the video is the last resort, and it is said.
+    """
     said = _film_poster(_downloader(_Web({}), _Provider("tmdb", [])), film, _FILM)
 
     assert said == [StepReason(_STAND_IN, {"part": "poster", "cause": "none"})]
@@ -339,7 +355,11 @@ def test_a_film_nobody_has_a_poster_for_gets_one_of_its_video(film: Path, frames
 
 
 def test_a_real_poster_takes_the_place_of_the_video_s(film: Path, frames: list[Path]) -> None:
-    """The next scrape finds a poster: it replaces the one of the video, which is not taken again meanwhile."""
+    """The next scrape finds a poster: it replaces the one of the video, which is not taken again meanwhile.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a real image replaces the one of the video.
+    """
     _film_poster(_downloader(_Web({}), _Provider("tmdb", [])), film, _FILM)
     again = _film_poster(_downloader(_Web({}), _Provider("tmdb", [])), film, _FILM)
     assert (len(frames), again[0].code) == (1, _STAND_IN)
@@ -494,7 +514,11 @@ def repairs(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Web]:
 
 
 def test_a_missing_poster_is_repaired(film: Path, test_config: Config, repairs: _Web, frames: list[Path]) -> None:
-    """Its sheet names it: its provider is asked again, and the real poster replaces the video's."""
+    """Its sheet names it: its provider is asked again, and the real poster replaces the video's.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: one image of a filed medium can be tried again.
+    """
     (film / "Film.nfo").write_text(
         '<movie><title>Film</title><uniqueid type="tmdb" default="true">7</uniqueid></movie>', encoding="utf-8"
     )

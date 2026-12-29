@@ -58,7 +58,11 @@ def _folder(folder: Path, files: dict[str, bytes]) -> Path:
     ids=["over-the-video-s", "over-none", "never-over-a-real-one", "a-broken-one-goes"],
 )
 def test_a_replaced_film_keeps_its_real_poster(tmp_path: Path, old: bytes, new: bytes | None, kept: bytes) -> None:
-    """The library's poster follows the new copy when that one has no real one of its own."""
+    """The library's poster follows the new copy when that one has no real one of its own.
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a filing never loses a real image to one of the video.
+    """
     dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "folder.jpg": old})
     files = {"Film.mkv": b"new", **({} if new is None else {"Film-poster.jpg": new})}
     source = _folder(tmp_path / "staging" / _NAME, files)
