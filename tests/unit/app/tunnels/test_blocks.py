@@ -649,3 +649,48 @@ def test_the_runner_persists_a_classified_block_resuming_on_its_own(tmp_path: Pa
         assert [(e.reason, e.resumes) for e in announced] == [(BlockReason.CLIENT_UNREACHABLE, Resumes.AUTO)]
     finally:
         store.close()
+
+
+def test_a_question_that_could_not_be_written_stops_the_medium_with_its_cause(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never « awaiting your answer » when nobody is asked: the step is refused, a relaunch asks again."""
+
+    def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        return ScrapeResult(
+            media_path=path,
+            media_type="movie",
+            action="queued_for_decision",
+            decision_trigger="mid_band",
+            question_unwritten=True,
+        )
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
+
+    with pytest.raises(RungRefused) as raised:
+        _kernels(config, event_bus=EventBus()).scrape(_tunnel(), _medium(config))
+
+    assert not isinstance(raised.value, RungBlocked)
+    assert raised.value.code is RunErrorCode.QUESTION_UNWRITTEN
+
+
+def test_a_scraped_medium_whose_sheet_cannot_be_read_goes_no_further(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Filed with no identity, it would be nobody's: the step is refused, naming what the disk answered."""
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr(
+        "personalscraper.scraper.run.scrape_item",
+        lambda path, _ctx: ScrapeResult(media_path=path, media_type="movie", action="scraped"),
+    )
+    read = MagicMock(side_effect=OSError(5, "Input/output error"))
+    monkeypatch.setattr("personalscraper.dispatch._identity._movie_nfo_ids", read)
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels._SHEET_READ_WAITS_S", (0.0, 0.0))
+    tunnel = _tunnel()
+
+    with pytest.raises(RungRefused, match="Input/output error") as raised:
+        _kernels(config, event_bus=EventBus()).scrape(tunnel, _medium(config))
+
+    assert raised.value.code is RunErrorCode.SCRAPE_FAILED
+    assert tunnel.media_key is None and read.call_count == 3

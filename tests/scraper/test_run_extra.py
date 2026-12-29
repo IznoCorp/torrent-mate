@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import PATTERNS
@@ -31,6 +33,7 @@ from personalscraper.scraper.run import (
     _build_scrape_report,
     _has_unscraped_items,
     _needs_repair,
+    _write_decisions,
     run_scrape,
 )
 from tests._destruction_journal import RecordingJournal
@@ -1171,3 +1174,35 @@ class TestEnqueueCoherenceFixes:
         ]
         conn.close()
         assert stored == run_id.hex, "run_uid must be the hex form of the run correlation id"
+
+
+def test_a_question_that_could_not_be_written_is_said_on_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller hears that nobody is asked, and the provenance does not say « awaiting »."""
+    provenance = MagicMock()
+    monkeypatch.setattr("personalscraper.scraper.run._open_provenance_store", lambda _config: provenance)
+    asked = ScrapeResult(
+        media_path=Path("/s/Heat"), media_type="movie", action="queued_for_decision", decision_trigger="mid_band"
+    )
+    decisions = MagicMock()
+    decisions.upsert.return_value = None
+
+    _write_decisions([asked], MagicMock(), False, decisions)
+
+    assert asked.question_unwritten is True
+    provenance.provenance.set_resolution.assert_not_called()
+
+
+def test_a_question_about_a_series_names_the_series_not_the_episode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The title a person is asked about, and searches with, carries no « S01E05 »."""
+    monkeypatch.setattr("personalscraper.scraper.run._open_provenance_store", lambda _config: None)
+    asked = ScrapeResult(
+        media_path=Path("/s/Maid S01E05"),
+        media_type="tvshow",
+        action="queued_for_decision",
+        decision_trigger="mid_band",
+    )
+    decisions = MagicMock()
+
+    _write_decisions([asked], MagicMock(), False, decisions)
+
+    assert decisions.upsert.call_args.kwargs["extracted_title"] == "Maid"

@@ -245,3 +245,17 @@ def test_a_mark_tells_a_folder_from_any_other(tmp_path: Path) -> None:
     assert not bears(copy, mark)
     (renamed / "Quarry (2019).mkv").rename(copy / "taken.mkv")
     assert not bears(renamed, mark) and find_marked(folder, [mark]) is None
+
+
+def test_a_process_killed_half_way_through_a_change_of_case_finds_its_folder_by_its_name(
+    config: Config, disk: Path, store: AppStore, run: Callable[..., TunnelRunOutcome]
+) -> None:
+    """The folder takes the name its journey stands on back, before anything reads the half-way one as a title."""
+    named = _staged(config)
+    store.tunnels.save(_journey("a", "Drift.S01E01.1080p.WEB-GRP", named))
+    named.rename(named.with_name(f"{named.name}.case-rename-tmp"))
+
+    assert run("a") is TunnelRunOutcome.DONE
+
+    filed = _read(store, "a").filed_path
+    assert filed is not None and Path(filed).name == named.name

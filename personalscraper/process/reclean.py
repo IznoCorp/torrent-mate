@@ -17,6 +17,7 @@ from personalscraper.core.folder_renames import merging_folder, rename_folder
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
+from personalscraper.naming_patterns import series_title
 from personalscraper.process._identity import merge_refusal
 from personalscraper.process._journal import journaled, merge_failure
 from personalscraper.reports.reasons import StepReason, StepReasonCode
@@ -238,6 +239,8 @@ def reclean_folder(
 
     # Re-clean via guessit
     title = cleaner.clean(folder.name)
+    if media_type == "tvshow":  # a folder is a whole show's: the episode it came with is no part of its title
+        title = series_title(title)
     year = cleaner.extract_year(folder.name)
     clean_name = canonical_name(_format_clean_name(title, year))
 

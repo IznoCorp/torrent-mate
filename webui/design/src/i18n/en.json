@@ -1799,6 +1799,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "question_unwritten": "The identification needs your choice, but the question could not be saved: the database did not answer. Relaunch the step, it will be asked again.",
         "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",

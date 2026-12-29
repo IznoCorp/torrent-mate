@@ -11,16 +11,19 @@ from __future__ import annotations
 
 import errno
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from personalscraper.naming_patterns import CASE_RENAME_MARK
 from personalscraper.scraper.rename_service import (
     _cleanup_empty_release_dirs,
     _cleanup_stale_files,
     _merge_dirs,
     _rename_dir_case_safe,
+    name_back,
 )
 from tests._destruction_journal import RecordingJournal
 from tests._written_files import AllOurs
@@ -439,3 +442,90 @@ class TestCleanupReleaseDirsArchiveAndSample:
         assert removed == 0
         assert sub.exists()
         assert (sub / "release.rar").exists()
+
+
+# ── a case-only rename cut half-way ──────────────────────────────────────────
+
+
+def _one_folder_two_cases(monkeypatch: pytest.MonkeyPatch, source: Path, target: Path) -> None:
+    """Have the two names be one folder, as on a case-insensitive disk, whatever this disk is.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        source: The folder.
+        target: The same name in another case.
+    """
+    exists = Path.exists
+    monkeypatch.setattr(
+        Path, "exists", lambda self, **kw: exists(source, **kw) if self == target else exists(self, **kw)
+    )
+    monkeypatch.setattr(Path, "samefile", lambda self, other: {self, other} == {source, target})
+
+
+def _refuse_renames(monkeypatch: pytest.MonkeyPatch, refused: Callable[[Path, Path], bool]) -> None:
+    """Have the disk refuse some renames.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        refused: Says which, by the two paths.
+    """
+    rename = Path.rename
+
+    def renamed(self: Path, to: Path) -> Path:
+        if refused(self, Path(to)):
+            raise OSError(errno.EACCES, "rename denied")
+        return rename(self, to)
+
+    monkeypatch.setattr(Path, "rename", renamed)
+
+
+def test_a_second_rename_refused_gives_the_folder_its_name_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error is told and the folder is where its records say it is."""
+    source, target = tmp_path / "Show", tmp_path / "SHOW"
+    source.mkdir()
+    (source / "a.mkv").write_bytes(b"x")
+    _one_folder_two_cases(monkeypatch, source, target)
+    _refuse_renames(monkeypatch, lambda _old, new: new == target)
+
+    with pytest.raises(OSError, match="rename denied"):
+        _rename_dir_case_safe(source, target)
+
+    assert [one.name for one in tmp_path.iterdir()] == ["Show"]
+    assert (source / "a.mkv").read_bytes() == b"x"
+
+
+def test_a_folder_the_disk_keeps_half_way_is_named_by_the_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The way back refused too: the error says the name the folder has, and it is an error line."""
+    source, target = tmp_path / "Show", tmp_path / "SHOW"
+    source.mkdir()
+    _one_folder_two_cases(monkeypatch, source, target)
+    _refuse_renames(monkeypatch, lambda old, _new: old.name.endswith(CASE_RENAME_MARK))
+
+    with pytest.raises(OSError, match="Show.case-rename-tmp"):
+        _rename_dir_case_safe(source, target)
+
+    assert [r.levelname for r in caplog.records if "case_rename_left_halfway" in r.getMessage()] == ["ERROR"]
+
+
+@pytest.mark.parametrize("left", ["Show.case-rename-tmp", "Show.case-rename-tmp-2"])
+def test_a_folder_a_crash_left_half_way_takes_its_name_back(tmp_path: Path, left: str) -> None:
+    """Named back once, by the one folder that says whose it is."""
+    (tmp_path / left).mkdir()
+    (tmp_path / "Other.case-rename-tmp").mkdir()
+
+    assert name_back(tmp_path / "Show") is True
+    assert sorted(one.name for one in tmp_path.iterdir()) == ["Other.case-rename-tmp", "Show"]
+    assert name_back(tmp_path / "Show") is False
+
+
+def test_two_folders_left_half_way_are_not_guessed_between(tmp_path: Path) -> None:
+    """Nothing says which is the medium: neither moves."""
+    for left in ("Show.case-rename-tmp", "Show.case-rename-tmp-1"):
+        (tmp_path / left).mkdir()
+
+    assert name_back(tmp_path / "Show") is False
+    assert not (tmp_path / "Show").exists()

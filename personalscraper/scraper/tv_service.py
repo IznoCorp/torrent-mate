@@ -12,7 +12,7 @@ from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, series_title
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
@@ -256,6 +256,7 @@ class TvServiceMixin:
             ScrapeResult with action and details.
         """
         title, year = _parse_folder_name(show_dir.name)
+        title = series_title(title)
         # Episode-filename fallback: if the folder title is a bare season/episode
         # token (e.g. " S03"), re-derive the show title from the first episode
         # file so the provider query uses the real title ("The Orville") instead

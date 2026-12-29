@@ -19,6 +19,7 @@ from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts import service as acts_module
 from personalscraper.app.services import AppServices
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger
+from personalscraper.app.tunnels import quarantine as quarantine_module
 from personalscraper.app.tunnels.facts import SharedTorrentClient
 from personalscraper.app.tunnels.read_model import media_id_for
 from personalscraper.conf.models.config import Config
@@ -533,3 +534,27 @@ def test_the_client_wired_in_is_read_whole(
 
     assert (end["outcome"], end["reason"]) == ("kept", "torrent_held")
     assert (aside / "video.mkv").is_file()
+
+
+def test_an_entry_deleted_while_the_list_is_read_is_gone_not_unreadable(
+    v1_client: Callable[..., TestClient],
+    staging: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Another request empties it between the listing and its reading: it is not shown, and nothing warns."""
+    client = v1_client(rights=_RIGHTS)
+    gone, _ = _set_aside(client, staging, "Gone (2020)")
+    kept, _ = _set_aside(client, staging, "Kept (2021)")
+    read = quarantine_module._content_of
+
+    def raced(entry: Path) -> Any:
+        if entry == gone and entry.is_dir():
+            (entry / "video.mkv").unlink()
+            entry.rmdir()
+        return read(entry)
+
+    monkeypatch.setattr(quarantine_module, "_content_of", raced)
+
+    assert [one["id"] for one in _entries(client)] == [kept.name]
+    assert not any("quarantine.unread" in record.getMessage() for record in caplog.records)

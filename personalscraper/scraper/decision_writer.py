@@ -10,8 +10,11 @@ Fail-soft vs fail-loud (coherence study F05/F29):
 * The **pipeline-path** methods :meth:`DecisionWriter.upsert`,
   :meth:`DecisionWriter.mark_superseded_orphans`,
   :meth:`DecisionWriter.record_engine_match` and :meth:`DecisionWriter.follow`
-  are **fail-soft** — a DB failure logs a warning and never raises, so a
-  decision-write error can never abort the pipeline.
+  are **fail-soft** — a DB failure is logged and never raises, so a
+  decision-write error can never abort the pipeline. The three
+  that write one medium's row try again first, and ``upsert`` answers ``None``:
+  the caller then stops the medium with its cause, since the question it waits
+  for does not exist.
 * The **operator-verdict** methods :meth:`DecisionWriter.resolve`,
   :meth:`DecisionWriter.dismiss`, :meth:`DecisionWriter.unresolve` and
   :meth:`DecisionWriter.reopen` are **fail-loud**: they enforce their
@@ -38,10 +41,12 @@ import json
 import sqlite3
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
-from personalscraper.core.app_store import connect_for_write
+from personalscraper.core.app_store import AppStoreUnavailable, connect_for_write
 from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.core.sqlite import is_mounted
 from personalscraper.indexer.destructive_journal import (
@@ -55,6 +60,9 @@ from personalscraper.indexer.destructive_journal import (
 from personalscraper.logger import get_logger
 
 log = get_logger("decision_writer")
+
+#: How long the pipeline's writes wait between two tries, beyond the store's own ``busy_timeout``.
+WRITE_RETRY_WAITS_S: Final = (1.0, 3.0)
 
 #: The ``trigger`` of a row the engine settled alone: no review was triggered, the match was clean.
 _ENGINE_TRIGGER = "clean_match"
@@ -231,9 +239,8 @@ class DecisionWriter:
         """
         now = time.time()
         normalized = unicodedata.normalize("NFC", str(staging_path))
-        decision_id: int | None = None
-        try:
-            conn = connect_for_write(self._db_path)
+
+        def write(conn: sqlite3.Connection) -> int | None:
             settles = _has_settled_by(conn)
             # Common SET list for the ON CONFLICT UPDATE: refresh the candidates /
             # trigger / run_uid, bump updated_at, and re-open to 'pending', settled by no one.
@@ -301,22 +308,9 @@ class DecisionWriter:
                 "SELECT id FROM scrape_decision WHERE staging_path = ?",
                 (normalized,),
             ).fetchone()
-            decision_id = int(row[0]) if row is not None else None
-        except Exception:
-            log.warning(
-                "decision_writer.upsert_failed",
-                staging_path=normalized,
-                media_kind=media_kind,
-                trigger=trigger,
-                run_uid=run_uid,
-                exc_info=True,
-            )
-        finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
-        return decision_id
+            return int(row[0]) if row is not None else None
+
+        return self._persistently("upsert", write, staging_path=normalized, trigger=trigger, run_uid=run_uid)
 
     def mark_superseded_orphans(self) -> None:
         """Mark pending rows whose staging path no longer exists on disk.
@@ -531,10 +525,8 @@ class DecisionWriter:
         now = time.time()
         normalized = unicodedata.normalize("NFC", str(staging_path))
         resolution = json.dumps({"provider": provider, "provider_id": provider_id, "via": _ENGINE_VIA})
-        decision_id: int | None = None
-        conn: sqlite3.Connection | None = None
-        try:
-            conn = connect_for_write(self._db_path)
+
+        def write(conn: sqlite3.Connection) -> int | None:
             conn.execute(
                 "INSERT INTO scrape_decision "
                 "(staging_path, media_kind, extracted_title, extracted_year, "
@@ -570,28 +562,20 @@ class DecisionWriter:
             )
             written = conn.execute("SELECT changes()").fetchone()[0] == 1
             conn.commit()
-            if written:
-                row = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (normalized,)).fetchone()
-                decision_id = int(row[0]) if row is not None else None
-            else:
+            if not written:
                 log.info("decision_writer.engine_match_kept_operator_verdict", staging_path=normalized)
-        except Exception:
-            log.warning(
-                "decision_writer.record_engine_match_failed",
-                staging_path=normalized,
-                media_kind=media_kind,
-                provider=provider,
-                provider_id=provider_id,
-                run_uid=run_uid,
-                exc_info=True,
-            )
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
-        return decision_id
+                return None
+            row = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (normalized,)).fetchone()
+            return int(row[0]) if row is not None else None
+
+        return self._persistently(
+            "record_engine_match",
+            write,
+            staging_path=normalized,
+            provider=provider,
+            provider_id=provider_id,
+            run_uid=run_uid,
+        )
 
     def dismiss(self, decision_id: int) -> bool:
         """Mark a *pending* decision as dismissed (manual or MediaElch path).
@@ -785,9 +769,8 @@ class DecisionWriter:
         new = unicodedata.normalize("NFC", str(new_path))
         if old == new:
             return
-        conn: sqlite3.Connection | None = None
-        try:
-            conn = connect_for_write(self._db_path)
+
+        def write(conn: sqlite3.Connection) -> None:
             conn.execute("BEGIN IMMEDIATE")
             moving = conn.execute("SELECT id FROM scrape_decision WHERE staging_path = ?", (old,)).fetchone()
             held = conn.execute("SELECT id, status FROM scrape_decision WHERE staging_path = ?", (new,)).fetchone()
@@ -806,14 +789,39 @@ class DecisionWriter:
                     (new, time.time(), moving[0]),
                 )
             conn.commit()
-        except Exception:
-            log.warning("decision_writer.follow_failed", old_path=old, new_path=new, exc_info=True)
-        finally:
-            if conn is not None:
-                try:
+
+        self._persistently("follow", write, old_path=old, new_path=new)
+
+    def _persistently[T](self, act: str, write: Callable[[sqlite3.Connection], T], **said: object) -> T | None:
+        """Run one write of the pipeline's path, tried again while the store refuses it.
+
+        A store busy beyond its own wait is free a moment later: without another try, a medium waited for a
+        question nobody was asked. What still fails is an error line, which the health check pushes, and the
+        caller is told by ``None``.
+
+        Args:
+            act: The act's name, for the log.
+            write: The write, on an open connection of its own; run whole again at each try.
+            **said: What the error line names.
+
+        Returns:
+            What it answered, or ``None`` when no try could write it.
+        """
+        for wait in (*WRITE_RETRY_WAITS_S, None):
+            conn: sqlite3.Connection | None = None
+            try:
+                conn = connect_for_write(self._db_path)
+                return write(conn)
+            except Exception as exc:  # noqa: BLE001 — fail-soft: said below, once the tries are spent
+                if wait is None or not isinstance(exc, (sqlite3.OperationalError, AppStoreUnavailable)):
+                    log.error(f"decision_writer.{act}_failed", exc_info=True, **said)
+                    return None
+                log.info("decision_writer.tried_again", act=act, error=str(exc))
+            finally:
+                if conn is not None:
                     conn.close()
-                except Exception:
-                    pass
+            time.sleep(wait)
+        return None  # pragma: no cover - the last try returned above
 
     def _verdict(self, act: str, decision_id: int, sql: str, params: tuple[object, ...]) -> bool:
         """Run one operator's state transition on one row, fail-loud.

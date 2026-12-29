@@ -228,6 +228,8 @@ class Quarantine:
             aside = said.get(str(entry))
             origin = None if aside is None else Path(aside.origin)
             content = _content_of(entry)
+            if content is None and not os.path.lexists(entry):
+                continue  # deleted while the list was read: gone, never « unreadable »
             listed.append(
                 Quarantined(
                     id=entry.name,
@@ -276,6 +278,8 @@ class Quarantine:
         with self._claimed(entry):
             # READ UNDER THE LOCK: what was judged is what goes.
             content = _content_of(entry)
+            if content is None and not os.path.lexists(entry):
+                return QuarantinedEnd(deleted=False)  # another request deleted it while this one waited
             kept = _kept(entry, content, self._torrent_paths())
             if kept is None and (content is None or content.state != seen):
                 kept = QuarantineKept.CHANGED
@@ -478,7 +482,7 @@ def _content_of(entry: Path) -> _Content | None:
         entry: The entry: a folder or a file.
 
     Returns:
-        Its content; ``None`` when part of it cannot be read, or it is itself a link.
+        Its content; ``None`` when part of it cannot be read, it is itself a link, or it is no longer there.
     """
 
     def refuse(error: OSError) -> None:
@@ -495,7 +499,8 @@ def _content_of(entry: Path) -> _Content | None:
             return None
         read = sorted((str(file.relative_to(entry.parent)), file.lstat()) for file in files)
     except OSError as exc:
-        log.warning("app.tunnels.quarantine.unread", path=str(entry), error=str(exc))
+        if os.path.lexists(entry):
+            log.warning("app.tunnels.quarantine.unread", path=str(entry), error=str(exc))
         return None
     # Two names of one file inside the entry go together: only a name left outside keeps the data needed.
     inside: dict[tuple[int, int], int] = {}

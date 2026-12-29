@@ -147,8 +147,8 @@ class AddressedRegistry:
         except CLIENT_GONE:
             log.info("v1_relay_client_gone")
             await self._drop(socket, _UNDELIVERED_CODE)
-        except Exception:  # noqa: BLE001 — any send failure drops that client
-            log.warning("v1_relay_client_dropped")
+        except Exception as exc:  # noqa: BLE001 — any send failure drops that client, which connects again
+            log.warning("v1_relay_client_dropped", error=type(exc).__name__, detail=str(exc))
             await self._drop(socket, _UNDELIVERED_CODE)
 
     async def _drop(self, socket: Any, code: int) -> None:

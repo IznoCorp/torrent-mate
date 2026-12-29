@@ -19,7 +19,13 @@ from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_archive_filena
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_OVERWRITE
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import MERGE_LANDING_PREFIX, SEASON_DIR_RE, is_merge_landing
+from personalscraper.naming_patterns import (
+    CASE_RENAME_MARK,
+    MERGE_LANDING_PREFIX,
+    SEASON_DIR_RE,
+    before_case_rename,
+    is_merge_landing,
+)
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper.episode_manager import SUBTITLE_EXTENSIONS
 from personalscraper.text_utils import JUNK_FILE_NAMES
@@ -248,22 +254,68 @@ def _merge_dirs(source: Path, target: Path) -> tuple[int, int]:
 
 
 def _rename_dir_case_safe(source: Path, target: Path) -> Path:
-    """Rename a directory, handling case-only renames on case-insensitive filesystems."""
-    if target.exists():
+    """Rename a directory, handling case-only renames on case-insensitive filesystems.
+
+    A case-only rename goes through a second name. The folder is never left on it: when the second rename is
+    refused it takes its former name back, and one a crash left there is named back at the next start
+    (:func:`name_back`, and the crash-recovery sweep).
+
+    Args:
+        source: The folder.
+        target: Its new path, in the same parent.
+
+    Returns:
+        *target*.
+
+    Raises:
+        OSError: The rename was refused: the folder has its former name, unless the disk refused that too,
+            which the error then names.
+    """
+    try:
+        only_case = target.exists() and source.samefile(target)
+    except OSError as exc:
+        log.info("rename_target_unread", source=source.name, dest=target.name, error=str(exc))
+        only_case = False
+    if not only_case:
+        source.rename(target)
+        return target
+    tmp = source.with_name(f"{source.name}{CASE_RENAME_MARK}")
+    suffix = 1
+    while tmp.exists():
+        tmp = source.with_name(f"{source.name}{CASE_RENAME_MARK}-{suffix}")
+        suffix += 1
+    source.rename(tmp)
+    try:
+        tmp.rename(target)
+    except OSError as exc:
         try:
-            if source.samefile(target):
-                tmp = source.with_name(f"{source.name}.case-rename-tmp")
-                suffix = 1
-                while tmp.exists():
-                    tmp = source.with_name(f"{source.name}.case-rename-tmp-{suffix}")
-                    suffix += 1
-                source.rename(tmp)
-                tmp.rename(target)
-                return target
-        except OSError:
-            pass
-    source.rename(target)
+            tmp.rename(source)
+        except OSError as stuck:
+            log.error("case_rename_left_halfway", folder=str(tmp), former=source.name, error=str(stuck))
+            raise OSError(f"{exc}; the folder is left named {tmp.name!r}: {stuck}") from exc
+        raise
     return target
+
+
+def name_back(folder: Path) -> bool:
+    """Give a folder its name back when a crash left it half-way through a case-only rename.
+
+    Args:
+        folder: The folder by the name its records hold: nothing may be there.
+
+    Returns:
+        Whether it is there again. ``False`` when nothing is left under a half-way name, or several folders
+        are and nothing says which.
+
+    Raises:
+        OSError: The parent cannot be listed, or the rename was refused.
+    """
+    left = [one for one in folder.parent.iterdir() if before_case_rename(one.name) == folder.name and one.is_dir()]
+    if len(left) != 1 or os.path.lexists(folder):
+        return False
+    left[0].rename(folder)
+    log.warning("case_rename_named_back", folder=str(folder), found=left[0].name)
+    return True
 
 
 def rename_filed(current: Path, new_path: Path, filings: FiledRecords | None) -> None:

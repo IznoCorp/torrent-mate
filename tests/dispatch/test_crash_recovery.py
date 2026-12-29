@@ -606,3 +606,29 @@ class TestMergeBackupNeverLost:
             ("delete", str(orphan), False),
         ]
         assert journal.rows[0][2] is not None and journal.rows[0][2].startswith("intent: ")
+
+
+class TestCaseRenameCutHalfWay:
+    """A medium's folder killed between the two halves of a case-only rename: named back, never removed."""
+
+    def test_it_takes_its_name_back(self, tmp_path: Path) -> None:
+        """The medium is found again under the name its records hold."""
+        left = tmp_path / "films" / "Flow (2024).case-rename-tmp-1"
+        left.mkdir(parents=True)
+        (left / "Flow.mkv").write_bytes(b"x")
+
+        assert sweep_orphans([_media_tree_root(tmp_path)], dry_run=False) == 1
+
+        assert (tmp_path / "films" / "Flow (2024)" / "Flow.mkv").read_bytes() == b"x"
+        assert not left.exists()
+
+    def test_it_stays_when_its_place_is_taken(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """Two folders for one name: both stay, and the line is an error."""
+        left = tmp_path / "films" / "Flow (2024).case-rename-tmp"
+        left.mkdir(parents=True)
+        (tmp_path / "films" / "Flow (2024)").mkdir()
+
+        assert sweep_orphans([_media_tree_root(tmp_path)], dry_run=False) == 0
+
+        assert left.is_dir()
+        assert any(record.levelname == "ERROR" for record in caplog.records)

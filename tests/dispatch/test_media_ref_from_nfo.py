@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from personalscraper.core.identity import MediaRef
-from personalscraper.dispatch._identity import _as_int, media_ref_from_nfo
+from personalscraper.dispatch._identity import _as_int, media_ref_from_nfo, read_media_ref
 
 
 def _show_nfo(*uniqueids: str) -> str:
@@ -95,3 +95,25 @@ def test_media_ref_from_nfo_destination_wins_over_staging(tmp_path: Path) -> Non
     dest = _write_show(tmp_path / "dest", '<uniqueid type="tvdb">111</uniqueid>')
     staging = _write_show(tmp_path / "staging", '<uniqueid type="tvdb">222</uniqueid>')
     assert media_ref_from_nfo("tvshow", dest, staging) == MediaRef(tvdb_id=111)
+
+
+def test_a_sheet_that_cannot_be_read_is_never_a_medium_with_no_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """What decides hears the disk's refusal; what only tells of the medium carries no id, and says why."""
+    folder = _write_show(tmp_path / "show", '<uniqueid type="tvdb">42</uniqueid>')
+    other = _write_show(tmp_path / "other", '<uniqueid type="tvdb">7</uniqueid>')
+    read_bytes = Path.read_bytes
+
+    def refused(self: Path) -> bytes:
+        if self.parent == folder:
+            raise OSError(5, "Input/output error")
+        return read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", refused)
+
+    with pytest.raises(OSError, match="Input/output"):
+        read_media_ref("tvshow", folder)
+    assert read_media_ref("tvshow", folder, other) == MediaRef(tvdb_id=7)
+    assert media_ref_from_nfo("tvshow", folder) is None
+    assert any("dispatch.sheet_unread" in record.getMessage() for record in caplog.records)
