@@ -32,7 +32,8 @@ Ownership and queue shape:
   (needless future grab).
 - ABANDONED_MISSING   — wanted 'abandoned' episode, present in the aired-episode
   cache, NOT owned (an aired episode nobody will ever fetch). Not under a removed
-  follow, whose asks end abandoned.
+  follow, whose asks end abandoned, nor while its season is asked whole: the season
+  brings it, or falls back to its missing episodes.
 - QUEUE_ABSORBED_DANGLING — an ``absorbed`` row whose ``absorbed_by`` is NULL or names
   a row that does not exist. ``absorbed`` is a POINTER to the season wanted carrying the
   acquisition, and the queue follows it (#411); a pointer it cannot follow leaves the row
@@ -533,6 +534,12 @@ def collect_anomalies(
                         )
                     )
 
+    open_seasons = {
+        (w["followed_id"], w["season"]): w["id"]
+        for w in wanted_rows
+        if w["kind"] == "season" and w["status"] in OPEN_WANTED_STATUSES
+    }
+
     # ------------------------------------------------------------------
     # Rules 1-4 — per wanted row
     # ------------------------------------------------------------------
@@ -625,6 +632,7 @@ def collect_anomalies(
             and w["kind"] == "episode"
             and w["followed_id"] is not None
             and (w["followed_id"], w["season"], w["episode"]) in aired_keys
+            and (w["followed_id"], w["season"]) not in open_seasons
             and not owned
         ):
             anomalies.append(
@@ -756,11 +764,6 @@ def collect_anomalies(
     # ------------------------------------------------------------------
     # SEASON_AND_EPISODES_OPEN — a season asked for beside its own episodes
     # ------------------------------------------------------------------
-    open_seasons = {
-        (w["followed_id"], w["season"]): w["id"]
-        for w in wanted_rows
-        if w["kind"] == "season" and w["status"] in OPEN_WANTED_STATUSES
-    }
     beside: dict[tuple[int | None, int | None], list[int]] = {}
     for w in wanted_rows:
         season_key = (w["followed_id"], w["season"])
