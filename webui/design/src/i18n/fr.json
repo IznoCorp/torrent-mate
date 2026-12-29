@@ -989,6 +989,9 @@
       "trailer": "Bande-annonce",
       "noTrailer": "Aucune bande-annonce fournie par le fournisseur.",
       "trailerFiled": "Bande-annonce rangée dans la médiathèque.",
+      "lacks": "Il manque",
+      "standsIn": "Image de la vidéo, faute de mieux",
+      "unchecked": "Présent, mais non vérifié",
       "synopsis": "Synopsis",
       "synopsisUnknown": "Synopsis inconnu — le fournisseur n'en fournit pas.",
       "castHeadingFilm": "Réalisation et distribution",
@@ -3511,6 +3514,22 @@
         "absentEpisodes": "Sans la bande son demandée ({{asked}}) pour {{episodes}} : les fichiers contiennent {{found}}.",
         "lower": "Annoncé en {{announced}}, reçu en {{real}}."
       },
+      "lacks": {
+        "filedMissing": "Rangé, il manque {{what}}.",
+        "missing": "Il manque {{what}}.",
+        "standIn": "Faute de mieux, une image de la vidéo remplace {{what}}.",
+        "unread": "Présent, mais impossible à vérifier : {{what}}.",
+        "part": {
+          "poster": "l'affiche",
+          "landscape": "l'image de fond",
+          "season_poster_one": "l'affiche de la saison {{list}}",
+          "season_poster_other": "les affiches des saisons {{list}}",
+          "episode_image_one": "l'image de l'épisode {{list}}",
+          "episode_image_other": "l'image de {{count}} épisodes",
+          "episode_nfo_one": "la fiche de l'épisode {{list}}",
+          "episode_nfo_other": "la fiche de {{count}} épisodes"
+        }
+      },
       "sheetOf": "Fiche de {{title}}",
       "folderActions": "Actions pour le dossier {{title}}",
       "folder": "Dossier",
@@ -5927,6 +5946,25 @@
       "content": "Les informations reçues ne permettent pas de la composer : relancez l'étape plus tard, ou choisissez une autre identité.",
       "unknown": "Vérifiez son disque dans Système, puis relancez l'étape."
     },
+    "part": {
+      "poster": "l'affiche",
+      "landscape": "l'image de fond",
+      "season_poster": "l'affiche de la saison {{season}}",
+      "episode_image": "l'image de l'épisode {{season}}×{{episode}}",
+      "episode_nfo": "la fiche de l'épisode {{season}}×{{episode}}"
+    },
+    "imageCause": {
+      "none": "Aucun fournisseur n'en propose.",
+      "failed": "Son téléchargement a échoué.",
+      "unasked": "Aucun fournisseur n'a pu être interrogé : vérifiez son identité et vos fournisseurs.",
+      "unjudged": "L'image reçue n'a pas pu être vérifiée, elle n'a rien remplacé.",
+      "untraced": "Le journal des modifications ne répond pas : rien n'a été remplacé.",
+      "denied": "Le disque y refuse l'écriture : vérifiez qu'il accepte l'écriture et que ce dossier n'est pas protégé.",
+      "full": "Son disque est plein : libérez de la place.",
+      "gone": "Son dossier ou son fichier est introuvable : vérifiez que son disque est branché.",
+      "disk": "Le disque a répondu par une erreur : vérifiez-le dans Système.",
+      "unknown": "La cause n'a pas été enregistrée."
+    },
     "found": {
       "nfo": "fiche écrite",
       "artwork_one": "{{count}} visuel",
@@ -6042,6 +6080,9 @@
         "join_name_taken": "{{name}} : pas réuni avec {{newName}}, rien n'a été déplacé. Les deux dossiers ont un fichier du même nom : {{filesSaid}}",
         "artwork_failed": "{{name}} : visuels non téléchargés ({{errorClass}})",
         "artwork_recovery_failed": "{{name}} : visuels non récupérés ({{errorClass}})",
+        "image_missing": "{{name}} : il manque {{partSaid}}. {{causeSaid}}",
+        "image_stand_in": "{{name}} : une image de la vidéo remplace {{partSaid}}. {{causeSaid}}",
+        "image_unread": "{{name}} : {{partSaid}} est là, mais n'a pas pu être vérifiée. Elle a été laissée telle quelle.",
         "episode_nfo_failed": "{{name}} : fiche de l'épisode {{season}}×{{episode}} non écrite ({{errorClass}})",
         "episode_nfo_unreadable": "{{name}} : fiche de l'épisode {{season}}×{{episode}} illisible, gardée telle quelle ({{errorClass}})",
         "episode_exists": "{{name}} : {{file}} existe déjà dans {{destination}}",

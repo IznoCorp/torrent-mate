@@ -7,6 +7,7 @@ skip-existing behavior, dry-run mode, and movie/tvshow artwork methods.
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from personalscraper.naming_patterns import NamingPatterns
@@ -15,6 +16,7 @@ from personalscraper.scraper.artwork import (
     build_lang_priority,
     select_best_image,
 )
+from tests._images import jpeg
 
 # ---------------------------------------------------------------------------
 # Language priority tests
@@ -118,7 +120,7 @@ class TestDownloadImage:
         """Should download and write file on success."""
         downloader = ArtworkDownloader()
         dest = tmp_path / "poster.jpg"
-        fake_content = b"\xff\xd8\xff\xe0" + b"\x00" * 100  # Fake JPEG
+        fake_content = jpeg()
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
@@ -136,7 +138,7 @@ class TestDownloadImage:
         """Should skip download if file already exists."""
         downloader = ArtworkDownloader()
         dest = tmp_path / "poster.jpg"
-        dest.write_bytes(b"existing")
+        dest.write_bytes(jpeg())
 
         result = downloader.download_image("https://example.com/img.jpg", dest)
         assert result is False
@@ -173,7 +175,7 @@ class TestDownloadImage:
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
-            mock_resp.content = b"\xff" * 50
+            mock_resp.content = jpeg()
             mock_resp.raise_for_status = MagicMock()
             mock_session.get.return_value = mock_resp
 
@@ -189,7 +191,7 @@ class TestDownloadImage:
 
         with patch.object(downloader, "_session") as mock_session:
             mock_resp = MagicMock()
-            mock_resp.content = b"\xff" * 50
+            mock_resp.content = jpeg()
             mock_resp.raise_for_status = MagicMock()
             mock_session.get.return_value = mock_resp
 
@@ -440,8 +442,21 @@ class TestDownloadTvshowArtwork:
         assert mock_dl.call_args_list[1].args[0].endswith("/show-poster.jpg")
         assert mock_dl.call_args_list[1].args[1].name == "season17-poster.jpg"
 
-    def test_skips_specials_season(self, tmp_path: Path) -> None:
-        """Season 0 (specials) should not get a poster."""
+    @pytest.mark.parametrize("folder", ["Saison 00", "Specials"])
+    def test_the_specials_get_their_own_poster(self, tmp_path: Path, folder: str) -> None:
+        """Season 0 is a season as the others, whatever its folder's name."""
+        downloader = ArtworkDownloader()
+        (tmp_path / folder).mkdir()
+
+        with patch.object(downloader, "download_image", return_value=True) as mock_dl:
+            downloader.download_tvshow_artwork(SAMPLE_TVSHOW_DATA, tmp_path, NamingPatterns())
+
+        address, dest = mock_dl.call_args_list[-1].args
+        assert "specials.jpg" in address
+        assert dest.name == "season00-poster.jpg"
+
+    def test_no_poster_for_specials_the_show_does_not_hold(self, tmp_path: Path) -> None:
+        """Season 0 without a folder gets none, as any season."""
         downloader = ArtworkDownloader()
         patterns = NamingPatterns()
 

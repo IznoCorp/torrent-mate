@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.library.lacks import still_lacking
 from personalscraper.app.tunnels.audio_check import AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
@@ -788,7 +789,7 @@ class EngineKernels:
         A scrape that passes sets ``tunnel.media_key`` from the NFO it left (:func:`_media_key`),
         the same for a decision settled before this run, and moves the folder's decision with the
         folder it renamed; the runner saves the tunnel with the rung. A scrape that does not pass
-        leaves the tunnel as it was.
+        leaves the tunnel as it was. What a passing scrape could not put in place is kept on the tunnel (``lacks``).
 
         Args:
             tunnel: The tunnel.
@@ -858,6 +859,11 @@ class EngineKernels:
         tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
         keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
+        tunnel.lacks = tuple(
+            StepReason(one.code, {"name": result.media_path.name, **one.params})
+            for one in result.reasons
+            if one.code in PROBLEM_CODES or one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN
+        )
         return result.media_path
 
     def _keyed(self, result: ScrapeResult) -> str | None:
@@ -1506,6 +1512,8 @@ class EngineKernels:
                     # so that a folder the runner could not save then is saved before what follows.
                     announce_filing_complete(result.destination)
                     tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+                    # The library may hold what the scrape did not find: its folder says what is lacking now.
+                    tunnel.lacks = still_lacking(tunnel.lacks, result.destination)
                 # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
                 # when it raises, never a block. No kill interrupts it either: the moves announce it at their
                 # commit, and this says it again for whatever filed without one of them.

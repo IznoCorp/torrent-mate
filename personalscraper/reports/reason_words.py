@@ -25,7 +25,14 @@ _CAUSE_GROUPS = {
     StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED: "identityCause",
     StepReasonCode.SCRAPE_NFO_FAILED: "sheetCause",
     StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",
+    StepReasonCode.SCRAPE_IMAGE_MISSING: "imageCause",
+    StepReasonCode.SCRAPE_IMAGE_STAND_IN: "imageCause",
 }
+
+#: The codes naming one image, by its part.
+_IMAGE_CODES = frozenset(
+    {StepReasonCode.SCRAPE_IMAGE_MISSING, StepReasonCode.SCRAPE_IMAGE_STAND_IN, StepReasonCode.SCRAPE_IMAGE_UNREAD}
+)
 
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.
 _CHECK_PARAMS = frozenset({"check", "checks"})
@@ -112,6 +119,8 @@ def reason_in_words(reason: StepReason) -> str:
             values[f"{name}Said"] = str(value)
     if (group := _CAUSE_GROUPS.get(reason.code)) is not None:
         values["causeSaid"] = _cause_in_words(group, reason.params.get("cause"))
+    if reason.code in _IMAGE_CODES:
+        values["partSaid"] = t(f"{NAMESPACE}.part.{reason.params.get('part')}", **values)
     if reason.code is StepReasonCode.SCRAPE_DETAILS_FAILED:
         values["errorClassSaid"] = _error_class_in_words(reason.params.get("errorClass"))
     if reason.code is StepReasonCode.SCRAPE_SCRAPED:

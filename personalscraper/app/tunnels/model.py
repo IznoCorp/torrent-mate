@@ -21,6 +21,8 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import NewType, Protocol
 
+from personalscraper.reports.reasons import StepReason
+
 __all__ = [
     "AudioVerdict",
     "BlockDetails",
@@ -305,6 +307,8 @@ class Tunnel:
         tracks_read: What its files really hold, read at its verification; ``None`` before.
         brought_files: What the disk knows its own videos by, read as it was sorted
             (:mod:`~personalscraper.app.tunnels.video_owners`); empty for one sorted before that was kept.
+        lacks: What its last scrape could not put in place (an image, an episode's sheet), or put for want of better:
+            it is no failure, the medium is filed all the same.
         rungs: Every stay on a rung, oldest first.
         blocks: Every block it was resumed from, oldest first.
     """
@@ -339,6 +343,7 @@ class Tunnel:
     folder_mark: str | None = None
     tracks_read: TracksRead | None = None
     brought_files: tuple[str, ...] = ()
+    lacks: tuple[StepReason, ...] = ()
     rungs: list[RungEntry] = field(default_factory=list)
     blocks: list[LiftedBlock] = field(default_factory=list)
 

@@ -18,6 +18,7 @@ from personalscraper.dispatch._item import (
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.filing_signal import announce_filed
+from personalscraper.dispatch.real_images import drop_needless_stand_ins
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -242,6 +243,9 @@ def _merge_held(
         return False
 
     try:
+        # An image taken from the video never takes the place of a real one the library holds.
+        drop_needless_stand_ins(source, dest)
+
         # Resolve filename conflicts on (season, episode) key BEFORE
         # the rsync. Files moved to backup_dir here are restored on
         # rsync failure by _restore_merge_backup, same as overwrites.

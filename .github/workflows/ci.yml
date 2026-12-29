@@ -533,10 +533,12 @@ jobs:
       # RAR extractor backend for the DEV #1 golden-fixture extraction test
       # (rarfile shells out to it). `unar` is in ubuntu main; without it the
       # real-extraction test skips instead of asserting the happy path (COV-4).
+      # `ffmpeg` decodes the images and takes the frame of a video: without it, the tests that
+      # ask it (the `ffmpeg` fixture of tests/conftest.py) fail here.
       - uses: ./.github/actions/apt-install
         timeout-minutes: 10
         with:
-          packages: unar
+          packages: unar ffmpeg
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'
       - uses: ./.github/actions/locked-install
         if: needs.changes.outputs.relied == '' && matrix.shard != 'none'

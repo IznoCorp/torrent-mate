@@ -35,9 +35,14 @@ def keep_remarks(data_dir: Path, tunnel_id: TunnelId, name: str, reasons: Iterab
         data_dir: The pipeline data directory.
         tunnel_id: The journey.
         name: The medium's folder, which each reason names.
-        reasons: What the scrape said; those that say no problem are left out.
+        reasons: What the scrape said; those that say no problem are left out, and so is each image or sheet not put in
+            place (its ``part``): the journey's card says them together, and twenty of them would hide the rest here.
     """
-    said = [StepReason(one.code, {"name": name, **one.params}) for one in reasons if one.code in PROBLEM_CODES]
+    said = [
+        StepReason(one.code, {"name": name, **one.params})
+        for one in reasons
+        if one.code in PROBLEM_CODES and "part" not in one.params
+    ]
     kept = data_dir / _DIR / tunnel_id
     try:
         if not said:

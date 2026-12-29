@@ -1,6 +1,7 @@
 """Artwork downloader for movie and TV show images.
 
-Downloads poster and landscape images from TMDB. Uses configurable
+Downloads poster and landscape images from the medium's providers, in the settings' order
+(:mod:`~personalscraper.scraper.image_sources`), else takes them from its video. Uses configurable
 language-priority selection (default en > fr > null) and tenacity retry.
 
 Only poster + landscape are downloaded automatically for movies. TV shows
@@ -14,8 +15,14 @@ Mapping notes (from docs/reference/tvdb-api.md):
 - TVDB has no "landscape" type — Background is the closest equivalent
 """
 
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
 
 import requests
 from tenacity import (
@@ -25,12 +32,32 @@ from tenacity import (
     wait_fixed,
 )
 
+from personalscraper.api._contracts import MediaType
+from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.http_helpers import build_retry_logger, make_retryable_predicate
+from personalscraper.core.image_file import (
+    ImageState,
+    UndecodableImage,
+    UnjudgedImage,
+    fits,
+    image_state,
+    write_image,
+)
+from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.indexer.outbox._disk import disk_id_for_path
 from personalscraper.indexer.outbox._publish import publish_event
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, season_number_from_dir
+from personalscraper.process._journal import JournalUnreachable, journaled
+from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
+from personalscraper.scraper._shared import _find_video_file, unwritten_cause
+from personalscraper.scraper.held_images import best_of, images_showing
+from personalscraper.scraper.image_sources import UNREAD_DETAILS, MediumImages, ids_of, order_images
+from personalscraper.scraper.video_frame import frame_of
 from personalscraper.written_files import WrittenFiles
+
+if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
 
 log = get_logger("artwork")
 
@@ -113,7 +140,8 @@ def select_best_image(
     1. English (iso_639_1 == "en")
     2. French (iso_639_1 == "fr")
     3. Neutral/no language (iso_639_1 is None) — textless images
-    4. Within same priority level, highest vote_average wins
+    4. Any other language
+    5. Within same priority level, highest vote_average wins
 
     Args:
         images: List of image dicts from TMDB API (with iso_639_1,
@@ -123,27 +151,113 @@ def select_best_image(
     Returns:
         Relative image path (file_path), or None if no images.
     """
-    if not images:
-        return None
+    ordered = order_images(images, lang_priority or _DEFAULT_LANG_PRIORITY)
+    return str(ordered[0]["file_path"]) if ordered else None
 
-    priority_map = lang_priority or _DEFAULT_LANG_PRIORITY
 
-    def sort_key(img: dict[str, Any]) -> tuple[int, float]:
-        lang: str | None = img.get("iso_639_1")
-        priority = priority_map.get(lang, 2)
-        vote = img.get("vote_average", 0.0)
-        return (priority, -vote)
+#: How many addresses are tried for one image: past them, what fails is the network or the disk, not one picture.
+_MOST_TRIED: Final = 4
+#: What the destructive journal says of an image written over.
+_OVERWRITTEN: Final = "image taken from the video, broken or misshapen, replaced"
 
-    sorted_images = sorted(images, key=sort_key)
-    return sorted_images[0].get("file_path")
+
+@dataclass(frozen=True, slots=True)
+class _Place:
+    """An image to put in place.
+
+    Attributes:
+        part: What it is.
+        dest: Its place.
+        videos: The video it can be taken from, or the folder that holds it.
+        season: Its season, if it has one.
+        episode: Its episode, if it has one.
+    """
+
+    part: MissingPart
+    dest: Path
+    videos: Path
+    season: int | None = None
+    episode: int | None = None
+
+    @property
+    def upright(self) -> bool:
+        """Whether a poster goes there, else a wide picture.
+
+        Returns:
+            Whether it does.
+        """
+        return self.part in (MissingPart.POSTER, MissingPart.SEASON_POSTER)
+
+    def reason(self, code: StepReasonCode, cause: str | None, error_class: str | None = None) -> StepReason:
+        """Say what became of it.
+
+        Args:
+            code: ``SCRAPE_IMAGE_MISSING``, ``SCRAPE_IMAGE_STAND_IN`` or ``SCRAPE_IMAGE_UNREAD``.
+            cause: Why no real image is there; ``None`` for one that could not be judged.
+            error_class: The class of what failed, if anything did.
+
+        Returns:
+            The reason, with all a later try needs.
+        """
+        facts: dict[str, ReasonParam] = {"part": self.part.value}
+        if cause is not None:
+            facts["cause"] = cause
+        if self.season is not None:
+            facts["season"] = self.season
+        if self.episode is not None:
+            facts["episode"] = self.episode
+        if error_class is not None:
+            facts["errorClass"] = error_class
+        return StepReason(code, facts)
+
+
+def _refused_by(exc: OSError) -> str:
+    """What kept an image from being written.
+
+    Args:
+        exc: What the writing raised.
+
+    Returns:
+        ``untraced`` when the destructive journal does not answer, else what the disk refused.
+    """
+    return "untraced" if isinstance(exc, JournalUnreachable) else unwritten_cause(exc)
+
+
+def _absolute(address: str) -> str:
+    """An image's whole address: TMDB's paths are given under its image server, any other is whole already.
+
+    Args:
+        address: The address as the provider gives it.
+
+    Returns:
+        The URL.
+    """
+    return address if address.startswith("http") else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{address}"
+
+
+_STANDS_IN: Final = StepReasonCode.SCRAPE_IMAGE_STAND_IN
+
+
+@dataclass(frozen=True, slots=True)
+class _Listed:
+    """What is known of an image its provider's listing of a season names.
+
+    Attributes:
+        answered: Whether the provider gave that listing.
+        unanswered: The classes of what kept it from answering.
+    """
+
+    answered: bool = True
+    unanswered: tuple[str, ...] = ()
 
 
 class ArtworkDownloader:
-    """Download artwork images from TMDB.
+    """Put a medium's images in place: from its providers in order, else from its own video.
 
     Downloads images with 30s timeout, retries twice on connection/server
-    errors, and validates that downloaded files are non-empty. Existing
-    files are skipped (no re-download).
+    errors, and writes each one whole or not at all. A real image in place is
+    never replaced; one that does not decode, or one taken from the video for
+    want of a real one, is. What could not be done is said, one reason an image.
 
     Attributes:
         dry_run: If True, log planned downloads without writing files.
@@ -157,6 +271,8 @@ class ArtworkDownloader:
         artwork_language: str = "en",
         db_path: Path | None = None,
         written: WrittenFiles | None = None,
+        registry: ProviderRegistry | None = None,
+        journal: DestructionPort | None = None,
     ):
         """Initialize the artwork downloader.
 
@@ -167,12 +283,17 @@ class ArtworkDownloader:
                 the caller.  When ``None``, the write-through outbox publish
                 in :meth:`download_image` is silently skipped (best-effort contract).
             written: Remembers each image as the application's; ``None`` remembers none.
+            registry: The providers asked, in the settings' order, for an image a medium's details do not carry;
+                ``None`` asks none.
+            journal: The destructive journal, which records each image written over; without one, none is.
         """
+        self._journal = journal
         self._written = written or WrittenFiles(None)
         self.dry_run = dry_run
         self._lang_priority = build_lang_priority(artwork_language)
         self._session = requests.Session()
         self._db_path = db_path
+        self._registry = registry
 
     @retry(
         stop=stop_after_attempt(3),
@@ -181,15 +302,18 @@ class ArtworkDownloader:
         before_sleep=build_retry_logger(log, "artwork_download_retry"),
         reraise=True,
     )
-    def download_image(self, url: str, dest: Path) -> bool:
+    def download_image(self, url: str, dest: Path, *, upright: bool | None = None) -> bool:
         """Download a single image to the destination path.
 
-        Skips if the destination file already exists. In dry_run mode,
-        logs the planned download without writing the file.
+        Skips if a real image is there already, or one that cannot be read; an
+        image that does not decode, or that stands in for a real one, is replaced.
+        In dry_run mode, logs the planned download without writing the file.
 
         Args:
             url: Full URL to the image.
             dest: Destination file path.
+            upright: Whether a poster goes there, or a wide picture: an image of the other shape is refused;
+                ``None`` takes any.
 
         Returns:
             True if downloaded successfully, False if skipped.
@@ -197,9 +321,12 @@ class ArtworkDownloader:
         Raises:
             requests.exceptions.HTTPError: On non-retryable HTTP errors (4xx).
             requests.exceptions.ConnectionError: After retry exhaustion.
+            UndecodableImage: What was received is no whole image, or has another shape: what was there stays.
+            OSError: The disk refused it: what was there stays.
         """
-        if dest.exists():
-            log.info("artwork_exists_skip", filename=dest.name)
+        found = self._state_of(dest, upright)
+        if not found.replaceable:
+            log.info("artwork_exists_skip", filename=dest.name, state=found.value)
             return False
 
         if self.dry_run:
@@ -213,8 +340,56 @@ class ArtworkDownloader:
             log.warning("artwork_empty_response", url=url)
             return False
 
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(response.content)
+        if upright is not None and not fits(response.content, upright=upright):
+            raise UndecodableImage(f"{dest.name}: an image of another shape")
+        self._put(dest, response.content)
+        log.info("artwork_downloaded", filename=dest.name, bytes=len(response.content), replaced=found.value)
+        return True
+
+    def _state_of(self, dest: Path, upright: bool | None) -> ImageState:
+        """Judge what is at an image's place, a banner the application once took for a poster included.
+
+        Args:
+            dest: The place.
+            upright: Whether a poster goes there, a wide picture, or ``None`` when its shape is not asked.
+
+        Returns:
+            Its state; an image of another shape is broken only when the application wrote it, a person's stays.
+        """
+        found = image_state(dest, decode=True)
+        if found is not ImageState.REAL or upright is None:
+            return found
+        try:
+            misplaced = not fits(dest.read_bytes(), upright=upright) and self._written.wrote(dest)
+        except OSError:
+            return ImageState.UNREAD
+        return ImageState.BROKEN if misplaced else found
+
+    def _put(self, dest: Path, content: bytes) -> None:
+        """Put an image in its place, remember it as the application's and tell the index.
+
+        Args:
+            dest: Its place.
+            content: The image.
+
+        Raises:
+            JournalUnreachable: An image is there, and the destructive journal does not answer: it stays.
+            UndecodableImage: It is no whole image: what was there stays.
+            OSError: The disk refused it: what was there stays.
+        """
+        if not dest.exists():
+            write_image(dest, content)
+        elif self._journal is None:
+            raise JournalUnreachable("no destructive journal is wired: an image is not written over untraced")
+        else:
+            journaled(
+                self._journal,
+                op=OP_OVERWRITE,
+                path=dest,
+                actor="scrape",
+                detail=_OVERWRITTEN,
+                act=lambda: write_image(dest, content),
+            )
         self._written.note(dest)
 
         # Best-effort outbox publish for the indexer (DESIGN §9.1).
@@ -241,193 +416,261 @@ class ArtworkDownloader:
                         source="scraper",
                     )
 
-        log.info("artwork_downloaded", filename=dest.name, bytes=len(response.content))
-        return True
+    def _obtain(
+        self, place: _Place, addresses: Iterable[str], images: MediumImages | _Listed
+    ) -> tuple[bool, list[StepReason]]:
+        """Put one image in place: the first address that gives a whole one, else an image of the video.
+
+        Args:
+            place: What, and where.
+            addresses: Where it can be downloaded, the best first; read no further than needed.
+            images: What the addresses come from, which knows the providers that answered, and those that did not.
+
+        Returns:
+            Whether an image was downloaded, and why no real one is in place when none is.
+        """
+        before = self._state_of(place.dest, place.upright)
+        if before is ImageState.REAL:
+            log.info("artwork_exists_skip", filename=place.dest.name)
+            return False, []
+        if before is ImageState.UNREAD:
+            return False, [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        still = _STANDS_IN if before is ImageState.STAND_IN else StepReasonCode.SCRAPE_IMAGE_MISSING
+        failed: list[str] = []
+        silent: set[str] = set()
+        for address in addresses:
+            url = _absolute(address)
+            host = urlsplit(url).netloc
+            if host in silent:
+                continue
+            if len(failed) == _MOST_TRIED:
+                break
+            try:
+                if self.download_image(url, place.dest, upright=place.upright):
+                    return True, []
+                if self.dry_run or not self._state_of(place.dest, place.upright).replaceable:
+                    return False, []
+                failed.append("EmptyResponse")
+            except (requests.exceptions.HTTPError, UndecodableImage) as exc:
+                failed.append(type(exc).__name__)
+            except requests.exceptions.RequestException as exc:
+                failed.append(type(exc).__name__)
+                silent.add(host)
+            except OSError as exc:
+                log.warning("artwork_not_written", filename=place.dest.name, error=str(exc))
+                return False, [place.reason(still, _refused_by(exc), type(exc).__name__)]
+        if self.dry_run:
+            return False, []
+        failed += images.unanswered
+        log.warning("artwork_not_obtained", part=place.part.value, filename=place.dest.name, failed=failed)
+        return False, self._stand_in(place, before, failed, images.answered)
+
+    def _stand_in(self, place: _Place, before: ImageState, failed: list[str], answered: bool) -> list[StepReason]:
+        """Take the image from the video, no provider having given one, and say why no real one is there.
+
+        Args:
+            place: What, and where.
+            before: What was there.
+            failed: The classes of what failed, if anything did.
+            answered: Whether a provider said what images it has.
+
+        Returns:
+            The reason; none when the folder holds a real image under another spelling.
+        """
+        held = self._held_otherwise(place)
+        if held is ImageState.REAL:
+            return []
+        if held is ImageState.UNREAD:
+            return [place.reason(StepReasonCode.SCRAPE_IMAGE_UNREAD, None)]
+        cause, error_class = ("none" if answered else "unasked"), None
+        if failed:
+            cause, error_class = ("unjudged" if failed[0] == UnjudgedImage.__name__ else "failed"), failed[0]
+        missing = place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, cause, error_class)
+        if before is not ImageState.STAND_IN:
+            video = place.videos if place.videos.is_file() else _find_video_file(place.videos)
+            frame = frame_of(video, upright=place.upright) if video is not None else None
+            if frame is None:
+                return [missing]
+            try:
+                self._put(place.dest, frame)
+            except UndecodableImage as exc:
+                log.warning("artwork_frame_undecodable", filename=place.dest.name, error=str(exc))
+                return [missing]
+            except OSError as exc:
+                log.warning("artwork_not_written", filename=place.dest.name, error=str(exc))
+                return [place.reason(StepReasonCode.SCRAPE_IMAGE_MISSING, _refused_by(exc), type(exc).__name__)]
+            log.info("artwork_taken_from_video", filename=place.dest.name)
+        return [place.reason(_STANDS_IN, cause, error_class)]
+
+    @staticmethod
+    def _held_otherwise(place: _Place) -> ImageState:
+        """Judge what the folder holds of that image under another name than the application's.
+
+        Args:
+            place: What, and where.
+
+        Returns:
+            The state of the best one (a ``folder.jpg``, a name another tool gave); ``ABSENT`` when there is none.
+        """
+        folder = place.dest.parent.parent if place.part is MissingPart.EPISODE_IMAGE else place.dest.parent
+        try:
+            shown = images_showing(folder, place.part, place.season, place.episode) or []
+        except OSError:
+            return ImageState.UNREAD
+        return best_of([one for one in shown if one != place.dest], decode=True)[1]
+
+    def _images_of(self, details: dict[str, Any], media_type: MediaType) -> MediumImages:
+        """The images of a medium, its details' first, then each provider's of the settings.
+
+        Args:
+            details: Its details, in the shape the sheets are written from.
+            media_type: What it is.
+
+        Returns:
+            Them, no provider asked yet.
+        """
+        carried = details.get("images") or {}
+        backdrops = list(carried.get("backdrops") or [])
+        if not backdrops and details.get("backdrop_path"):
+            backdrops = [{"file_path": details["backdrop_path"]}]
+        return MediumImages(
+            self._registry,
+            media_type,
+            ids_of(details, media_type),
+            {"poster": list(carried.get("posters") or []), "backdrop": backdrops},
+            self._lang_priority,
+            answered=not details.get(UNREAD_DETAILS),
+        )
+
+    def _obtain_each(
+        self,
+        places: Iterable[tuple[_Place, Iterable[str]]],
+        images: MediumImages,
+        reasons: list[StepReason] | None,
+    ) -> list[Path]:
+        """Put several images of a medium in place, one that fails costing none of the others.
+
+        Args:
+            places: Each, with where it can be downloaded.
+            images: What the addresses come from.
+            reasons: Receives why an image is not there.
+
+        Returns:
+            The images downloaded.
+        """
+        downloaded: list[Path] = []
+        for place, addresses in places:
+            done, said = self._obtain(place, addresses, images)
+            if done:
+                downloaded.append(place.dest)
+            if reasons is not None:
+                reasons.extend(said)
+        return downloaded
 
     def download_movie_artwork(
         self,
         movie_data: dict[str, Any],
         movie_dir: Path,
         patterns: NamingPatterns,
+        *,
+        reasons: list[StepReason] | None = None,
+        only: MissingPart | None = None,
     ) -> list[Path]:
-        """Download poster + landscape for a movie.
-
-        Selects the best poster and landscape/backdrop images using
-        language priority (fr > en > null), then downloads them using
-        the naming patterns for filenames.
+        """Put a film's poster and landscape in place.
 
         Args:
-            movie_data: TMDB movie details dict (from get_movie()).
-            movie_dir: Path to the movie directory.
+            movie_data: Its details (from ``get_movie()``, as a dict).
+            movie_dir: Its folder.
             patterns: Naming patterns for file names.
+            reasons: Receives why an image is missing, or is the video's, one an image.
+            only: The one part asked; ``None`` for both.
 
         Returns:
-            List of paths to successfully downloaded files.
+            The images downloaded.
         """
-        downloaded: list[Path] = []
-        images = movie_data.get("images", {})
         title = movie_data.get("title", "")
-
-        # Poster
-        posters_count = len(images.get("posters", []))
-        poster_path = select_best_image(images.get("posters", []), self._lang_priority)
-        if poster_path:
-            poster_name = patterns.format("movie_poster", Title=title)
-            dest = movie_dir / poster_name
-            # Registry providers may return already-absolute image URLs; only
-            # prepend the TMDB CDN base for bare relative paths (same guard as
-            # the TV path below).
-            url = poster_path if poster_path.startswith("http") else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{poster_path}"
-            try:
-                if self.download_image(url, dest):
-                    downloaded.append(dest)
-            except requests.exceptions.RequestException:
-                log.warning("artwork_movie_poster_failed", filename=poster_name)
-        else:
-            # Surface gaps in upstream metadata (TMDB returned 0 posters for
-            # this movie). Without this log a missing poster.jpg looks like
-            # a local code failure when it is really an upstream data gap.
-            log.warning("artwork_movie_poster_missing_source", title=title, source="tmdb", candidates=posters_count)
-
-        # Landscape (from backdrops). TMDB exposes the show-/movie-level
-        # backdrop both as ``backdrop_path`` on the main detail payload and
-        # as a list under ``images.backdrops``; fall back to the former when
-        # the list is empty so a single backdrop still produces a landscape.
-        backdrops = images.get("backdrops", [])
-        backdrops_count = len(backdrops)
-        landscape_path = select_best_image(backdrops, self._lang_priority)
-        if not landscape_path:
-            fallback_backdrop = movie_data.get("backdrop_path")
-            if fallback_backdrop:
-                landscape_path = fallback_backdrop
-                log.info(
-                    "artwork_movie_landscape_fallback",
-                    title=title,
-                    source="tmdb_main_detail_backdrop_path",
-                )
-        if landscape_path:
-            landscape_name = patterns.format("movie_landscape", Title=title)
-            dest = movie_dir / landscape_name
-            # See poster note above: pass absolute URLs through unchanged.
-            url = (
-                landscape_path
-                if landscape_path.startswith("http")
-                else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{landscape_path}"
-            )
-            try:
-                if self.download_image(url, dest):
-                    downloaded.append(dest)
-            except requests.exceptions.RequestException:
-                log.warning("artwork_movie_landscape_failed", filename=landscape_name)
-        else:
-            # Surface upstream metadata gaps so the operator can distinguish
-            # "TMDB has no backdrop" (this log) from "downloader failed"
-            # (artwork_movie_landscape_failed log above).
-            log.warning(
-                "artwork_movie_landscape_missing_source",
-                title=title,
-                source="tmdb",
-                candidates=backdrops_count,
-            )
-
-        return downloaded
+        images = self._images_of(movie_data, MediaType.MOVIE)
+        poster = movie_dir / patterns.format("movie_poster", Title=title)
+        landscape = movie_dir / patterns.format("movie_landscape", Title=title)
+        places = [
+            (_Place(MissingPart.POSTER, poster, movie_dir), images.addresses("poster")),
+            (_Place(MissingPart.LANDSCAPE, landscape, movie_dir), images.addresses("backdrop")),
+        ]
+        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
 
     def download_tvshow_artwork(
         self,
         show_data: dict[str, Any],
         show_dir: Path,
         patterns: NamingPatterns,
+        *,
+        reasons: list[StepReason] | None = None,
+        only: MissingPart | None = None,
+        season: int | None = None,
     ) -> list[Path]:
-        """Download poster + landscape + season posters for a TV show.
+        """Put a show's poster, landscape and season posters in place.
 
         Show-level images use fixed filenames (poster.jpg, landscape.jpg).
-        Season posters use season{NN}-poster.jpg from NamingPatterns.
-        Season poster paths come from the seasons[] array in the TMDB
-        get_tv() response (one poster per season).
+        Season posters use season{NN}-poster.jpg from NamingPatterns, for the
+        seasons whose folder is there, the specials included: the season's own
+        poster first, else the show's.
 
         Args:
-            show_data: TMDB TV show details dict (from get_tv()).
-            show_dir: Path to the TV show directory.
+            show_data: Its details (from ``get_tv()``, as a dict).
+            show_dir: Its folder.
             patterns: Naming patterns for file names.
+            reasons: Receives why an image is missing, or is the video's, one an image.
+            only: The one part asked; ``None`` for all of them.
+            season: The one season whose poster is asked; ``None`` for each.
 
         Returns:
-            List of paths to successfully downloaded files.
+            The images downloaded.
         """
-        downloaded: list[Path] = []
-        images = show_data.get("images", {})
-
-        # Show poster (fixed name: poster.jpg)
-        poster_path = select_best_image(images.get("posters", []), self._lang_priority)
-        if poster_path:
-            dest = show_dir / patterns.tvshow_poster
-            # TVDB images arrive as absolute URLs; TMDB paths need the CDN prefix.
-            url = poster_path if poster_path.startswith("http") else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{poster_path}"
-            try:
-                if self.download_image(url, dest):
-                    downloaded.append(dest)
-            except requests.exceptions.RequestException:
-                log.warning("artwork_show_poster_failed")
-
-        # Show landscape (fixed name: landscape.jpg)
-        landscape_path = select_best_image(images.get("backdrops", []), self._lang_priority)
-        if landscape_path:
-            dest = show_dir / patterns.tvshow_landscape
-            # TVDB images arrive as absolute URLs; TMDB paths need the CDN prefix.
-            url = (
-                landscape_path
-                if landscape_path.startswith("http")
-                else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{landscape_path}"
-            )
-            try:
-                if self.download_image(url, dest):
-                    downloaded.append(dest)
-            except requests.exceptions.RequestException:
-                log.warning("artwork_show_landscape_failed")
-
-        handled_seasons: set[int] = set()
-        disk_seasons = {
-            int(path.name.split()[-1])
-            for path in show_dir.iterdir()
-            if path.is_dir() and path.name.startswith("Saison ") and path.name.split()[-1].isdigit()
-        }
-        if any((show_dir / name).exists() for name in patterns.season_poster_names(0)):
-            handled_seasons.add(0)  # the specials' poster is there, under either of its names
-
-        # Season posters (only for seasons that exist on disk)
-        for season in show_data.get("seasons", []):
-            season_num = season.get("season_number")
-            if season_num is None or season_num in handled_seasons:
+        images = self._images_of(show_data, MediaType.TV)
+        places: list[tuple[_Place, Iterable[str]]] = [
+            (_Place(MissingPart.POSTER, show_dir / patterns.tvshow_poster, show_dir), images.addresses("poster")),
+            (
+                _Place(MissingPart.LANDSCAPE, show_dir / patterns.tvshow_landscape, show_dir),
+                images.addresses("backdrop"),
+            ),
+        ]
+        own = {one.get("season_number", 0): one.get("poster_path") for one in show_data.get("seasons") or []}
+        for folder in sorted(path for path in show_dir.iterdir() if path.is_dir() and SEASON_DIR_RE.match(path.name)):
+            number = season_number_from_dir(folder.name)
+            if number is None or season not in (None, number):
                 continue
-            # Only download poster if Saison XX/ directory exists
-            season_dir_name = patterns.format("season_dir", Season=season_num)
-            if not (show_dir / season_dir_name).is_dir():
-                continue
-            handled_seasons.add(season_num)
-            season_poster = season.get("poster_path", "") or poster_path
-            if season_poster:
-                poster_name = patterns.format("season_poster", Season=season_num)
-                dest = show_dir / poster_name
-                url = (
-                    season_poster
-                    if season_poster.startswith("http")
-                    else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{season_poster}"
-                )
-                try:
-                    if self.download_image(url, dest):
-                        downloaded.append(dest)
-                except requests.exceptions.RequestException:
-                    log.warning("artwork_season_poster_failed", season=season_num)
+            dest = show_dir / patterns.format("season_poster", Season=number)
+            addresses = chain([own[number]] if own.get(number) else [], images.addresses("poster"))
+            place = _Place(MissingPart.SEASON_POSTER, dest, folder, number)
+            # One another tool wrote (``season-specials-poster.jpg``) is the season's own: no second one is fetched.
+            if self._held_otherwise(place) is not ImageState.REAL:
+                places.append((place, addresses))
+        return self._obtain_each([one for one in places if only in (None, one[0].part)], images, reasons)
 
-        for season_num in sorted(disk_seasons - handled_seasons):
-            if not poster_path:
-                continue
-            poster_name = patterns.format("season_poster", Season=season_num)
-            dest = show_dir / poster_name
-            url = poster_path if poster_path.startswith("http") else f"{IMAGE_BASE_URL}/{IMAGE_SIZE}{poster_path}"
-            try:
-                if self.download_image(url, dest):
-                    downloaded.append(dest)
-            except requests.exceptions.RequestException:
-                log.warning("artwork_season_poster_failed", season=season_num)
+    def download_episode_image(
+        self,
+        address: str,
+        dest: Path,
+        video: Path,
+        season: int,
+        episode: int,
+        *,
+        answered: bool = True,
+        unanswered: tuple[str, ...] = (),
+    ) -> tuple[bool, list[StepReason]]:
+        """Put an episode's image in place.
 
-        return downloaded
+        Args:
+            address: Where its provider gives it; empty when it has none.
+            dest: Its place.
+            video: The episode.
+            season: Its season.
+            episode: Its number, a file of several naming its first.
+            answered: Whether its provider was asked, and listed its season.
+            unanswered: The classes of what kept the provider from answering.
+
+        Returns:
+            Whether it was downloaded, and why it is missing, or is the video's.
+        """
+        place = _Place(MissingPart.EPISODE_IMAGE, dest, video, season, episode)
+        return self._obtain(place, [address] if address else [], _Listed(answered, unanswered))

@@ -44,7 +44,9 @@ from personalscraper.scraper.existing_validator import (
     _fetch_season_episodes_tvdb,
     verify_tvshow_scrape_drift,
 )
+from personalscraper.scraper.image_sources import UNREAD_DETAILS
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 from tests._written_files import AllOurs
 
 # ---------------------------------------------------------------------------
@@ -235,8 +237,8 @@ class TestVerifyDriftBranches:
             '<tvshow><title>Show</title><year>2020</year><uniqueid type="tmdb" default="true">1</uniqueid></tvshow>'
         )
         patterns = NamingPatterns()
-        (show_dir / patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / patterns.tvshow_landscape).write_bytes(jpeg())
         s01 = show_dir / "Saison 01"
         s01.mkdir()
         # Non-file child inside the season dir — must be skipped (line 171 branch).
@@ -466,7 +468,7 @@ class TestBuildRootMovedMap:
         keys must be spread into the moved-map dict, or the repaired episode NFO is
         written with no ``<uniqueid>`` and fails verify's
         ``EpisodeCanonicalUniqueidPresent`` (the original bug, root-moved variant).
-        Mutation: dropping the ``**_provider_id_fields`` spread fails this test.
+        Mutation: dropping the ``**_episode_facts`` spread fails this test.
         """
         show = tmp_path / "The Orville (2017)"
         show.mkdir()
@@ -506,10 +508,20 @@ class TestCheckMissingArtwork:
         movie_dir.mkdir()
         # Landscape present, poster missing.
         landscape = validator.patterns.format("movie_landscape", Title="Inception")
-        (movie_dir / landscape).write_bytes(b"\xff\xd8")
+        (movie_dir / landscape).write_bytes(jpeg())
         missing = validator._check_missing_movie_artwork(movie_dir, "Inception")
         assert len(missing) == 1
         assert "poster" in missing[0].lower()
+
+    def test_a_poster_cut_short_is_a_missing_one(self, tmp_path: Path) -> None:
+        """A download cut short left a file that is no image: it was kept for ever."""
+        validator = _make_validator()
+        movie_dir = tmp_path / "Inception (2010)"
+        movie_dir.mkdir()
+        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-30])
+        (movie_dir / "Inception-landscape.jpg").write_bytes(jpeg())
+
+        assert validator._check_missing_movie_artwork(movie_dir, "Inception") == ["Inception-poster.jpg"]
 
     def test_missing_movie_landscape_only(self, tmp_path: Path) -> None:
         """Landscape missing while poster is present."""
@@ -517,7 +529,7 @@ class TestCheckMissingArtwork:
         movie_dir = tmp_path / "Inception (2010)"
         movie_dir.mkdir()
         poster = validator.patterns.format("movie_poster", Title="Inception")
-        (movie_dir / poster).write_bytes(b"\xff\xd8")
+        (movie_dir / poster).write_bytes(jpeg())
         missing = validator._check_missing_movie_artwork(movie_dir, "Inception")
         assert len(missing) == 1
         assert "landscape" in missing[0].lower()
@@ -531,14 +543,28 @@ class TestCheckMissingArtwork:
         assert validator.patterns.tvshow_poster in missing
         assert validator.patterns.tvshow_landscape in missing
 
+    @pytest.mark.parametrize("name", [None, "season00-poster.jpg", "season-specials-poster.jpg"])
+    @pytest.mark.parametrize("folder", ["Saison 00", "Specials"])
+    def test_the_specials_poster_is_known_under_either_name(
+        self, tmp_path: Path, folder: str, name: str | None
+    ) -> None:
+        """« Specials » is season 0, and a real poster under its other name is not asked again at every scrape."""
+        (tmp_path / folder).mkdir()
+        if name is not None:
+            (tmp_path / name).write_bytes(jpeg())
+
+        missing = _make_validator()._check_missing_tvshow_artwork(tmp_path)
+
+        assert ("season00-poster.jpg" in missing) is (name is None)
+
     def test_missing_tvshow_season_poster_listed(self, tmp_path: Path) -> None:
         """A missing per-season poster is appended to the list."""
         validator = _make_validator()
         show_dir = tmp_path / "Show (2020)"
         show_dir.mkdir()
         # Show-level artwork present.
-        (show_dir / validator.patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / validator.patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / validator.patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / validator.patterns.tvshow_landscape).write_bytes(jpeg())
         # Season directory present but no per-season poster.
         (show_dir / "Saison 01").mkdir()
         missing = validator._check_missing_tvshow_artwork(show_dir)
@@ -551,8 +577,8 @@ class TestCheckMissingArtwork:
         validator = _make_validator()
         show_dir = tmp_path / "Show (2020)"
         show_dir.mkdir()
-        (show_dir / validator.patterns.tvshow_poster).write_bytes(b"\xff\xd8")
-        (show_dir / validator.patterns.tvshow_landscape).write_bytes(b"\xff\xd8")
+        (show_dir / validator.patterns.tvshow_poster).write_bytes(jpeg())
+        (show_dir / validator.patterns.tvshow_landscape).write_bytes(jpeg())
         (show_dir / ".actors").mkdir()
         (show_dir / "Trailers").mkdir()
         (show_dir / "extras_file.txt").write_text("notdir")
@@ -596,17 +622,20 @@ class TestExtractTmdbIdFromNfo:
 class TestRecoverArtwork:
     """Cover happy path + exception branches of the recovery helpers."""
 
-    def test_recover_movie_no_tmdb_id_returns_silently(self, tmp_path: Path) -> None:
-        """No TMDB id → early return without API calls (line 740)."""
+    def test_recover_movie_no_id_still_asks_for_its_images(self, tmp_path: Path) -> None:
+        """No id at all: nobody is asked for its details, and its images are looked for with what its sheet says."""
         validator = _make_validator()
         nfo = tmp_path / "Movie.nfo"
         nfo.write_text("<movie/>")  # no uniqueid
         movie_dir = tmp_path / "Movie"
         movie_dir.mkdir()
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
+        validator._artwork.download_movie_artwork.return_value = []
         _recover(validator, nfo, movie_dir, result, kind="movie")
         assert result.action != "artwork_recovered"
         validator._tmdb.get_movie.assert_not_called()
+        asked = validator._artwork.download_movie_artwork.call_args
+        assert asked.args[0][UNREAD_DETAILS] and asked.kwargs["reasons"] is result.reasons
 
     def test_recover_movie_success_sets_action(self, tmp_path: Path) -> None:
         """A successful download sets ``artwork_recovered`` + lists artwork."""
@@ -634,16 +663,18 @@ class TestRecoverArtwork:
         _recover(validator, nfo, movie_dir, result, kind="movie")
         assert any("Artwork recovery failed" in w for w in result.warnings)
 
-    def test_recover_tvshow_no_tmdb_id_returns_silently(self, tmp_path: Path) -> None:
-        """Same early-return semantics for TV recovery."""
+    def test_recover_tvshow_no_id_still_asks_for_its_images(self, tmp_path: Path) -> None:
+        """A show with no id is treated the same."""
         validator = _make_validator()
         nfo = tmp_path / "tvshow.nfo"
         nfo.write_text("<tvshow/>")
         show = tmp_path / "Show"
         show.mkdir()
         result = ScrapeResult(media_path=show, media_type="tvshow")
+        validator._artwork.download_tvshow_artwork.return_value = []
         _recover(validator, nfo, show, result, kind="tvshow")
         assert result.action != "artwork_recovered"
+        assert validator._artwork.download_tvshow_artwork.call_args.kwargs["reasons"] is result.reasons
 
     def test_recover_tvshow_success_sets_action(self, tmp_path: Path) -> None:
         """Successful download sets ``artwork_recovered`` for TV shows."""
@@ -670,21 +701,14 @@ class TestRecoverArtwork:
         _recover(validator, nfo, show, result, kind="tvshow")
         assert any("Artwork recovery failed" in w for w in result.warnings)
 
-    def test_recover_movie_artwork_skipped_when_tmdb_not_configured(
+    def test_recover_movie_artwork_when_tmdb_not_configured(
         self,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """Regression for I4 (PR review cycle 4): silent skip when tmdb missing.
+        """TMDB is not configured: no misleading « recovery failed », and the images are still looked for.
 
-        ``_recover_movie_artwork`` must NOT raise nor append a warning when
-        ``registry.get("tmdb")`` raises :class:`UnknownProviderError` — it
-        must short-circuit and emit a structured debug log
-        (``artwork_recovery_skipped_no_provider`` with ``family=tmdb``).
-        Without the I4 pre-check the
-        broad ``except Exception`` swallowed the exception and surfaced it
-        as a misleading "Artwork recovery failed: Unknown provider 'tmdb'"
-        warning, hiding the true (config) cause from the operator.
+        The reasons of the chain say what the medium lacks; the log keeps the family nobody could ask.
         """
         from personalscraper.api.metadata.registry._errors import UnknownProviderError
 
@@ -697,16 +721,16 @@ class TestRecoverArtwork:
         movie_dir.mkdir()
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
 
+        validator._artwork.download_movie_artwork.return_value = []
         with caplog.at_level("DEBUG", logger="scraper"):
             _recover(validator, nfo, movie_dir, result, kind="movie")
 
+        validator._artwork.download_movie_artwork.assert_called_once()
         # No exception escaped, action unchanged, no warning surfaced.
         assert result.action != "artwork_recovered"
         assert result.warnings == []
         # Forensic anchor present (static event name + family kwarg).
-        assert any(
-            "artwork_recovery_skipped_no_provider" in rec.message and "tmdb" in rec.message for rec in caplog.records
-        )
+        assert any("details_not_asked" in rec.message and "tmdb" in rec.message for rec in caplog.records)
 
 
 # ---------------------------------------------------------------------------

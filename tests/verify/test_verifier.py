@@ -326,16 +326,16 @@ class TestVerifyTvshow:
 class TestReinforcedChecks:
     """Tests for V9 reinforced verify checks — poster, episodes, empty dirs."""
 
-    def test_movie_no_poster_blocked(self, tmp_path: Path, test_config: Config) -> None:
-        """Movie without poster is blocked (poster_present check)."""
+    def test_a_film_nobody_has_a_poster_for_is_filed(self, tmp_path: Path, test_config: Config) -> None:
+        """No provider has its poster: held back, it would never be in the library. It is filed, and it is said."""
         d = _make_valid_movie(tmp_path)
         # Remove poster
         poster = d / "Movie-poster.jpg"
         poster.unlink()
         v = Verifier(MagicMock(), NamingPatterns(), test_config)
         result = v.verify_movie(d)
-        assert result.status == "blocked"
-        assert any("Poster not found" in e for e in result.errors)
+        assert (result.status, result.errors) == ("valid", [])
+        assert any("Poster not found" in one for one in result.warnings)
 
     def test_movie_with_empty_subdir_fixed(self, tmp_path: Path, test_config: Config) -> None:
         """Movie with empty subdirectory is auto-fixed (Phase 7 behavior change)."""

@@ -45,6 +45,8 @@ def _film(config: Config, title: str, year: str = "", folder: str | None = None)
     medium = config.paths.staging_dir / "001-MOVIES" / name
     medium.mkdir(parents=True)
     (medium / f"{name}.mkv").write_bytes(b"\x00" * 1024)
+    # Refused for something else than its year too, whatever is typed.
+    (medium / "Another Quarry.mkv").write_bytes(b"\x00" * 1024)
     (medium / f"{name}.nfo").write_text(
         f"<movie><title>{title}</title><year>{year}</year><uniqueid type='tmdb'>900001</uniqueid></movie>",
         encoding="utf-8",
@@ -142,7 +144,7 @@ def test_the_year_typed_dates_the_sheet_and_the_folder(config: Config, title: st
 
     tunnel = _tunnel(typed=2019)
 
-    # Its artwork is missing: refused still, and no longer for its year.
+    # Its second video stays: refused still, and no longer for its year.
     facts = _refused(config, tunnel, medium)
 
     assert "missing" not in facts
@@ -165,7 +167,7 @@ def test_a_year_the_sheet_already_says_is_kept(config: Config) -> None:
     try:
         _kernels(config).verify(_tunnel(typed=2019), medium)
     except RungRefused:
-        pass  # its artwork is not this test's subject
+        pass  # its second video is not this test's subject
 
     assert _year_said(medium) == "2018"
 
@@ -217,7 +219,7 @@ def test_a_film_that_lacks_its_year_says_what_else_it_lacks(config: Config) -> N
     facts = _refused(config, _tunnel(), _film(config, "A Quiet Quarry"))
 
     assert facts["missing"] == "year"
-    assert {"nfo_valid", "poster_present"} <= set(facts["checks"])  # type: ignore[call-overload]
+    assert {"nfo_valid", "no_duplicate_videos"} <= set(facts["checks"])  # type: ignore[call-overload]
 
 
 def test_a_year_no_check_refused_for_is_not_asked(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -228,7 +230,7 @@ def test_a_year_no_check_refused_for_is_not_asked(config: Config, monkeypatch: p
         monkeypatch: The test's monkeypatch.
     """
     medium = _film(config, "A Quiet Quarry")
-    blocked = VerifyResult(media_path=medium, media_type="movie", status="blocked", error_codes=["no_empty_dirs"])
+    blocked = VerifyResult(media_path=medium, media_type="movie", status="blocked", error_codes=["no_duplicate_videos"])
     monkeypatch.setattr("personalscraper.verify.run.verify_one", lambda *args, **kwargs: blocked)
 
     assert "missing" not in _refused(config, _tunnel(), medium)
@@ -356,7 +358,7 @@ def test_a_verification_stopped_between_the_sheet_and_the_folder_ends_the_correc
     """The sheet is right already: the folder is renamed all the same."""
     medium = _dated_wrong(config, "2019")
 
-    _refused(config, _corrected(_tunnel(typed=2091), 2019), medium)
+    _kernels(config).verify(_corrected(_tunnel(typed=2091), 2019), medium)
 
     assert medium.with_name("A Quiet Quarry (2019)").is_dir() and not medium.exists()
 
@@ -365,7 +367,7 @@ def test_a_correction_never_replaces_a_year_a_source_gave(config: Config) -> Non
     """The sheet says neither the year typed nor one typed before: it is the provider's, and the folder stays."""
     medium = _dated_wrong(config, "2001")
 
-    _refused(config, _corrected(_tunnel(typed=2091), 2019), medium)
+    _kernels(config).verify(_corrected(_tunnel(typed=2091), 2019), medium)
 
     assert _year_said(medium) == "2001"
 

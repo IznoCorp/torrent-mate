@@ -16,6 +16,7 @@ import { factKey, factsPanel, keyValueRow, sectionHeading } from "../../ui/varia
 import { Chip } from "../../ui/chip";
 import { type FollowStanding } from "./follow-of";
 import { trackLines } from "./video-tracks";
+import { lacksOf } from "../../lib/lacks";
 import { wholly, type MediaFiles } from "../../lib/media-files";
 import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
@@ -169,6 +170,7 @@ export function MediaLibraryFacts({
 }) {
   const { t } = useTranslation();
   const known = knownCatalogue(catalog);
+  const lacks = lacksOf(sheet?.lacks);
   return (
     <div>
       <h2 className={`${sectionHeading()} ${sheetHeadingPlace()}`} data-part="heading">
@@ -328,6 +330,18 @@ export function MediaLibraryFacts({
           </>
         )
       )}
+      {/* WHAT THE FOLDER STILL LACKS, or holds for want of better: filed all the same, and said. */}
+      {owns ? ([
+        ["lacks", lacks.folderUnread ? t("screens.media.unread") : lacks.missing],
+        ["standsIn", lacks.standIn],
+        ["unchecked", lacks.unread],
+      ] as const).map(([line, said]) =>
+        said === null ? null : (
+          <div key={line} className={keyValueRow()} data-part="key-value" data-line={line}>
+            <span>{t(`screens.media.${line}`)}</span>
+            <span>{said}</span>
+          </div>
+        )) : null}
       </div>
       <SeasonList
         followed={followed}

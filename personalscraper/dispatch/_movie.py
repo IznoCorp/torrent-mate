@@ -20,6 +20,7 @@ from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.crash_recovery import replace_tmp_dirs
 from personalscraper.dispatch.filing_signal import announce_filed
+from personalscraper.dispatch.real_images import carry_real_images
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -192,7 +193,8 @@ def replace(
 
     Phase 1 (Transfer): rsync source → the new copy, verified against the source
     Phase 2 (Atomic swap): rename dest → the parked original, rename the new copy → dest
-    Phase 3 (Cleanup, non-critical): keep the original's trailer when the new copy has none, then remove
+    Phase 3 (Cleanup, non-critical): keep the original's trailer, poster and landscape when the new
+    copy has none (or only one of the video), then remove
     the parked original and source
 
     The new copy and the parked original are :func:`replace_tmp_dirs`: hidden,
@@ -332,6 +334,7 @@ def _swap_in(source: Path, dest: Path, tmp_new: Path, tmp_old: Path) -> bool:
 
     announce_filed()
     _carry_trailer(tmp_old, dest)
+    carry_real_images(tmp_old, dest)
     # Phase 3: Cleanup (non-critical — replace already succeeded)
     try:
         if tmp_old.exists():

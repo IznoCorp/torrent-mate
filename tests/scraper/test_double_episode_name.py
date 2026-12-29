@@ -333,7 +333,9 @@ def _warning_reasons(result: ScrapeResult) -> list[StepReason]:
     Returns:
         Those reasons.
     """
-    return _build_scrape_report([result]).reasons[1:]
+    # The images have their own tests (``test_reliable_images.py``): none is served here.
+    said = _build_scrape_report([result]).reasons[1:]
+    return [one for one in said if one.code is not StepReasonCode.SCRAPE_IMAGE_MISSING]
 
 
 @pytest.mark.parametrize("raw", ["Show.S01E01.E02.mkv", "Show.S01E01 & E02.mkv", "Show.1x01-1x02.mkv"])

@@ -60,6 +60,7 @@ from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.scraper import ScrapeResult
 from personalscraper.verify.verifier import VerifyResult
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg, stand_in
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 #: The tunnel's own torrent.
@@ -818,6 +819,51 @@ def test_the_scrape_returns_the_renamed_medium(config: Config, monkeypatch: pyte
     assert _kernels(config).scrape(_tunnel(), medium) == renamed
 
 
+def test_what_a_passing_scrape_lacks_is_kept_on_its_journey(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The medium goes on, and its journey keeps what was not put in place: it was dropped, and nobody knew."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    missing = StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"part": "landscape", "cause": "none"})
+    stands_in = StepReason(StepReasonCode.SCRAPE_IMAGE_STAND_IN, {"part": "poster", "cause": "none"})
+    result = ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=[missing, stands_in])
+    _scraped(monkeypatch, result)
+    tunnel = _tunnel()
+
+    assert _kernels(config).scrape(tunnel, medium) == medium
+    assert [(one.code, one.params["name"], one.params["part"]) for one in tunnel.lacks] == [
+        (StepReasonCode.SCRAPE_IMAGE_MISSING, "Inception (2010)", "landscape"),
+        (StepReasonCode.SCRAPE_IMAGE_STAND_IN, "Inception (2010)", "poster"),
+    ]
+
+    result.reasons = []
+    _kernels(config).scrape(tunnel, medium)
+    assert tunnel.lacks == (), "the next scrape found all of it"
+
+
+def test_an_image_not_put_in_place_is_said_by_the_card_and_never_hides_a_remark(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A season's thirty missing images are the card's; its unread season and its default category reach the history."""
+    medium = _folder(config, "002-TVSHOWS", "Silo (2023)")
+    images = [
+        StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"part": "episode_image", "season": 1, "episode": number})
+        for number in range(1, 31)
+    ]
+    others = [
+        StepReason(StepReasonCode.SCRAPE_SEASON_UNREAD, {"season": 2}),
+        StepReason(StepReasonCode.SCRAPE_CATEGORY_DEFAULTED, {"folder": "series"}),
+    ]
+    reasons = [*images, *others]
+    _scraped(monkeypatch, ScrapeResult(media_path=medium, media_type="tvshow", action="scraped", reasons=reasons))
+    monkeypatch.setattr(EngineKernels, "_keyed", lambda self, result: None)
+    tunnel = _tunnel()
+
+    _kernels(config).scrape(tunnel, medium)
+
+    assert [one.code for one in tunnel.lacks] == [one.code for one in reasons], "the card has all of it"
+    remarks = take_remarks(config.paths.data_dir, tunnel.id)
+    assert [one["code"] for one in remarks] == [one.code.value for one in others]
+
+
 def test_a_failed_scrape_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A scrape error refuses the rung with the error."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")
@@ -1531,6 +1577,34 @@ def test_the_dispatch_keeps_the_folder_it_filed_into(config: Config, monkeypatch
     _kernels(config).dispatch(tunnel, medium)
 
     assert tunnel.filed_path == str(filed)
+
+
+def test_a_filed_journey_lacks_only_what_its_library_folder_lacks(
+    config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The filing kept the library's real poster: the card said it was missing."""
+    medium = _folder(config, "001-MOVIES", "Dune (2021)")
+    filed = config.paths.staging_dir.parent / "disk_a" / "movies" / "Dune (2021)"
+    filed.mkdir(parents=True)
+    (filed / "Dune.mkv").write_bytes(b"video")
+    (filed / "folder.jpg").write_bytes(jpeg())
+    (filed / "Dune-landscape.jpg").write_bytes(stand_in())
+    _filing(monkeypatch, DispatchResult(source=medium, destination=filed, action="moved", disk="disk_a"))
+    tunnel = _chosen()
+    named = {"name": "Dune (2021)", "cause": "none"}
+    other = StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"name": "Dune (2021)", "errorClass": "OSError"})
+    tunnel.lacks = (
+        StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {**named, "part": "poster"}),
+        StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {**named, "part": "landscape"}),
+        other,
+    )
+
+    _kernels(config).dispatch(tunnel, medium)
+
+    assert tunnel.lacks == (
+        StepReason(StepReasonCode.SCRAPE_IMAGE_STAND_IN, {**named, "part": "landscape"}),
+        other,
+    )
 
 
 def test_the_kernels_events_are_pushed_while_they_are_open(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:

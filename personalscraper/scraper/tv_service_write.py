@@ -395,6 +395,7 @@ class TvServiceWriteMixin:
                 show_data,
                 show_dir,
                 self.patterns,
+                reasons=result.reasons,
             )
             result.artwork_downloaded = [p.name for p in downloaded]
         except (requests.RequestException, OSError, KeyError, AttributeError) as e:

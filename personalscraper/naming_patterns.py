@@ -137,19 +137,6 @@ class NamingPatterns:
         named = {key: sanitize_filename(value) if isinstance(value, str) else value for key, value in kwargs.items()}
         return canonical_name(pattern.format(**named))
 
-    def season_poster_names(self, season: int) -> tuple[str, ...]:
-        """The names a season's poster is read by, the one the application writes first.
-
-        Args:
-            season: The season's number, 0 for the specials.
-
-        Returns:
-            ``seasonNN-poster.jpg``; for the specials, also the ``season-specials-poster.jpg`` other tools write
-            and Plex reads alike.
-        """
-        written = self.format("season_poster", Season=season)
-        return (written, "season-specials-poster.jpg") if season == 0 else (written,)
-
 
 # Singleton — patterns are constants, no need for multiple instances
 PATTERNS = NamingPatterns()
