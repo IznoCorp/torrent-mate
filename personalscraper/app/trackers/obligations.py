@@ -15,14 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 from personalscraper.acquire.obligations import DEFAULT_SEED_RULE, RuleShown, RuleTerms, Verdict, judge
 from personalscraper.api.torrent import TORRENT_LISTING_ERRORS
-from personalscraper.app.trackers.media import (
-    composed_title,
-    follow_title,
-    held_instead,
-    ids_of,
-    library_title,
-    wanted_by_hash,
-)
+from personalscraper.app.trackers.media import HeldMedium, composed_title, follow_title, wanted_by_hash
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -171,7 +164,7 @@ class ObligationsRead:
                 row as the sweep and the delete authority judge it (``acquire.obligations.judge``).
             torrent: The ``torrent`` section; with *session*, the client is read for an origin's name.
             session: Borrows the download client; ``None`` when no client is read.
-            corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
+            corrected: Reads the medium a torrent holds when its request does not say it; ``None`` knows of none.
             clock: Unix epoch seconds now, for the row no sweep ever read: the delete permit frees it on
                 the wall clock, and this read judges it at the same instant's rule (row 976).
         """
@@ -193,7 +186,7 @@ class ObligationsRead:
             hashes = {record.obligation.info_hash for record in records}
             hashes |= {record.obligation.cross_seed_of for record in records if record.obligation.cross_seed_of}
             wanted = wanted_by_hash(store, hashes)
-            since = {} if self._corrected is None else self._corrected.keys(store, wanted)
+            held = {} if self._corrected is None else self._corrected.held(store, wanted)
             by_hash = {record.obligation.info_hash.lower(): record.obligation for record in records}
             origins = {record.obligation.cross_seed_of.lower() for record in records if record.obligation.cross_seed_of}
             names = self._client_names(origins)
@@ -207,7 +200,7 @@ class ObligationsRead:
                     latest = store.tracker_observations.latest(tracker)
                     counts[tracker] = None if latest is None else latest.hnr_count
                 verdict = judge(record.obligation, self._economies, now=now)
-                rows.append(_obligation(store, record, wanted, since, by_hash, names, counts[tracker], verdict))
+                rows.append(_obligation(store, record, wanted, held, by_hash, names, counts[tracker], verdict))
         return tuple(rows)
 
     def _client_names(self, hashes: set[str]) -> dict[str, str]:
@@ -240,7 +233,7 @@ def _obligation(
     store: AcquireStore,
     record: ObligationRecord,
     wanted: dict[str, WantedItem],
-    since: Mapping[str, str],
+    held: Mapping[str, HeldMedium],
     obligations: dict[str, SeedObligation],
     client_names: dict[str, str],
     hit_and_run_count: int | None,
@@ -252,7 +245,7 @@ def _obligation(
         store: The open store.
         record: The stored row with its facts.
         wanted: The acquisitions by grabbed hash.
-        since: The medium each corrected folder holds since, by lower-case hash of its torrent.
+        held: The medium each torrent holds, by lower-case hash, where its request does not say it.
         obligations: The stored obligations by lower-case hash, for an origin's own name.
         client_names: The client's torrent name by lower-case hash, for an origin nothing else names.
         hit_and_run_count: The tracker account's count.
@@ -275,29 +268,29 @@ def _obligation(
     if stored.cross_seed_of:
         origin_hash = stored.cross_seed_of.lower()
         acquisition = wanted.get(origin_hash)
-        # A corrected folder's torrent is what it holds, as its own card says.
-        held = held_instead(store, acquisition, since.get(origin_hash))
-        if held is not None and acquisition is not None:
-            title = library_title(held, "movie" if acquisition.kind == "movie" else "show")
+        # A torrent is what it holds, as its own card says.
+        medium = held.get(origin_hash)
+        if medium is not None:
+            title = medium.title
         else:
             title = follow_title(store, acquisition.followed_id) if acquisition is not None else None
         if title is None and origin_hash in obligations:
             # The origin is held by an obligation of its own: name it as that obligation is named.
             origin_stored = obligations[origin_hash]
-            title = composed_title(store, acquisition, origin_stored.dispatched_path, since.get(origin_hash))
+            title = composed_title(store, acquisition, origin_stored.dispatched_path, medium)
         if title is None:
             # Held by no grab, follow or obligation of ours: the client's torrent name is all there is.
             title = client_names.get(origin_hash)
         origin = CrossSeedOrigin(
             info_hash=origin_hash,
             title=title or origin_hash,
-            media=ids_of(held) if held is not None else None if acquisition is None else acquisition.media_ref,
+            media=medium.ids if medium is not None else None if acquisition is None else acquisition.media_ref,
         )
     return Obligation(
         info_hash=stored.info_hash.lower(),
         source_tracker=stored.source_tracker,
         title=composed_title(
-            store, wanted.get(stored.info_hash.lower()), stored.dispatched_path, since.get(stored.info_hash.lower())
+            store, wanted.get(stored.info_hash.lower()), stored.dispatched_path, held.get(stored.info_hash.lower())
         ),
         dispatched_path=stored.dispatched_path,
         minimum_ratio=binding.min_ratio,
