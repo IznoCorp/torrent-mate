@@ -263,5 +263,5 @@ def test_a_store_at_29_takes_030_and_keeps_its_rows(tmp_path: Path) -> None:
 
     assert conn.execute("PRAGMA user_version").fetchone()[0] >= 30
     assert conn.execute("SELECT * FROM component_state").fetchall() == [
-        ("dependency", "tvdb", "offline", 6.0, 7.0, 2, 0)
+        ("dependency", "tvdb", "offline", 6.0, 7.0, 2, 0, "[]")
     ]

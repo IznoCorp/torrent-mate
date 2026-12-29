@@ -975,11 +975,14 @@ def test_an_identity_pending_tunnel_whose_folder_is_gone_closes_files_absent(sto
     assert _state(store, "kept") is TunnelState.BLOCKED
 
 
-@pytest.mark.parametrize("reason", [BlockReason.PLEX_MATCH, BlockReason.STEP_ERROR])
+@pytest.mark.parametrize("reason", [BlockReason.PLEX_MATCH, BlockReason.PLEX_UNREACHABLE, BlockReason.STEP_ERROR])
 def test_a_tunnel_blocked_at_plex_whose_filed_folder_is_gone_closes_files_absent(
     store: AppStore, tmp_path: Path, reason: BlockReason
 ) -> None:
-    """Row 588 (I-10): a medium deleted from the library after its tunnel blocked at Plex: closed, never re-run."""
+    """Row 588 (I-10): a medium deleted from the library after its tunnel blocked at Plex: closed, never re-run.
+
+    Plex down included: its card would stay until Plex answers, for a medium that is no longer there.
+    """
     tunnel = _blocked(store, "filed", reason, rung=Rung.PLEX)
     tunnel.filed_path = str(tmp_path / "deleted")
     store.tunnels.save(tunnel)

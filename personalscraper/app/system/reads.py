@@ -228,6 +228,8 @@ class ComponentFact:
             off (nothing asks it either); ``None`` otherwise.
         key_refused: Whether an offline dependency refuses the key it is given: it answers, and no wait
             repairs it.
+        no_section: For Plex, each ``(category, folder)`` the engine files into that no section covers, as the
+            last look that reached it read them: what is filed there never shows.
     """
 
     id: str
@@ -236,6 +238,7 @@ class ComponentFact:
     checked_at: float | None
     restriction: str | None = None
     key_refused: bool = False
+    no_section: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -937,7 +940,13 @@ class SystemReads:
             else:
                 state = ServiceState(row.state.value)
                 refused = state is ServiceState.OFFLINE and row.key_refused
-                facts.append(ComponentFact(component_id, state, row.since, row.checked_at, key_refused=refused))
+                # A PLEX THAT DOES NOT ANSWER IS SAID SO FIRST: what it covers is said once it is back.
+                uncovered = row.no_section if state is ServiceState.REACHABLE else ()
+                facts.append(
+                    ComponentFact(
+                        component_id, state, row.since, row.checked_at, key_refused=refused, no_section=uncovered
+                    )
+                )
         return tuple(facts)
 
     @contextmanager
