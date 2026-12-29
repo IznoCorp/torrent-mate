@@ -99,7 +99,8 @@ class SameIdFolder:
         size_bytes: What they weigh together.
         resolutions: The resolutions among them, the most files first; empty when none was read.
         codecs: The video codecs among them, likewise.
-        audio_languages: The languages of their audio tracks.
+        audio_languages: The languages their audio tracks name.
+        audio_unnamed: Whether an audio track of theirs names no language.
         subtitle_languages: The languages of their subtitles that are named.
         episodes: The episodes they hold, ``S01E02``, in order; none for a film.
         other_files: The files beside its videos a deletion would lose and no scrape would write again.
@@ -117,6 +118,7 @@ class SameIdFolder:
     resolutions: tuple[str, ...]
     codecs: tuple[str, ...]
     audio_languages: tuple[str, ...]
+    audio_unnamed: bool
     subtitle_languages: tuple[str, ...]
     episodes: tuple[str, ...]
     other_files: int
@@ -699,6 +701,7 @@ class SameIdFolders:
                 resolutions=_most_first([fact.resolution for fact in facts]),
                 codecs=_most_first([fact.codec for fact in facts]),
                 audio_languages=tuple(sorted(set().union(*(fact.audio_languages for fact in facts)))),
+                audio_unnamed=any(fact.audio_unnamed for fact in facts),
                 subtitle_languages=tuple(sorted(set().union(*(fact.subtitle_languages for fact in facts)) - {"?"})),
                 episodes=tuple(f"S{season:02d}E{number:02d}" for season, number in sorted(episodes[one.id])),
                 other_files=len(one.content.others) if one.content is not None else 0,

@@ -163,6 +163,23 @@ def test_the_folders_are_told_apart(same_id: SameIdFolders, shelf: Shelf) -> Non
     }
 
 
+def test_a_folder_says_an_audio_track_that_names_no_language(same_id: SameIdFolders, shelf: Shelf) -> None:
+    """MediaInfo's own « en » on a Matroska track is no English, and may be the French one: the comparison says so."""
+    _friends(shelf)
+    conn = shelf.index.conn
+    for folder, lang in ((_PLAIN, "en"), (_UNCUT, "eng")):
+        conn.execute(
+            "INSERT INTO media_stream (file_id, idx, kind, codec, lang) SELECT f.id, 1, 'audio', 'A_AC3', ?"
+            " FROM media_file f JOIN path p ON p.id = f.path_id WHERE p.rel_path = ?",
+            (lang, f"{folder}/Saison 01"),
+        )
+    conn.commit()
+
+    shown = {one.folder: (one.audio_languages, one.audio_unnamed) for one in _the_one(same_id, shelf).folders}
+
+    assert shown == {_PLAIN: ((), True), _UNCUT: (("en",), False)}
+
+
 def test_the_medium_has_the_title_its_tile_says(same_id: SameIdFolders, shelf: Shelf) -> None:
     """The title its NFO names, which the folder cannot spell: one medium, one title on every screen."""
     _friends(shelf)

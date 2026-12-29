@@ -419,6 +419,13 @@ def _language_written_as_not_known(shelf: Shelf) -> None:
     shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "unk"),))
 
 
+def _french_track_that_names_no_language(shelf: Shelf) -> None:
+    """The lesser copy's only track is French and names no language: MediaInfo gives it « en », no « eng »."""
+    release = shelf.movie()
+    shelf.file(release, 1, _FOLDER, "Film.mkv", audio=(("A_TRUEHD", "eng"),))
+    shelf.file(release, 2, _FOLDER, "Film.mkv", video=_HD, audio=(("A_AC3", "en"),))
+
+
 def _replaced_since_enrichment(shelf: Shelf) -> None:
     """The better copy was replaced and re-read by the drift repair; its streams describe the old file."""
     release = shelf.movie()
@@ -482,6 +489,7 @@ def _corrected_by_hand(shelf: Shelf) -> None:
         (_wrapper_naming_no_codec, "facts_missing"),
         (_private_language_code, "facts_missing"),
         (_language_written_as_not_known, "facts_missing"),
+        (_french_track_that_names_no_language, "facts_missing"),
         (_replaced_since_enrichment, "facts_missing"),
         (_replaced_by_an_older_file, "facts_missing"),
         (_replaced_since_the_last_scan, "facts_missing"),
@@ -782,3 +790,15 @@ def test_the_lesser_copys_deletion_drains_the_event_it_published(shelf: Shelf) -
     assert not lesser.parent.exists()
     statuses = shelf.conn.execute("SELECT status, COUNT(*) FROM index_outbox GROUP BY status").fetchall()
     assert dict(statuses) == {"done": 1}
+
+
+def test_a_track_that_names_no_language_is_said_so_and_never_without_french(shelf: Shelf) -> None:
+    """The copy is not said English, nor « VO »: what its track speaks is not known."""
+    _french_track_that_names_no_language(shelf)
+
+    (group,) = shelf.payload()["groups"]
+    (named,), (unnamed,) = (copy["files"] for copy in group["copies"])
+
+    assert (named["language"], named["audio_languages"], named["audio_unnamed"]) == ("VO", ["en"], False)
+    assert (unnamed["language"], unnamed["audio_languages"], unnamed["audio_unnamed"]) == (None, [], True)
+    assert group["detail"].endswith("audio language not named")

@@ -20173,6 +20173,10 @@
             },
             "description": "language codes"
           },
+          "audioUnnamed": {
+            "type": "boolean",
+            "description": "whether an audio track names no language: it may be any, French included"
+          },
           "subtitleLanguages": {
             "type": "array",
             "items": {
@@ -20246,6 +20250,7 @@
           "resolutions",
           "codecs",
           "audioLanguages",
+          "audioUnnamed",
           "subtitleLanguages",
           "episodes",
           "otherFiles",

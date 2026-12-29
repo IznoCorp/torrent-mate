@@ -32,6 +32,7 @@ function FolderRow({ medium, folder }: { medium: SameIdMedium; folder: SameIdFol
   const others = medium.folders.filter((one) => one !== folder);
   const onlyHere = alone ? [] : episodesMissingFrom([folder], others);
   const languages = (codes: string[]) => codes.map((code) => code.toUpperCase()).join(", ");
+  const audio = [...folder.audioLanguages.map((code) => code.toUpperCase()), ...(folder.audioUnnamed ? [say("audioUnnamed")] : [])];
   const facts = [
     [
       say("videos", { count: folder.videos }),
@@ -39,7 +40,7 @@ function FolderRow({ medium, folder }: { medium: SameIdMedium; folder: SameIdFol
       ...folder.resolutions, ...folder.codecs,
     ].join(" · "),
     [
-      ...(folder.audioLanguages.length > 0 ? [say("audio", { languages: languages(folder.audioLanguages) })] : []),
+      ...(audio.length > 0 ? [say("audio", { languages: audio.join(", ") })] : []),
       ...(folder.subtitleLanguages.length > 0 ? [say("subtitles", { languages: languages(folder.subtitleLanguages) })] : []),
     ].join(" · "),
     onlyHere.length > 0 ? say("onlyHere", { episodes: episodesNamed(onlyHere) }) : "",

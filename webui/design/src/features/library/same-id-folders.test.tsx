@@ -54,7 +54,7 @@ const { installSameIdVerbs, sameIdKey, sameIdQuery } = await import("./same-id-a
 function folder(name: string, episodes: string[], over: Partial<SameIdFolder> = {}): SameIdFolder {
   return {
     id: `Disk1:${name}`, disk: "Disk1", folder: name, videos: episodes.length, sizeBytes: 1024 ** 3, resolutions: ["1080p"],
-    codecs: ["hevc"], audioLanguages: ["fr"], subtitleLanguages: [], episodes, otherFiles: 0, block: null, kept: null,
+    codecs: ["hevc"], audioLanguages: ["fr"], audioUnnamed: false, subtitleLanguages: [], episodes, otherFiles: 0, block: null, kept: null,
     owedUntil: null, tracker: null, ...over,
   };
 }
@@ -102,6 +102,14 @@ describe("an identifier several folders hold", () => {
     expect(html).toContain(only("S01E03"));
     expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
     expect(html).not.toContain('disabled=""');
+  });
+
+  it("says an audio track that names no language, beside those named or alone", () => {
+    const line = (languages: string) => i18next.t("screens.library.sameId.audio", { languages });
+    const unnamed = i18next.t("screens.library.sameId.audioUnnamed");
+    const html = drawn(show({ ...FIRST, audioUnnamed: true }, { ...SECOND, audioLanguages: [], audioUnnamed: true }));
+    expect(html).toContain(line(`FR, ${unnamed}`));
+    expect(html).toContain(line(unnamed));
   });
 
   it("offers no « keep » that would delete a folder still owed, nor any over a folder it cannot read", () => {

@@ -1955,6 +1955,7 @@
         "episodes_one": "{{count}} épisode",
         "episodes_other": "{{count}} épisodes",
         "audio": "Audio : {{languages}}",
+        "audioUnnamed": "langue non précisée",
         "subtitles": "Sous-titres : {{languages}}",
         "onlyHere": "Seulement ici : {{episodes}}",
         "andOthers": "{{shown}} et {{count}} autres",
