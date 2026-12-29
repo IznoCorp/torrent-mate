@@ -61,7 +61,7 @@ from personalscraper.dispatch.disk_scanner import DiskStatus
 from personalscraper.dispatch.dispatcher import Dispatcher
 from personalscraper.dispatch.events import ItemDispatched
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState, reporting_filings
-from personalscraper.dispatch.filing_signal import FilingStopped, stoppable_before_the_copy
+from personalscraper.dispatch.filing_signal import FilingStopped, listening_for_filing_begins, stoppable_before_the_copy
 from personalscraper.dispatch.media_index import IndexEntry, MediaIndex
 from personalscraper.dispatch.run import dispatch_one
 from personalscraper.indexer.destructive_journal import (
@@ -1637,6 +1637,45 @@ def test_two_films_that_reach_one_disk_together_say_which_one_waits(
     assert actions == ["moved", "moved"]
     said = sorted([one.state.value for one in board.written] for board in boards.values())
     assert said == [["copying", "finishing"], ["waiting", "copying", "finishing"]]
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["new", "over a copy"])
+def test_dispatch_says_where_it_files_before_its_copy(
+    held: bool,
+    char_config: Config,
+    char_db_path: Path,
+    char_disks: list[Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    _rsync_available: None,
+) -> None:
+    """Whoever writes down what a filing owes hears of it with nothing copied yet, on both ways to file.
+
+    Design: docs/reference/indexer.md#what-a-filing-is-owed
+    Contract: the destination is announced once its locks are held, before the first byte is copied.
+    """
+    _patch_disk_usage(monkeypatch, {str(disk): 500 * _GB for disk in char_disks})
+    name = "Oppenheimer (2023)"
+    nfo = b'<movie><title>Oppenheimer</title><uniqueid type="tmdb" default="true">872585</uniqueid></movie>'
+    source = _make_media_dir(tmp_path / "staging_src", name, {"movie.mkv": b"\x01" * 4096, "Oppenheimer.nfo": nfo})
+    if held:
+        folder = _make_media_dir(char_disks[0] / "films", name, {"movie.mkv": b"\x00" * 16, "Oppenheimer.nfo": nfo})
+        _seed_index(
+            char_db_path,
+            IndexEntry(name=name, disk="disk1", category=CID.MOVIES, path=str(folder), media_type="movie"),
+        )
+    verified = VerifyResult(media_path=source, media_type="movie", category=CID.MOVIES, status="valid")
+    said: list[tuple[str, Path, int]] = []
+
+    def _begins(disk: str, folder: Path) -> None:
+        copied = folder / "movie.mkv"
+        said.append((disk, folder, copied.stat().st_size if copied.exists() else 0))
+
+    with listening_for_filing_begins(_begins):
+        result = dispatch_one(verified, Settings(), char_config, event_bus=EventBus(), disk_lock=True)
+
+    assert result.action == ("replaced" if held else "moved"), result.reason
+    assert said == [(result.disk, result.destination, 16 if held else 0)]
 
 
 def test_dispatch_one_skips_a_medium_with_no_category(

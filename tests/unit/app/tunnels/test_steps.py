@@ -1242,6 +1242,23 @@ class TestAFailureAfterTheFiling:
             960,
         )
 
+    def test_a_tunnel_resumed_past_its_filing_has_the_library_told_again(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path
+    ) -> None:
+        """What stopped it may have stopped what follows the filing: the resumed tunnel always asks for it.
+
+        Killed by: taking the filing for done, all of it.
+        """
+        tunnel = _queued(store)
+        tunnel.advance(Rung.DISPATCH, 950)
+        tunnel.filing_complete("/disk1/movies/Dune (2021)", 960)
+        store.tunnels.save(tunnel)
+        owed: list[Path] = []
+
+        run_tunnel(tunnel.id, replace(_context(store, kernels, data_dir), owe_filed=owed.append))
+
+        assert owed == [Path("/disk1/movies/Dune (2021)")]
+
 
 class TestAFiledMediumsCorrection:
     """A tunnel opened on a filed medium's library folder (ruling O-11 A) climbs no rung of the staging."""

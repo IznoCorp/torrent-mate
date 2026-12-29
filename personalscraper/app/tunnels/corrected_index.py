@@ -7,18 +7,24 @@ it once the index is free. The folder on the disk is read again then, never the 
 
 An earlier version only logged what it could not tell: the medium a folder no longer is stayed in the library with no
 file. :class:`OwedIndex` ends those too, once for each disk and each start of the supervisor.
+
+:class:`OwedIndex` also settles what the filings are owed (:mod:`.filed_index`), and looks after what no filing asks
+for: the folders gone from the disks and the files no pass has read, which waited for the weekly jobs.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import time
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from uuid import uuid4
 
+from personalscraper.app.tunnels import filed_index
 from personalscraper.core.sqlite import apply_pragmas, is_mounted, refuse_newer_schema
 from personalscraper.core.sqlite.errors import SqliteLockError
 from personalscraper.indexer.migrations import MIGRATIONS_DIR
@@ -26,9 +32,11 @@ from personalscraper.io_utils import atomic_write_json
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.conf.models.config import Config
     from personalscraper.conf.models.disks import DiskConfig
     from personalscraper.core.event_bus import EventBus
+    from personalscraper.indexer.schema import DiskRow
 
 __all__ = ["OwedIndex", "refresh_corrected", "tell_owed"]
 
@@ -36,8 +44,14 @@ log = get_logger("app.tunnels.corrected_index")
 
 _SUBDIR: Final = "index-refreshes"
 
-#: How many times a refresh the index was free for may fail before it is left to the next scan of the disk.
+#: How many times a refresh the index was free for may fail before its folder is owed as a filing's is.
 _ATTEMPTS: Final = 10
+
+#: How often the folders gone and the changes still waiting are looked at.
+_LOOK_S: Final = 3600.0
+
+#: How often the files no pass has read are read, once none was left.
+_READ_S: Final = 86_400.0
 
 _DISKS_SQL: Final = (
     "SELECT id, uuid, label, mount_path, last_seen_at, merkle_root, is_mounted, unreachable_strikes FROM disk"
@@ -123,8 +137,9 @@ def tell_owed(config: Config, *, event_bus: EventBus) -> int:
                 atomic_write_json(record, asdict(still))
         except OSError:
             log.warning("tunnel.correction_index_record_kept", record=record.name, exc_info=True)
-        if still is not None and still.failed >= _ATTEMPTS:  # the disk's next scan catches the index up
-            log.error("tunnel.correction_index_refresh_lost", folder=owed.scraped)
+        if still is not None and still.failed >= _ATTEMPTS and disk is not None:  # at growing intervals now
+            filed_index.owe(config, disk.id, Path(owed.scraped), (filed_index.INDEX, filed_index.QUALITY))
+            log.error("tunnel.correction_index_refresh_failing", folder=owed.scraped)
         elif still is None:
             told += 1
             log.info("tunnel.correction_index_refresh_told", folder=owed.scraped)
@@ -205,21 +220,77 @@ def _tell(config: Config, disk: DiskConfig, owed: _Owed, event_bus: EventBus) ->
 class OwedIndex:
     """What the supervisor tells the index at each watch cycle."""
 
-    def __init__(self, config: Config, event_bus: EventBus) -> None:
+    def __init__(
+        self,
+        config: Config,
+        event_bus: EventBus,
+        *,
+        registry: ProviderRegistry | None = None,
+        reconcile: Callable[[], bool] | None = None,
+        filing: Callable[[], bool] = lambda: False,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         """Keep what telling it takes.
 
         Args:
             config: The configuration.
             event_bus: Where the pages that show the library are told to read it again.
+            registry: The metadata providers a filed show's catalogue is asked of.
+            reconcile: Closes the acquisitions the library now answers.
+            filing: Whether something files or writes the library now: no unread file is opened beside it.
+            clock: The epoch clock.
         """
+        self._registry = registry
+        self._reconcile = reconcile
+        self._filing = filing
+        self._clock = clock
+        self._look_at = 0.0
+        self._read_at = 0.0
         self._config = config
         self._event_bus = event_bus
         #: The disks looked at since the start, by label: each item's folder is asked of its disk only once.
         self._looked: set[str] = set()
 
     def tell(self) -> None:
-        """Tell the index the corrections it is owed, then retire what older ones left; it never raises."""
+        """Tell the index what it is owed, then look after what no one asks for; it never raises."""
         tell_owed(self._config, event_bus=self._event_bus)
+        filed_index.settle_owed(
+            self._config,
+            event_bus=self._event_bus,
+            registry=self._registry,
+            reconcile=self._reconcile,
+            now=self._clock(),
+        )
+        self._retire_older()
+        self._look_after()
+
+    def _look_after(self) -> None:
+        """Settle the folders gone and the changes that waited, each hour; read the unread files, each day.
+
+        A pass its budget stopped is followed by another at the next hour, until none is left.
+        """
+        now = self._clock()
+        if now >= self._look_at:
+            self._look_at = now + _LOOK_S
+            try:
+                _settle_gone(self._config)
+            except (SqliteLockError, sqlite3.OperationalError):
+                self._look_at = now  # a scan holds the index: the next cycle looks again
+            except Exception:
+                log.warning("tunnel.index_look_failed", exc_info=True)
+        if now >= self._read_at and not self._filing():
+            from personalscraper.dispatch.post_maintenance import read_unread_files  # noqa: PLC0415 — the engine loads
+
+            self._read_at = now + _READ_S
+            try:
+                if read_unread_files(self._config, event_bus=self._event_bus):
+                    self._read_at = now + _LOOK_S
+            except Exception:
+                self._read_at = now + _LOOK_S
+                log.warning("tunnel.unread_files_failed", exc_info=True)
+
+    def _retire_older(self) -> None:
+        """Retire the media whose folder became another's before corrections were written down."""
         waiting = [disk.id for disk in self._config.disks if disk.id not in self._looked]
         if not waiting:
             return
@@ -230,6 +301,55 @@ class OwedIndex:
         except Exception:
             self._looked.update(waiting)  # what fails the same way at each cycle is left to the next start
             log.warning("tunnel.correction_index_sweep_failed", exc_info=True)
+
+
+def _disk_rows(conn: sqlite3.Connection) -> list[DiskRow]:
+    """Read the disks the index knows.
+
+    Args:
+        conn: The index.
+
+    Returns:
+        Their rows.
+    """
+    from personalscraper.indexer.schema import DiskRow  # noqa: PLC0415 — the engine loads here
+
+    columns = ("id", "uuid", "label", "mount_path", "last_seen_at", "merkle_root", "is_mounted", "unreachable_strikes")
+    return [DiskRow(**dict(zip(columns, row, strict=True))) for row in conn.execute(_DISKS_SQL)]
+
+
+def _settle_gone(config: Config) -> None:
+    """Take out of the index the folders gone that hold no live file, then apply the changes that waited.
+
+    A deletion or a correction leaves a folder's row, which only a full scan took out: ``library-doctor`` counted it
+    missing until then. A disk with more media gone than the ghost cap keeps its folders, as after that scan.
+
+    Args:
+        config: The configuration.
+
+    Raises:
+        SqliteLockError: A scan holds the index.
+        sqlite3.Error: The index cannot be read or written.
+    """
+    from personalscraper.dispatch.post_maintenance import drain_outbox  # noqa: PLC0415 — the engine loads here
+    from personalscraper.indexer import merkle  # noqa: PLC0415 — idem
+    from personalscraper.indexer.db import indexer_lock  # noqa: PLC0415 — idem
+    from personalscraper.indexer.ghost_items import configured_disks, retire_ghost_items  # noqa: PLC0415 — idem
+    from personalscraper.indexer.repair import settle_gone_folders  # noqa: PLC0415 — idem
+
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    if not db_path.exists():
+        return
+    with indexer_lock(db_path, timeout=0), closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
+        refuse_newer_schema(conn, MIGRATIONS_DIR)
+        apply_pragmas(conn)
+        for disk in configured_disks(_disk_rows(conn), config):
+            if not settle_gone_folders(conn, disk, dry_run=True):
+                continue
+            if not retire_ghost_items(conn, disk, merkle.verify_disk_mounted(disk), dry_run=True).capped:
+                settle_gone_folders(conn, disk)
+    drain_outbox(config)
 
 
 def _retire_moved(config: Config, labels: list[str]) -> set[str]:
@@ -249,18 +369,16 @@ def _retire_moved(config: Config, labels: list[str]) -> set[str]:
     from personalscraper.indexer import merkle  # noqa: PLC0415 — the engine loads here
     from personalscraper.indexer.db import indexer_lock  # noqa: PLC0415 — idem
     from personalscraper.indexer.ghost_items import configured_disks, retire_moved_items  # noqa: PLC0415 — idem
-    from personalscraper.indexer.schema import DiskRow  # noqa: PLC0415 — idem
 
     db_path = config.indexer.db_path
     assert db_path is not None  # resolved by the config loader
     if not db_path.exists():
         return set(labels)
     judged: set[str] = set()
-    columns = ("id", "uuid", "label", "mount_path", "last_seen_at", "merkle_root", "is_mounted", "unreachable_strikes")
     with indexer_lock(db_path, timeout=0), closing(sqlite3.connect(str(db_path), isolation_level=None)) as conn:
         refuse_newer_schema(conn, MIGRATIONS_DIR)
         apply_pragmas(conn)
-        rows = [DiskRow(**dict(zip(columns, row, strict=True))) for row in conn.execute(_DISKS_SQL)]
+        rows = _disk_rows(conn)
         known = [disk for disk in configured_disks(rows, config) if disk.label in labels]
         for disk in known:
             if retire_moved_items(conn, disk, merkle.verify_disk_mounted(disk)) is not None:

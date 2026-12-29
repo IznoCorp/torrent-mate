@@ -82,7 +82,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "settings.subjects.qbittorrent", "settings.subjects.transmission", "settings.subjects.tmdb",
   "settings.subjects.tvdb", "settings.subjects.omdb", "settings.subjects.trakt",
   "settings.subjects.healthchecks", "settings.subjects.cross_seed",
-  "settings.subjects.audio", "screens.trackers.tabTorrents", "screens.trackers.tabTrackers",
+  "settings.subjects.audio", "screens.media.tracks.audio", "screens.trackers.tabTorrents", "screens.trackers.tabTrackers",
   "settings.labels.imdb", "settings.labels.rotten_tomatoes", "settings.subjects.imdb",
   "settings.subjects.rotten_tomatoes", "settings.subjects.digitalcore", "settings.subjects.draupnirr",
   "settings.subjects.v3x", "settings.subjects.fcm", "settings.subjects.youtube", "settings.subjects.ytdlp",

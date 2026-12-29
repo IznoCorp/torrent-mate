@@ -13,7 +13,9 @@ from pathlib import Path
 import pytest
 
 from personalscraper.app.errors import AppNotFound, RefusalCode
+from personalscraper.app.library.copies import AudioTrack, FolderContent, SubtitleTrack, VideoTracks, tracks_of
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.duplicates import IndexCopy, IndexFile, IndexStream
 from tests.unit.app.library.world import World
 
 
@@ -76,6 +78,67 @@ def test_a_film_reads_its_video_by_name_and_the_files_beside_it(world: World, tm
     assert files.unread == 0
 
 
+def test_a_film_reads_its_quality_its_audio_and_its_subtitles(world: World, tmp_path: Path) -> None:
+    """A film just filed states what its file holds and the subtitle beside it; renamed since, it still does.
+
+    Killed by: answering the names and sizes alone, which left the sheet of a film just filed without its quality.
+    """
+    root = _disk(world, tmp_path)
+    film = world.index.item("Nosferatu", tmdb="653")
+    world.index.movie_file(film, "movies/Nosferatu")
+    video = root / "movies" / "Nosferatu" / "Nosferatu.mkv"
+    _write(video, 9000)
+    _write(video.with_name("Nosferatu.fr.forced.srt"), 10)
+    conn = world.index.conn
+    file_id = conn.execute("SELECT id FROM media_file").fetchone()[0]
+    mtime = video.stat().st_mtime_ns
+    conn.execute(
+        "UPDATE media_file SET filename = ?, mtime_ns = ?, enriched_at = ?, ctime_ns = ? WHERE id = ?",
+        (video.name, mtime, mtime // 10**9 + 1, mtime + 60 * 10**9, file_id),
+    )
+    conn.executemany(
+        "INSERT INTO media_stream (file_id, idx, kind, codec, lang, channels, width, height, is_atmos, forced)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        [
+            (file_id, 0, "video", "V_MPEGH/ISO/HEVC", "und", None, 1920, 800, 0),
+            (file_id, 1, "audio", "A_EAC3", "fre", 6, None, None, 1),
+            (file_id, 2, "audio", "FF-2", None, 2, None, None, 0),
+            (file_id, 3, "subtitle", "S_TEXT/UTF8", "eng", None, None, None, 0),
+        ],
+    )
+    conn.commit()
+
+    (read,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+
+    assert read.tracks == VideoTracks(
+        resolution="1080p",
+        codec="HEVC",
+        audio=(AudioTrack("fr", "DDP", 6, True), AudioTrack(None, "AAC", 2, False)),
+        subtitles=(SubtitleTrack("en", False, external=False), SubtitleTrack("fr", True, external=True)),
+    )
+
+    conn.execute("UPDATE media_file SET enriched_at = NULL")
+    conn.commit()
+    (unread,) = world.library.read_files(world.actor, MediaRef(tmdb_id=653)).videos
+    assert unread.tracks is None
+
+
+@pytest.mark.parametrize(
+    ("name", "lang", "said"),
+    [("Film.mkv", "en", None), ("Film.mkv", "eng", "en"), ("Film.WEBM", "en", None), ("Film.mp4", "en", "en")],
+)
+def test_an_english_nobody_wrote_is_no_english(name: str, lang: str, said: str | None) -> None:
+    """MediaInfo gives « en » to a Matroska track that names no language: the sheet does not call it English."""
+    streams = (IndexStream("audio", "A_AC3", lang, None, None, False, False, None, 2),)
+    file = IndexFile(1, name, 1, None, None, streams, mtime_ns=0, stale=False)
+    copy = IndexCopy(1, "d1", "/d1", True, "films/Film", ("films/Film",), (file,))
+    content = FolderContent(videos={name: 1}, subtitles=(), modified={name: 0}, others=())
+
+    (track,) = tracks_of(copy, content, "movie")[name].audio
+
+    assert track.language == said
+
+
 def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Path) -> None:
     """The episodes of every season are videos; the trailers folder and the show's own files are not."""
     root = _disk(world, tmp_path)
@@ -95,6 +158,24 @@ def test_a_show_reads_every_episode_under_its_seasons(world: World, tmp_path: Pa
     ]
     assert (files.trailer_files, files.trailer_bytes) == (1, 40)
     assert (files.side_files, files.side_bytes) == (1, 7)
+
+
+def test_a_subtitle_no_episode_is_known_to_go_with_is_said(world: World, tmp_path: Path) -> None:
+    """Named after no episode, it is said apart; named after one, it is that episode's and no longer apart.
+
+    Killed by: dropping it, which had the sheet say the show has no subtitles.
+    """
+    root = _disk(world, tmp_path)
+    show = world.index.item("Silo", kind="show", tvdb="403245")
+    world.index.episodes(show, 1, [1], folder="series/Silo/Saison 01")
+    season = root / "series" / "Silo" / "Saison 01"
+    _write(season / "Silo.S01E01.mkv", 100)
+    _write(season / "Silo.S01E01.en.srt", 5)
+    _write(season / "sous-titres.fr.srt", 5)  # french-ok: a file's own name
+
+    files = world.library.read_files(world.actor, MediaRef(tvdb_id=403245))
+
+    assert files.unplaced_subtitles == (SubtitleTrack("fr", False, external=True),)
 
 
 def test_a_folder_on_an_unmounted_disk_is_unread_not_empty(world: World) -> None:

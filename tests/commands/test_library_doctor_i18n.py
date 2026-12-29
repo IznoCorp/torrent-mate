@@ -136,6 +136,16 @@ def _quarantine(files: list[str] | None) -> Callable[[], CheckResult]:
     return run
 
 
+def _filings(waiting: list[str] | None) -> Callable[[], CheckResult]:
+    """Return a runner of the owed filings check; ``None`` = no data directory given."""
+
+    def run() -> CheckResult:
+        with patch("personalscraper.app.tunnels.filed_index.overdue", return_value=waiting):
+            return doctor._check_filings_unindexed(None if waiting is None else Path("/data"))
+
+    return run
+
+
 _ORPHAN = (
     "CREATE TABLE parent (id INTEGER PRIMARY KEY)",
     "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))",
@@ -477,6 +487,31 @@ CASES: list[Case] = [
             "",
         ),
         (_french("cli_library.doctor.acquire_quarantine.found", files="acquire-prod.db.corrupt-1700000000"), ""),
+    ),
+    Case(
+        "filings_unindexed_skip",
+        _filings(None),
+        CheckStatus.SKIP,
+        ("No data directory: the filings that wait were not counted", ""),
+        (_french("cli_library.doctor.filings.skip"), ""),
+    ),
+    Case(
+        "filings_unindexed_ok",
+        _filings([]),
+        CheckStatus.OK,
+        ("No filing has waited for the library for more than a day", ""),
+        (_french("cli_library.doctor.filings.ok"), ""),
+    ),
+    Case(
+        "filings_unindexed_found",
+        _filings(["Heat (1995)", "Ronin (1998)"]),
+        CheckStatus.WARN,
+        (
+            "2 filed or corrected title(s) the library has not finished reading for more than a day "
+            "(it is tried again by itself)",
+            "Heat (1995), Ronin (1998)",
+        ),
+        (_french("cli_library.doctor.filings.found", number=2), "Heat (1995), Ronin (1998)"),
     ),
 ]
 

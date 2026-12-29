@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.conf.ids import TV_CATEGORY_IDS
 from personalscraper.core.identity import ItemId
 from personalscraper.core.sqlite import apply_pragmas, refuse_newer_schema
 from personalscraper.indexer.deletion import forget_copy_files, remove_items
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 
 log = get_logger("indexer.reidentify")
 
-__all__ = ["retire_emptied", "stage_corrected_folder"]
+__all__ = ["retire_emptied", "stage_corrected_folder", "stage_unknown_folder"]
 
 #: ``deleted_item.reason`` of a row whose one folder was given to another medium.
 RETIRED_REASON = "reidentified"
@@ -150,6 +151,30 @@ def stage_corrected_folder(
             relink_after_rename(conn, file_id, path)
     log.info("indexer.reidentify.staged", folder=str(scraped), item_id=staged, owners=owners)
     return [owner for owner in owners if owner != staged] if staged is not None else []
+
+
+def stage_unknown_folder(config: Config, disk: DiskConfig, folder: Path) -> None:
+    """Give a filed folder the row its NFO names, when no medium of the index records it as its own.
+
+    The dispatch writes that row as it files; an index locked at that moment left the folder without one.
+
+    Args:
+        config: The configuration, naming the categories and ``library.db``.
+        disk: The disk holding the folder.
+        folder: The media folder.
+
+    Raises:
+        sqlite3.Error: When the index cannot be read or written.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    category = next((one for one, root in _category_dirs_on_disk(config, disk) if folder.parent == root), None)
+    if category is None:
+        return
+    with closing(_connected(db_path)) as conn:
+        if find_id_by_dispatch_path(conn, str(folder)) is None:
+            kind: MediaItemKind = "show" if category in TV_CATEGORY_IDS else "movie"
+            scan_and_stage_dir(conn, folder, disk, category, kind, disks=config.disks)
 
 
 def retire_emptied(db_path: Path, owners: Sequence[int]) -> int:

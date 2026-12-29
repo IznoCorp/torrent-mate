@@ -469,6 +469,57 @@
         "title": "AskReplacementBody",
         "type": "object"
       },
+      "AudioTrackModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``AudioTrack``: one audio track of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when the file names none.\n    codec: Its codec.\n    channels: How many channels it has.\n    atmos: Whether it carries Dolby Atmos.",
+        "properties": {
+          "atmos": {
+            "title": "Atmos",
+            "type": "boolean"
+          },
+          "channels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channels"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "language",
+          "codec",
+          "channels",
+          "atmos"
+        ],
+        "title": "AudioTrackModel",
+        "type": "object"
+      },
       "BootProcess": {
         "description": "The long-running processes that hold the configuration they started with.",
         "enum": [
@@ -5934,7 +5985,7 @@
       },
       "MediaFiles": {
         "additionalProperties": false,
-        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.",
+        "description": "``readMediaFiles``'s answer: what a deletion of the medium would remove, as the disk holds it.\n\nAttributes:\n    videos: Its videos by name and size, an episode each for a show.\n    trailer_files: How many trailers its media folders hold.\n    trailer_bytes: Their size together, in bytes.\n    side_files: How many other files its media folders hold.\n    side_bytes: Their size together, in bytes.\n    unread: How many of its media folders could not be measured; the figures leave them out.\n    unplaced_subtitles: The subtitle files of a show that no episode is known to go with.",
         "properties": {
           "sideBytes": {
             "title": "Sidebytes",
@@ -5951,6 +6002,13 @@
           "trailerFiles": {
             "title": "Trailerfiles",
             "type": "integer"
+          },
+          "unplacedSubtitles": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackModel"
+            },
+            "title": "Unplacedsubtitles",
+            "type": "array"
           },
           "unread": {
             "title": "Unread",
@@ -5970,7 +6028,8 @@
           "trailerBytes",
           "sideFiles",
           "sideBytes",
-          "unread"
+          "unread",
+          "unplacedSubtitles"
         ],
         "title": "MediaFiles",
         "type": "object"
@@ -13512,6 +13571,38 @@
         "title": "StepTiming",
         "type": "object"
       },
+      "SubtitleTrackModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``SubtitleTrack``: one subtitle of a video.\n\nAttributes:\n    language: Its language's code; ``None`` when nothing names it.\n    forced: Whether it holds the forced lines only.\n    external: Whether it is a file beside the video.",
+        "properties": {
+          "external": {
+            "title": "External",
+            "type": "boolean"
+          },
+          "forced": {
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          }
+        },
+        "required": [
+          "language",
+          "forced",
+          "external"
+        ],
+        "title": "SubtitleTrackModel",
+        "type": "object"
+      },
       "SuggestionModel": {
         "additionalProperties": false,
         "description": "The contract's ``Suggestion``: one card of the deck.\n\nAttributes:\n    id: The card's handle, which a rejection and its undo address it by.\n    title: The provider's title.\n    year: The release or first-air year, ``None`` when the provider gives none.\n    kind: ``movie`` or ``show``.\n    rating: The provider's rating, ``None`` when none came with the title (row 940).\n    why: The reason's code and parameters, which the interface words.\n    ids: Its provider identity, ``None`` when it has none the library knows.\n    poster: The poster's address, ``None`` when none is known.\n    poster_high_definition: The full-screen poster, ``None``: the deck keeps none.",
@@ -14877,7 +14968,7 @@
       },
       "VideoFileModel": {
         "additionalProperties": false,
-        "description": "The contract's ``VideoFile``: one video of a medium, as it is filed.\n\nAttributes:\n    name: The file's own name.\n    size_bytes: Its size, in bytes.",
+        "description": "The contract's ``VideoFile``: one video of a medium, as it is filed.\n\nAttributes:\n    name: The file's own name.\n    size_bytes: Its size, in bytes.\n    tracks: Its quality, its audio and its subtitles; ``None`` while no pass has read it.",
         "properties": {
           "name": {
             "title": "Name",
@@ -14886,13 +14977,74 @@
           "sizeBytes": {
             "title": "Sizebytes",
             "type": "integer"
+          },
+          "tracks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VideoTracksModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "name",
-          "sizeBytes"
+          "sizeBytes",
+          "tracks"
         ],
         "title": "VideoFileModel",
+        "type": "object"
+      },
+      "VideoTracksModel": {
+        "additionalProperties": false,
+        "description": "The contract's ``VideoTracks``: what a video holds, read from the file itself.\n\nAttributes:\n    resolution: Its resolution.\n    codec: Its video codec.\n    audio: Its audio tracks.\n    subtitles: Its subtitles.",
+        "properties": {
+          "audio": {
+            "items": {
+              "$ref": "#/components/schemas/AudioTrackModel"
+            },
+            "title": "Audio",
+            "type": "array"
+          },
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "subtitles": {
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrackModel"
+            },
+            "title": "Subtitles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "resolution",
+          "codec",
+          "audio",
+          "subtitles"
+        ],
+        "title": "VideoTracksModel",
         "type": "object"
       },
       "WaitReason": {

@@ -3514,6 +3514,39 @@ export interface components {
             name: string;
             /** @description its size, in bytes */
             sizeBytes: number;
+            /** @description its quality, its audio and its subtitles; null while no pass of the index has read the file, or since it was replaced */
+            tracks: components["schemas"]["VideoTracks"] | null;
+        };
+        /** @description what a video holds, read from the file itself and never from its name */
+        VideoTracks: {
+            /** @description `2160p`, `1080p`, `720p` or `480p`; null when the file states no frame size */
+            resolution: string | null;
+            /** @description its video codec (`HEVC`, `x264`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description its audio tracks, in order */
+            audio: components["schemas"]["AudioTrack"][];
+            /** @description its subtitles: those inside the file, then the files beside it */
+            subtitles: components["schemas"]["SubtitleTrack"][];
+        };
+        /** @description one audio track of a video */
+        AudioTrack: {
+            /** @description its language's ISO 639 code; null when the file names none */
+            language: string | null;
+            /** @description its codec (`DDP`, `DTS`…), the file's own id when it is unknown */
+            codec: string | null;
+            /** @description how many channels it has */
+            channels: number | null;
+            /** @description whether it carries Dolby Atmos */
+            atmos: boolean;
+        };
+        /** @description one subtitle of a video */
+        SubtitleTrack: {
+            /** @description its language's ISO 639 code; null when nothing names it */
+            language: string | null;
+            /** @description whether it holds the forced lines only */
+            forced: boolean;
+            /** @description whether it is a file beside the video */
+            external: boolean;
         };
         /** @description what a deletion of a held medium would remove, measured on its media folders (`readMediaFiles`) */
         MediaFiles: {
@@ -3529,6 +3562,8 @@ export interface components {
             sideBytes: number;
             /** @description how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total */
             unread: number;
+            /** @description the subtitle files of a show that no episode is known to go with: they are in no video's `tracks` */
+            unplacedSubtitles: components["schemas"]["SubtitleTrack"][];
         };
         /** @description ONE RUNG OF A MEDIUM'S LADDER, from the wish to Plex (ruling 4; eight rungs, OPEN 4 ruled B). The card and the journey sheet read the same list; « rangé » carries the three pipeline steps it merges as `steps`. « enrichi » carries, in turn, the three things the enrichment fetched as its own `steps`: the metadata, the posters, the trailer (L24 OPEN 5 = B). */
         JourneyStage: {

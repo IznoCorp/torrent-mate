@@ -71,6 +71,12 @@
         "tests/indexer/test_second_folder.py::test_every_restaged_folder_leaves_a_disk_removed_from_the_configuration",
         "tests/indexer/test_second_folder.py::test_once_the_original_is_gone_the_other_folder_is_the_mediums"
       ]
+    },
+    "what-a-filing-is-owed": {
+      "tests": [
+        "tests/dispatch/test_dispatch_item.py::test_dispatch_says_where_it_files_before_its_copy",
+        "tests/dispatch/test_filed_index.py::test_a_filing_cut_short_after_its_move_is_owed"
+      ]
     }
   },
   "skip_audit": [

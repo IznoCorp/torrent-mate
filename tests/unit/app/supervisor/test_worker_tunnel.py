@@ -7,6 +7,7 @@ whose lock is taken exits :data:`HELD_EXIT`, so the supervisor queues it again.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -1162,6 +1163,19 @@ def _verifying_what_is_staged(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     return verified
 
 
+def _owed(config: Config) -> list[str]:
+    """The folders the library is owed something of, their worker gone.
+
+    Args:
+        config: The configuration.
+
+    Returns:
+        Them.
+    """
+    held = [json.loads(one.read_text()) for one in (config.paths.data_dir / "filed-refreshes").glob("*.json")]
+    return [one["folder"] for one in held if one["pid"] == 0]
+
+
 def _a_minute_later(store: AppStore) -> None:
     """Date the tunnel's stays a minute back: the next execution runs later, as a requeued one does.
 
@@ -1222,11 +1236,13 @@ def test_a_system_sigterm_after_filing_resumes_after_the_filing(
         body(config, None, request, store)  # type: ignore[arg-type] — the fake opener ignores the settings
     medium = config.paths.staging_dir / "001-MOVIES" / "Inception (2010)"
     assert not medium.exists(), "the film is not filed: the kill landed too early to test the resume"
+    assert [Path(owed).name for owed in _owed(config)] == ["Inception (2010)"], "what the kill cut short is lost"
     _a_minute_later(store)
 
     code = body(config, None, request, store)  # type: ignore[arg-type]
 
     assert code == 0
+    assert [Path(owed).name for owed in _owed(config)] == ["Inception (2010)"]
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None and (tunnel.state, tunnel.block_reason) == (TunnelState.DONE, None)
     assert verified == [True], "the requeued run verified the staging again"
@@ -1246,6 +1262,10 @@ def test_a_block_after_filing_is_resumed_after_the_filing(
     request = _running_tunnel(store)
     test_config.paths.data_dir.mkdir(parents=True, exist_ok=True)
     verified = _verifying_what_is_staged(monkeypatch)
+    owed: list[Path] = []
+    monkeypatch.setattr(
+        "personalscraper.app.tunnels.filed_index.owe_again", lambda _config, folder: owed.append(folder)
+    )
 
     def dispatch_one(verified_medium: VerifyResult, *args: object, **kwargs: object) -> DispatchResult:
         shutil.rmtree(verified_medium.media_path)  # the move: the medium leaves the staging
@@ -1279,6 +1299,7 @@ def test_a_block_after_filing_is_resumed_after_the_filing(
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None and (tunnel.state, tunnel.block_reason) == (TunnelState.DONE, None)
     assert verified == [True], "the relaunch verified the staging again"
+    assert owed == [tmp_path / "disk_a" / "film"], "the library is told again of what the tunnel filed"
     assert [(entry.rung, entry.state) for entry in tunnel.rungs][-1] == (Rung.DISPATCH, RungState.DONE)
     assert [block.reason for block in tunnel.blocks] == [BlockReason.STEP_ERROR]
 
@@ -1356,6 +1377,7 @@ def test_a_dispatch_failing_under_a_held_sigterm_blocks_then_ends_the_worker_ter
 
     tunnel = store.tunnels.get(TunnelId("tunnel-1"))
     assert tunnel is not None and (tunnel.state, tunnel.rung) == (TunnelState.BLOCKED, Rung.DISPATCH)
+    assert len(_owed(config)) == 1, "the film is in the library and nothing would tell the page"
     assert tunnel.block_details == {"error": "the index would not write"}
 
 

@@ -210,8 +210,8 @@ export function MediaScreen({ readFollows, followPauses, crossSeed, kind }: Medi
   // fixture sheet carries the field, which is exactly why nothing here ever
   // showed it.
   const owns = sheet?.owned === true;
-  // THE FILE A FILM IS FILED AS is read from the server, of a film the library holds.
-  const filesRead = useMediaFiles(provider, id, isFilm === true && owns);
+  // THE FILES A MEDIUM IS FILED AS, and what they hold, are read from the server, of a medium the library holds.
+  const filesRead = useMediaFiles(provider, id, isFilm !== null && owns);
   // « Supprimer » offered for a medium nobody has identified is that same
   // assertion wearing a destructive button, so the actions read the same flag.
   const identified = ownershipKnown;

@@ -689,8 +689,10 @@ class QBitClient(
 
         Raises:
             ApiError: qBittorrent returns 401/403, a corrupt-payload error
-                (415 / torrent-file), or a non-``"Ok."`` result (e.g.
-                ``"Fails."``).
+                (415 / torrent-file), another HTTP error, or a non-``"Ok."``
+                result (e.g. ``"Fails."``).
+            TorrentUnreachableError: The connection broke (an :class:`ApiError`):
+                whether qBittorrent took the torrent is not known.
         """
         kwargs: dict[str, object] = {
             "category": category,
@@ -710,11 +712,24 @@ class QBitClient(
             log.debug("qbit_add_duplicate", info_hash=source.info_hash)
             return source.info_hash
         except _QBIT_ADD_ERRORS as exc:
-            # Narrow set only (auth + corrupt-payload + torrent-file); a bare
-            # connection/generic APIError deliberately propagates uncaught, as
-            # before. A real 401 on torrents_add is Unauthorized401Error
-            # (HTTP401Error MRO) — a DISTINCT class from LoginFailed, so both are
-            # listed. ``_map_qbit_api_error`` produces the uniform ApiError (D8).
+            # Auth + corrupt-payload + torrent-file: qBittorrent took nothing. A
+            # real 401 on torrents_add is Unauthorized401Error (HTTP401Error
+            # MRO) — a DISTINCT class from LoginFailed, so both are listed.
+            # ``_map_qbit_api_error`` produces the uniform ApiError (D8).
+            raise _map_qbit_api_error("add", exc) from exc
+        except qbittorrentapi.HTTPError as exc:
+            # Any other HTTP answer keeps its status: a 4xx refused the torrent,
+            # a 5xx (a gateway's included) says nothing of whether it was taken.
+            raise ApiError(
+                provider=ProviderName.QBITTORRENT,
+                http_status=exc.http_status_code,
+                message=f"qBittorrent add failed: {exc}",
+            ) from exc
+        except (qbittorrentapi.APIConnectionError, requests.ConnectionError) as exc:
+            # The connection broke: the torrent may be in the client. The caller
+            # asks it, and one release's broken add never ends a whole pass.
+            _raise_neutral_torrent_error("add", exc)
+        except qbittorrentapi.APIError as exc:
             raise _map_qbit_api_error("add", exc) from exc
         # torrents_add has two success shapes (qbittorrent-api 2025.11.x):
         #   * a plain-text body → the str "Ok." (current qBit) or "Fails." on a
@@ -1086,9 +1101,9 @@ def _map_qbit_api_error(op: str, exc: qbittorrentapi.APIError, *, not_found_id: 
     - any remaining ``APIError`` → 502.
 
     The caller decides *which* exceptions to route here (some catch the broad
-    ``APIError``; ``add`` / ``inject`` catch only a narrow set so a bare
-    connection error keeps propagating as before). This function only maps —
-    it never widens the caught set.
+    ``APIError``; ``inject`` catches only a narrow set so a bare connection
+    error keeps propagating, and ``add`` raises ``TorrentUnreachableError``
+    for one). This function only maps — it never widens the caught set.
 
     Args:
         op: Operation name embedded in the message (e.g. ``"resume"``).

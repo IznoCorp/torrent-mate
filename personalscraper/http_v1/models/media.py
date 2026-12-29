@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -437,16 +438,105 @@ class MediaSeasons(ContractModel):
         )
 
 
+class AudioTrackModel(ContractModel):
+    """The contract's ``AudioTrack``: one audio track of a video.
+
+    Attributes:
+        language: Its language's code; ``None`` when the file names none.
+        codec: Its codec.
+        channels: How many channels it has.
+        atmos: Whether it carries Dolby Atmos.
+    """
+
+    language: str | None
+    codec: str | None
+    channels: int | None
+    atmos: bool
+
+    @classmethod
+    def from_track(cls, track: AudioTrack) -> AudioTrackModel:
+        """Map one track.
+
+        Args:
+            track: The service's track.
+
+        Returns:
+            The body.
+        """
+        return cls(language=track.language, codec=track.codec, channels=track.channels, atmos=track.atmos)
+
+
+class SubtitleTrackModel(ContractModel):
+    """The contract's ``SubtitleTrack``: one subtitle of a video.
+
+    Attributes:
+        language: Its language's code; ``None`` when nothing names it.
+        forced: Whether it holds the forced lines only.
+        external: Whether it is a file beside the video.
+    """
+
+    language: str | None
+    forced: bool
+    external: bool
+
+    @classmethod
+    def from_track(cls, track: SubtitleTrack) -> SubtitleTrackModel:
+        """Map one subtitle.
+
+        Args:
+            track: The service's subtitle.
+
+        Returns:
+            The body.
+        """
+        return cls(language=track.language, forced=track.forced, external=track.external)
+
+
+class VideoTracksModel(ContractModel):
+    """The contract's ``VideoTracks``: what a video holds, read from the file itself.
+
+    Attributes:
+        resolution: Its resolution.
+        codec: Its video codec.
+        audio: Its audio tracks.
+        subtitles: Its subtitles.
+    """
+
+    resolution: str | None
+    codec: str | None
+    audio: list[AudioTrackModel]
+    subtitles: list[SubtitleTrackModel]
+
+    @classmethod
+    def from_tracks(cls, tracks: VideoTracks) -> VideoTracksModel:
+        """Map a video's tracks.
+
+        Args:
+            tracks: The service's tracks.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            resolution=tracks.resolution,
+            codec=tracks.codec,
+            audio=[AudioTrackModel.from_track(one) for one in tracks.audio],
+            subtitles=[SubtitleTrackModel.from_track(one) for one in tracks.subtitles],
+        )
+
+
 class VideoFileModel(ContractModel):
     """The contract's ``VideoFile``: one video of a medium, as it is filed.
 
     Attributes:
         name: The file's own name.
         size_bytes: Its size, in bytes.
+        tracks: Its quality, its audio and its subtitles; ``None`` while no pass has read it.
     """
 
     name: str
     size_bytes: int
+    tracks: VideoTracksModel | None
 
     @classmethod
     def from_video(cls, video: VideoFile) -> VideoFileModel:
@@ -458,7 +548,11 @@ class VideoFileModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(name=video.name, size_bytes=video.size_bytes)
+        return cls(
+            name=video.name,
+            size_bytes=video.size_bytes,
+            tracks=VideoTracksModel.from_tracks(video.tracks) if video.tracks is not None else None,
+        )
 
 
 class MediaFiles(ContractModel):
@@ -471,6 +565,7 @@ class MediaFiles(ContractModel):
         side_files: How many other files its media folders hold.
         side_bytes: Their size together, in bytes.
         unread: How many of its media folders could not be measured; the figures leave them out.
+        unplaced_subtitles: The subtitle files of a show that no episode is known to go with.
     """
 
     videos: list[VideoFileModel]
@@ -479,6 +574,7 @@ class MediaFiles(ContractModel):
     side_files: int
     side_bytes: int
     unread: int
+    unplaced_subtitles: list[SubtitleTrackModel]
 
     @classmethod
     def from_files(cls, files: MediumFiles) -> MediaFiles:
@@ -497,6 +593,7 @@ class MediaFiles(ContractModel):
             side_files=files.side_files,
             side_bytes=files.side_bytes,
             unread=files.unread,
+            unplaced_subtitles=[SubtitleTrackModel.from_track(one) for one in files.unplaced_subtitles],
         )
 
 

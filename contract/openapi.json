@@ -14243,11 +14243,126 @@
           "sizeBytes": {
             "type": "integer",
             "description": "its size, in bytes"
+          },
+          "tracks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoTracks"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "its quality, its audio and its subtitles; null while no pass of the index has read the file, or since it was replaced"
           }
         },
         "required": [
           "name",
-          "sizeBytes"
+          "sizeBytes",
+          "tracks"
+        ]
+      },
+      "VideoTracks": {
+        "type": "object",
+        "description": "what a video holds, read from the file itself and never from its name",
+        "properties": {
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`2160p`, `1080p`, `720p` or `480p`; null when the file states no frame size"
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its video codec (`HEVC`, `x264`…), the file's own id when it is unknown"
+          },
+          "audio": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioTrack"
+            },
+            "description": "its audio tracks, in order"
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrack"
+            },
+            "description": "its subtitles: those inside the file, then the files beside it"
+          }
+        },
+        "required": [
+          "audio",
+          "codec",
+          "resolution",
+          "subtitles"
+        ]
+      },
+      "AudioTrack": {
+        "type": "object",
+        "description": "one audio track of a video",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its language's ISO 639 code; null when the file names none"
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its codec (`DDP`, `DTS`…), the file's own id when it is unknown"
+          },
+          "channels": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "how many channels it has"
+          },
+          "atmos": {
+            "type": "boolean",
+            "description": "whether it carries Dolby Atmos"
+          }
+        },
+        "required": [
+          "atmos",
+          "channels",
+          "codec",
+          "language"
+        ]
+      },
+      "SubtitleTrack": {
+        "type": "object",
+        "description": "one subtitle of a video",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "its language's ISO 639 code; null when nothing names it"
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "whether it holds the forced lines only"
+          },
+          "external": {
+            "type": "boolean",
+            "description": "whether it is a file beside the video"
+          }
+        },
+        "required": [
+          "external",
+          "forced",
+          "language"
         ]
       },
       "MediaFiles": {
@@ -14280,6 +14395,13 @@
           "unread": {
             "type": "integer",
             "description": "how many of its media folders could not be measured (a disk that is not mounted, a folder that does not resolve inside its disk, an unreadable directory); the figures leave them out, so a non-zero value makes every figure a lower bound, never a total"
+          },
+          "unplacedSubtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleTrack"
+            },
+            "description": "the subtitle files of a show that no episode is known to go with: they are in no video's `tracks`"
           }
         },
         "required": [
@@ -14287,6 +14409,7 @@
           "sideFiles",
           "trailerBytes",
           "trailerFiles",
+          "unplacedSubtitles",
           "unread",
           "videos"
         ]

@@ -1365,8 +1365,9 @@ class EngineKernels:
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
         After the filing: the records of what it placed, the post-dispatch maintenance and the
-        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
-        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them. The medium
+        is filed, so the rung has passed whatever they raise: what fails is owed and tried again
+        (:mod:`.filed_index`).
 
         The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
         reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
@@ -1388,14 +1389,9 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
+        from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
-            collect_touched_destinations,
-            maybe_run_post_dispatch_maintenance,
-            read_filed_files,
-        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1430,58 +1426,56 @@ class EngineKernels:
             carried_torrents=journeys.torrents_on_their_way,
         )
         try:
-            result = dispatch_one(
-                verified,
-                self.settings,
-                self.config,
-                event_bus=self.event_bus,
-                disk_lock=True,
-                precedence=precedence,
-                destruction=self.destruction,
-                **self._dispatch_authority(tunnel, verified),
-            )
-            if result.action == _SUPERSEDED and result.winner is not None:
-                raise RungSuperseded(result.winner)
-            if result.action not in _FILED:
-                _raise_lack_of_room(result, verified.category)
-                params = {"action": result.action, "reason": result.reason or _NO_REASON}
-                # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
-                # run page says it plainly; the reason itself stays the log's.
-                if (
-                    result.step_reason is not None
-                    and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
-                ):
-                    params["refusal"] = "outside_sandbox"
-                # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
-                # A skip that gave none says the batch's own « filing failed ».
-                said = result.step_reason or StepReason(
-                    StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+            with owing_filings(self.config):
+                result = dispatch_one(
+                    verified,
+                    self.settings,
+                    self.config,
+                    event_bus=self.event_bus,
+                    disk_lock=True,
+                    precedence=precedence,
+                    destruction=self.destruction,
+                    **self._dispatch_authority(tunnel, verified),
                 )
-                raise RungRefused(
-                    f"dispatch {result.action}: {result.reason}",
-                    code=RunErrorCode.DISPATCH_REFUSED,
-                    params=params,
-                    step_reason=said,
+                if result.action == _SUPERSEDED and result.winner is not None:
+                    raise RungSuperseded(result.winner)
+                if result.action not in _FILED:
+                    _raise_lack_of_room(result, verified.category)
+                    params = {"action": result.action, "reason": result.reason or _NO_REASON}
+                    # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
+                    # run page says it plainly; the reason itself stays the log's.
+                    if (
+                        result.step_reason is not None
+                        and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
+                    ):
+                        params["refusal"] = "outside_sandbox"
+                    # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
+                    # A skip that gave none says the batch's own « filing failed ».
+                    said = result.step_reason or StepReason(
+                        StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+                    )
+                    raise RungRefused(
+                        f"dispatch {result.action}: {result.reason}",
+                        code=RunErrorCode.DISPATCH_REFUSED,
+                        params=params,
+                        step_reason=said,
+                    )
+                if result.destination is not None:
+                    # The dispatch's template announced it already; said again for whatever filed without it, and
+                    # so that a folder the runner could not save then is saved before what follows.
+                    announce_filing_complete(result.destination)
+                    tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+                # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
+                # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+                # commit, and this says it again for whatever filed without one of them.
+                announce_filed()
+                settle_filing(
+                    self.config,
+                    [result],
+                    event_bus=self.event_bus,
+                    registry=self.registry,
+                    reconcile=reconcile.settle if reconcile is not None else None,
                 )
-            if result.destination is not None:
-                # The dispatch's template announced it already; said again for whatever filed without it, and
-                # so that a folder the runner could not save then is saved before what follows.
-                announce_filing_complete(result.destination)
-                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
-            # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
-            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
-            # commit, and this says it again for whatever filed without one of them.
-            announce_filed()
-            try:
-                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
-                # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-                fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
-                if reconcile is not None:
-                    reconcile.settle()
-                # Last: nothing waits on the quality of what was filed.
-                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
-            except Exception:  # the batch's next maintenance and reconcile catch up
-                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
             if reconcile is not None:
                 reconcile.close()

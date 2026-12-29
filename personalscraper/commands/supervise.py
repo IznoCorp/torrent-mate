@@ -40,7 +40,7 @@ from personalscraper.app.notifications.to_handle import ToHandleWatch
 from personalscraper.app.store.store import build_app_store
 from personalscraper.app.supervisor import hold, watching
 from personalscraper.app.supervisor.launcher import ProcessWorkerLauncher
-from personalscraper.app.supervisor.model import CrossSeedJob, RunTrigger
+from personalscraper.app.supervisor.model import CrossSeedJob, Lane, RunTrigger
 from personalscraper.app.supervisor.supervisor import Supervisor, SupervisorWedged
 from personalscraper.app.system.components import (
     SUPERVISOR,
@@ -52,6 +52,7 @@ from personalscraper.app.system.components import (
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.tunnels.closures import VanishedTunnels, library_owns
 from personalscraper.app.tunnels.corrected_index import OwedIndex
+from personalscraper.app.tunnels.film_ending import FilmJourneys
 from personalscraper.app.tunnels.lifts import LiftWatch
 from personalscraper.app.tunnels.probes import EngineLiftProbes
 from personalscraper.cli_app import command_with_telemetry
@@ -66,6 +67,7 @@ from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import build_push_channel
 from personalscraper.scraper.decision_writer import DecisionWriter
+from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
 from personalscraper.subscribers.redis_stream import build_redis_publisher
 from personalscraper.trailers.lacking import log_what_trailers_lack
 
@@ -590,7 +592,24 @@ def supervise(ctx: typer.Context) -> None:
                 services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
 
         supervisor.attach_left_asks(end_what_was_left)
-        supervisor.attach_owed_index(OwedIndex(config, app_context.event_bus).tell)
+        journeys = FilmJourneys(config.app_db_path)
+        reconcile = build_post_dispatch_reconcile_subscriber(
+            app_context.event_bus,
+            acquire,
+            on_their_way=journeys.on_their_way,
+            carried_torrents=journeys.torrents_on_their_way,
+        )
+        if reconcile is not None:
+            reconcile.close()  # a filing still owed asks it; no scan of this process does
+        running = services.app_store.runs.running
+        owed_index = OwedIndex(
+            config,
+            app_context.event_bus,
+            registry=app_context.provider_registry,
+            reconcile=reconcile.settle if reconcile is not None else None,
+            filing=lambda: bool(running(Lane.TUNNEL) or running(Lane.PIPELINE)),
+        )
+        supervisor.attach_owed_index(owed_index.tell)
         to_handle = to_handle_watch(services, config)
         if to_handle is not None:
             supervisor.attach_to_handle_watch(to_handle.tick)

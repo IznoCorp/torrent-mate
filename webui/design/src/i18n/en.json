@@ -1008,6 +1008,20 @@
       "catalogueKnown": "known",
       "owned": "Owned",
       "file": "File",
+      "tracks": {
+        "image": "Picture",
+        "audio": "Audio",
+        "subtitles": "Subtitles",
+        "noLanguage": "language not stated",
+        "forced": "forced",
+        "external": "separate file",
+        "noAudio": "none",
+        "noSubtitles": "none",
+        "episodeUnknown": "episode not recognised",
+        "foldersUnread": "folders not read: {{count}}",
+        "some": "{{fact}} ({{count}} of {{total}})",
+        "unread": "not read: {{count}}"
+      },
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
@@ -4227,6 +4241,10 @@
             "name": "Lost changes",
             "found": "changes that never reached the index: {{count}}. A full index scan catches them up"
           },
+          "filings_unindexed": {
+            "name": "Filed titles carried to the library",
+            "found": "filed or corrected titles the library has not finished reading for more than a day: {{count}}. They are tried again on their own"
+          },
           "merkle_drift": {
             "name": "Index unchanged since the last index scan",
             "found": "disks whose index changed since their last index scan: {{count}}. A full index scan settles them"
@@ -4237,7 +4255,7 @@
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",
-            "found": "folders missing from the disks: {{count}}. A full indexing takes them out of the index; those whose files still count there, after several passes without seeing them"
+            "found": "folders missing from the disks: {{count}}. They leave the index within the hour; those whose files still count there, after several index scans without seeing them"
           },
           "nfo_missing": {
             "name": "NFO of the titles",

@@ -5,7 +5,37 @@
     "trailerFiles": 1,
     "trailerBytes": 165000000,
     "sideFiles": 5,
-    "sideBytes": 3200000
+    "sideBytes": 3200000,
+    "tracks": {
+      "resolution": "1080p",
+      "codec": "HEVC",
+      "audio": [
+        {
+          "language": "fr",
+          "codec": "DDP",
+          "channels": 6,
+          "atmos": false
+        },
+        {
+          "language": "en",
+          "codec": "DTS",
+          "channels": 6,
+          "atmos": false
+        }
+      ],
+      "subtitles": [
+        {
+          "language": "fr",
+          "forced": true,
+          "external": false
+        },
+        {
+          "language": "en",
+          "forced": false,
+          "external": true
+        }
+      ]
+    }
   },
   "show": {
     "extension": "mkv",
@@ -13,6 +43,25 @@
     "trailerFiles": 1,
     "trailerBytes": 96000000,
     "sideFiles": 3,
-    "sideBytes": 2100000
+    "sideBytes": 2100000,
+    "tracks": {
+      "resolution": "1080p",
+      "codec": "x264",
+      "audio": [
+        {
+          "language": "fr",
+          "codec": "AAC",
+          "channels": 2,
+          "atmos": false
+        }
+      ],
+      "subtitles": [
+        {
+          "language": "fr",
+          "forced": false,
+          "external": false
+        }
+      ]
+    }
   }
 }
