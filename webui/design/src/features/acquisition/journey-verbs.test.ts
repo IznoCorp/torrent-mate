@@ -43,7 +43,7 @@ vi.mock("./todo-order", () => ({
 }));
 
 import { announce, resetCursor } from "../../lib/relay-events";
-import { askedOutcomes, forgetAskedOutcomes } from "./asked-outcomes";
+import { askedOutcomes, forgetAskedOutcomes } from "../../lib/asked-outcomes";
 import { installJourneyVerbs } from "./journey-verbs";
 import { resumeAskedOutcomes } from "./plex-check-watch";
 

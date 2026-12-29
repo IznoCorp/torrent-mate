@@ -7,6 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../i18n";
+import { askedOutcomes, forgetAskedOutcomes, keepAsked } from "./asked-outcomes";
 import { endWords, endedSince, installQueuedActVerbs, lineWords, queuedActsQuery, sayEnds, sayQueued, type QueuedAct } from "./queued-acts";
 import { showsAct } from "../ui/queued-acts";
 
@@ -32,6 +33,7 @@ const ended = (more: Partial<QueuedAct> = {}): QueuedAct => ({ ...ACT, state: "s
 const say = (key: string, options?: Record<string, string>) => i18next.t(`acts.${key}`, options);
 
 beforeEach(async () => {
+  forgetAskedOutcomes();
   Object.assign(seen, { toasts: [], sent: [], fails: null });
   await i18next.changeLanguage("fr");
 });
@@ -44,10 +46,30 @@ describe("the end of an act", () => {
   });
 
   it("is said for one just asked that ended before it was ever read waiting", () => {
-    sayQueued("delete_library", "Voyage", "a1");
+    sayQueued("delete_library", "Voyage", "a2");
     expect(seen.toasts).toEqual([say("taken", { what: say("what.delete_library"), title: "Voyage" })]);
-    expect(endedSince([], [ended()])).toEqual([ended()]);
-    expect(endedSince([], [ended()])).toEqual([]);
+    expect(endedSince([], [ended({ uid: "a2" })])).toEqual([ended({ uid: "a2" })]);
+    expect(endedSince([], [ended({ uid: "a2" })])).toEqual([]);
+  });
+
+  // A DELETION QUEUED, the page loaded again, and its end said nowhere where it came meanwhile.
+  it("is said once for one asked before the page was loaded, that ended meanwhile", () => {
+    keepAsked("a3", { kind: "act", title: "" });
+    const [done] = endedSince(undefined, [ended({ uid: "a3" })]);
+    sayEnds(new QueryClient(), [done]);
+    expect(seen.toasts).toEqual([say("end.delete_library", { title: "Voyage" })]);
+    expect(askedOutcomes()).toEqual({});
+  });
+
+  it("is not said again by a tab whose neighbour said it", () => {
+    keepAsked("a4", { kind: "act", title: "" });
+    vi.stubGlobal("document", { visibilityState: "hidden", addEventListener: (_: string, seenAgain: () => void) => {
+      forgetAskedOutcomes();
+      vi.unstubAllGlobals();
+      seenAgain();
+    }, removeEventListener: () => undefined });
+    sayEnds(new QueryClient(), [ended({ uid: "a4" })]);
+    expect(seen.toasts).toEqual([]);
   });
 
   it("is said to who asked it alone, and every moved read is asked again for anyone", () => {

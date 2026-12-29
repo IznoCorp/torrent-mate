@@ -8,7 +8,7 @@ import { rungName } from "../../lib/current-rung";
 import type { QueueCard } from "../../lib/engine-queue";
 import { servedCardOfJourney } from "../../lib/queue";
 import { shortReasonInWords } from "../../lib/reasons";
-import { keepAsked, sayAsked, takeAsked, type AskedRelaunch, type StoppedAs } from "./asked-outcomes";
+import { keepAsked, sayAsked, takeAsked, type AskedRelaunch, type StoppedAs } from "../../lib/asked-outcomes";
 import { stopSaid } from "./card-markup";
 import { passed, titleAtTheEnd } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";

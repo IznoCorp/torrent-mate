@@ -42,7 +42,7 @@ import { sendHeldActs } from "../lib/held-actions";
 import { beginSessionClosing, sessionClosing } from "../lib/session-closing";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
-import { forgetAskedOutcomes } from "../features/acquisition/asked-outcomes";
+import { forgetAskedOutcomes } from "../lib/asked-outcomes";
 import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
   alreadyInstalled,

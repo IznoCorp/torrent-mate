@@ -206,7 +206,7 @@ function decisionOfJourney(decisions: Decisions | undefined, ladderId: string): 
  * What « Voir la fiche » carries from a journey: the medium's identity, or nothing.
  *
  * A TITLE IS NOT AN ADDRESS (B-616): two media share one, and a journey's title is the acquisition's, which the
- * library may hold under another. The identity is the journey's own: its card's, else the one chosen by the
+ * library may hold under another. The identity is the journey's own: its card's, else the one its folder has by the
  * decision that names this journey, or that carries its folder. Knowing none, the act is not offered: never a
  * button that leads nowhere, or to another medium (DOIT-7).
  *
@@ -220,12 +220,13 @@ function sheetTarget(
   subject: string, title: string, own: QueueCard | undefined, decisions: Decisions | undefined,
 ): Record<string, string> | null {
   const settled = decisions?.settled.find((one) => one.journeyId === subject || one.folder === title);
-  const choice = settled?.choice;
+  // A CHOICE NOT APPLIED IS NOT WHAT ITS FOLDER IS: the sheet is the one of the medium it is still held as.
+  const held = settled?.heldAs === undefined ? settled?.choice : settled.heldAs;
   // THE KIND comes with the identity it was read beside — the card's, the decision's — because a film and a show
   // can share one provider number (row 533).
   const carried = [
     identityTarget(own?.ids, own?.kind),
-    choice == null ? {} : identityTarget({ [choice.provider]: String(choice.id) }, settled?.kind),
+    held == null ? {} : identityTarget({ [held.provider]: String(held.id) }, settled?.kind),
   ].find((one) => Object.keys(one).length > 0);
   return carried === undefined ? null : { mediasheet: title, ...carried };
 }

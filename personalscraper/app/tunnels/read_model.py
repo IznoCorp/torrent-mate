@@ -1171,6 +1171,18 @@ def was_stopped(details: BlockDetails) -> bool:
     return details.get("error") == _KILLED_ERROR
 
 
+def _correction_unfinished(tunnel: Tunnel) -> bool:
+    """Say whether a tunnel corrects a filed medium in place and its scrape has not passed.
+
+    Args:
+        tunnel: The tunnel.
+
+    Returns:
+        Whether it does: only its folder's own sheet then says which medium the library holds.
+    """
+    return tunnel.corrected_in_place and tunnel.rung is Rung.SCRAPE
+
+
 def _failed_reason(tunnel: Tunnel) -> StepReason | None:
     """The failing step's own reason, as the block of its step error kept it (row 949).
 
@@ -1536,6 +1548,7 @@ class CardReads:
         lost: LostSeedFacts | None = None,
         videos: Callable[[Path], Sequence[str] | None] | None = None,
         held_title: Callable[[Path, str], str | None] | None = None,
+        held_key: Callable[[Path, str | None], str | None] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1568,10 +1581,13 @@ class CardReads:
                 ``None`` when none is wired, and no card says what its folder holds.
             held_title: Reads the title a library folder's own sheet gives a medium, by its key, ``None`` when the
                 sheet names another; ``None`` when none is wired, and a failed correction is named by its folder.
+            held_key: Reads the key of the medium a library folder's own sheet names now, given the one its journey
+                carries; ``None`` when none is wired, and a failed correction leads to the medium it was filed as.
         """
         self._lost = lost
         self._videos = videos
         self._held_title = held_title
+        self._held_key = held_key
         self._ingested = ingested
         self._parked = parked
         self._filings = filings
@@ -2058,7 +2074,7 @@ class CardReads:
             or (folder.kind if folder is not None else None)
             or (grabbed.kind if grabbed is not None else None)
             or self._kind_left(tunnel),
-            media_key=grabbed.media_key if grabbed is not None else tunnel.media_key,
+            media_key=grabbed.media_key if grabbed is not None else self._key_held(tunnel),
             info_hash=tunnel.info_hash,
             ladder=self._tunnel_ladder(tunnel, acquisition, carried),
             requesters=requesters,
@@ -2191,9 +2207,25 @@ class CardReads:
         """
         if self._held_title is None or tunnel.media_key is None:
             return None
-        if not tunnel.corrected_in_place or tunnel.rung is not Rung.SCRAPE or tunnel.filed_path is None:
+        if tunnel.filed_path is None or not _correction_unfinished(tunnel):
             return None
         return self._held_title(Path(tunnel.filed_path), tunnel.media_key)
+
+    def _key_held(self, tunnel: Tunnel) -> str | None:
+        """The medium a tunnel's card leads to: what the library holds in its folder while its correction is unfinished.
+
+        A CORRECTION MAY STOP PAST ITS NEW SHEET, the former film's files not removed: the library holds the medium
+        chosen while the journey still carries the former one, whose sheet is of nothing the library has.
+
+        Args:
+            tunnel: The tunnel.
+
+        Returns:
+            Its key; ``None`` for a medium not identified.
+        """
+        if self._held_key is None or tunnel.filed_path is None or not _correction_unfinished(tunnel):
+            return tunnel.media_key
+        return self._held_key(Path(tunnel.filed_path), tunnel.media_key)
 
     def _filed_as_series(self, tunnel: Tunnel) -> bool | None:
         """Whether the library category a tunnel's medium is filed in holds series.

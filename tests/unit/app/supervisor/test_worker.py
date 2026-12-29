@@ -11,7 +11,7 @@ import os
 import sqlite3
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,6 +35,7 @@ from personalscraper.lock import (
     scrape_locks_dir_for,
     tunnel_locks_dir_for,
 )
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 @pytest.fixture
@@ -429,9 +430,13 @@ class TestRescrapeRow:
         factory = worker.request_run_row(uid)
         with factory(test_config, "library-rescrape-item") as recorder:
             assert recorder is not None
-            recorder.record_counts({"rescraped": 1})
+            why = StepReason(StepReasonCode.SCRAPE_ARTWORK_FAILED, {"name": "Harbour", "errorClass": "Timeout"})
+            recorder.record_counts({"rescraped": 1}, reasons=[why])
 
         assert _pipeline_rows(library) == [(uid, "maintenance", "library-rescrape-item", "success")]
+        with closing(sqlite3.connect(test_config.app_db_path)) as conn:
+            [(steps,)] = conn.execute("SELECT steps_json FROM pipeline_run WHERE run_uid = ?", (uid,)).fetchall()
+        assert why.code in steps and "Timeout" in steps, "why a part of it failed is on the row, for the interface"
 
     def test_a_failure_inside_finalizes_the_row_error(self, test_config: Config, library: Path) -> None:
         """An exception leaving the row's block records it ``error`` and goes on."""

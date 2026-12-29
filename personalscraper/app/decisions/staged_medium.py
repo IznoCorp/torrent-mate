@@ -20,10 +20,10 @@ call for the whole list, so the tunnels and the staging are read once per answer
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
 from os import PathLike
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
@@ -43,10 +43,24 @@ class HeldIdentity:
     Attributes:
         provider: ``tmdb`` or ``tvdb``.
         id: The number there.
+        keys: Every key the folder's own sheet names it by, ``"<provider>:<id>"``; empty where none was read.
     """
 
     provider: str
     id: int
+    keys: frozenset[str] = frozenset()
+
+    def is_the(self, provider: str, provider_id: int) -> bool:
+        """Say whether the folder's sheet names a medium: the one chosen, though its scrape did not finish.
+
+        Args:
+            provider: ``tmdb`` or ``tvdb``.
+            provider_id: The number there.
+
+        Returns:
+            Whether it does.
+        """
+        return f"{provider}:{provider_id}" in self.keys
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +88,8 @@ class DecisionMedia:
         folders: StagedFolderFacts,
         *,
         staging_root: str | PathLike[str],
+        held_key: Callable[[Path, str | None], str | None] | None = None,
+        held_keys: Callable[[Path], frozenset[str]] | None = None,
     ) -> None:
         """Bind the read to the store and the staging the cards are read from.
 
@@ -81,7 +97,12 @@ class DecisionMedia:
             tunnels: The tunnel rows, and the standing reclassifications.
             folders: The staging's folders.
             staging_root: The staging root a ``mediaId`` is relative to.
+            held_key: Reads the key of the medium a library folder's own sheet names now, given the one its
+                correction carries; ``None`` when none is wired, and the correction's own is read.
+            held_keys: Reads every key that sheet names it by; ``None`` when none is wired.
         """
+        self._held_key = held_key
+        self._held_keys = held_keys
         self._tunnels = tunnels
         self._folders = folders
         self._staging_root = PurePosixPath(staging_root)
@@ -137,7 +158,7 @@ class DecisionMedia:
                 last = latest.get(media_id)
                 journey_ids[path] = None if last is None else last.id
                 if last is not None and _unapplied(last):
-                    held_as[path] = _held_identity(last)
+                    held_as[path] = self._held_now(last)
         return DecisionPlaces(media_ids=media_ids, journey_ids=journey_ids, held_as=held_as)
 
     def _latest_on_path(self, tunnels: Sequence[Tunnel]) -> dict[str, Tunnel]:
@@ -159,6 +180,21 @@ class DecisionMedia:
             if tunnel.staging_path is not None
         }
 
+    def _held_now(self, tunnel: Tunnel) -> HeldIdentity | None:
+        """The medium a correction's folder is held as now, by the folder's own sheet where it is read.
+
+        Args:
+            tunnel: The correction, its folder still in the library.
+
+        Returns:
+            The medium; ``None`` where nothing says which.
+        """
+        if self._held_key is None or self._held_keys is None or tunnel.filed_path is None:
+            return _held_identity(tunnel)
+        folder = Path(tunnel.filed_path)
+        held = _held_identity(tunnel, self._held_key(folder, tunnel.media_key))
+        return None if held is None else replace(held, keys=self._held_keys(folder))
+
 
 def _unapplied(tunnel: Tunnel) -> bool:
     """Say whether a tunnel corrects a filed medium in place and its scrape never gave the folder the choice.
@@ -175,19 +211,21 @@ def _unapplied(tunnel: Tunnel) -> bool:
     return bool(scrapes) and scrapes[-1].state is not RungState.DONE
 
 
-def _held_identity(tunnel: Tunnel) -> HeldIdentity | None:
+def _held_identity(tunnel: Tunnel, media_key: str | None = None) -> HeldIdentity | None:
     """The medium a correction's folder is held as: the key of the journey that filed it, which it carries.
 
     Args:
         tunnel: The correction.
+        media_key: What the folder's own sheet names, where it was read.
 
     Returns:
         The medium; ``None`` where it carries no key, or one that is no TMDB nor TVDB number.
     """
-    if tunnel.media_key is None:
+    wire = media_key or tunnel.media_key
+    if wire is None:
         return None
     try:
-        key = AcquisitionKey.parse(tunnel.media_key)
+        key = AcquisitionKey.parse(wire)
     except AppBadRequest:
         return None
     return HeldIdentity(key.provider.value, int(key.provider_id)) if key.provider is not Provider.IMDB else None

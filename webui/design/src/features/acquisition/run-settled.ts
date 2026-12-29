@@ -17,8 +17,9 @@ const NO_SESSION = 401;
  * Waits until an acquisition run has settled, or until it has been followed long enough.
  *
  * @param runUid The run the ask was answered with.
+ * @returns True once nothing is left to wait for; false when it was still going, or its session gone.
  */
-export async function runSettled(runUid: string): Promise<void> {
+export async function runSettled(runUid: string): Promise<boolean> {
   const question = new URLSearchParams({ runUid });
   let wait = FIRST_WAIT_MILLISECONDS;
   for (let waited = 0; waited < FOLLOWED_FOR_MILLISECONDS; waited += wait, wait = Math.min(wait * 2, LONGEST_WAIT_MILLISECONDS)) {
@@ -26,11 +27,12 @@ export async function runSettled(runUid: string): Promise<void> {
     try {
       const { runState } = await read<AcquisitionStatus>("/api/v1/acquisition/status", question);
       // NULL: no run answers to that uid, so there is nothing left to wait for.
-      if (runState === "settled" || runState === null) return;
+      if (runState === "settled" || runState === null) return true;
     } catch (failure) {
       // THE SESSION IS GONE: every further read would be refused, and each refusal calls the sign-in gate.
-      if (isRequestFailure(failure) && failure.status === NO_SESSION) return;
+      if (isRequestFailure(failure) && failure.status === NO_SESSION) return false;
       // ANY OTHER FAILED READ SAYS NOTHING OF THE RUN: it is asked again, inside the same bound.
     }
   }
+  return false;
 }

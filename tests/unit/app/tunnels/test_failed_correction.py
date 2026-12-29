@@ -18,6 +18,8 @@ from typing import Any
 
 import pytest
 
+from personalscraper.app.accounts.rights import Right
+from personalscraper.app.decisions.staged_medium import DecisionMedia
 from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON
 from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.app.tunnels.decisions import DecisionService
@@ -30,11 +32,22 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
+from personalscraper.app.tunnels.plex import held_key, held_keys, held_title
+from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.core.event_bus import EventBus
+from personalscraper.http_v1.models.cards import QueueCardModel
+from personalscraper.http_v1.models.decisions import SettledDecisionModel
 from personalscraper.io_utils import atomic_write_text
 from tests.dispatch.test_filing_precedence import config, disk
+from tests.unit.app.tunnels.test_card_reads import (
+    OWNER,
+    FakeAcquisitions,
+    FakeDownloads,
+    FakeFolders,
+    _actor,
+)
 from tests.unit.app.tunnels.test_corrected_identity import _CHOSEN, _FORMER, _Chain, _ids_said, chain
 from tests.unit.app.tunnels.test_decisions import _SYSTEM
 
@@ -653,10 +666,13 @@ def test_a_store_that_does_not_answer_never_stops_the_supervisors_look(
     assert correction.service().take_up_stranded_corrections(_SYSTEM) == 0
 
 
-def test_a_former_sheet_that_cannot_be_removed_is_said_and_the_relaunch_ends_the_correction(
-    correction: _Correction, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Its card said the step alone, and a relaunch no more; the disk writable again, « Relancer » finishes."""
+def _stop_on_the_former_sheet(correction: _Correction, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the correction with the former film's sheet protected: it stops with the new one written.
+
+    Args:
+        correction: The correction.
+        monkeypatch: Protects the sheet, for this run alone.
+    """
     (correction.former / correction.obstacle).rmdir()
     unlink = Path.unlink
 
@@ -677,6 +693,108 @@ def test_a_former_sheet_that_cannot_be_removed_is_said_and_the_relaunch_ends_the
     with monkeypatch.context() as protected:
         protected.setattr(Path, "unlink", denied)
         assert correction.run() is TunnelRunOutcome.BLOCKED
+
+
+def _served(correction: _Correction) -> tuple[QueueCardModel, SettledDecisionModel]:
+    """What the interface is served of the correction, wired as the composition root wires it.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        Its card, and its settled decision.
+    """
+    film = correction.film
+    reads = CardReads(
+        film.store.tunnels,
+        FakeAcquisitions(),
+        FakeDownloads(),
+        FakeFolders(),
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=film.config.paths.staging_dir,
+        held_title=held_title,
+        held_key=held_key,
+    )
+    queue = reads.queue(_actor(OWNER))
+    [card] = [one for one in (*queue.blocked, *queue.arrivals) if one.journey_id == correction.at]
+    media = DecisionMedia(
+        film.store.tunnels,
+        FakeFolders(),
+        staging_root=film.config.paths.staging_dir,
+        held_key=held_key,
+        held_keys=held_keys,
+    )
+    decisions = DecisionService(
+        db_path=film.config.app_db_path,
+        store=film.store,
+        tunnels=correction.service(),
+        search=lambda *_asked: [],
+        staging_root=film.config.paths.staging_dir,
+        bus=EventBus(),
+    )
+    # The latest: the film's own identification stays beside the correction's.
+    [settled, *_former] = decisions.read(_actor(OWNER, Right.PIPELINE_CONTROL)).settled
+    return QueueCardModel.from_card(card), SettledDecisionModel.from_settled(settled, media.places([settled.folder]))
+
+
+def test_a_correction_stopped_past_its_new_sheet_leads_to_the_film_the_library_holds(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """« Voir la fiche » opened the former film: neither « Corriger » nor « Supprimer » on its sheet."""
+    _stop_on_the_former_sheet(correction, monkeypatch)
+
+    card, decision = _served(correction)
+
+    assert correction.listed() == [str(correction.renamed)]
+    assert (card.title, card.ids) == ("Winter Harbour", {"tmdb": _CHOSEN})
+    # THE SHEET OF THE FILM CHOSEN CORRECTS IT AGAIN: its decision is no longer said « not applied ».
+    assert decision.choice is not None and int(decision.choice.id) == _CHOSEN
+    assert "held_as" not in decision.model_fields_set
+    # The journey itself keeps the former key: the relaunch compares it to know the folder was corrected.
+    assert correction.journey.media_key == f"tmdb:{_FORMER}"
+
+
+def test_a_correction_whose_sheet_was_not_written_still_leads_to_the_former_film(correction: _Correction) -> None:
+    """The witness: the library holds the former film, whose sheet the card and the decision name."""
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    card, decision = _served(correction)
+
+    assert card.ids == {"tmdb": _FORMER}
+    assert decision.held_as is not None and decision.held_as.id == _FORMER
+
+
+@pytest.mark.parametrize(
+    ("sheet", "former", "expected"),
+    [
+        ("<uniqueid type='tvdb'>20</uniqueid><uniqueid type='tmdb'>2</uniqueid>", "tvdb:10", "tvdb:20"),
+        ("<uniqueid type='tvdb'>10</uniqueid><uniqueid type='tmdb'>1</uniqueid>", "tmdb:1", "tmdb:1"),
+        ("<uniqueid type='tmdb'>2</uniqueid>", None, "tmdb:2"),
+        ("", "tvdb:10", "tvdb:10"),
+    ],
+    ids=["another_show", "still_the_former", "no_key_yet", "no_id"],
+)
+def test_a_show_s_folder_is_the_show_its_own_sheet_names(
+    tmp_path: Path, sheet: str, former: str | None, expected: str
+) -> None:
+    """Its episodes were said « Hors médiathèque » on the former show's sheet, the library holding them all.
+
+    Args:
+        tmp_path: The folder.
+        sheet: The ids its ``tvshow.nfo`` holds.
+        former: The key its journey carries.
+        expected: The key served.
+    """
+    (tmp_path / "tvshow.nfo").write_text(f"<tvshow><title>X</title>{sheet}</tvshow>", encoding="utf-8")
+
+    assert held_key(tmp_path, former) == expected
+
+
+def test_a_former_sheet_that_cannot_be_removed_is_said_and_the_relaunch_ends_the_correction(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its card said the step alone, and a relaunch no more; the disk writable again, « Relancer » finishes."""
+    _stop_on_the_former_sheet(correction, monkeypatch)
 
     said = json.loads(str(correction.journey.block_details[DETAIL_STEP_REASON]))
     assert (said["code"], said["params"]["cause"]) == ("step.scrape.former_left", "denied")

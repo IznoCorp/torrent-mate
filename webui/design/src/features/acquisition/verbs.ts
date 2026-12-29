@@ -22,10 +22,10 @@ import { registerVerb } from "../../lib/verbs";
 import { followSegment } from "../../lib/follow-key";
 import { fly } from "../../lib/acts-in-flight";
 import { idOn } from "../../lib/act-ids";
+import { keepAsked } from "../../lib/asked-outcomes";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
-import { runSettled } from "./run-settled";
-import { saySearched } from "./search-outcome";
+import { followSearch } from "./search-outcome";
 import { sharedQueryClient } from "../../lib/query-client";
 import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";
@@ -73,9 +73,6 @@ registerVerb("sheetprim", (value, element) => {
   return searchNow(title, key);
 });
 
-/** What a search leaves behind, read afterwards: the follow's card and the release picker. */
-const SEARCH_RESULTS_READ_FROM = [["/api/v1/acquisition/followed"], ["/api/v1/acquisition/releases"]];
-
 /**
  * Asks a search for one follow now, and says it is « en file ».
  *
@@ -106,24 +103,11 @@ async function askSearch(title: string, key: string): Promise<void> {
   if (sent.kind === "refused") return void toast?.show({ message: refusalWords(sent.failure, "verbs.acquisition.refused") });
   if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
   toast?.show({ message: i18next.t("verbs.acquisition.searchQueued", { title: baseTitle(title) }) });
-  if (sent.answer !== undefined) void readResultsOnceSettled(sent.answer.runUid).then(() => saySearched(sent.answer?.runUid ?? "", title));
+  if (sent.answer === undefined) return;
+  keepAsked(sent.answer.runUid, { kind: "search", title });
+  void followSearch(sent.answer.runUid, title);
 }
 
-/**
- * Reads a search's results again once its run has settled, and draws them on the open sheet.
- *
- * THE SHEET IS PRODUCED ONCE FROM THE CACHE and subscribes to nothing, so it is redrawn after the reads
- * have landed. « all », because a sheet may stand over a page that reads no follows: a read nothing
- * observes is otherwise only marked stale, and the redraw would find the old answer.
- *
- * @param runUid The run the search was answered with.
- */
-async function readResultsOnceSettled(runUid: string): Promise<void> {
-  await runSettled(runUid);
-  await Promise.all(SEARCH_RESULTS_READ_FROM.map(
-    (queryKey) => sharedQueryClient?.invalidateQueries({ queryKey, refetchType: "all" })));
-  panel.redraw();
-}
 // An incomplete series: what is done about its missing episodes is said where it
 // will be seen moving, on « Maintenant ». A LINK from the panel, followed as
 // one (§ 16, Q12): it stacks on the panel, whose entry is kept, so Retour gives

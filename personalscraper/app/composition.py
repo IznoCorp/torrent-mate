@@ -1046,7 +1046,7 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_title  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import held_key, held_keys, held_title  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
@@ -1127,6 +1127,7 @@ def _build_tunnel_services(
             lost=AcquireLostSeeds(lambda: build_acquire_store(config.acquire)),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
             held_title=held_title,
+            held_key=held_key,
         )
 
     return TunnelServices(
@@ -1162,7 +1163,11 @@ def _build_tunnel_services(
             bus=event_bus,
         ),
         decision_media=lambda: DecisionMedia(
-            app_store.tunnels, StagingTree(config), staging_root=config.paths.staging_dir
+            app_store.tunnels,
+            StagingTree(config),
+            staging_root=config.paths.staging_dir,
+            held_key=held_key,
+            held_keys=held_keys,
         ),
     )
 
