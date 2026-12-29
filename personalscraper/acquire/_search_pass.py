@@ -88,10 +88,11 @@ SEARCH_OUTCOME_STATUS: dict[str, str] = {
 _REFUNDED_OUTCOMES = INCONCLUSIVE_OUTCOMES
 
 #: Concluded not_found verdicts that can arm the starvation escalation (D1).
-#: Both mean « the trackers answered and carried nothing for THIS episode »; the
-#: difference is only whether the query returned raw results the episode filter
-#: then dropped. The season pack is the answer to either.
-_STARVATION_OUTCOMES: frozenset[str] = frozenset({"no_candidates", "no_matching_episode"})
+#: All mean « the trackers answered and carried nothing TAKEABLE for THIS episode »:
+#: no result, results of other episodes, or the episode in copies every one of which was
+#: refused (its language, its size). The season pack is the answer to each: an English copy
+#: of every episode on one tracker hid the French pack of another, never asked for.
+_STARVATION_OUTCOMES: frozenset[str] = frozenset({"no_candidates", "no_matching_episode", "all_filtered"})
 
 #: Concluded searches an episode must burn before it probes for a season pack.
 #:
