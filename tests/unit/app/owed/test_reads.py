@@ -242,8 +242,7 @@ def _plex_keeps(library: Library, folder: Path) -> None:
 def test_a_medium_filed_again_is_no_longer_said_deleted(library: Library) -> None:
     """Its row waits up to a day for Plex's next turn: the folder is back, and right (review of 2026-12-29).
 
-    Design: docs/reference/plex-api.md#what-left-the-disks
-    Contract: a medium whose folder is there again is neither listed nor counted among those Plex keeps.
+    A medium whose folder is there again is neither listed nor counted among those Plex keeps.
     """
     _row, folder = library.movie("Film", "1")
     _plex_keeps(library, folder)

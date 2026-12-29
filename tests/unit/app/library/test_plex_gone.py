@@ -299,8 +299,7 @@ def test_what_the_first_look_could_not_read_is_looked_for_again(
 ) -> None:
     """Noted as done with a disk away, the look never came back to the older deletions (review of 2026-12-29).
 
-    Design: docs/reference/plex-api.md#what-left-the-disks
-    Contract: a disk is noted as looked at only once everything deleted from it could be judged; the run counts it.
+    A disk is noted as looked at only once everything deleted from it could be judged; the run counts it.
     """
     folder = _old_deletion(shelf)
     with monkeypatch.context() as broken:
