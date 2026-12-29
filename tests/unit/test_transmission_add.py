@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import transmission_rpc
 
+from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import TorrentLimits, TorrentSource
 from personalscraper.api.torrent._contracts import TorrentAdder, TorrentLimiter
 from personalscraper.api.torrent._errors import UnsupportedCapabilityError
@@ -107,11 +108,11 @@ class TestTransmissionAdd:
         assert c.add(src) == src.info_hash  # D7: no raise, returns hash
 
     def test_non_duplicate_not_swallowed(self):
-        """TransmissionError without 'torrent-duplicate' must propagate (Md5)."""
+        """TransmissionError without 'torrent-duplicate' is an ApiError, never a success (Md5)."""
         c = _c()
         c._client.add_torrent.side_effect = transmission_rpc.TransmissionError("duplicate label rejected")
         src = TorrentSource.from_magnet(MAGNET)
-        with pytest.raises(transmission_rpc.TransmissionError, match="duplicate label rejected"):
+        with pytest.raises(ApiError, match="duplicate label rejected"):
             c.add(src)
 
     def test_hash_mismatch_warns(self):

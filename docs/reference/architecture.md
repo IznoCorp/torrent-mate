@@ -559,8 +559,12 @@ with a token-set normalisation and the size within about 2 %; the `VF`, `VOSTFR`
 tokens; within a group the copy kept is chosen by eligibility, freeleech, silverleech, the tracker's ratio standing, then seeders. It is best effort: cross-tracker duplicates
 whose cores and sizes do not align stay apart.
 
-**Seed obligations are written at dispatch**, never at grab time: `record_dispatch` writes the `seed_obligation` row
-with its `dispatched_path`, and the grab orchestrator has no path to the obligation store (a dedicated test pins it).
+**A grab's seed obligation is written before its torrent is added** (`acquire/grab_obligation.py`), with the intent on
+the request, in one transaction: a row that cannot be written stops the grab. Both are keyed on the payload's own hash,
+the one the client reports; a payload with none is not added. Until the client is known to hold the torrent, the row
+carries a mark (`unconfirmed_add:<hash>` in `watch_state`), and only a marked row is ever withdrawn. The orchestrator
+has no path to the obligation store: it calls the service's hook. The dispatch then names the filed folder on the row
+(`record_dispatch`), and writes it for a torrent no grab wrote one for.
 
 ## Anti-decisions (out of scope for 1.0)
 

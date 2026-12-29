@@ -7,6 +7,8 @@ fails. Invented media and trackers only.
 
 from __future__ import annotations
 
+import base64
+import json
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -16,6 +18,8 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import requests
+from requests.adapters import HTTPAdapter
 
 from personalscraper.acquire._dedup import SearchOutcome
 from personalscraper.acquire.domain import SeedObligation, WantedItem
@@ -25,6 +29,7 @@ from personalscraper.acquire.events import (
     SeedObligationRecorded,
     SeedObligationReleased,
 )
+from personalscraper.acquire.grab_obligation import unconfirmed
 from personalscraper.acquire.obligation_backfill import backfill_obligations
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S, DEFAULT_SEED_RULE, sweep_obligations
 from personalscraper.acquire.orchestrator import GrabOrchestrator
@@ -33,6 +38,9 @@ from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, _SeedSubStore, build_acquire_store
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.torrent._base import TorrentItem, TorrentSource
+from personalscraper.api.torrent._contracts import TorrentAdder
+from personalscraper.api.torrent.qbittorrent import QBitClient
+from personalscraper.api.torrent.transmission import TransmissionClient
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig
@@ -117,11 +125,15 @@ def store(tmp_path: Path) -> Iterator[ConcreteAcquireStore]:
 class _World:
     """One request, the grab pass and what it told."""
 
-    def __init__(self, store: ConcreteAcquireStore) -> None:
+    def __init__(
+        self, store: ConcreteAcquireStore, client: TorrentAdder | None = None, published: str | None = _HASH
+    ) -> None:
         """Queue a film found on the tracker.
 
         Args:
             store: The acquire store.
+            client: The torrent client; the fake one by default.
+            published: The info-hash the tracker publishes for the release.
         """
         self.store = store
         self.events: list[object] = []
@@ -149,7 +161,7 @@ class _World:
             seeders=42,
             leechers=1,
             resolution="1080p",
-            info_hash=_HASH,
+            info_hash=published,
             download_url="/torrents/7/download",
         )
         registry = MagicMock()
@@ -162,7 +174,7 @@ class _World:
             store=store,
             orchestrator=GrabOrchestrator(
                 tracker_registry=registry,
-                torrent_client=self.client,  # type: ignore[arg-type]
+                torrent_client=client or self.client,  # type: ignore[arg-type]
                 event_bus=self.bus,
                 ranking=RankingConfig(min_seeders=0),
                 bandwidth=BandwidthConfig(),
@@ -280,16 +292,6 @@ def test_a_refused_add_leaves_an_obligation_it_did_not_write(world: _World) -> N
     assert world.rows() == 1
 
 
-def test_an_add_whose_answer_was_lost_is_a_grab(world: _World) -> None:
-    """The client took the torrent and its answer never came: the request is grabbed, not searched again."""
-    world.client.fails = ApiError("qbittorrent", 0, "timed out")
-
-    world.grab()
-
-    assert world.status() == "grabbed"
-    assert len(world.store.seed.list_unreleased()) == 1
-
-
 def test_an_add_nobody_can_tell_of_keeps_its_obligation_until_the_client_says(world: _World) -> None:
     """Unreachable after a broken add: the row stays, and goes after two readings without the torrent."""
     broken = ApiError("qbittorrent", 0, "timed out")
@@ -391,3 +393,300 @@ def test_a_back_fill_the_store_refuses_is_said(world: _World, monkeypatch: pytes
     )
 
     assert (report.backfilled, report.failed) == (0, 1)
+
+
+# ── the real clients, over a transport that breaks ───────────────────────────
+
+
+class _Daemon:
+    """The daemon behind a real client, at the HTTP adapter: what it holds, and what its answers come to.
+
+    Attributes:
+        held: The info-hashes it holds.
+        lands: Whether it takes a torrent it is sent.
+        answer: What the next add comes to: an error of the transport, or a status with its body; ``None`` succeeds.
+        gone: Whether it answers nothing any more once an add was sent.
+        status: Transmission's status of every torrent held: 4 downloads, 6 seeds.
+    """
+
+    def __init__(self) -> None:
+        """Hold nothing, and answer."""
+        self.held: set[str] = set()
+        self.lands = True
+        self.answer: Exception | tuple[int, str] | None = None
+        self.gone = False
+        self.status = 4
+        self._cut = False
+
+    def send(self, request: requests.PreparedRequest, **_kwargs: object) -> requests.Response:
+        """Answer one request of a real client's session.
+
+        Raises:
+            requests.RequestException: The connection broke.
+        """
+        if self._cut:
+            raise requests.ConnectionError("connection refused")
+        url, body = str(request.url), request.body
+        sent = body.decode() if isinstance(body, bytes) else str(body or "")
+        if url.endswith("/transmission/rpc"):
+            return self._rpc(request, json.loads(sent))
+        if url.endswith("/auth/login"):
+            return _response(request, 200, "Ok.", cookie="SID=1")
+        if url.endswith("/torrents/add"):
+            broken = self._take(sent)
+            return _response(request, *broken) if broken else _response(request, 200, "Ok.")
+        if url.endswith("/torrents/info"):
+            return _response(request, 200, json.dumps([self._entry(one) for one in sorted(self.held)]))
+        return _response(request, 200, "v5.0.0" if url.endswith("/app/version") else "2.11.0")
+
+    def _rpc(self, request: requests.PreparedRequest, asked: dict[str, dict[str, object]]) -> requests.Response:
+        """Answer Transmission's single endpoint."""
+        said: dict[str, object] = {"version": "4.0.0", "rpc-version": 17}
+        if str(asked["method"]) == "torrent-add":
+            broken = self._take(str(asked["arguments"]["filename"]))
+            if broken:
+                return _response(request, *broken)
+            said = {"torrent-added": {"id": 1, "name": "x", "hashString": _HASH}}
+        if str(asked["method"]) == "torrent-get":
+            # The fields asked for and no other: the library raises on reading one that was not.
+            fields = set(asked["arguments"]["fields"])  # type: ignore[call-overload]
+            known = [{**self._entry(one), "hashString": one, "id": 1} for one in sorted(self.held)]
+            said = {"torrents": [{key: one[key] for key in one if key in fields} for one in known]}
+        return _response(request, 200, json.dumps({"result": "success", "arguments": said}))
+
+    def _take(self, sent: str) -> tuple[int, str] | None:
+        """Take the torrent when it lands, then break or refuse as told, once.
+
+        Raises:
+            Exception: The transport's error.
+        """
+        answer, self.answer = self.answer, None
+        if self.lands:
+            self.held.add(next(one for one in (_HASH, _OTHER) if one in sent))
+        self._cut = self.gone
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def _entry(self, info_hash: str) -> dict[str, object]:
+        """One torrent as both clients list it."""
+        return {
+            "hash": info_hash,
+            "name": "x",
+            "size": 1000,
+            "progress": 0.1,
+            "state": "downloading",
+            "tags": _TRACKER,
+            "category": "",
+            "content_path": "",
+            "totalSize": 1000,
+            "percentDone": 0.1,
+            "status": self.status,
+            "downloadDir": "/d",
+            "addedDate": 1_800_000_000,
+            "rateUpload": 0,
+            "uploadRatio": 0.0,
+            "labels": ["", _TRACKER],
+            "error": 0,
+            "errorString": "",
+            "eta": 60,
+            "secondsSeeding": 0,
+            "doneDate": 0,
+        }
+
+
+def _response(request: requests.PreparedRequest, status: int, body: str, cookie: str = "") -> requests.Response:
+    """Build an HTTP answer."""
+    answer = requests.Response()
+    answer.status_code, answer._content, answer.request, answer.url = status, body.encode(), request, str(request.url)
+    answer.raw = MagicMock()
+    answer.headers["Content-Type"] = "application/json" if body[:1] in "[{" else "text/plain"
+    if cookie:
+        answer.cookies.set(*cookie.split("="))
+    return answer
+
+
+_OTHER = "dcba" * 10
+
+
+@pytest.fixture
+def daemon(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
+    """The daemon every real client of the test talks to; no pause between a library's own tries."""
+    daemon = _Daemon()
+    monkeypatch.setattr(HTTPAdapter, "send", lambda _self, request, **kwargs: daemon.send(request, **kwargs))
+    return daemon
+
+
+@pytest.fixture(params=["qbittorrent", "transmission"])
+def real_client(request: pytest.FixtureRequest, daemon: _Daemon) -> TorrentAdder:
+    """The application's own client class, its library under it, over the test's transport."""
+    if request.param == "qbittorrent":
+        return QBitClient("127.0.0.1", 1, "u", "p")
+    return TransmissionClient("127.0.0.1", 1, "u", "p")
+
+
+def _grab(world: _World, *hashes: str) -> None:
+    """Run one grab pass, each request being handed the next payload.
+
+    Args:
+        world: The requests.
+        *hashes: The payloads' own hashes.
+    """
+    sources = [TorrentSource.from_magnet(f"magnet:?xt=urn:btih:{one}") for one in hashes]
+    with patch(_RESOLVE, side_effect=sources):
+        world.service.run()
+
+
+_LOST = [
+    pytest.param(requests.ConnectionError("reset by peer"), id="connection"),
+    pytest.param(requests.ReadTimeout("timed out"), id="timeout"),
+    pytest.param((502, "<html>bad gateway</html>"), id="gateway"),
+]
+
+
+@pytest.mark.parametrize("lost", _LOST)
+def test_an_add_whose_answer_was_lost_is_a_grab(
+    store: ConcreteAcquireStore, daemon: _Daemon, real_client: TorrentAdder, lost: Exception | tuple[int, str]
+) -> None:
+    """The client took the torrent and its answer never came: the request is grabbed, not searched again."""
+    world = _World(store, real_client)
+    daemon.answer = lost
+
+    _grab(world, _HASH)
+
+    assert daemon.held == {_HASH}
+    assert world.status() == "grabbed"
+    assert [row.info_hash for row in store.seed.list_unreleased()] == [_HASH]
+
+
+@pytest.mark.parametrize("lost", _LOST)
+def test_an_add_lost_with_its_client_keeps_its_obligation(
+    store: ConcreteAcquireStore, daemon: _Daemon, real_client: TorrentAdder, lost: Exception | tuple[int, str]
+) -> None:
+    """The client does not answer after the add either: whether it holds the torrent is unknown, the row stays."""
+    world = _World(store, real_client)
+    daemon.answer, daemon.gone = lost, True
+
+    _grab(world, _HASH)
+
+    assert world.status() == "available"
+    assert [row.info_hash for row in store.seed.list_unreleased()] == [_HASH]
+
+
+def test_one_broken_add_leaves_the_pass_to_the_other_requests(
+    store: ConcreteAcquireStore, daemon: _Daemon, real_client: TorrentAdder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first release's add breaks and lands nowhere; the second request is taken by the same pass."""
+    world = _World(store, real_client, published=None)
+    ref = MediaRef(tmdb_id=43)
+    second = store.wanted.add(
+        WantedItem(
+            media_ref=ref,
+            kind="movie",
+            status="pending",
+            enqueued_at=int(time.time()),
+            followed_id=follow_of(store, ref, "movie"),
+        )
+    )
+    store.wanted.record_search_outcome(second, "available", 1)
+    store.wanted.set_status(second, "available")
+    monkeypatch.setattr(real_client, "add", _broken_once(real_client, daemon))
+
+    _grab(world, _HASH, _OTHER)
+
+    assert daemon.held == {_OTHER}
+    taken = [row.status for row in map(store.wanted.get, (world.row, second)) if row is not None]
+    assert sorted(taken) == ["available", "grabbed"]
+
+
+def _broken_once(client: TorrentAdder, daemon: _Daemon) -> Callable[..., str]:
+    """The client's own add, whose first call finds every connection refused, the library's own tries included.
+
+    Args:
+        client: The real client.
+        daemon: The daemon it talks to.
+
+    Returns:
+        The add.
+    """
+    add, calls = client.add, iter(range(9))
+
+    def adding(source: TorrentSource, **kwargs: object) -> str:
+        daemon._cut = next(calls) == 0
+        try:
+            return add(source, **kwargs)  # type: ignore[arg-type]
+        finally:
+            daemon._cut = False
+
+    return adding
+
+
+def test_a_refusal_of_the_real_client_ends_its_obligation(
+    store: ConcreteAcquireStore, daemon: _Daemon, real_client: TorrentAdder
+) -> None:
+    """Answered no, by its own words: nothing is held and nothing is owed."""
+    world = _World(store, real_client)
+    daemon.lands = False
+    refused = json.dumps({"result": "invalid or corrupt torrent file", "arguments": {}})
+    daemon.answer = (200, refused if isinstance(real_client, TransmissionClient) else "Fails.")
+
+    _grab(world, _HASH)
+
+    assert world.status() == "available"
+    assert world.rows() == 0
+
+
+# ── the hash the client reports, whatever the tracker publishes ──────────────
+
+
+@pytest.mark.parametrize(
+    "published",
+    [base64.b32encode(bytes.fromhex(_HASH)).decode(), _HASH.upper(), "not-a-hash", "", None],
+    ids=["base32", "capitals", "invalid", "empty", "none"],
+)
+def test_the_obligation_names_the_hash_the_client_reports(store: ConcreteAcquireStore, published: str | None) -> None:
+    """Under any spelling of the tracker's the row and the intent carry the payload's own hash, and stay."""
+    world = _World(store, published=published)
+
+    world.grab()
+
+    row = store.wanted.get(world.row)
+    assert row is not None and (row.status, row.grabbed_hash) == ("grabbed", _HASH)
+    assert store.seed.find_active_by_hash(_HASH) is not None
+    now = time.time()
+    world.sweep(now)
+    world.sweep(now + DEFAULT_CONFIRM_ABSENT_AFTER_S)
+    assert [one.info_hash for one in store.seed.list_unreleased()] == [_HASH]
+
+
+@pytest.mark.parametrize("published", [_HASH, None])
+def test_a_payload_with_no_hash_of_its_own_is_not_added(store: ConcreteAcquireStore, published: str | None) -> None:
+    """Whatever the tracker publishes, nothing would name the torrent the client holds: it is not taken."""
+    world = _World(store, published=published)
+    with patch(_RESOLVE, return_value=TorrentSource.from_magnet("magnet:?dn=Invented")):
+        world.service.run()
+
+    assert world.client.rows_at_add == [] and world.rows() == 0
+    assert (world.status(), store.wanted.grab_reason(world.row)) == ("available", "hash_underivable")
+
+
+def test_a_reconciliation_that_finds_the_torrent_drops_its_mark(world: _World) -> None:
+    """The client lists it: its obligation is no longer one a later absence could withdraw."""
+    world.client.fails = _Crash()
+    with pytest.raises(_Crash):
+        world.grab()
+    assert unconfirmed(world.store) != {}
+
+    world.reconcile()
+
+    assert unconfirmed(world.store) == {}
+
+
+def test_transmission_lists_what_it_holds(daemon: _Daemon) -> None:
+    """Its listings ask the library for every field they read: one left out made each of them fail."""
+    client = TransmissionClient("127.0.0.1", 1, "u", "p")
+    daemon.held = {_HASH}
+
+    assert [one.hash for one in client.get_by_hashes({_HASH})] == [_HASH]
+    daemon.status = 6
+    assert [one.hash for one in client.get_completed()] == [_HASH]

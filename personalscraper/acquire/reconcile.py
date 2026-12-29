@@ -82,7 +82,7 @@ from personalscraper.acquire._provenance_store import LANDED_JOURNEY_STATUSES
 from personalscraper.acquire._season_fallback import fall_back_to_episodes
 from personalscraper.acquire.domain import TORRENT_GONE, aired_of_season
 from personalscraper.acquire.events import DownloadCompleted, DownloadProgressed, DownloadStarted, TorrentRemoved
-from personalscraper.acquire.grab_obligation import unconfirmed, withdraw
+from personalscraper.acquire.grab_obligation import confirm, unconfirmed, withdraw
 from personalscraper.acquire.obligations import DEFAULT_CONFIRM_ABSENT_AFTER_S
 from personalscraper.acquire.ratio_cost import GrabCost, RatioCost
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN, reason_of
@@ -996,6 +996,8 @@ def reconcile_wanted(
         if client_hashes is not None and row.status == "searching":
             if store.wanted.confirm_grab_intent(row.id, row_hash):
                 confirmed += 1
+                if row_hash in unadded:
+                    confirm(store, row_hash)  # the client lists it: its obligation is one like any other
                 log.info(
                     "acquire.reconcile.confirmed_grabbed",
                     wanted_id=row.id,

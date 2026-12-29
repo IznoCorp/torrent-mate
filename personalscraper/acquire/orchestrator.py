@@ -102,6 +102,7 @@ from personalscraper.acquire.refusals import RefusalCause
 from personalscraper.api._contracts import ApiError, MediaType
 from personalscraper.api.torrent._base import TorrentLimits, category_refusal, in_sandbox, lookup_scoped, whole_hashes
 from personalscraper.api.torrent._contracts import GlobalRateLimiter, HeldCategoryReader, TorrentLimiter, TorrentLister
+from personalscraper.api.torrent._errors import TorrentUnreachableError
 from personalscraper.api.tracker._errors import TorrentFetchError, TrackerAuthError
 from personalscraper.api.tracker._language import AudioTier
 from personalscraper.api.tracker._ranking import rank
@@ -751,12 +752,16 @@ def _answered(exc: Exception) -> bool:
         exc: What the add raised.
 
     Returns:
-        ``True`` for a circuit already open (nothing was sent), an HTTP refusal, and a refusal the client
-        module read in an answer (raised with no cause); ``False`` for a call that broke on the way.
+        ``True`` for a circuit already open (nothing was sent), an HTTP refusal (4xx), and a refusal the client
+        module read in an answer (raised with no cause); ``False`` for a call that broke on the way, a server's
+        error or a gateway's included (5xx): the client may have taken the torrent before it.
     """
     if isinstance(exc, CircuitOpenError):
         return True
-    return getattr(exc, "http_status", 0) > 0 or exc.__cause__ is None
+    if isinstance(exc, TorrentUnreachableError):
+        return False
+    status = getattr(exc, "http_status", 0)
+    return 400 <= status < 500 or (status == 0 and exc.__cause__ is None)
 
 
 def _scope_refusal(client: TorrentAdder, source: TorrentSource, scope: TorrentScope) -> str | None:
@@ -2227,27 +2232,23 @@ class GrabOrchestrator:
                 return self._retryable(media_ref, "fetch_failed", chosen=chosen)
             source, top = attempt.source, attempt.chosen
             # D2 — reserve the hash BEFORE handing the torrent to the client.
-            # ``resolve_source`` has just cross-checked the fetched payload
-            # against ``top.info_hash``, so the value written here is the hash
-            # the client is about to report. A raise here means the intent could
-            # not be persisted: the add is skipped on purpose (an unrecorded add
-            # is exactly the orphan this closes).
+            # A raise here means the intent could not be persisted: the add is
+            # skipped on purpose (an unrecorded add is exactly the orphan this
+            # closes).
             #
-            # A tracker that publishes no hash (digitalcore, a Torznab result
-            # without one) is no reason to skip the intent: the payload in hand
-            # has its own hash, the very one the client will report, so the
-            # reconciliation finds the torrent by it. A stop between the add and
-            # the status write otherwise left a hash-less 'searching' row, which
-            # the stale sweep hands back to the search: the same release was
-            # grabbed a second time. With no hash at all the add does not run.
+            # The hash is the PAYLOAD's own, the very one the client will
+            # report, never the tracker's: a tracker may publish none, or one in
+            # base32, in capitals or plainly wrong (the cross-check of
+            # ``resolve_source`` skips a value it cannot read). An intent and an
+            # obligation under any other spelling name no torrent of the client:
+            # the sweep would withdraw the row while the torrent seeds. With no
+            # hash derivable the add does not run, whatever the tracker says.
             if on_intent is not None:
-                intent_hash = top.info_hash
-                if not intent_hash:
-                    try:
-                        intent_hash = source.info_hash
-                    except ValueError:
-                        log.warning("acquire.grab.hash_underivable", provider=top.provider)
-                        return self._retryable(media_ref, "hash_underivable", chosen=top)
+                try:
+                    intent_hash = source.info_hash
+                except ValueError:
+                    log.warning("acquire.grab.hash_underivable", provider=top.provider)
+                    return self._retryable(media_ref, "hash_underivable", chosen=top)
                 on_intent(intent_hash, top.provider)
             # --- Apply per-torrent caps when configured (O4) ---
             limits = _build_limits(
