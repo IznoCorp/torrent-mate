@@ -39,10 +39,11 @@ export type AddOutcome = { came: FollowOutcome; follow?: Partial<Follow> };
 
 /**
  * What a pause or a removal came to, once the layer answered: done, held by the
- * outbox (offline — not failed, not departed), refused, or refused because the
- * account's role does not open it (a 403, said as such).
+ * outbox (offline — not failed, not departed), refused, refused because the
+ * account's role does not open it (a 403, said as such), or refused because the
+ * follow is gone, removed from elsewhere (a 404).
  */
-export type ActOutcome = "done" | "held" | "refused" | "forbidden";
+export type ActOutcome = "done" | "held" | "refused" | "forbidden" | "gone";
 
 // One TVDB/TMDB candidate offered for a decision still awaiting arbitration.
 // `withoutPoster` marks a candidate with no poster at the provider (the

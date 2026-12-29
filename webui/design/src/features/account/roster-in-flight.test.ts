@@ -14,6 +14,7 @@ const net = vi.hoisted(() => ({
   sent: [] as { address: string; body: unknown }[],
   open: [] as { resolve: (answer: unknown) => void; reject: (failure: unknown) => void }[],
   verbs: new Map<string, (value: string) => void>(),
+  turns: new Map<string, ((value: string) => string) | undefined>(),
   toasts: [] as string[],
   redrawn: 0,
   closed: 0,
@@ -27,7 +28,10 @@ vi.mock("../../lib/shell-doors", async (importOriginal) => ({
 }));
 vi.mock("../../lib/verbs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/verbs")>()),
-  registerVerb: (name: string, run: (value: string) => void) => void net.verbs.set(name, run),
+  registerVerb: (name: string, run: (value: string) => void, turns?: (value: string) => string) => {
+    net.verbs.set(name, run);
+    net.turns.set(name, turns);
+  },
 }));
 vi.mock("../../lib/query-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/query-client")>()),
@@ -78,6 +82,16 @@ beforeEach(async () => {
   vi.spyOn(client, "refetchQueries").mockResolvedValue();
   vi.spyOn(client, "invalidateQueries").mockResolvedValue();
   installRosterVerbs(client);
+});
+
+describe("a right given to a role", () => {
+  it("holds the whole role for the gesture: the rights change places once it is given", async () => {
+    const turned = (role: string, right: string, on: string) => net.turns.get("role-right")?.([role, right, on].join(PART));
+    expect(turned("friends", "library.read", "false")).toBeTruthy();
+    expect(turned("friends", "library.delete", "true")).toBe(turned("friends", "library.read", "false"));
+    expect(turned("guests", "library.read", "true")).not.toBe(turned("friends", "library.read", "false"));
+    expect(net.verbs.get("role-right")!(["friends", "library.read", "false"].join(PART))).toBeInstanceOf(Promise);
+  });
 });
 
 describe("a role given to an account, while its write is out", () => {

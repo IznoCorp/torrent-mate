@@ -15,7 +15,8 @@ import { icons, panel, toast } from "../../lib/shell-doors";
 import { registerVerb } from "../../lib/verbs";
 import type { Schemas } from "../../lib/contract-schemas";
 import type { Rights } from "../../lib/rights";
-import { followsQuery } from "./queries";
+import { followTurned } from "./follow-pause";
+import { followsQuery, NOT_FOUND } from "./queries";
 
 // What separates a title from the value a verb carries: a title may carry a colon, never this.
 const PART = "|";
@@ -68,10 +69,17 @@ export function installAcquisitionSettingVerbs(client: QueryClient): void {
       // HELD: the outbox keeps the pause, the follow is not paused yet, and the list is not read over it.
       if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
       if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+      // THE FOLLOW IS GONE, removed from elsewhere: what offered this act goes with it, and the sentence says why.
+      if (sent.kind === "refused" && sent.failure.status === NOT_FOUND) {
+        await client.refetchQueries({ queryKey: followsQuery().queryKey });
+        panel?.redraw();
+        const title = value.slice(0, value.lastIndexOf(PART));
+        return void toast?.show({ message: i18next.t("verbs.follows.gone", { title }) });
+      }
       if (sent.kind === "refused") return void toast?.show({ message: i18next.t("verbs.acquisitionSettings.refused") });
       await client.refetchQueries({ queryKey: followsQuery().queryKey });
       panel?.redraw();
       toast?.show({ message: i18next.t(paused ? "verbs.acquisitionSettings.paused" : "verbs.acquisitionSettings.resumed") });
     })();
-  });
+  }, (_value, element) => followTurned(idOn(element, "followKey")));
 }

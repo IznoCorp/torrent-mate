@@ -415,6 +415,9 @@ and reveals it on submit.
 cookie, and the cookie belongs to v1, so v1 is asked to drop it **first** (`POST /api/v1/auth/logout`;
 the host has no route of its own) and the entry screen only reflects what has already happened — an
 entry form shown over a live cookie is contradicted by the next reload.
+A sign-out is the browser's: the tab that asks tells the others first (`app/session-tabs.ts`), each sends the choice it still
+holds, drops its drafts and goes to the sign-in page with no reason said. A session ended from another device, or by
+itself, is told by no tab: each finds it out and says it.
 
 **The sign-in page says why, and returns where you were.** The host asks v1 about the session a
 request carries; v1's refusal carries a closed code, and the page says it in the interface's words —

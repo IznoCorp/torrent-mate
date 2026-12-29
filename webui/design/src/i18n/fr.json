@@ -4807,6 +4807,7 @@
       "already": "« {{title}} » est déjà dans vos suivis : rien n'a été ajouté.",
       "underWay": "« {{title}} » : la demande est déjà partie, la réponse arrive.",
       "restored": "« {{title}} » est de retour dans vos suivis.",
+      "gone": "« {{title}} » n'est plus suivi : rien n'a été changé.",
       "undoRefused": "« {{title}} » : l'annulation n'a pas abouti, rien n'est annulé.",
       "profileKept": "« {{title}} » était déjà demandé : son profil en place s'applique ({{changes}}), vos choix ne le remplacent pas.",
       "profileKeptPlain": "« {{title}} » était déjà demandé : son profil en place, celui par défaut, s'applique, vos choix ne le remplacent pas."

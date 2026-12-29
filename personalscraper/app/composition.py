@@ -1047,7 +1047,13 @@ def _build_tunnel_services(
         searches_under_way,
     )
     from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_key, held_keys, held_title, sheet_medium  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
+        held_key,
+        held_keys,
+        held_title,
+        identification_under,
+        sheet_medium,
+    )
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
@@ -1126,7 +1132,8 @@ def _build_tunnel_services(
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
             lost=AcquireLostSeeds(
-                lambda: build_acquire_store(config.acquire), CorrectedMediaRead(app_store.tunnels, held_key)
+                lambda: build_acquire_store(config.acquire),
+                CorrectedMediaRead(app_store.tunnels, held_key, identification_under(config.paths.staging_dir)),
             ),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
             held_title=held_title,
@@ -1262,9 +1269,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.facts import keys_of  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_key, sheet_medium  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.read_model import identified_otherwise  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import held_key, identification_under  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
@@ -1311,7 +1316,7 @@ def _build_tracker_services(
     acquire_db = config.acquire.db_path
     assert index_db is not None and acquire_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
-    corrected = CorrectedMediaRead(tunnels, held_key)
+    corrected = CorrectedMediaRead(tunnels, held_key, identification_under(config.paths.staging_dir))
     pairs = PairsRead(
         tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)), corrected=corrected
     )
@@ -1327,13 +1332,6 @@ def _build_tracker_services(
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
             corrected=corrected,
-            identified_otherwise=lambda tunnel, asked: identified_otherwise(
-                tunnel,
-                frozenset().union(*map(keys_of, asked)),
-                staging_root=config.paths.staging_dir,
-                sheet_medium=sheet_medium,
-                held_key=held_key,
-            ),
         ),
         ObligationsRead(
             open_store,
