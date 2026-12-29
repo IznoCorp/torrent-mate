@@ -27,6 +27,7 @@ import {
   keep,
   waiting,
 } from "./outbox-store";
+import { keptMarks, markKept } from "./kept-marks";
 
 /** What re-issues an envelope. Set once, by the boot, to `send()`'s own core. */
 type Departure = (envelope: Envelope) => Promise<void>;
@@ -79,9 +80,16 @@ type IsFinal = (failure: unknown) => boolean;
  */
 type Unsent = (envelope: Envelope) => { gesture?: string } | null;
 
+/** Tells whether a departure failed because the same write, sent by a page that is gone, still runs on the server. */
+type IsRunning = (failure: unknown) => boolean;
+
+/** How long a write still running on the server is given before it is asked again. */
+const RUNNING_RETRY_MS = 1_500;
+
 let depart: Departure | null = null;
 let isFinal: IsFinal = () => false;
 let isUnsent: Unsent = () => null;
+let isRunning: IsRunning = () => false;
 let refreshFor: Refresh = () => undefined;
 let whoIsSignedIn: (() => Promise<string>) | null = null;
 let running: Promise<void> | null = null;
@@ -91,6 +99,11 @@ let running: Promise<void> | null = null;
 // page reload. Found by adversarial review.
 let departureWanted = false;
 let pendingCount = 0;
+// WHAT THIS PAGE KEEPS FROM ITS TAP while its « Annuler » is offered, by key: the page sends each itself, so no run
+// of the queue takes it here. Another page, or the next start, takes it once its time has passed.
+const keptHere = new Set<string>();
+let waking: ReturnType<typeof setTimeout> | undefined;
+let wakesAt = Infinity;
 // WHY THE LAST RUN STOPPED, while something still waits: a server that answered an error is not a network that is
 // gone, and whoever says that a write waits has to say which of the two it is.
 let stoppedBy: unknown;
@@ -112,6 +125,50 @@ function inTurn<Result>(step: () => Promise<Result>): Promise<Result> {
   const mine = turn.then(step);
   turn = mine.catch(() => undefined);
   return mine;
+}
+
+/**
+ * The envelopes that may depart, oldest first: none whose « Annuler » is still offered.
+ *
+ * @returns Them.
+ */
+async function due(): Promise<Envelope[]> {
+  const marks = keptMarks();
+  return (await waiting()).filter(({ key, notBefore = 0 }) =>
+    !keptHere.has(key) && marks[key] !== "undone" && (marks[key] === "leaves" || notBefore <= Date.now()));
+}
+
+/**
+ * Keeps a write from its tap, while its « Annuler » is offered. It is not counted as waiting: its page sends it.
+ *
+ * @param envelope The write, with the instant it may be sent from by another page than this one.
+ * @returns True when it is on disk; false leaves it to the life of this page.
+ */
+export function keepFromTap(envelope: Envelope): Promise<boolean> {
+  keptHere.add(envelope.key);
+  return keep(envelope);
+}
+
+/**
+ * Lets any page send a write kept from its tap: this one may not live to read its answer.
+ *
+ * @param key The write's key.
+ */
+export function releaseKept(key: string): void {
+  markKept(key, "leaves");
+}
+
+/**
+ * Ends what `keepFromTap` kept.
+ *
+ * @param key The write's key.
+ * @param end How: answered, undone, or waiting for the network now, under the same key.
+ */
+export async function endKept(key: string, end: "answered" | "undone" | "waits"): Promise<void> {
+  if (end === "undone") markKept(key, "undone");
+  if (end !== "waits") await forget(key);
+  markKept(key);
+  keptHere.delete(key);
 }
 
 /** Tells every subscriber that what is waiting has changed. */
@@ -167,7 +224,7 @@ export async function holdBack(envelope: Envelope): Promise<boolean> {
  * @returns Them, in the order they depart.
  */
 export async function matching(matches: (envelope: Envelope) => boolean): Promise<Envelope[]> {
-  return (await waiting()).filter(matches);
+  return (await due()).filter(matches);
 }
 
 /**
@@ -210,7 +267,7 @@ async function replace(old: Envelope, body: { body: unknown } | null): Promise<b
 export function rewriteWaiting(change: (envelope: Envelope) => Rewritten): Promise<number> {
   return inTurn(async () => {
     let changed = 0;
-    for (const envelope of await waiting()) {
+    for (const envelope of await due()) {
       const wanted = envelope.key === leaving ? undefined : change(envelope);
       if (wanted !== undefined && await replace(envelope, wanted)) changed += 1;
     }
@@ -235,7 +292,7 @@ export function queueBehind(
   meet: (earlier: Envelope, body: unknown) => { earlier: Rewritten; body: unknown },
 ): Promise<boolean> {
   return inTurn(async () => {
-    const before = (await waiting()).filter(concerns);
+    const before = (await due()).filter(concerns);
     if (before.length === 0) return false;
     let { body } = later;
     const changes: [Envelope, { body: unknown } | null][] = [];
@@ -262,7 +319,7 @@ export function queueBehind(
  */
 export function amend(change: (envelope: Envelope) => unknown): Promise<void> {
   return inTurn(async () => {
-    for (const envelope of await waiting()) {
+    for (const envelope of await due()) {
       const body = change(envelope);
       if (body !== undefined) await keep({ ...envelope, body });
     }
@@ -280,11 +337,49 @@ export function amend(change: (envelope: Envelope) => unknown): Promise<void> {
  * @param departure What re-issues an envelope.
  * @param final Whether a failed departure is final.
  * @param unsent Whether an envelope must be dropped instead of sent.
+ * @param underWay Whether a failed departure met the same write still running on the server.
  */
-export function setDeparture(departure: Departure, final: IsFinal, unsent: Unsent = () => null): void {
+export function setDeparture(
+  departure: Departure, final: IsFinal, unsent: Unsent = () => null, underWay: IsRunning = () => false,
+): void {
   depart = departure;
   isFinal = final;
   isUnsent = unsent;
+  isRunning = underWay;
+}
+
+/**
+ * Asks for a run later: nothing else would, for what no event of the network announces. The soonest asked for wins,
+ * and looks for what is left after it.
+ *
+ * @param milliseconds How long from now.
+ */
+function wakeIn(milliseconds: number): void {
+  const at = Date.now() + milliseconds;
+  if (at >= wakesAt) return;
+  clearTimeout(waking);
+  wakesAt = at;
+  waking = setTimeout(() => {
+    wakesAt = Infinity;
+    void due().then(async (ready) => {
+      pendingCount = ready.length;
+      announce();
+      await departAll();
+      await wakeForKept();
+    });
+  }, milliseconds);
+}
+
+/** Asks for the run that sends what a page now gone kept from a tap, once its time has passed; forgets what it undid. */
+async function wakeForKept(): Promise<void> {
+  const kept = await waiting();
+  for (const [key, mark] of Object.entries(keptMarks())) {
+    if (mark === "undone") await forget(key);
+    if (mark === "undone" || !kept.some((envelope) => envelope.key === key)) markKept(key);
+  }
+  const times = kept.filter((envelope) => !keptHere.has(envelope.key))
+    .map((envelope) => (envelope.notBefore ?? 0) - Date.now()).filter((left) => left > 0);
+  if (times.length > 0) wakeIn(Math.min(...times) + 1);
 }
 
 /**
@@ -318,9 +413,9 @@ export function setHolder(ask: () => Promise<string>): void {
  */
 async function forgetOthersWrites(): Promise<void> {
   if (whoIsSignedIn === null) return;
-  if (!(await waiting()).some((envelope) => envelope.owner !== undefined)) return;
+  if (!(await due()).some((envelope) => envelope.owner !== undefined)) return;
   const holder = await whoIsSignedIn();
-  for (const envelope of await waiting()) {
+  for (const envelope of await due()) {
     if (envelope.owner === undefined || envelope.owner === holder) continue;
     await forget(envelope.key);
     pendingCount = Math.max(0, pendingCount - 1);
@@ -441,10 +536,10 @@ async function sendWaiting(send: Departure): Promise<void> {
       stoppedBy = failure;
       return;
     }
-    for (const { key } of await waiting()) {
+    for (const { key } of await due()) {
       // READ AGAIN: a departure before this one may have amended what it carries.
       const envelope = await inTurn(async () => {
-        const found = (await waiting()).find((one) => one.key === key);
+        const found = (await due()).find((one) => one.key === key);
         leaving = found?.key ?? null;
         return found;
       });
@@ -473,6 +568,8 @@ async function sendWaiting(send: Departure): Promise<void> {
           // they were made in.
           departureWanted = false;
           stoppedBy = failure;
+          // THE NETWORK IS THERE and the answer is on its way: no reconnection will ask for it.
+          if (isRunning(failure)) wakeIn(RUNNING_RETRY_MS);
           return;
         }
         // FINAL — a 409, a 404, a 422. Sending it again produces the same
@@ -504,13 +601,14 @@ async function sendWaiting(send: Departure): Promise<void> {
  * where it was and the next signal tries again.
  */
 export function installOutbox(): void {
-  void waiting().then((held) => {
+  void wakeForKept();
+  void due().then((held) => {
     // RE-READ RATHER THAN ADJUSTED. An assignment erases a `holdBack` that
     // landed while this read was in flight; an addition strands the count when
     // an `online` edge in the same window has already drained what was read.
     // The store is the only thing that knows, so it is asked again — and the
     // count is set from a value that is current by construction.
-    void waiting().then((stillHeld) => {
+    void due().then((stillHeld) => {
       pendingCount = stillHeld.length;
       announce();
     });

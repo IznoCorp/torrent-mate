@@ -161,3 +161,42 @@ export function filedAnswer(queryClient: QueryClient, filed: FiledDecision, iden
   const held = queryClient.getQueryData<Partial<DecisionsRead>>(DECISIONS_KEY)?.pending;
   return { address: `${address}/resolve`, body: answerOf(identity, held?.find((one) => one.id === filed.decisionId)) };
 }
+
+/** The one send an act of the arbitration makes, and what it comes to once the server took it. */
+export type Aim = { path: string; body: unknown; applied: Exclude<Delivered, "held"> };
+
+/**
+ * What an act of the arbitration sends.
+ *
+ * ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
+ * has nothing to continue, and is put back as a refusal is. A FILED MEDIUM'S IS ADDRESSED BY ITS DECISION:
+ * it has no staged folder, and refusing it here sent nothing and blamed the server.
+ *
+ * A TITLE APPLIES NOTHING: `continue` resumes the tunnel and logs the choice `choice_not_applied`,
+ * so the scrape asked again. Where a decision waits and the tap carried the identity, THE DECISION
+ * IS RESOLVED instead — the choice is written and the tunnel resumed from its scrape, in one verb.
+ *
+ * @param queryClient The cache.
+ * @param subject What the act is about.
+ * @param act What it answers: its outcome, the title chosen, the identity the tap carried.
+ * @param continueAt The address that sends a staged medium on.
+ * @returns The send.
+ * @throws What refuses it before anything is sent.
+ */
+export async function aimOf(
+  queryClient: QueryClient, subject: Subject, act: { outcome: string; choice?: string; identity?: Identity },
+  continueAt: (mediaId: string) => string,
+): Promise<Aim> {
+  const { outcome, choice, identity } = act;
+  if (subject === null || (typeof subject !== "string" && outcome === "resolved" && identity === undefined))
+    throw new Error("no staged medium answers to that card");
+  const resolution = typeof subject !== "string" ? filedAnswer(queryClient, subject, identity)
+    : outcome === "resolved" ? await resolutionOf(queryClient, subject, identity) : undefined;
+  if (resolution !== undefined && resolution !== "unread")
+    return { path: resolution.address, body: resolution.body, applied: "resolved" };
+  return {
+    path: continueAt(subject as string),
+    body: { outcome, ...(choice === undefined ? {} : { choice }) },
+    applied: resolution === "unread" ? "unread" : "continued",
+  };
+}

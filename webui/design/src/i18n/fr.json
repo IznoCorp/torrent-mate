@@ -4688,7 +4688,9 @@
       "failed": "Le réseau n'a pas répondu : l'action n'a pas été faite.",
       "refused": "Le serveur a refusé : l'action n'a pas été faite.",
       "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
-      "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse."
+      "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse.",
+      "choiceGone": "Trop tard pour annuler : votre choix pour « {{title}} » est déjà parti.",
+      "keptIdentified": "Choix enregistré : « {{title}} » est bien l'identité retenue."
     },
     "media": {
       "seasonResume": {
@@ -4736,6 +4738,7 @@
       "plexStopped": "« {{title}} » : la vérification Plex s'est arrêtée. {{why}}",
       "plexPassed": "Vérification Plex terminée : Plex a bien reconnu « {{title}} ».",
       "stoppedThere": "« {{title}} » s'est arrêté à l'étape « {{step}} ». {{why}}",
+      "wentThrough": "« {{title}} » est allé jusqu'au bout : rangé, et bien reconnu par Plex.",
       "rescrapeAsked": "Passage re-scrapé — le pipeline reprend depuis le scrape.",
       "rescrapeQueued": "Re-scrape demandé : il partira dès que le pipeline sera disponible.",
       "rescrapeHeld": "Re-scrape demandé — en attente du réseau.",

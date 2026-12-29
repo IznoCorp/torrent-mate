@@ -31,6 +31,7 @@ import { idOn } from "../../lib/act-ids";
 import { bridge, panel, screens, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { baseTitle, folderTitle } from "../../lib/titles";
+import { whenSeen } from "../../lib/when-seen";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
 
@@ -130,6 +131,13 @@ onReplayed(({ path, body, answer }) => {
   toast?.show({ message: i18next.t("verbs.acquisition.keptNotIdentified", { title: choice }) });
 });
 
+// A CHOICE SENT WITHOUT ITS PAGE — left within its undo's seconds, or made offline — says what it came to.
+onReplayed(({ path, body, answer }) => {
+  const { title } = (body ?? {}) as { title?: string };
+  if (answer === undefined || title === undefined || !/\/decisions\/[^/]+\/resolve$/.test(path)) return;
+  whenSeen(() => toast?.show({ message: i18next.t("verbs.acquisition.keptIdentified", { title }) }));
+});
+
 /**
  * The staged medium the arbitration answers: the tapped card's, if a card opened it, else the one
  * the decision waiting on its folder names — a screen « Corriger » opens has no card.
@@ -200,13 +208,14 @@ registerVerb("resolve", (choice, element) => {
   // « IDENTIFIÉ » IS SAID ONCE THE SERVER ANSWERED: the choice waits out its undo first, and it was announced as done
   // for those seconds, a refusal after them bringing the card back without a word.
   const undo = queueActions?.pick(target, choice, resolveSubject(), identity,
-    (outcome) => sayResolved(outcome, target, choice || target));
+    (outcome) => whenSeen(() => sayResolved(outcome, target, choice || target)));
   store.touch();
   const message = i18next.t("verbs.acquisition.chosen", { choice: choice || folderTitle(target) });
   toast?.show(typeof undo === "function"
     ? { message, undo: () => {
-        undo();
-        toast?.show({ message: i18next.t("verbs.acquisition.choiceUndone", { title: baseTitle(folderTitle(target)) }) });
+        // TOO LATE ONCE IT HAS LEFT, the page hidden meanwhile: « annulé » would be false.
+        const key = undo() ? "choiceUndone" : "choiceGone";
+        toast?.show({ message: i18next.t(`verbs.acquisition.${key}`, { title: baseTitle(folderTitle(target)) }) });
       } }
     : { message });
 });

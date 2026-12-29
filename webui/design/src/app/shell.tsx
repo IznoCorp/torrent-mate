@@ -81,10 +81,12 @@ import {
   installSuggestionsLookup,
 } from "../features/acquisition/queries";
 import { installFeatureVerbs } from "./feature-verbs";
+import { resumePlexChecks } from "../features/acquisition/plex-check-watch";
 import { installVerbs } from "../lib/verbs";
 import { installSwipeArbitration } from "../lib/swipe-arbitration";
 import { installPullIndicator } from "./pull-indicator";
 import { installDiscoverSwipe } from "../features/acquisition/card-gestures";
+import { installHeldDeparture } from "../lib/held-actions";
 import { installQueueActions } from "../lib/queue";
 import { installPanelPress } from "../lib/press-arbitration";
 import { installTapGuard } from "../lib/tap-guard";
@@ -238,6 +240,7 @@ installFocusSpacer();
 installDecisionLookup(queryClient);
 installLibraryDelete(queryClient);
 installQueueActions(queryClient);
+installHeldDeparture(document, window);
 installSuggestionsLookup(queryClient);
 installFollowActions(queryClient);
 installSignedInAvatar(queryClient);
@@ -288,6 +291,8 @@ refillProducers?.();
 //   stale for the life of the process (B-154), so a subscription that comes and
 //   goes with a page is a subscription that loses data permanently.
 installLiveUpdates(queryClient);
+// A PLEX CHECK ASKED FOR BEFORE THIS PAGE LOADED is watched again: once the events it ends by are heard.
+resumePlexChecks(queryClient);
 installRelay();
 // AFTER the relay, because it reconnects one — and it subscribes to the same
 // history instance the scroll restoration does, so it inherits that step's own

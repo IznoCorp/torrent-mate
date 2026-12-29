@@ -34,6 +34,8 @@ vi.mock("../../lib/queue", () => ({
 
 import { announce, resetCursor } from "../../lib/relay-events";
 import { installJourneyVerbs } from "./journey-verbs";
+import { forgetAskedChecks } from "./asked-checks";
+import { resumePlexChecks } from "./plex-check-watch";
 import { installPlexVerbs } from "./plex-verbs";
 
 const client = {
@@ -63,8 +65,16 @@ async function tap(verb: string): Promise<void> {
   await asked;
 }
 
+/** The page's storage, which outlives it. */
+const storage = new Map<string, string>();
+
 beforeEach(async () => {
   vi.useFakeTimers();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+  });
+  forgetAskedChecks();
   resetCursor();
   world.toasts.length = 0;
   world.refetched = 0;
@@ -77,6 +87,7 @@ beforeEach(async () => {
 afterEach(async () => {
   world.card = undefined;
   await vi.advanceTimersByTimeAsync(121_000);
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -140,4 +151,64 @@ describe("« Revérifier »", () => {
       "Vérification demandée à Plex pour « Rebelle » : sa carte est dans « En cours » jusqu'à la réponse."]); // french-ok: rendered
     expect(world.refetched).toBeGreaterThan(0);
   });
+});
+
+/** Ends the watches of the page and loads it again: what the device keeps is all that is left. */
+async function reload(meanwhile: () => void = () => undefined): Promise<void> {
+  const kept = new Map(storage);
+  const card = world.card;
+  world.card = undefined;
+  world.ladder = [];
+  await vi.advanceTimersByTimeAsync(121_000);
+  world.card = card;
+  kept.forEach((value, key) => storage.set(key, value));
+  world.toasts.length = 0;
+  meanwhile();
+  resumePlexChecks(client);
+  await settle();
+}
+
+describe.each(["journey-requeue", "plex-correct"])("a page loaded again during the check %s asked", (verb) => {
+  it("says nothing on arrival while the check goes on, then its outcome, once", async () => {
+    await tap(verb);
+    await reload();
+    expect(world.toasts).toEqual([]);
+
+    world.card = undefined;
+    world.ladder = [{ rung: "verified", state: "done" }];
+    announce({ id: "1-0", type: "TunnelDone", data: {} });
+    await settle();
+    expect(world.toasts).toEqual(["Vérification Plex terminée : Plex a bien reconnu « Rebelle »."]); // french-ok: rendered
+    await reload(() => (world.ladder = [{ rung: "verified", state: "done" }]));
+
+    expect(storage.get("tm-asked-plex-checks")).toBe("{}");
+    expect(world.toasts).toEqual([]);
+  });
+
+  it("says on arrival the outcome that came while it was closed", async () => {
+    await tap(verb);
+    await reload(() => (world.card = stopped(2_000)));
+
+    expect(world.toasts).toEqual([
+      "« Rebelle » : la vérification Plex s'est arrêtée. Plex l'a reconnu comme « Rebelle » de 1998, pas comme celui de 2012."]); // french-ok: rendered
+  });
+});
+
+it("says the outcome to a page that is seen, never to a hidden one", async () => {
+  const listeners = new Set<() => void>();
+  const page = { visibilityState: "hidden",
+    addEventListener: (_: string, listener: () => void) => void listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => void listeners.delete(listener) };
+  await tap("journey-requeue");
+  const said = world.toasts.length;
+  vi.stubGlobal("document", page);
+  world.card = undefined;
+  world.ladder = [{ rung: "verified", state: "done" }];
+  announce({ id: "1-0", type: "TunnelDone", data: {} });
+  await settle();
+  expect(world.toasts).toHaveLength(said);
+
+  page.visibilityState = "visible";
+  listeners.forEach((listener) => listener());
+  expect(world.toasts).toHaveLength(said + 1);
 });
