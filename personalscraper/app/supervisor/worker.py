@@ -438,6 +438,21 @@ def _follows_of(store: AcquireStore, account: str) -> frozenset[int]:
     return frozenset(store.requesters.follows_of([account], unpaused=True))
 
 
+def _follow_left(store: AcquireStore, followed_id: int) -> bool:
+    """Whether a follow was paused or removed: its row stands and is at work no more.
+
+    Args:
+        store: The open acquire store.
+        followed_id: The follow.
+
+    Returns:
+        Whether it left; ``False`` for one at work, and for one no row holds, which never existed.
+    """
+    follow = store.follow.get(followed_id)
+    # A removal writes the row inactive too.
+    return follow is not None and not follow.active
+
+
 def _announce_progress(bus: EventBus, uid: RunUid) -> None:
     """Announce that a running check's figures moved.
 
@@ -554,6 +569,7 @@ def open_engine(config: Config, settings: Settings, job: AcquisitionJob) -> Iter
                 before_grab=_before_grab,
                 follows_of=partial(_follows_of, acquire.store),
                 progressed=partial(_announce_progress, context.event_bus),
+                follow_left=partial(_follow_left, acquire.store),
             )
 
 

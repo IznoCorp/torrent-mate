@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.app.library.facts import https_url
 from personalscraper.app.staging.nfo import NfoMetadata, nfo_path_for, read_nfo_metadata
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, volume_of
 from personalscraper.app.tunnels.model import BlockDetails, BlockReason, ClosureReason, Tunnel
@@ -57,6 +58,7 @@ from personalscraper.app.tunnels.plex_wait import (
     RECHECK_WAIT_S,
     asked_again_only,
 )
+from personalscraper.app.tunnels.read_model import SheetMedium
 from personalscraper.app.tunnels.steps import RungWaiting
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.core.run_history_port import RunErrorCode
@@ -91,6 +93,7 @@ __all__ = [
     "held_key",
     "held_keys",
     "held_title",
+    "sheet_medium",
 ]
 
 log = get_logger("app.tunnels.plex")
@@ -239,6 +242,20 @@ def held_title(folder: Path, key: str) -> str | None:
     metadata = _held(folder).metadata
     provider, _, held = key.partition(":")
     return metadata.title if metadata.provider_ids.get(provider) == held else None
+
+
+def sheet_medium(folder: Path) -> SheetMedium:
+    """The medium a folder's NFO names, as a card draws it.
+
+    Args:
+        folder: The folder, staged or filed.
+
+    Returns:
+        It; one with no key without a readable NFO. Its poster is addressed over HTTPS, as the library's is.
+    """
+    metadata = _held(folder).metadata
+    keys = frozenset(f"{provider}:{value}" for provider, value in metadata.provider_ids.items())
+    return SheetMedium(keys, metadata.title, https_url(metadata.poster_url))
 
 
 def find_filed_item(client: PlexClient, folder: Path) -> tuple[bool, str | None]:

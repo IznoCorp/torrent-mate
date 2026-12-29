@@ -214,6 +214,21 @@ class CardRequester:
 
 
 @dataclass(frozen=True, slots=True)
+class SheetMedium:
+    """The medium a folder's own sheet (its NFO) names.
+
+    Attributes:
+        keys: Its key at each provider, ``"<provider>:<id>"``; empty for a folder with no readable sheet.
+        title: Its title; ``None`` when the sheet gives none.
+        poster: Its poster's address, the provider's; ``None`` when the sheet gives none.
+    """
+
+    keys: frozenset[str]
+    title: str | None = None
+    poster: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Acquisition:
     """One wanted row as the card reads it, with K3's requesters (DESIGN § 2.2).
 
@@ -226,6 +241,8 @@ class Acquisition:
         enqueued_at: When it was asked for.
         requesters: Who asked for it (K3's, the owner for a follow with none).
         media_key: The medium's ``AcquisitionKey`` wire form.
+        asked_keys: The medium's key at every provider its row and its follow name it by, ``media_key`` among them;
+            empty when only that one is known.
         season: Its season, if any.
         episode: Its episode, if any.
         last_search_at: When it was last searched; ``None`` when never.
@@ -296,6 +313,7 @@ class Acquisition:
     search_under_way: bool = False
     release_date: str | None = None
     release_undated: bool = False
+    asked_keys: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -613,6 +631,8 @@ class Card:
         episode: Its episode, if any.
         absorbed_by: The season's journey that carries it, if any.
         release: The release it follows, once one is taken.
+        asked_for: The title its request asked for, when its medium was identified as another: ``title``, ``poster``
+            and ``media_key`` are then the medium identified's.
         taken_instead: What that release names when it is another film than the one asked for: the card says what
             was downloaded, never that it is the film. ``None`` else.
         release_cost: What taking that release added to the account's counted download; ``None`` when no grab
@@ -665,6 +685,7 @@ class Card:
     episode: int | None
     absorbed_by: TunnelId | None = None
     release: str | None = None
+    asked_for: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCost | None = None
     plex_match: PlexMatch | None = None
@@ -1549,6 +1570,7 @@ class CardReads:
         videos: Callable[[Path], Sequence[str] | None] | None = None,
         held_title: Callable[[Path, str], str | None] | None = None,
         held_key: Callable[[Path, str | None], str | None] | None = None,
+        sheet_medium: Callable[[Path], SheetMedium] | None = None,
     ) -> None:
         """Bind the reads to where they read.
 
@@ -1583,7 +1605,10 @@ class CardReads:
                 sheet names another; ``None`` when none is wired, and a failed correction is named by its folder.
             held_key: Reads the key of the medium a library folder's own sheet names now, given the one its journey
                 carries; ``None`` when none is wired, and a failed correction leads to the medium it was filed as.
+            sheet_medium: Reads the medium a folder's own sheet names; ``None`` when none is wired, and a medium
+                identified otherwise than asked is named by its folder, with no poster.
         """
+        self._sheet_medium = sheet_medium
         self._lost = lost
         self._videos = videos
         self._held_title = held_title
@@ -2035,9 +2060,13 @@ class CardReads:
             requesters = (self._owner,)
         else:
             requesters = ()
+        # IDENTIFIED OTHERWISE THAN ASKED: the card leads to the medium identified, so it names and draws that one.
+        other = self._identified_otherwise(tunnel, acquisition)
         title = (
-            named.title
-            if named is not None
+            other.title
+            if other is not None and other.title is not None
+            else named.title
+            if named is not None and other is None
             # A journey no acquisition names: its medium's own title once filed, the release's only before.
             else self._kept_title(tunnel)
             or _filed_title(tunnel.filed_path)
@@ -2083,6 +2112,7 @@ class CardReads:
             episode=episode,
             folder_holds=holds,
             release=tunnel.release_name,
+            asked_for=acquisition.title if other is not None and acquisition is not None else None,
             taken_instead=next(
                 (
                     one.taken_instead
@@ -2090,7 +2120,9 @@ class CardReads:
                     if one is not None and one.grabbed_hash is not None and one.grabbed_hash == tunnel.info_hash
                 ),
                 None,
-            ),
+            )
+            if other is None
+            else None,
             # A row since committed to another release says nothing of this one.
             release_cost=next(
                 (
@@ -2111,7 +2143,9 @@ class CardReads:
             media_id=media_id if owns or shares else None,
             wanted_id=tunnel.wanted_id,
             series=series,
-            poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None),
+            poster=next((one.poster for one in (acquisition, *carried) if one is not None and one.poster), None)
+            if other is None
+            else other.poster,
             replacing=any(one.replacing for one in (acquisition, *carried) if one is not None),
             subtitles_accepted=any(one.subtitles_accepted for one in (acquisition, *carried) if one is not None),
         )
@@ -2193,6 +2227,37 @@ class CardReads:
             return TunnelKind.MOVIE
         name = tunnel.release_name or (PurePosixPath(tunnel.staging_path).name if tunnel.staging_path else "")
         return kind_named_by(name)
+
+    def _identified_otherwise(self, tunnel: Tunnel, acquisition: Acquisition | None) -> SheetMedium | None:
+        """The medium a tunnel's folder was identified as, when it is another than the one its request asked for.
+
+        Two media are told apart by a provider that names both, never by the lack of one: a film keyed by TVDB and
+        asked for by TMDB is the same until its sheet gives a TMDB id that differs.
+
+        Args:
+            tunnel: The tunnel.
+            acquisition: What was asked for; ``None`` when the tunnel is no request's.
+
+        Returns:
+            The medium identified, named by its sheet, else by its folder; ``None`` when it is the one asked for,
+            when nothing tells them apart, or before it is identified.
+        """
+        key = self._key_held(tunnel)
+        if acquisition is None or key is None:
+            return None
+        asked = acquisition.asked_keys or frozenset(filter(None, [acquisition.media_key]))
+        if key in asked:
+            return None
+        folder = tunnel.filed_path or tunnel.staging_path
+        medium = SheetMedium(frozenset({key}))
+        if folder is not None and self._sheet_medium is not None:
+            sheet = self._sheet_medium(Path(self._staging_root) / folder)
+            # A sheet of another medium than the journey's says nothing of it: a later folder can bear the same name.
+            medium = sheet if key in sheet.keys else medium
+        compared = {one.partition(":")[0] for one in medium.keys} & {one.partition(":")[0] for one in asked}
+        if not compared or medium.keys & asked:
+            return None
+        return medium if medium.title is not None else replace(medium, title=_filed_title(folder))
 
     def _kept_title(self, tunnel: Tunnel) -> str | None:
         """The title of the medium a correction's folder is still held as, its scrape not passed.

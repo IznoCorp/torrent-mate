@@ -301,6 +301,18 @@ class GrabPass(Protocol):
         ...
 
 
+def _never_left(followed_id: int) -> bool:
+    """The default of an engine that cannot say whether a follow left: none did, so one not found is an error.
+
+    Args:
+        followed_id: The follow.
+
+    Returns:
+        False.
+    """
+    return False
+
+
 @dataclass(frozen=True)
 class AcquisitionEngine:
     """The engine services a job needs, and what runs around them; a service is ``None`` when the job needs none.
@@ -313,6 +325,8 @@ class AcquisitionEngine:
         before_grab: Runs before a grab; answers what it reconciled.
         follows_of: The follows an account asked for and has not paused, which a check held to it looks at alone.
         progressed: Told, during a check, that its figures moved: a pass was recorded, or an item is behind.
+        follow_left: Whether a follow exists and is no longer at work, paused or removed: a request naming it waited
+            and has no object left, where one naming a follow that never existed is an error.
     """
 
     detect: DetectPass | None = None
@@ -322,6 +336,7 @@ class AcquisitionEngine:
     before_grab: Callable[[], ReconcileSummary] = _nothing_reconciled
     follows_of: Callable[[str], frozenset[int]] = _no_follow
     progressed: Callable[[RunUid], None] = _told_nobody
+    follow_left: Callable[[int], bool] = _never_left
 
 
 #: Opens the engine for one job, and closes it after: the worker's boundary (the CLI's ``per_step_boundary``).
@@ -353,8 +368,9 @@ def run_acquisition_job(
     A ``prime`` runs its follow's detect, then search, then grab, as the v0 runner's three steps did; with
     no grab service (no torrent client) it runs the first two, logs the grab it skipped and exits 1. Every
     pass logs its counts (``worker.acquisition_pass``) and records them (*record*), a detect only when it
-    polled (``ok``), as its command did. A pass scoped to a follow that the detect cannot find
-    (no such follow, or not active) ends the job with exit 1, and so does a search that concluded on nothing
+    polled (``ok``), as its command did. A pass scoped to a follow that does not exist ends the job with exit 1;
+    one whose follow was paused or removed while it waited has no object left and ends it with exit 0
+    (:func:`_left`), a named release's grab included. The job also exits 1 on a search that concluded on nothing
     (every item unverified: « panne ≠ absence »). A pass that raises ends the job: the exception goes to the
     caller, which turns it into an exit 1.
 
@@ -390,6 +406,8 @@ def run_acquisition_job(
         return _check(job, engine, clock, run_uid, record, on_failure)
     detects = job.kind is JobKind.DETECT or (job.kind is JobKind.PRIME and not job.wanted_ids)
     if detects and _detect(job, engine, clock, run_uid, record) is None:
+        if _left(job, engine):
+            return 0
         on_failure(RunErrorCode.FOLLOW_NOT_ACTIVE)
         return 1
     if job.kind in (JobKind.SEARCH, JobKind.PRIME):
@@ -449,8 +467,13 @@ def _run_grab(
         return 1
     reconciled = _reconciled_or_blind(engine.before_grab, "grab", run_uid)
     grabbed = _grab(job, engine.grab, run_uid)
-    _log_pass("grab", job, run_uid, asdict(grabbed))
     not_taken = job.release is not None and not grabbed.grabbed
+    if not_taken and grabbed.refused is None and _left(job, engine):
+        log.info("worker.acquisition_follow_left", uid=run_uid, followed_id=job.followed_id, step="grab")
+        # The follow was paused or removed since the person chose: taking nothing is what that asked.
+        record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled))
+        return 0
+    _log_pass("grab", job, run_uid, asdict(grabbed))
     failed = grabbed.refused is not None or not_taken
     record(PASS_COMMANDS[JobKind.GRAB], grab_counts(grabbed, reconciled), _step_status(failed))
     if grabbed.refused is not None:
@@ -625,7 +648,8 @@ def _detect(
 
     Returns:
         ``None`` when the job names a follow the pass did not find at work (``no_match``: it does not
-        exist, or ``no_active``: it is not active), so nothing further can be done for it; its counts otherwise.
+        exist, or ``no_active``: it is not active), so nothing further can be done for it (:func:`_left` says
+        whether that is an error); its counts otherwise.
 
     Raises:
         AcquisitionUnavailable: If *engine* has no detect service.
@@ -641,13 +665,30 @@ def _detect(
     else:
         series = None if job.followed_id is None else str(job.followed_id)
         result = engine.detect.run(series=series, dry_run=False, today=today, now=int(now))
+    missed = job.followed_id is not None and result.status is not DetectStatus.OK
+    if missed and _left(job, engine):
+        log.info("worker.acquisition_follow_left", uid=run_uid, followed_id=job.followed_id, step="detect")
+        return None
     _log_pass("detect", job, run_uid, {"status": result.status.value, **asdict(result.summary)})
     if result.status is DetectStatus.OK:
         record(PASS_COMMANDS[JobKind.DETECT], detect_counts(result.summary), wanted_ids=result.summary.opened)
-    if job.followed_id is not None and result.status is not DetectStatus.OK:
+    if missed:
         log.error("worker.acquisition_follow_not_found", uid=run_uid, followed_id=job.followed_id, status=result.status)
         return None
     return result.summary
+
+
+def _left(job: AcquisitionJob, engine: AcquisitionEngine) -> bool:
+    """Whether the follow of *job* was paused or removed while the job waited: nothing is left to do for it.
+
+    Args:
+        job: The job.
+        engine: The services.
+
+    Returns:
+        Whether it left; ``False`` for a job that names none.
+    """
+    return job.followed_id is not None and engine.follow_left(job.followed_id)
 
 
 def _log_pass(name: str, job: AcquisitionJob, run_uid: RunUid, counts: dict[str, object]) -> None:

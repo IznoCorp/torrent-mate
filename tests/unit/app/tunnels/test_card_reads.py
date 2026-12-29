@@ -53,6 +53,7 @@ from personalscraper.app.tunnels.read_model import (
     ParkedFolder,
     PlexMatch,
     RequesterVia,
+    SheetMedium,
     Stage,
     StagedFolder,
     StageState,
@@ -3992,3 +3993,114 @@ def test_a_card_says_what_its_own_release_cost(
     acquisitions.add(_acquisition(1, ALICE, release_cost=cost, grabbed_hash="b" * 40))
     [arrival] = reads.queue(_actor(ALICE)).arrivals
     assert arrival.release_cost is None
+
+
+def _identified(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, key: str = "tmdb:7000002", **asked: object
+) -> Tunnel:
+    """Store the journey of a film asked for as « Autumn Quarry », its folder scraped as « Harbour Lights ».
+
+    Args:
+        repository: The tunnels.
+        acquisitions: K3's acquisitions.
+        key: The medium identified.
+        **asked: The fields of the request that differ.
+
+    Returns:
+        The journey.
+    """
+    fields: dict[str, object] = {
+        "title": "Autumn Quarry",
+        "kind": TunnelKind.MOVIE,
+        "media_key": "tmdb:7000001",
+        "season": None,
+        "episode": None,
+        "poster": "https://image.tmdb.org/t/p/original/autumn.jpg",
+    }
+    fields.update(asked)
+    acquisitions.add(_acquisition(1, ALICE, **fields))
+    tunnel = _tunnel(
+        "t-other",
+        media_key=key,
+        kind=TunnelKind.MOVIE,
+        season=None,
+        episode=None,
+        release_name="Autumn.Quarry.2020.1080p",
+        staging_path="/staging/001-MOVIES/Harbour Lights (2020)",
+        rungs=_passed(Rung.INGEST, Rung.SORT, Rung.CLEAN, Rung.SCRAPE),
+        rung=Rung.DISPATCH,
+    )
+    repository.save(tunnel)
+    return tunnel
+
+
+@pytest.mark.parametrize("filed", [None, "/disk/films/Harbour Lights (2020)"], ids=["staged", "filed"])
+def test_a_medium_identified_otherwise_names_and_draws_its_card(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions, filed: str | None
+) -> None:
+    """The card linked to the film identified under the title and the poster of the one asked for."""
+    tunnel = _identified(repository, acquisitions, taken_instead="Harbour Lights (2020)")
+    tunnel.filed_path = filed
+    repository.save(tunnel)
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+    body = QueueCardModel.from_card(card).model_dump(mode="json", by_alias=True, exclude_unset=True)
+
+    assert (body["title"], body["ids"], body["poster"]) == ("Harbour Lights", {"tmdb": 7000002}, None)
+    assert (body["withoutPoster"], body["askedFor"], "takenInstead" in body) == (True, "Autumn Quarry", False)
+
+
+def test_a_medium_identified_as_asked_keeps_its_requests_title_and_poster(
+    reads: CardReads, repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """Nothing was identified otherwise: the card is the request's, and says nothing of another film."""
+    _identified(repository, acquisitions, key="tmdb:7000001")
+
+    card = _only(reads.queue(_actor(ALICE)).arrivals)
+
+    assert (card.title, card.asked_for) == ("Autumn Quarry", None)
+    assert card.poster == "https://image.tmdb.org/t/p/original/autumn.jpg"
+
+
+@pytest.mark.parametrize(
+    ("sheet", "asked", "title"),
+    [
+        ({"tvdb:90", "tmdb:7000001"}, {"tmdb:7000001"}, "Autumn Quarry"),
+        ({"tvdb:90"}, {"tmdb:7000001"}, "Autumn Quarry"),
+        ({"tvdb:90", "tmdb:7000002"}, {"tmdb:7000001"}, "The sheet's"),
+        ({"tvdb:90", "tmdb:7000002"}, {"tmdb:7000001", "tvdb:90"}, "Autumn Quarry"),
+        ({"tmdb:7000002"}, {"tmdb:7000001"}, "Autumn Quarry"),
+    ],
+    ids=["same-by-another-id", "nothing-to-compare", "another", "same-by-one-id", "a-sheet-of-something-else"],
+)
+def test_two_providers_are_compared_by_every_id_the_folder_and_the_request_hold(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, sheet: set[str], asked: set[str], title: str
+) -> None:
+    """A film keyed by TVDB and asked for by TMDB is no other film until an id of one provider says so."""
+    _identified(repository, acquisitions, key="tvdb:90", asked_keys=frozenset(asked))
+    read: list[Path] = []
+
+    def _sheet(folder: Path) -> SheetMedium:
+        """Read the staged folder's sheet.
+
+        Args:
+            folder: The folder.
+
+        Returns:
+            What it names.
+        """
+        read.append(folder)
+        return SheetMedium(frozenset(sheet), "The sheet's", None)
+
+    reads = CardReads(
+        repository,
+        acquisitions,
+        FakeDownloads(),
+        FakeFolders(),
+        owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
+        staging_root=STAGING_ROOT,
+        sheet_medium=_sheet,
+    )
+
+    assert _only(reads.queue(_actor(ALICE)).arrivals).title == title
+    assert set(read) <= {Path("/staging/001-MOVIES/Harbour Lights (2020)")}

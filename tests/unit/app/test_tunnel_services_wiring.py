@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 from personalscraper.app.composition import _build_tunnel_services
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind
+from personalscraper.app.tunnels.read_model import Acquisition
 from personalscraper.conf.models.config import Config
 
 
@@ -76,3 +77,41 @@ def test_the_card_reads_name_a_failed_correction_by_its_folder_s_sheet(tmp_path:
     correction.advance(Rung.SCRAPE, 2)
 
     assert services.cards()._kept_title(correction) == "The Virtues"
+
+
+def test_the_card_reads_name_a_medium_identified_otherwise_by_its_staged_sheet(tmp_path: Path) -> None:
+    """Asked « Autumn Quarry », identified as « Harbour Lights »: the staged folder's own sheet names and draws it."""
+    folder = tmp_path / "001-MOVIES" / "Harbour Lights (2020)"
+    folder.mkdir(parents=True)
+    poster = "https://image.tmdb.org/t/p/original/harbour.jpg"
+    (folder / "Harbour Lights.nfo").write_text(
+        "<movie><title>Harbour Lights, the film</title><uniqueid type='tmdb'>7000002</uniqueid>"
+        f"<thumb aspect='banner'>https://image.tmdb.org/b.jpg</thumb><thumb aspect='poster'>{poster}</thumb></movie>",
+        encoding="utf-8",
+    )
+    services = _build_tunnel_services(_config(), MagicMock(), MagicMock(), MagicMock(), MagicMock(), MagicMock(), None)
+    reads = services.cards()
+    reads._acquisitions = MagicMock()
+    reads._acquisitions.acquisition.return_value = Acquisition(
+        wanted_id=1,
+        title="Autumn Quarry",
+        kind=TunnelKind.MOVIE,
+        status="grabbed",
+        enqueued_at=1,
+        media_key="tmdb:7000001",
+        poster="https://image.tmdb.org/t/p/original/autumn.jpg",
+    )
+    tunnel = Tunnel(
+        id=TunnelId("t-other"),
+        created_at=1,
+        updated_at=1,
+        wanted_id=1,
+        media_key="tmdb:7000002",
+        staging_path=str(folder),
+        rung=Rung.DISPATCH,
+    )
+
+    card = reads._tunnel_card(tunnel)
+
+    assert (card.title, card.poster, card.media_key) == ("Harbour Lights, the film", poster, "tmdb:7000002")
+    assert card.asked_for == "Autumn Quarry"

@@ -21,6 +21,7 @@ import { swipeRowMarkup } from "../../ui/rows";
 import { escapeMarkup } from "../../ui/markup";
 import { identityAttributes, providerAddress } from "../../lib/held-identity";
 import { svgIcon } from "../../lib/markup-text";
+import { notAskedSaid } from "../../lib/not-asked";
 import { withheldChip } from "../../lib/replacement-withheld";
 import type { LegendEntry } from "../../ui/legend";
 import { swipeAction, type ChipTone, type LegendTone } from "../../ui/variants";
@@ -154,8 +155,7 @@ export function errorOf(entry: Download): string | null {
  * @returns The sentence, naming what was asked for; null when nothing contradicts it.
  */
 export function notAskedOf(entry: Download): string | null {
-  if (entry.askedFor == null) return null;
-  return i18next.t(`screens.torrents.${entry.kind === "movie" ? "notAsked" : "notAskedShow"}`, { asked: entry.askedFor });
+  return notAskedSaid(entry.kind, entry.askedFor);
 }
 
 /**

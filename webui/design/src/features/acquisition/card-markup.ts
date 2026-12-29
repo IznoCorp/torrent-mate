@@ -30,6 +30,7 @@ import { originRow, footRow } from "./variants";
 import { currentRung, rungName } from "../../lib/current-rung";
 import { sizeOf } from "../../lib/byte-size";
 import { filingLine, filingShare } from "../../lib/filing-progress";
+import { notAskedSaid } from "../../lib/not-asked";
 import { withheldSince } from "../../lib/replacement-withheld";
 import type { Right, Rights } from "../../lib/rights";
 import { CLOSED_TONE, closureMarkup } from "./closure-markup";
@@ -122,6 +123,8 @@ export type MediumCard = {
   nextSearchAt?: number | null;
   /** Its film's release date, while it is ahead and the request waits on a search: no search before it (row 813). */
   releaseDate?: string;
+  /** What its request asked for, when its medium was identified as another: the card is the medium identified's. */
+  askedFor?: string;
   /** What the release taken names, when it is another film than the one asked for. */
   takenInstead?: string;
   /** Its film is announced with no release date (row 813). */
@@ -658,6 +661,20 @@ export function stopSaid(card: Schemas["QueueCard"], rung: Rung): string {
 }
 
 /**
+ * A card's reason line, led by what was asked for when the medium was identified as another.
+ *
+ * IT ADDS TO THE REASON, never replaces it: a stop still says its cause.
+ *
+ * @param medium The medium.
+ * @param reason The card's reason, as markup.
+ * @returns The line, as markup.
+ */
+function afterNotAsked(medium: MediumCard, reason: string | undefined): string | undefined {
+  const notAsked = notAskedSaid(medium.k ?? medium.kind, medium.askedFor);
+  return notAsked === null ? reason : [escapeMarkup(notAsked), reason].filter(Boolean).join(" ");
+}
+
+/**
  * One medium's card.
  *
  * TWO DIFFERENT ABSENCES, never merged: `withoutPoster` says there is no artwork, a
@@ -723,7 +740,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
     subtitle: line,
     // A CLOSED TUNNEL SAYS WHY, once (Q8, Q9): it outranks what its ladder
     // said when it was still running.
-    reason: medium.closure
+    reason: afterNotAsked(medium, medium.closure
       ? closureMarkup(medium.closure)
       : medium.plexMatch
       ? escapeMarkup(plexSaid(medium.plexMatch, title))
@@ -758,7 +775,7 @@ export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | Med
       : medium.releaseUndated && !medium.foundNothing ? escapeMarkup(i18next.t("surfaces.card.awaitedUndated"))
       : medium.foundNothing
       ? escapeMarkup(searchVerdict(medium.searchStopped === true ? null : medium.nextSearchAt, medium.allFiltered === true, medium.searchRefusals))
-      : undefined,
+      : undefined),
     overview: medium.overview,
     // A CLOSED TUNNEL DRAWS NO LADDER POSITION (row 869): « 5 sur 8 » and a red stopped cell beside « clos » read
     // as a failure still running. It reads « clos » and its closure's sentence; the ladder stays in its journey.

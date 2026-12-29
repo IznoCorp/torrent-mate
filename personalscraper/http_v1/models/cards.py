@@ -465,6 +465,8 @@ class QueueCardModel(ContractModel):
         absorbed_by: The season's journey that carries it, if any.
         trigger: Who launched the acquisition, when known.
         release: The release it follows, once one is taken.
+        asked_for: What its request asked for, when its medium was identified as another: the title, the ids and the
+            poster are the medium identified's; left out else.
         taken_instead: What that release names when it is another film than the one asked for; left out else.
         release_cost: What taking it cost in ratio, fixed at the grab; left out when no grab recorded it.
         closure: The tunnel's closure, until the reader saw it.
@@ -513,6 +515,7 @@ class QueueCardModel(ContractModel):
     absorbed_by: str | None = None
     trigger: _Trigger = None
     release: str | None = None
+    asked_for: str | None = None
     taken_instead: str | None = None
     release_cost: RatioCostModel | None = None
     closure: ClosureModel | None = None
@@ -580,6 +583,7 @@ class QueueCardModel(ContractModel):
             "pick_held": card.pick_held,
             "grab_failed": card.grab_failed,
             "release_date": card.release_date,
+            "asked_for": card.asked_for,
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),

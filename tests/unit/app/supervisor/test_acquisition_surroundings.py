@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,9 +19,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from personalscraper.acquire._ports import AcquireStore
 from personalscraper.acquire.detect import DetectResult, DetectService, DetectStatus, DetectSummary
 from personalscraper.acquire.domain import FollowedSeries
 from personalscraper.acquire.reconcile import ReconcileSummary
+from personalscraper.acquire.service import RunSummary
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.app.composition import build_ownership_checker
 from personalscraper.app.store.store import AppStore
@@ -44,6 +46,7 @@ from personalscraper.conf.models.acquire import AcquireConfig, CadenceConfig
 from personalscraper.conf.models.config import Config
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
+from tests.conftest import LoggedEvents
 from tests.fixtures.torrent_scope import SCOPE, SCOPED_TORRENT_CONFIG
 from tests.unit.app.supervisor import test_acquisition_kind as kind
 from tests.unit.app.supervisor.fakes import FakeWorkerLauncher
@@ -617,3 +620,154 @@ class TestOpenEngineSurroundings:
             engine.before_grab()
 
         assert isinstance(handed["reconcile_before_run"][1]["vanished"], VanishedTunnels)
+
+
+class TestAFollowLeftWhileItsRequestWaited:
+    """A follow paused or removed before its pass ran leaves nothing to do; one that never existed is an error.
+
+    Each passes through the real opener, store and detection: whether the follow left is read where its pass
+    finds it, not told by a fake.
+    """
+
+    #: What a person had chosen for the follow, in the named-release cases.
+    _RELEASE = "Show.S01E01.1080p"
+
+    def _ran(
+        self,
+        app: AppStore,
+        config: Config,
+        tmp_path: Path,
+        logged_events: LoggedEvents,
+        *,
+        kind_asked: JobKind,
+        leave: Callable[[AcquireStore, int], None],
+        release: str | None = None,
+        unknown: bool = False,
+    ) -> tuple[int, dict[str, Any], list[dict[str, Any]]]:
+        """Follow a show, ask a pass of it, let it leave, then run the pass.
+
+        Args:
+            app: The runs' store.
+            config: The configuration.
+            tmp_path: Where the acquire store lives.
+            logged_events: The log's capture.
+            kind_asked: The pass.
+            leave: What happens to the follow before the pass runs.
+            release: The release named, for a grab.
+            unknown: Whether the job names a follow that never existed.
+
+        Returns:
+            The exit code, the run's row and what the worker logged at warning or above.
+        """
+        acquire = build_acquire_store(AcquireConfig(db_path=tmp_path / "acquire.db"))
+        core = _GrabCore()
+        core.service = _Fake([])
+        core.service.grabbed = RunSummary()
+        context = _Context(_Acquire(grab=core))
+        context.acquire.store = acquire  # type: ignore[attr-defined]
+        try:
+            follow = acquire.follow.add(
+                FollowedSeries(media_ref=MediaRef(tvdb_id=5000001), title="Autumn Quarry", added_at=1, kind="show")
+            )
+            job = AcquisitionJob(kind_asked, followed_id=follow + 40 if unknown else follow, release=release)
+            request = _running(app, job)
+            leave(acquire, follow)
+            with logged_events() as events, _opened(config, job, [], context=context) as engine:
+                code = _run_worker(app, config, request.uid, engine)
+        finally:
+            acquire.close()
+        # The fake boundary has no push relay, which warns on its own: the worker's events alone are read.
+        alerts = [e for e in events if e["log_level"] in ("warning", "error") and e["event"].startswith("worker.")]
+        return code, _row(config, request.uid), alerts
+
+    @pytest.mark.parametrize("asked", [JobKind.PRIME, JobKind.DETECT])
+    @pytest.mark.parametrize("removed", [False, True], ids=["paused", "removed"])
+    def test_its_check_ends_done_with_no_alert(
+        self,
+        store: AppStore,
+        test_config: Config,
+        tmp_path: Path,
+        logged_events: LoggedEvents,
+        asked: JobKind,
+        removed: bool,
+    ) -> None:
+        """Paused or removed: exit 0, a row that succeeded, and nothing the hourly health check counts."""
+        code, row, alerts = self._ran(
+            store, test_config, tmp_path, logged_events, kind_asked=asked, leave=_removes if removed else _pauses
+        )
+
+        assert (code, row["outcome"], row["error_code"], alerts) == (0, "success", None, [])
+
+    def test_the_release_a_person_named_ends_done_with_no_alert(
+        self, store: AppStore, test_config: Config, tmp_path: Path, logged_events: LoggedEvents
+    ) -> None:
+        """A grab of a named release whose follow was paused since took nothing: that is what the pause asked."""
+        code, row, alerts = self._ran(
+            store,
+            test_config,
+            tmp_path,
+            logged_events,
+            kind_asked=JobKind.GRAB,
+            leave=_pauses,
+            release=self._RELEASE,
+        )
+
+        assert (code, row["outcome"], [one["status"] for one in row["steps"]], alerts) == (
+            0,
+            "success",
+            ["success"],
+            [],
+        )
+
+    def test_the_release_named_for_a_follow_at_work_still_fails(
+        self, store: AppStore, test_config: Config, tmp_path: Path, logged_events: LoggedEvents
+    ) -> None:
+        """The follow is there and its release was not taken: the person is told, as before."""
+        code, row, _ = self._ran(
+            store,
+            test_config,
+            tmp_path,
+            logged_events,
+            kind_asked=JobKind.GRAB,
+            leave=lambda *_: None,
+            release=self._RELEASE,
+        )
+
+        assert (code, row["error_code"]) == (worker.FAILED_EXIT, "release_not_taken")
+
+    def test_a_follow_that_never_existed_stays_an_error(
+        self, store: AppStore, test_config: Config, tmp_path: Path, logged_events: LoggedEvents
+    ) -> None:
+        """No row holds the id asked: something is wrong, and the log says so at error."""
+        code, row, alerts = self._ran(
+            store,
+            test_config,
+            tmp_path,
+            logged_events,
+            kind_asked=JobKind.PRIME,
+            leave=lambda *_: None,
+            unknown=True,
+        )
+
+        assert (code, row["error_code"]) == (worker.FAILED_EXIT, "follow_not_active")
+        assert "worker.acquisition_follow_not_found" in [e["event"] for e in alerts if e["log_level"] == "error"]
+
+
+def _pauses(acquire: AcquireStore, follow: int) -> None:
+    """Pause a follow, as « Mettre en pause » writes it.
+
+    Args:
+        acquire: The store.
+        follow: The follow's row.
+    """
+    acquire.follow.set_active(follow, False)
+
+
+def _removes(acquire: AcquireStore, follow: int) -> None:
+    """Remove a follow, as « Retirer le suivi » leaves its row: kept, marked and inactive.
+
+    Args:
+        acquire: The store.
+        follow: The follow's row.
+    """
+    acquire.requesters.save_follow(follow, [], removed_at=5, min_resolution=None, active=False, scope="follow")
