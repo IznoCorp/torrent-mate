@@ -580,9 +580,10 @@ def supervise(ctx: typer.Context) -> None:
         )
 
         def end_what_was_left() -> None:
-            """End what removed follows still ask and the corrections never answered; take up those left stranded."""
+            """End what no one answers any more; mend what a deletion or an earlier version left on the journeys."""
             services.acquisition.follows.end_left_asks()
             with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
+                services.tunnels.decisions.release_deleted_folders()
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
                 services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
 

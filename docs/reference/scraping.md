@@ -74,6 +74,12 @@ journey, which is never closed on files said absent. A correction an earlier ver
 supervisor's next cycle (`TunnelService.take_up_stranded_corrections`). The card of a refused correction closes with
 its film.
 
+**A deleted medium's decision** gives its library folder up (`DecisionWriter.release_deleted_folders`, at the deletion
+and at each look of the supervisor), so the medium filed there again can be corrected. The proof is the journal: a
+completed deletion of that folder later than the decision's last move, whatever the disk shows. The row keeps its choice
+and where its folder was (`core/decision_port.py`, `ReleasedFolder`). A folder removed outside the application is not in
+the journal: its decision keeps it.
+
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
 the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
 The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each

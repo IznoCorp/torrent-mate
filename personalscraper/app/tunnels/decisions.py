@@ -48,6 +48,7 @@ from personalscraper.app.supervisor.service import RunAsked
 from personalscraper.app.tunnels.events import DecisionsChanged
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.service import MediumFiling, TunnelService, climbs, is_filing, runs, scrape_begun
+from personalscraper.core.decision_port import ReleasedFolder
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
@@ -444,7 +445,7 @@ class SettledDecision:
 
     Attributes:
         id: Its key.
-        folder: The folder it settled.
+        folder: The folder it settled, or what its row keeps of it once its medium was deleted (``ReleasedFolder``).
         kind: ``movie`` or ``show``.
         title: The title read from the folder.
         year: The year read from it.
@@ -1067,6 +1068,8 @@ class DecisionService:
                 # A re-opened filed medium's decision is on its library folder, its choice kept.
                 if row.resolution is None or Path(row.staging_path).is_relative_to(self._staging_root):
                     continue
+                if ReleasedFolder.read(row.staging_path) is not None:  # its medium was deleted: nothing to give back
+                    continue
                 if row.status == "dismissed":
                     given += self._write(partial(DecisionWriter.take_back, decision_id=row.id))
                     self._announce(row.id)
@@ -1250,6 +1253,16 @@ class DecisionService:
         )
         return Reopened(decision_id=decision_id, folder=_nfc(folder), candidates_count=len(candidates))
 
+    def release_deleted_folders(self) -> None:
+        """Take off the settled decisions the library folders of media deleted since, however they were deleted.
+
+        A failure is logged by the writer and leaves the caller whole.
+        """
+        if self._db_path is None:
+            return
+        for decision_id in DecisionWriter(self._db_path).release_deleted_folders():
+            self._announce(decision_id)
+
     def library_folders_deleted(self, folders: Sequence[str]) -> None:
         """Close what waits for the operator's word on library folders he just deleted: nothing is left to identify.
 
@@ -1267,9 +1280,9 @@ class DecisionService:
             for folder in folders:
                 self._tunnels.library_folder_deleted(folder)
             settled = [row.id for row in waiting if unicodedata.normalize("NFC", row.staging_path) in gone]
-            if not settled or self._db_path is None:
-                return
-            DecisionWriter(self._db_path).mark_superseded_orphans()
+            if settled and self._db_path is not None:
+                DecisionWriter(self._db_path).mark_superseded_orphans()
+            self.release_deleted_folders()
         except Exception:  # the folders are gone and answered for; the watch closes what this left
             log.warning("app.tunnels.decisions.deleted_folders_not_followed", exc_info=True)
             return
