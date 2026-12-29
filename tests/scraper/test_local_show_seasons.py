@@ -110,6 +110,6 @@ class TestSeasonsToRequest:
         """No season list to check against: every local season is requested, as before."""
         assert _seasons_to_request(set(), {1, 3}, set()) == [1, 3]
 
-    def test_specials_are_not_requested(self) -> None:
-        """Season 0 is never part of the request."""
-        assert _seasons_to_request(set(), {0, 1}, set()) == [1]
+    def test_specials_are_requested_whether_listed_or_not(self) -> None:
+        """Season 0 is asked for when a file is a special: a provider lists it apart, or not at all."""
+        assert _seasons_to_request(set(), {0, 1}, {1}) == [0, 1]

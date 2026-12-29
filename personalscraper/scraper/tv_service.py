@@ -12,7 +12,7 @@ from personalscraper.api.metadata._tvdb_parsers import map_language
 from personalscraper.api.metadata.registry._errors import ProviderExhausted
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_extras_path, is_sample_path
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE
+from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._drift_persistence import DriftIssueStore
@@ -149,7 +149,7 @@ def _provider_season_numbers(show_data: dict[str, Any]) -> set[int]:
 
     Reads the ``seasons`` summary both the TMDB and the TVDB show converters
     expose (``[{"season_number": n, ...}]``). Specials (season 0) are not
-    regular seasons and are left out.
+    regular seasons and are left out: a show may have some its provider does not list.
 
     Args:
         show_data: Show details dict from the matching provider.
@@ -352,7 +352,7 @@ class TvServiceMixin:
                             patterns=self.patterns,
                         )
                 # Repair pass: remove residual NFOs, root MKV duplicates, etc.
-                repaired = self._repair_tvshow_dir(show_dir)
+                repaired = self._repair_tvshow_dir(show_dir, result.reasons)
                 if repaired and result.action != "artwork_recovered":
                     result.action = "repaired"
                 elif result.action != "artwork_recovered":
@@ -614,10 +614,7 @@ class TvServiceMixin:
             Empty when every provider's catalog lacks the requested seasons.
         """
         dir_seasons = {
-            int(m.group(1))
-            for d in show_dir.iterdir()
-            if d.is_dir() and (m := SEASON_DIR_RE.match(d.name))
-            if int(m.group(1)) > 0
+            s for d in show_dir.iterdir() if d.is_dir() and (s := season_number_from_dir(d.name)) is not None
         }
         # Union with the seasons of every video file below the show folder, release
         # subfolders included: a season pack merged beside an existing ``Saison NN/``
@@ -626,7 +623,7 @@ class TvServiceMixin:
         # the file was then mistaken for a phantom season. This is also the bootstrap
         # for a fresh torrent layout with no ``Saison NN/`` at all, so the API episode
         # map can still be built instead of the rescrape silently bailing out.
-        season_nums = sorted(dir_seasons | {s for s in _local_show_seasons(show_dir) if s > 0})
+        season_nums = sorted(dir_seasons | _local_show_seasons(show_dir))
         # Season-pack bootstrap: a whole-season single file (e.g. Integrale.S01)
         # carries a season token but no episode, so neither discovery above sees
         # it. When season-pack handling is enabled, discover seasons from the

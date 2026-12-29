@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import requests
 
 from personalscraper.api._contracts import MediaType
+from personalscraper.conf.classifier import _read_nfo_category
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_sample_path
 from personalscraper.logger import get_logger
@@ -37,7 +38,7 @@ from personalscraper.scraper.rename_service import (
     apply_canonical_dir_rename,
 )
 from personalscraper.text_utils import canonical_name
-from personalscraper.written_files import WrittenFiles
+from personalscraper.written_files import WrittenFiles, sheet_held
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -186,19 +187,27 @@ class TvServiceWriteMixin:
         # For TV shows matched via TVDB the source TMDB ID may differ from
         # match.api_id — use tmdb_id which was resolved above.
         nfo_path = show_dir / self.patterns.tvshow_nfo
+        # Found drifted, the sheet was set aside before the search: the category a person wrote in it is still theirs.
+        held = sheet_held(nfo_path)
+        speaks = names_no_other(held, match.source, match.api_id)
+        found = self._category_was_found(held)
         category_id = self._classify_item(
             media_type=MediaType.TV,
             path=show_dir,
             title=resolved_title,
             api_data=show_data,
             tmdb_id=tmdb_id,
-            nfo_path=nfo_path if names_no_other(nfo_path, match.source, match.api_id) else None,
+            nfo_path=held if speaks else None,
+            own_sheet=found,
+            result=result,
         )
         result.category_id = category_id
         if category_id is None and self.config is not None:
             # Config is present but no category matched — skip this item
             result.action = "skipped_no_category"
             return result
+
+        by_person = speaks and not found and category_id is not None and _read_nfo_category(held) == category_id
 
         # Q5=B external-ids pass (provider-ids DESIGN §5 steps 2-4): re-validate
         # the non-canonical provider ids (TMDb xref + IMDb) against the confirmed
@@ -213,7 +222,7 @@ class TvServiceWriteMixin:
         try:
             xml = self._nfo.generate_tvshow_nfo(show_data, category_id=category_id)
             if not self.dry_run:
-                self._nfo.write_nfo(xml, nfo_path)
+                self._nfo.write_nfo(xml, nfo_path, category_by_person=by_person)
                 result.nfo_written = True
             else:
                 log.info("nfo_would_write", filename="tvshow.nfo")
@@ -379,6 +388,22 @@ class TvServiceWriteMixin:
         result.episodes_renamed = total_renamed
         result.action = "scraped"
         return result
+
+    def _category_was_found(self, nfo_path: Path) -> bool:
+        """Whether the category a show's sheet holds is one an earlier scrape found, not a person's choice.
+
+        Args:
+            nfo_path: The sheet.
+
+        Returns:
+            ``False`` without a sheet, for one a person wrote or edited, for one written since with the category
+            they chose, and when nothing can be proven.
+        """
+        try:
+            return nfo_path.exists() and self._written.found_category(nfo_path)
+        except OSError as exc:
+            log.warning("show_sheet_owner_unknown", path=str(nfo_path), error=str(exc))
+            return False
 
     def _apply_external_ids(
         self,

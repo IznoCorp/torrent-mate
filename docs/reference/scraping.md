@@ -212,6 +212,22 @@ Each enqueued item emits `ItemProgressed(step="scrape", status="queued_for_decis
 candidates_count})` on the bus. The `StepReport` counts `queued_for_decision` apart and lists the enqueued paths with the
 unmatched ones.
 
+## The category of a series
+
+`scraper/series_category.py` names it from the genres of the provider that matched the series, found by the
+application or chosen by a person, by `genre_mapping` and `anime_rule` (`conf/classifier.py`). TVDB's genre ids travel
+apart (`tvdb_genre_ids`): the two providers number other genres alike.
+
+- **The other provider is asked** when these genres are missing (none at all, or an animation of no known country) or
+  contradictory (a documentary that is also reality TV, reality TV that is also a drama, an « Anime » made outside the anime rule's countries). Its
+  answer is taken when it is clearer.
+- **No genre at either**: the default category, with the reason `step.scrape.category_defaulted` in the step's report.
+  Genres none of which names a category (a drama) are an answer: the default category is theirs, and nothing is said.
+- **A rescrape finds the category again** when an earlier scrape found it. A category a person wrote in the sheet stays,
+  through every rescrape after it: the sheet written over theirs is recorded with it (`written_file.category_by_person`).
+  A sheet set aside because it had drifted is still read for it. Where the record cannot be read, the category stays.
+- `tests/fixtures/series_categories/` holds what both providers answered for known series, and TVDB's list of genres.
+
 ## Three semantics (Provider Registry)
 
 The registry fixes the semantic of each capability; configuration only orders the providers. See

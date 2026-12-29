@@ -1,0 +1,1916 @@
+[
+ {
+  "title": "Cowboy Bebop",
+  "category": "anime",
+  "tvdb": {
+   "id": 76885,
+   "name": "カウボーイビバップ",
+   "firstAired": "1998-04-03",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 2,
+     "name": "Science Fiction"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    },
+    {
+     "id": 26,
+     "name": "Western"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0213338",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "30991",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 30991,
+   "name": "Cowboy Bebop",
+   "original_name": "カウボーイビバップ",
+   "first_air_date": "1998-04-03",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 37,
+     "name": "Western"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 76885
+   }
+  }
+ },
+ {
+  "title": "Planet Earth II",
+  "category": "tv_shows_documentary",
+  "tvdb": {
+   "id": 318408,
+   "name": "Planet Earth II",
+   "firstAired": "2016-11-06",
+   "originalCountry": "gbr",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 13,
+     "name": "Documentary"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt5491994",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "68595",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 68595,
+   "name": "Planète Terre II",
+   "original_name": "Planet Earth II",
+   "first_air_date": "2016-11-06",
+   "original_language": "en",
+   "origin_country": [
+    "GB"
+   ],
+   "genres": [
+    {
+     "id": 99,
+     "name": "Documentaire"
+    },
+    {
+     "id": 10751,
+     "name": "Familial"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "GB"
+    },
+    {
+     "iso_3166_1": "US"
+    },
+    {
+     "iso_3166_1": "CN"
+    },
+    {
+     "iso_3166_1": "DE"
+    },
+    {
+     "iso_3166_1": "FR"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 318408
+   }
+  }
+ },
+ {
+  "title": "Death Note",
+  "category": "anime",
+  "tvdb": {
+   "id": 79481,
+   "name": "DEATH NOTE -デスノート-",
+   "firstAired": "2006-10-04",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 6,
+     "name": "Horror"
+    },
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 14,
+     "name": "Crime"
+    },
+    {
+     "id": 22,
+     "name": "Suspense"
+    },
+    {
+     "id": 24,
+     "name": "Thriller"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0877057",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "13916",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 13916,
+   "name": "Death Note",
+   "original_name": "DEATH NOTE",
+   "first_air_date": "2006-10-04",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 9648,
+     "name": "Mystère"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 79481
+   }
+  }
+ },
+ {
+  "title": "One Piece",
+  "category": "anime",
+  "tvdb": {
+   "id": 81797,
+   "name": "ワンピース",
+   "firstAired": "1999-10-20",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0388629",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "37854",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 37854,
+   "name": "One Piece",
+   "original_name": "ワンピース",
+   "first_air_date": "1999-10-20",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    },
+    {
+     "id": 16,
+     "name": "Animation"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 81797
+   }
+  }
+ },
+ {
+  "title": "Attack on Titan",
+  "category": "anime",
+  "tvdb": {
+   "id": 267440,
+   "name": "進撃の巨人",
+   "firstAired": "2013-04-07",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 6,
+     "name": "Horror"
+    },
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt2560140",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "1429",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 1429,
+   "name": "L'Attaque des Titans",
+   "original_name": "進撃の巨人",
+   "first_air_date": "2013-04-07",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 267440
+   }
+  }
+ },
+ {
+  "title": "Frieren: Beyond Journey's End",
+  "category": "anime",
+  "tvdb": {
+   "id": 424536,
+   "name": "葬送のフリーレン",
+   "firstAired": "2023-09-29",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt22248376",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "209867",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 209867,
+   "name": "Frieren",
+   "original_name": "葬送のフリーレン",
+   "first_air_date": "2023-09-29",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    },
+    {
+     "id": 18,
+     "name": "Drame"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 424536
+   }
+  }
+ },
+ {
+  "title": "Rick and Morty",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 275274,
+   "name": "Rick and Morty",
+   "firstAired": "2013-12-02",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 2,
+     "name": "Science Fiction"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt2861424",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "60625",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 60625,
+   "name": "Rick et Morty",
+   "original_name": "Rick and Morty",
+   "first_air_date": "2013-12-02",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 275274
+   }
+  }
+ },
+ {
+  "title": "The Simpsons",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 71663,
+   "name": "The Simpsons",
+   "firstAired": "1989-12-17",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0096697",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "456",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 456,
+   "name": "Les Simpson",
+   "original_name": "The Simpsons",
+   "first_air_date": "1989-12-17",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 71663
+   }
+  }
+ },
+ {
+  "title": "Arcane",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 371028,
+   "name": "Arcane",
+   "firstAired": "2021-11-06",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 2,
+     "name": "Science Fiction"
+    },
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt11126994",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "94605",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 94605,
+   "name": "Arcane",
+   "original_name": "Arcane",
+   "first_air_date": "2021-11-06",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "FR"
+    },
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 371028
+   }
+  }
+ },
+ {
+  "title": "Avatar: The Last Airbender",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 74852,
+   "name": "Avatar: The Last Airbender",
+   "firstAired": "2005-02-21",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    },
+    {
+     "id": 35,
+     "name": "Martial Arts"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0417299",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "246",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 246,
+   "name": "Avatar : Le Dernier Maître de l'air",
+   "original_name": "Avatar: The Last Airbender",
+   "first_air_date": "2005-02-21",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "KR"
+    },
+    {
+     "iso_3166_1": "US"
+    },
+    {
+     "iso_3166_1": "MY"
+    },
+    {
+     "iso_3166_1": "SG"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 74852
+   }
+  }
+ },
+ {
+  "title": "Castlevania",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 329065,
+   "name": "Castlevania",
+   "firstAired": "2017-07-07",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 6,
+     "name": "Horror"
+    },
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt6517102",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "71024",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 71024,
+   "name": "Castlevania",
+   "original_name": "Castlevania",
+   "first_air_date": "2017-07-07",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 18,
+     "name": "Drame"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 329065
+   }
+  }
+ },
+ {
+  "title": "Bluey",
+  "category": "tv_shows_animation",
+  "tvdb": {
+   "id": 353546,
+   "name": "Bluey (2018)",
+   "firstAired": "2018-10-01",
+   "originalCountry": "aus",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 11,
+     "name": "Family"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 16,
+     "name": "Children"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt7678620",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "82728",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 82728,
+   "name": "Bluey",
+   "original_name": "Bluey",
+   "first_air_date": "2018-10-01",
+   "original_language": "en",
+   "origin_country": [
+    "AU"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    },
+    {
+     "id": 10751,
+     "name": "Familial"
+    },
+    {
+     "id": 10762,
+     "name": "Kids"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "AU"
+    },
+    {
+     "iso_3166_1": "GB"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 353546
+   }
+  }
+ },
+ {
+  "title": "Making a Murderer",
+  "category": "tv_shows_documentary",
+  "tvdb": {
+   "id": 303210,
+   "name": "Making a Murderer",
+   "firstAired": "2015-12-18",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 13,
+     "name": "Documentary"
+    },
+    {
+     "id": 14,
+     "name": "Crime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt5189670",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "64439",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 64439,
+   "name": "Making a Murderer",
+   "original_name": "Making a Murderer",
+   "first_air_date": "2015-12-18",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 99,
+     "name": "Documentaire"
+    },
+    {
+     "id": 80,
+     "name": "Crime"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 303210
+   }
+  }
+ },
+ {
+  "title": "Cosmos: A Spacetime Odyssey",
+  "category": "tv_shows_documentary",
+  "tvdb": {
+   "id": 260586,
+   "name": "Cosmos (2014)",
+   "firstAired": "2014-03-09",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 13,
+     "name": "Documentary"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt2395695",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "58474",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 58474,
+   "name": "Cosmos: Une odyssée à travers l'univers",
+   "original_name": "Cosmos",
+   "first_air_date": "2014-03-09",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 99,
+     "name": "Documentaire"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 260586
+   }
+  }
+ },
+ {
+  "title": "Chef's Table",
+  "category": "tv_shows_documentary",
+  "tvdb": {
+   "id": 268972,
+   "name": "Chef's Table",
+   "firstAired": "2015-04-26",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 9,
+     "name": "Food"
+    },
+    {
+     "id": 13,
+     "name": "Documentary"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt4295140",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "62391",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 62391,
+   "name": "Chef's Table",
+   "original_name": "Chef's Table",
+   "first_air_date": "2015-04-26",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 99,
+     "name": "Documentaire"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "AU"
+    },
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 268972
+   }
+  }
+ },
+ {
+  "title": "Top Chef",
+  "category": "tv_programs",
+  "tvdb": {
+   "id": 79313,
+   "name": "Top Chef",
+   "firstAired": "2006-03-08",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 3,
+     "name": "Reality"
+    },
+    {
+     "id": 8,
+     "name": "Game Show"
+    },
+    {
+     "id": 9,
+     "name": "Food"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0765425",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "41822",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 41822,
+   "name": "Top Chef  (États-Unis)",
+   "original_name": "Top Chef",
+   "first_air_date": "2006-03-08",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 10764,
+     "name": "Reality"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 79313
+   }
+  }
+ },
+ {
+  "title": "Survivor",
+  "category": "tv_programs",
+  "tvdb": {
+   "id": 76733,
+   "name": "Survivor",
+   "firstAired": "2000-05-31",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 3,
+     "name": "Reality"
+    },
+    {
+     "id": 8,
+     "name": "Game Show"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0239195",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "14658",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 14658,
+   "name": "Survivor",
+   "original_name": "Survivor",
+   "first_air_date": "2000-05-31",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 10764,
+     "name": "Reality"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    },
+    {
+     "iso_3166_1": "FJ"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 76733
+   }
+  }
+ },
+ {
+  "title": "Last Week Tonight with John Oliver",
+  "category": "tv_programs",
+  "tvdb": {
+   "id": 278518,
+   "name": "Last Week Tonight with John Oliver",
+   "firstAired": "2014-04-27",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 4,
+     "name": "News"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 23,
+     "name": "Talk Show"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt3530232",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "60694",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 60694,
+   "name": "Last Week Tonight with John Oliver",
+   "original_name": "Last Week Tonight with John Oliver",
+   "first_air_date": "2014-04-27",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 10767,
+     "name": "Talk"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    },
+    {
+     "id": 10763,
+     "name": "News"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 278518
+   }
+  }
+ },
+ {
+  "title": "The Daily Show",
+  "category": "tv_programs",
+  "tvdb": {
+   "id": 71256,
+   "name": "The Daily Show",
+   "firstAired": "1996-07-22",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 4,
+     "name": "News"
+    },
+    {
+     "id": 15,
+     "name": "Comedy"
+    },
+    {
+     "id": 23,
+     "name": "Talk Show"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0115147",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "2224",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 2224,
+   "name": "Le Daily Show",
+   "original_name": "The Daily Show",
+   "first_air_date": "1996-07-22",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 10763,
+     "name": "News"
+    },
+    {
+     "id": 35,
+     "name": "Comédie"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 71256
+   }
+  }
+ },
+ {
+  "title": "Koh-Lanta",
+  "category": "tv_programs",
+  "tvdb": {
+   "id": 111421,
+   "name": "Koh-Lanta",
+   "firstAired": "2001-08-04",
+   "originalCountry": "fra",
+   "originalLanguage": "fra",
+   "genres": [
+    {
+     "id": 3,
+     "name": "Reality"
+    },
+    {
+     "id": 8,
+     "name": "Game Show"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0312093",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "67997",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 67997,
+   "name": "Koh-Lanta",
+   "original_name": "Koh-Lanta",
+   "first_air_date": "2001-08-04",
+   "original_language": "fr",
+   "origin_country": [
+    "FR"
+   ],
+   "genres": [
+    {
+     "id": 10764,
+     "name": "Reality"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "FR"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 111421
+   }
+  }
+ },
+ {
+  "title": "Breaking Bad",
+  "category": "tv_shows",
+  "tvdb": {
+   "id": 81189,
+   "name": "Breaking Bad",
+   "firstAired": "2008-01-20",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 14,
+     "name": "Crime"
+    },
+    {
+     "id": 24,
+     "name": "Thriller"
+    },
+    {
+     "id": 26,
+     "name": "Western"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0903747",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "1396",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 1396,
+   "name": "Breaking Bad",
+   "original_name": "Breaking Bad",
+   "first_air_date": "2008-01-20",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 18,
+     "name": "Drame"
+    },
+    {
+     "id": 80,
+     "name": "Crime"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 81189
+   }
+  }
+ },
+ {
+  "title": "Game of Thrones",
+  "category": "tv_shows",
+  "tvdb": {
+   "id": 121361,
+   "name": "Game of Thrones",
+   "firstAired": "2011-04-17",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0944947",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "1399",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 1399,
+   "name": "Game of Thrones",
+   "original_name": "Game of Thrones",
+   "first_air_date": "2011-04-17",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 18,
+     "name": "Drame"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "GB"
+    },
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 121361
+   }
+  }
+ },
+ {
+  "title": "Sherlock",
+  "category": "tv_shows",
+  "tvdb": {
+   "id": 176941,
+   "name": "Sherlock",
+   "firstAired": "2010-07-25",
+   "originalCountry": "gbr",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 14,
+     "name": "Crime"
+    },
+    {
+     "id": 22,
+     "name": "Suspense"
+    },
+    {
+     "id": 24,
+     "name": "Thriller"
+    },
+    {
+     "id": 31,
+     "name": "Mystery"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt1475582",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "19885",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 19885,
+   "name": "Sherlock",
+   "original_name": "Sherlock",
+   "first_air_date": "2010-07-25",
+   "original_language": "en",
+   "origin_country": [
+    "GB"
+   ],
+   "genres": [
+    {
+     "id": 80,
+     "name": "Crime"
+    },
+    {
+     "id": 18,
+     "name": "Drame"
+    },
+    {
+     "id": 9648,
+     "name": "Mystère"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "GB"
+    },
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 176941
+   }
+  }
+ },
+ {
+  "title": "Chernobyl",
+  "category": "tv_shows",
+  "tvdb": {
+   "id": 360893,
+   "name": "Chernobyl",
+   "firstAired": "2019-05-06",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 5,
+     "name": "Mini-Series"
+    },
+    {
+     "id": 12,
+     "name": "Drama"
+    },
+    {
+     "id": 24,
+     "name": "Thriller"
+    },
+    {
+     "id": 33,
+     "name": "History"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt7366338",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "87108",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 87108,
+   "name": "Chernobyl",
+   "original_name": "Chernobyl",
+   "first_air_date": "2019-05-06",
+   "original_language": "en",
+   "origin_country": [
+    "US"
+   ],
+   "genres": [
+    {
+     "id": 18,
+     "name": "Drame"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "GB"
+    },
+    {
+     "iso_3166_1": "US"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 360893
+   }
+  }
+ },
+ {
+  "title": "Dragon Ball Z",
+  "category": "anime",
+  "tvdb": {
+   "id": 81472,
+   "name": "ドラゴンボールZ",
+   "firstAired": "1989-04-26",
+   "originalCountry": "jpn",
+   "originalLanguage": "jpn",
+   "genres": [
+    {
+     "id": 2,
+     "name": "Science Fiction"
+    },
+    {
+     "id": 10,
+     "name": "Fantasy"
+    },
+    {
+     "id": 17,
+     "name": "Animation"
+    },
+    {
+     "id": 18,
+     "name": "Adventure"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    },
+    {
+     "id": 24,
+     "name": "Thriller"
+    },
+    {
+     "id": 27,
+     "name": "Anime"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt0121220",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "12971",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 12971,
+   "name": "Dragon Ball Z",
+   "original_name": "ドラゴンボールゼット",
+   "first_air_date": "1989-04-26",
+   "original_language": "ja",
+   "origin_country": [
+    "JP"
+   ],
+   "genres": [
+    {
+     "id": 16,
+     "name": "Animation"
+    },
+    {
+     "id": 10765,
+     "name": "Science-Fiction & Fantastique"
+    },
+    {
+     "id": 10759,
+     "name": "Action & Adventure"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "JP"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 81472
+   }
+  }
+ },
+ {
+  "title": "Drive to Survive",
+  "category": "tv_shows_documentary",
+  "tvdb": {
+   "id": 359913,
+   "name": "Formula 1: Drive to Survive",
+   "firstAired": "2019-03-08",
+   "originalCountry": "usa",
+   "originalLanguage": "eng",
+   "genres": [
+    {
+     "id": 3,
+     "name": "Reality"
+    },
+    {
+     "id": 13,
+     "name": "Documentary"
+    },
+    {
+     "id": 21,
+     "name": "Sport"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt8289930",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "87083",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 87083,
+   "name": "Formula 1 : Pilotes de leur destin",
+   "original_name": "Formula 1: Drive to Survive",
+   "first_air_date": "2019-03-08",
+   "original_language": "en",
+   "origin_country": [
+    "GB"
+   ],
+   "genres": [
+    {
+     "id": 99,
+     "name": "Documentaire"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "GB"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 359913
+   }
+  }
+ },
+ {
+  "title": "D'argent et de sang",
+  "category": "tv_shows",
+  "tvdb": {
+   "id": 438799,
+   "name": "D'argent et de sang",
+   "firstAired": "2023-10-16",
+   "originalCountry": "fra",
+   "originalLanguage": "fra",
+   "genres": [
+    {
+     "id": 3,
+     "name": "Reality"
+    },
+    {
+     "id": 5,
+     "name": "Mini-Series"
+    },
+    {
+     "id": 14,
+     "name": "Crime"
+    },
+    {
+     "id": 19,
+     "name": "Action"
+    }
+   ],
+   "remoteIds": [
+    {
+     "id": "tt18413548",
+     "sourceName": "IMDB"
+    },
+    {
+     "id": "203819",
+     "sourceName": "TheMovieDB.com"
+    }
+   ]
+  },
+  "tmdb": {
+   "id": 203819,
+   "name": "D'argent et de sang",
+   "original_name": "D'argent et de sang",
+   "first_air_date": "2023-10-16",
+   "original_language": "fr",
+   "origin_country": [
+    "FR"
+   ],
+   "genres": [
+    {
+     "id": 18,
+     "name": "Drame"
+    }
+   ],
+   "production_countries": [
+    {
+     "iso_3166_1": "BE"
+    },
+    {
+     "iso_3166_1": "FR"
+    }
+   ],
+   "external_ids": {
+    "tvdb_id": 438799
+   }
+  }
+ }
+]

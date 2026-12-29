@@ -68,14 +68,16 @@
       "10767": "tv_programs",       // Talk
       "10763": "tv_programs",       // News
     },
-    // TVDB API — https://thetvdb.com/api-information
+    // TVDB API — ids of GET /genres. The first line a series matches wins.
     tvdb: {
-      "27": "anime",              // Anime
-      "17": "tv_shows_animation", // Animation
-      "3": "tv_shows_documentary", // Documentary
-      "8": "tv_programs",          // Reality
-      "10": "tv_programs",         // Talk
-      "11": "tv_programs",         // News
+      "27": "anime",                // Anime
+      "17": "tv_shows_animation",   // Animation (overridden by anime_rule if JP)
+      "13": "tv_shows_documentary", // Documentary
+      "3": "tv_programs",           // Reality
+      "4": "tv_programs",           // News
+      "8": "tv_programs",           // Game Show
+      "23": "tv_programs",          // Talk Show
+      "36": "tv_programs",          // Awards Show
     },
     // Fallback when no genre matches
     default_movies_category: "movies",

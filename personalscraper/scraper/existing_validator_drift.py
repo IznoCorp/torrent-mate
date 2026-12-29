@@ -48,7 +48,7 @@ def _local_show_seasons(show_dir: Path) -> set[int]:
         show_dir: Path to the TV show directory.
 
     Returns:
-        Set of season numbers (> 0). Empty when no parseable S/E found.
+        Set of season numbers, 0 for the specials. Empty when no parseable S/E found.
     """
     seasons: set[int] = set()
     for f in show_dir.rglob("*"):
@@ -61,7 +61,7 @@ def _local_show_seasons(show_dir: Path) -> set[int]:
         if is_sample_path(relative) or _EXTRAS_DIR_NAMES.intersection(relative.parts):
             continue
         season, _ = _extract_season_episode(_RESOLUTION_TOKEN_RE.sub(" ", f.name))
-        if season and season > 0:
+        if season is not None:
             seasons.add(season)
     return seasons
 
@@ -74,7 +74,8 @@ def _seasons_to_request(dir_seasons: set[int], local_seasons: set[int], provider
     too, so the pack is matched against its own season instead of being mistaken for a phantom
     one. A loose season the provider does not list is left out: the provider has nothing under
     it, and a request for it can fail the whole retrieval. A provider listing no season at all
-    leaves nothing to check against: every local season is requested.
+    leaves nothing to check against: every local season is requested. The specials (season 0) are
+    always requested when a file is one: a provider lists them apart, or not at all.
 
     Args:
         dir_seasons: Seasons of the ``Saison NN/`` folders.
@@ -83,10 +84,10 @@ def _seasons_to_request(dir_seasons: set[int], local_seasons: set[int], provider
         provider_seasons: Seasons the provider lists for the show.
 
     Returns:
-        The sorted positive season numbers to request.
+        The sorted season numbers to request, 0 for the specials.
     """
-    loose = {s for s in local_seasons if not provider_seasons or s in provider_seasons}
-    return sorted(s for s in dir_seasons | loose if s > 0)
+    loose = {s for s in local_seasons if s == 0 or not provider_seasons or s in provider_seasons}
+    return sorted(dir_seasons | loose)
 
 
 def _infer_year_from_child_names(show_dir: Path, title: str) -> int | None:

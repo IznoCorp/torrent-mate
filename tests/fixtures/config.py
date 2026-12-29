@@ -205,10 +205,12 @@ def test_config(tmp_path: Path) -> Config:
             tvdb={
                 27: CID.ANIME,
                 17: CID.TV_SHOWS_ANIMATION,
-                3: CID.TV_SHOWS_DOCUMENTARY,
+                13: CID.TV_SHOWS_DOCUMENTARY,
+                3: CID.TV_PROGRAMS,
+                4: CID.TV_PROGRAMS,
                 8: CID.TV_PROGRAMS,
-                10: CID.TV_PROGRAMS,
-                11: CID.TV_PROGRAMS,
+                23: CID.TV_PROGRAMS,
+                36: CID.TV_PROGRAMS,
             },
         ),
         anime_rule=AnimeRule(

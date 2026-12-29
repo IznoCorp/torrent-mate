@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from personalscraper.core._contracts import ApiError
 from personalscraper.indexer.destructive_journal import OP_DELETE
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import NamingPatterns
 from personalscraper.scraper.episode_manager import _provider_id_fields, episode_file_stem, episode_name_span
 
 if TYPE_CHECKING:
-    from personalscraper.api.metadata._base import EpisodeInfo
+    from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.core.destruction_port import DestructionPort
@@ -52,6 +55,35 @@ def _repair_episode_payload(ep: EpisodeInfo) -> dict[str, Any]:
     return payload
 
 
+def _read_seasons(
+    provider: str, read: Callable[[int], SeasonDetails], season_numbers: list[int], failed: list[int] | None
+) -> dict[tuple[int, int], dict[str, Any]]:
+    """Read a show's seasons one by one, each on its own.
+
+    Args:
+        provider: The provider asked, for the log.
+        read: Reads one season there.
+        season_numbers: The seasons.
+        failed: When given, receives each season the provider did not answer for.
+
+    Returns:
+        The episodes of every season read. One the provider does not hold has none: that is an answer.
+    """
+    episodes: dict[tuple[int, int], dict[str, Any]] = {}
+    for number in season_numbers:
+        try:
+            for ep in read(number).episodes:
+                episodes[(number, ep.episode_number)] = _repair_episode_payload(ep)
+        except Exception as exc:  # noqa: BLE001 — whatever fails one season, the others are still to be read
+            if isinstance(exc, ApiError) and exc.http_status == HTTPStatus.NOT_FOUND:
+                log.info("repair_season_not_listed", provider=provider, season=number)
+                continue
+            log.warning("repair_season_fetch_failed", provider=provider, season=number, error=str(exc))
+            if failed is not None:
+                failed.append(number)
+    return episodes
+
+
 def _fetch_season_episodes(
     tmdb: TMDBClient,
     tmdb_id: int,
@@ -72,20 +104,7 @@ def _fetch_season_episodes(
         see :func:`_repair_episode_payload`). May be empty when all seasons
         failed to fetch or had no episodes.
     """
-    api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
-    for s_num in season_numbers:
-        if s_num == 0:
-            continue
-        try:
-            s_detail = tmdb.get_tv_season(tmdb_id, s_num)
-            for ep in s_detail.episodes:
-                e_num = ep.episode_number
-                api_episodes[(s_num, e_num)] = _repair_episode_payload(ep)
-        except (OSError, ConnectionError, TimeoutError) as e:
-            log.warning("repair_season_fetch_failed", season=s_num, error=str(e))
-            if failed is not None:
-                failed.append(s_num)
-    return api_episodes
+    return _read_seasons("tmdb", lambda season: tmdb.get_tv_season(tmdb_id, season), season_numbers, failed)
 
 
 def _fetch_season_episodes_tvdb(
@@ -110,20 +129,7 @@ def _fetch_season_episodes_tvdb(
         still-path placeholder, and per-provider ``{provider}_episode_id`` keys —
         see :func:`_repair_episode_payload`).
     """
-    api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
-    for s_num in season_numbers:
-        if s_num == 0:
-            continue
-        try:
-            s_detail = tvdb.get_series_episodes(tvdb_id, s_num)
-            for ep in s_detail.episodes:
-                e_num = ep.episode_number
-                api_episodes[(s_num, e_num)] = _repair_episode_payload(ep)
-        except (OSError, ConnectionError, TimeoutError) as e:
-            log.warning("repair_season_fetch_failed_tvdb", season=s_num, error=str(e))
-            if failed is not None:
-                failed.append(s_num)
-    return api_episodes
+    return _read_seasons("tvdb", lambda season: tvdb.get_series_episodes(tvdb_id, season), season_numbers, failed)
 
 
 def _root_keeper(candidates: list[Path]) -> tuple[Path, list[Path]] | None:

@@ -16,7 +16,9 @@ origin_country is checked before the string-based genre fallback.
 """
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Final
 from xml.etree import ElementTree as ET
 
 from personalscraper.conf.models.categories import CategoryRule
@@ -25,6 +27,34 @@ from personalscraper.core._contracts import MediaType
 from personalscraper.logger import get_logger
 
 log = get_logger("personalscraper.conf.classifier")
+
+#: TVDB's genre of a series, by the name a sheet gives it: TVDB's own, TMDB's, TMDB's French ones, in lower case.
+#: A sheet holds no genre id.
+_TVDB_GENRE_OF_NAME: Final[dict[str, int]] = {
+    "anime": 27,
+    "animation": 17,
+    "documentary": 13,
+    "documentaire": 13,  # french-ok: TMDB's own genre name in the scrape's language
+    "reality": 3,
+    "news": 4,
+    "game show": 8,
+    "talk show": 23,
+    "talk": 23,
+    "awards show": 36,
+}
+
+
+def tvdb_genres_named(names: Iterable[str]) -> list[int]:
+    """The TVDB genres that a sheet's genre names say, of those that name a category.
+
+    Args:
+        names: The names, of either provider.
+
+    Returns:
+        Their TVDB ids, in the names' order.
+    """
+    known = (_TVDB_GENRE_OF_NAME.get(name.strip().lower()) for name in names)
+    return [genre for genre in known if genre is not None]
 
 
 def classify(
@@ -132,10 +162,10 @@ def classify(
                     return cid, f"genre_mapping.tmdb_movies[{gid}]"
     elif media_type == "tv":
         # TVDB IDs take priority over TMDB IDs for TV shows
+        # TVDB lists a series' genres in no order that means anything: the table's order decides.
         if tvdb_genre_ids:
-            for gid in tvdb_genre_ids:
-                cid = config.genre_mapping.tvdb.get(gid)
-                if cid:
+            for gid, cid in config.genre_mapping.tvdb.items():
+                if gid in tvdb_genre_ids:
                     return cid, f"genre_mapping.tvdb[{gid}]"
         if tmdb_genre_ids:
             for gid in tmdb_genre_ids:
@@ -224,6 +254,7 @@ def classify_from_nfo(
         path=nfo_path.parent,
         title=title,
         tmdb_genres=genres,
+        tvdb_genre_ids=tvdb_genres_named(genres) if normalized == MediaType.TV else None,
         origin_country=origin_country,
         nfo_path=nfo_path,
     )

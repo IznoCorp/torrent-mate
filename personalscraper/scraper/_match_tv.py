@@ -153,14 +153,16 @@ def _candidate_has_any_season(
     Args:
         tvdb_client: TVDBClient instance.
         tvdb_id: Candidate's TVDB series id.
-        wanted_seasons: Seasons observed in the local folder.
+        wanted_seasons: Seasons observed in the local folder. The specials (season 0) tell no
+            show from another and are not counted.
 
     Returns:
         True if at least one wanted season exists in the candidate's
         TVDB seasons list. On any API error, returns True — we refuse to
         reject a candidate over a transient fetch failure.
     """
-    if not wanted_seasons or tvdb_id <= 0:
+    numbered = wanted_seasons - {0}
+    if not numbered or tvdb_id <= 0:
         return True
     try:
         series = tvdb_client.get_series(tvdb_id)
@@ -171,7 +173,7 @@ def _candidate_has_any_season(
     # field is list[SeasonInfo]. The phase-27 TVDB parser populates each
     # entry from the raw extended response.
     available = {s.season_number for s in series.seasons if s.season_number > 0}
-    return bool(available & wanted_seasons)
+    return bool(available & numbered)
 
 
 def match_tvshow_tvdb_detailed(
@@ -268,7 +270,7 @@ def match_tvshow_tvdb_detailed(
             DecisionCandidate(
                 provider="tvdb",
                 provider_id=match.api_id,
-                title=match.api_title,
+                title=(sr.display_title if sr else "") or match.api_title,
                 year=match.api_year,
                 score=score,
                 poster_url=sr.poster_url or None if sr else None,

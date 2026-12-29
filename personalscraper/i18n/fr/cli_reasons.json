@@ -81,6 +81,8 @@
       "queued_for_decision": "{{name}} : attend votre choix",
       "already_done": "{{name}} : déjà identifié",
       "no_category": "{{name}} : aucune catégorie",
+      "category_defaulted": "{{name}} : ses genres n'ont pu être lus ni chez TVDB ni chez TMDB, rangé par défaut avec « {{folder}} »",
+      "season_unread": "{{name}} : la saison {{season}} n'a pas pu être lue chez le fournisseur, ses épisodes attendent la prochaine analyse",
       "skipped": "{{name}} : laissé de côté ({{action}})",
       "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
       "details_failed": "{{name}} : {{errorClassSaid}}",

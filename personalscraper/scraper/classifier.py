@@ -6,7 +6,7 @@ import re
 import unicodedata
 from itertools import zip_longest
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from guessit.api import GuessitException
 
@@ -15,10 +15,15 @@ from personalscraper.api.metadata._base import MediaDetails
 from personalscraper.api.metadata._contracts import KeywordProvider
 from personalscraper.api.metadata.registry import ProviderMatch, RegistryProviderName
 from personalscraper.logger import get_logger
+from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper.series_category import NO_GENRE, GenreAnswer, answer_of, resolve_series_category
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
+    from personalscraper.api.metadata.tmdb import TMDBClient
+    from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
+    from personalscraper.scraper._shared import ScrapeResult
     from personalscraper.scraper.keywords_cache import KeywordsCache
 
 
@@ -41,14 +46,19 @@ def _media_details_to_classifier_dict(details: MediaDetails) -> dict[str, Any]:
         ``original_name`` aliases ``original_title`` so TV-style lookups
         keep working.
     """
+    # TVDB's ids stand apart: read as TMDB's, its « Children » (16) would be an animation.
+    by_tvdb = details.provider == "tvdb"
+    ids = [] if by_tvdb else details.genre_ids
+    apart = {"tvdb_genre_ids": list(details.genre_ids)} if by_tvdb else {}
     return {
+        **apart,
         "title": details.title,
         "name": details.title,
         "original_title": details.original_title,
         "original_name": details.original_title,
         "genres": [
             {"id": gid, "name": gname}
-            for gid, gname in zip_longest(details.genre_ids, details.genres, fillvalue=None)
+            for gid, gname in zip_longest(ids, details.genres, fillvalue=None)
             if gid is not None or gname
         ],
         "origin_country": list(details.origin_countries) or list(details.production_countries),
@@ -163,11 +173,15 @@ class ClassifierMixin:
         api_data: MediaDetails | dict[str, Any],
         tmdb_id: int | None,
         nfo_path: Path | None = None,
+        own_sheet: bool = False,
+        result: ScrapeResult | None = None,
     ) -> str | None:
         """Classify a media item using the classifier pipeline.
 
         Fetches TMDB keywords first (using cache) when any category_rule uses
-        ``tmdb_keyword``, then delegates to ``classifier.classify()``.
+        ``tmdb_keyword``, then delegates to ``classifier.classify()``. A series is judged by
+        :func:`~personalscraper.scraper.series_category.resolve_series_category`, which asks the
+        other provider when the genres of the one that matched do not settle its category.
 
         Returns ``None`` when no config is set (legacy mode — classification
         is skipped) or when ``classify()`` returns ``None`` (unreachable in
@@ -183,6 +197,11 @@ class ClassifierMixin:
                 :func:`_coerce_to_classifier_dict`.
             tmdb_id: TMDB numeric ID (used for /keywords fetch).
             nfo_path: Optional path to an existing NFO for priority-1 override.
+            own_sheet: That NFO is the application's own, untouched since: its category is what an
+                earlier scrape found, not a person's choice. A series is then classified again, and
+                the sheet speaks only when no provider names a genre.
+            result: The scrape's result, told when a series takes the default category for want of
+                any genre.
 
         Returns:
             category_id string, or ``None`` if classification was skipped or
@@ -218,43 +237,89 @@ class ClassifierMixin:
         # migrated to MediaDetails too, this shim can move further upstream.
         data = _coerce_to_classifier_dict(api_data)
 
-        # Extract genre data from TMDB-flavoured response shape
-        genres_raw = data.get("genres", [])
-        tmdb_genres = [g["name"] for g in genres_raw if isinstance(g, dict) and g.get("name")]
-        tmdb_genre_ids = [g["id"] for g in genres_raw if isinstance(g, dict) and g.get("id") is not None]
-
-        # Origin country (list for movies, list for TV shows)
-        origin_country: list[str] = []
-        raw_oc = data.get("origin_country") or data.get("production_countries") or []
-        if isinstance(raw_oc, list):
-            for item in raw_oc:
-                if isinstance(item, str):
-                    origin_country.append(item)
-                elif isinstance(item, dict):
-                    code = item.get("iso_3166_1") or item.get("iso_639_1")
-                    if code:
-                        origin_country.append(str(code))
+        answer = answer_of(data)
 
         from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
 
-        category_id, reason = scraper_api._classifier.classify(
-            self.config,
-            media_type=media_type,
-            path=path,
-            title=title,
-            tmdb_genres=tmdb_genres or None,
-            tmdb_genre_ids=tmdb_genre_ids or None,
-            tmdb_keywords=tmdb_keywords or None,
-            origin_country=origin_country or None,
-            nfo_path=nfo_path,
-        )
+        config = self.config
+
+        def classify(said: GenreAnswer, sheet: Path | None) -> tuple[str | None, str]:
+            """Classify the item on one provider's answer.
+
+            Args:
+                said: The answer.
+                sheet: The NFO whose category is an override, if any.
+
+            Returns:
+                The category and why.
+            """
+            return scraper_api._classifier.classify(
+                config,
+                media_type=media_type,
+                path=path,
+                title=title,
+                tmdb_keywords=tmdb_keywords or None,
+                nfo_path=sheet,
+                **said.arguments(),
+            )
+
+        if media_type != MediaType.TV:
+            category_id, reason = classify(answer, nfo_path)
+        else:
+            category_id, reason = resolve_series_category(
+                config,
+                answer,
+                lambda said: classify(said, None if own_sheet else nfo_path),
+                lambda: self._ask_other_provider(answer.provider, data, tmdb_id),
+            )
+            if reason == NO_GENRE and own_sheet:
+                category_id, held = classify(answer, nfo_path)
+                reason = held if held == "nfo_override" else NO_GENRE
 
         if category_id is None:
             log.warning("classify_no_category", title=title, media_type=media_type, reason=reason)
             return None
 
         log.debug("classify_result", title=title, category_id=category_id, reason=reason)
+        if reason == NO_GENRE:
+            folder = config.category(category_id).folder_name
+            log.warning("classify_defaulted_no_genre", title=title, category_id=category_id)
+            if result is not None:
+                result.reasons.append(StepReason(StepReasonCode.SCRAPE_CATEGORY_DEFAULTED, {"folder": folder}))
         return category_id
+
+    def _ask_other_provider(self, asked: str, data: dict[str, Any], tmdb_id: int | None) -> GenreAnswer | None:
+        """Ask the provider that did not match a series for its genres.
+
+        Args:
+            asked: The provider that matched it, ``"tvdb"`` or ``"tmdb"``.
+            data: The show's data; a TVDB show's ``external_ids`` name it at TMDB.
+            tmdb_id: Its TMDB id, when known.
+
+        Returns:
+            What the other provider says; ``None`` when it holds no such series, or does not answer.
+        """
+        try:
+            if asked == "tmdb":
+                if not tmdb_id:
+                    return None
+                # Asked of TMDB by itself: its details drop the TVDB id, which it serves as a number.
+                tvdb_id = int(cast("TMDBClient", self._registry.get("tmdb")).get_external_ids(tmdb_id).get("tvdb", 0))
+                if not tvdb_id:
+                    return None
+                details: object = cast("TVDBClient", self._registry.get("tvdb")).get_series(tvdb_id)
+            else:
+                tmdb = cast("TMDBClient", self._registry.get("tmdb"))
+                imdb_id = str((data.get("external_ids") or {}).get("imdb_id") or "")
+                if not tmdb_id and imdb_id:
+                    tmdb_id = tmdb.find_ids_by_imdb(imdb_id).get("tv")
+                if not tmdb_id:
+                    return None
+                details = tmdb.get_tv(tmdb_id)
+        except Exception as exc:  # noqa: BLE001 — a second opinion: without it the first one stands
+            log.warning("classify_other_provider_failed", asked=asked, error_type=type(exc).__name__)
+            return None
+        return answer_of(_media_details_to_classifier_dict(details)) if isinstance(details, MediaDetails) else None
 
     def _resolve_title(
         self,

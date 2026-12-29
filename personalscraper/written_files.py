@@ -28,7 +28,7 @@ from personalscraper.nfo_utils import extract_nfo_metadata, glob_nfo_candidates,
 if TYPE_CHECKING:
     from personalscraper.core.destruction_port import DestructionPort
 
-__all__ = ["WrittenFiles", "media_named_by", "set_sheet_aside", "sheets_aside"]
+__all__ = ["WrittenFiles", "media_named_by", "set_sheet_aside", "sheet_held", "sheets_aside"]
 
 log = get_logger("written_files")
 
@@ -142,6 +142,21 @@ def sheets_aside(show_dir: Path) -> list[Path]:
     return sorted(show_dir.glob(f"{_ASIDE}*"))
 
 
+def sheet_held(sheet: Path) -> Path:
+    """Where the sheet a show had when it was last searched is read.
+
+    Args:
+        sheet: The ``tvshow.nfo``.
+
+    Returns:
+        It, or the last one :func:`set_sheet_aside` kept when it is gone.
+    """
+    if sheet.exists():
+        return sheet
+    # Renamed last, not named last: a number freed is given again.
+    return max(sheets_aside(sheet.parent), key=lambda one: one.lstat().st_ctime_ns, default=sheet)
+
+
 class WrittenFiles:
     """The record of what the application wrote, kept in ``app.db``.
 
@@ -156,13 +171,14 @@ class WrittenFiles:
         """
         self._app_db = app_db
 
-    def note(self, path: Path) -> None:
+    def note(self, path: Path, *, category_by_person: bool = False) -> None:
         """Remember a file just written, for the medium its folder's sheet names now.
 
         Args:
             path: The file.
+            category_by_person: It is a sheet whose category a person chose.
         """
-        self._record(path, media_named_by(_medium_folder(path)))
+        self._record(path, media_named_by(_medium_folder(path)), category_by_person)
 
     @contextmanager
     def rewriting(self, path: Path) -> Iterator[None]:
@@ -175,13 +191,13 @@ class WrittenFiles:
             Once, for the rewrite.
         """
         try:
-            media = self._written_for(path)
+            media, category_by_person = self._recorded(path)
         except OSError as exc:
             log.warning("written_files.unread", path=str(path), error=str(exc))
-            media = frozenset()
+            media, category_by_person = frozenset(), False
         yield
         if media:
-            self._record(path, media)
+            self._record(path, media, category_by_person)
 
     def remove_former(self, folder: Path, journal: DestructionPort) -> list[Path]:
         """Remove from a media folder what the application wrote there for another medium than the one it now is.
@@ -228,6 +244,21 @@ class WrittenFiles:
             OSError: The file or the record cannot be read: nothing is proven, and the file is not to be removed.
         """
         return _may_be_ours(path) and bool(self._written_for(path))
+
+    def found_category(self, sheet: Path) -> bool:
+        """Whether a sheet's category is one the application found, which a new scrape may find otherwise.
+
+        Args:
+            sheet: The sheet.
+
+        Returns:
+            ``False`` for a sheet a person wrote or edited, and for one written since with the category they chose.
+
+        Raises:
+            OSError: The sheet or the record cannot be read: nothing is proven.
+        """
+        media, category_by_person = self._recorded(sheet)
+        return bool(media) and not category_by_person
 
     def remove_own(self, path: Path, journal: DestructionPort, *, actor: str, detail: str) -> bool:
         """Remove a file that no longer serves, only when it is the application's own, journaled first.
@@ -276,24 +307,41 @@ class WrittenFiles:
             Their keys; empty for a content never written.
 
         Raises:
+            OSError: The file is there and cannot be read, or the record cannot.
+        """
+        return self._recorded(path)[0]
+
+    def _recorded(self, path: Path) -> tuple[frozenset[str], bool]:
+        """What the record holds of a file's content.
+
+        Args:
+            path: The file.
+
+        Returns:
+            The media it was written for, none for a content never written, and whether a person chose its category.
+
+        Raises:
             OSError: The file is there and cannot be read, or the record cannot: that is not « never written ».
         """
         if self._app_db is None or not self._app_db.exists() or not path.is_file():
-            return frozenset()
+            return frozenset(), False
         digest = _sha256(path)
         try:
             with closing(connect_for_write(self._app_db)) as conn:
-                rows = conn.execute("SELECT medium FROM written_file WHERE sha256 = ?", (digest,)).fetchall()
+                rows = conn.execute(
+                    "SELECT medium, category_by_person FROM written_file WHERE sha256 = ?", (digest,)
+                ).fetchall()
         except sqlite3.Error as exc:
             raise OSError(f"the record of the files written cannot be read: {exc}") from exc
-        return frozenset(row[0] for row in rows)
+        return frozenset(row[0] for row in rows), any(row[1] for row in rows)
 
-    def _record(self, path: Path, media: frozenset[str]) -> None:
+    def _record(self, path: Path, media: frozenset[str], category_by_person: bool) -> None:
         """Remember a file's content for some media.
 
         Args:
             path: The file.
             media: Their keys.
+            category_by_person: It is a sheet whose category a person chose.
         """
         if self._app_db is None or not media or not self._app_db.exists() or not path.is_file():
             return
@@ -301,9 +349,10 @@ class WrittenFiles:
             digest, now = _sha256(path), time.time()
             with closing(connect_for_write(self._app_db)) as conn:
                 conn.executemany(
-                    "INSERT INTO written_file (sha256, medium, written_at) VALUES (?, ?, ?) "
-                    "ON CONFLICT (sha256, medium) DO UPDATE SET written_at = excluded.written_at",
-                    [(digest, medium, now) for medium in sorted(media)],
+                    "INSERT INTO written_file (sha256, medium, written_at, category_by_person) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (sha256, medium) DO UPDATE SET written_at = excluded.written_at, "
+                    "category_by_person = excluded.category_by_person",
+                    [(digest, medium, now, category_by_person) for medium in sorted(media)],
                 )
         except (OSError, sqlite3.Error) as exc:
             log.warning("written_files.not_recorded", path=str(path), error=str(exc))

@@ -127,18 +127,19 @@ class GenreCoherence:
 
         Returns:
             Empty list when tvshow.nfo is absent; otherwise a single-element
-            list. Fails when classify_from_nfo returns TV_PROGRAMS or raises
-            an exception.
+            list. Fails when the genres, not the sheet's own category, say
+            TV_PROGRAMS, or when classify_from_nfo raises an exception.
         """
         nfo_path = ctx.media_dir / "tvshow.nfo"
         if not nfo_path.exists():
             return []
         try:
-            category_id, _ = classify_from_nfo(ctx.config, nfo_path, media_type="tvshow")
+            category_id, reason = classify_from_nfo(ctx.config, nfo_path, media_type="tvshow")
         except (ET.ParseError, OSError, ValueError) as exc:
             log.warning("coherence_genre_check_failed", nfo=nfo_path.name, exc_info=True, error=str(exc))
             return [CheckResult("genre_coherence", False, Severity.WARNING, f"Genre check failed: {exc}")]
-        if category_id == CID.TV_PROGRAMS:
+        # A sheet that names the category itself is filed there: there is nothing to review.
+        if category_id == CID.TV_PROGRAMS and reason != "nfo_override":
             msg = f"Genre suggests TV program ({CID.TV_PROGRAMS}) not series for {ctx.media_dir.name}"
             return [CheckResult("genre_coherence", False, Severity.WARNING, msg)]
         return [CheckResult("genre_coherence", True, Severity.WARNING, "")]

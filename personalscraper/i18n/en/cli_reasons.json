@@ -81,6 +81,8 @@
       "queued_for_decision": "{{name}}: waiting for your choice",
       "already_done": "{{name}}: already identified",
       "no_category": "{{name}}: no category",
+      "category_defaulted": "{{name}}: neither TVDB nor TMDB gave its genres, filed by default with “{{folder}}”",
+      "season_unread": "{{name}}: season {{season}} could not be read from the provider, its episodes wait for the next scan",
       "skipped": "{{name}}: left aside ({{action}})",
       "match_failed": "{{name}}: matching failed ({{errorClass}})",
       "details_failed": "{{name}}: {{errorClassSaid}}",

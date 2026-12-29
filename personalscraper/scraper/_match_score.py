@@ -349,7 +349,7 @@ def _results_to_candidates(
         candidate = DecisionCandidate(
             provider=r.provider,  # type: ignore[arg-type]  # "tmdb"|"tvdb" in practice
             provider_id=pid,
-            title=r.title,
+            title=r.display_title or r.title,
             year=r.year,
             score=score,
             poster_url=r.poster_url or None,
