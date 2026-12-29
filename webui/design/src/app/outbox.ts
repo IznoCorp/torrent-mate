@@ -546,8 +546,7 @@ export function departAll(byHand = false): Promise<void> {
   const send = depart;
   const locks = (globalThis.navigator as Navigator | undefined)?.locks as LockManager | undefined;
   const run = () => sendWaiting(send, byHand);
-  // NOTHING WAITS, NOTHING IS LOCKED: a run is asked at each return of the connection.
-  running = (locks === undefined || pendingCount === 0 ? run() : locks.request(SENDING_LOCK, run)).finally(() => {
+  running = (locks === undefined ? run() : locks.request(SENDING_LOCK, run)).finally(() => {
     running = null;
     leaving = null;
     announce();
@@ -620,7 +619,6 @@ async function sendWaiting(send: Departure, byHand: boolean): Promise<void> {
       }
       try {
         if (!await send(envelope)) unsaid += 1;
-        failedTries = 0;
       } catch (failure) {
         if (!isFinal(failure)) {
           // UNREACHABLE, OR AN ANSWER THAT WILL CHANGE — a 503 from a
@@ -646,6 +644,8 @@ async function sendWaiting(send: Departure, byHand: boolean): Promise<void> {
         // one that silently stayed.
         refusedOnReplay.push(envelope);
       }
+      // ANSWERED, whichever way: the network is there, and the next cut starts from the shortest wait.
+      failedTries = 0;
       await forget(envelope.key);
       pendingCount = Math.max(0, pendingCount - 1);
       // WHAT THE ENVELOPE CHANGED IS NOW STALE IN THE CACHE, and nothing else

@@ -50,6 +50,35 @@ def _follow_while_cut(page: Page, app_server: AppServer) -> list[Request]:
     return asked
 
 
+def test_a_kept_act_leaves_by_itself_once_requests_pass_again(app_server: AppServer, signed_in_page: Page) -> None:
+    """Neither offline nor online was announced: it stayed on the device until the page was loaded again."""
+    page = signed_in_page
+    asked = _follow_while_cut(page, app_server)
+    waiting = page.locator('[data-part="sheet/actions"] button[disabled]', has_text="waiting to be sent")
+    waiting.wait_for()
+    page.wait_for_timeout(3_000)
+    page.unroute(f"**{_FOLLOWED}")
+
+    page.get_by_text("“Outer Range” added to your follows").first.wait_for()
+    page.locator('[data-part="sheet/actions"] :is([data-pause], [data-pause-own])').first.wait_for()
+    tried = len(asked)
+    page.wait_for_timeout(6_000)
+    assert len(asked) == tried
+    assert len({one.headers["idempotency-key"] for one in asked}) == 1
+
+
+def test_a_kept_act_is_still_drawn_as_waiting_after_a_reload_without_the_network(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """The sheet said « inactive » and offered « Follow » over a follow kept on the device."""
+    page = signed_in_page
+    _follow_while_cut(page, app_server)
+    page.reload()
+
+    page.locator('[data-part="sheet/actions"] button[disabled]', has_text="waiting to be sent").wait_for()
+    assert page.locator("[data-follow]").count() == 0
+
+
 @pytest.mark.parametrize("late", [False, True], ids=["read at once", "read late"])
 def test_a_follow_kept_through_a_cut_is_drawn_and_said_after_a_reload(
     app_server: AppServer, signed_in_page: Page, late: bool

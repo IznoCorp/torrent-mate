@@ -10,6 +10,7 @@ import { bridge, panel, toast, redraw } from "../../lib/shell-doors";
 import { store } from "../../lib/store-access";
 import { addressSeam } from "../../lib/addresses";
 import { entriesAbovePage } from "../../lib/navigation-entry";
+import { currentPathname } from "../../lib/navigate";
 import { baseTitle } from "../../lib/titles";
 import { followVerbs } from "./follow-verbs";
 import { identifying, isAsking, markAdded } from "./add-visit";
@@ -28,6 +29,9 @@ import type { SearchResult } from "./types";
  * The stuck folder becomes this medium and the pipeline resumes; no follow is
  * created, because that was not the request.
  *
+ * THE SEARCH STAYS UNTIL THE LAYER HAS ANSWERED: left at the tap, a refusal found the reader on the library's list, his
+ * search lost, to start again from the film's sheet (dev, 2026-12-29). Refused, he is where he was, and reads why.
+ *
  * ONE SETTLEMENT FOR THE ENTRIES THIS JOURNEY STACKED — the result's panel,
  * `/add` itself and the arbitration it was opened over: everything above the
  * page is given back, so the list comes back as a pick in the arbitration
@@ -38,8 +42,11 @@ import type { SearchResult } from "./types";
  *
  * Args:
  *     result: The search result tapped.
+ *
+ * Returns:
+ *     When the layer has answered: the control tapped is held until then.
  */
-function identify(result: SearchResult): void {
+async function identify(result: SearchResult): Promise<void> {
   const title = result.title;
   const target = (store.read().state.resolveTarget as string | null) ?? "";
   // A PLEX MATCH IS CORRECTED by the identity found here, sent with it.
@@ -52,23 +59,41 @@ function identify(result: SearchResult): void {
     panel.close();
     return void toast?.show({ message: i18next.t("verbs.acquisition.resultWithoutId", { title }) });
   }
-  markAdded(result);
-  store.touch();
-  const entries = entriesAbovePage(addressSeam.homePage, String(store.read().state.page));
-  panel.close(true);
-  bridge.rewind(entries);
   if (match !== null) {
-    void answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(target, medium));
-    return;
+    const taken = await answerMatch("correct", target, { title, ids: result.ids ?? null }, journeyOfMatch(target, medium));
+    return taken ? leaveTheSearch(result) : panel.close();
   }
   // THE ARBITRATION'S MEDIUM: the one the card it was opened on named, else the waiting decision's.
   const subject = resolveSubject();
   const named = chosenNamed({ ...identity, title, year: result.year }, decisionOf(subject), target);
   const answered = queueActions?.resolve(target, title, subject, ...(identity ? [identity] : []));
   redraw();
+  const outcome = await answered;
+  if (outcome === "refused" || typeof outcome === "object") panel.close();
+  else leaveTheSearch(result);
   // « IDENTIFIÉ » IS SAID ONCE A DECISION WAS RESOLVED, never before and never otherwise: a refusal has put
   // the folder back, and a folder no decision waited on was only continued — its own sentence says so.
-  void Promise.resolve(answered).then((outcome) => sayResolved(outcome, target, title, named));
+  sayResolved(outcome, target, title, named);
+}
+
+/** The address of the add screen. */
+const ADD_SCREEN = "/add";
+
+/**
+ * Leaves the search once its folder is associated, for the page it was opened from.
+ *
+ * NOT WHERE THE READER HAS LEFT IT HIMSELF while the layer answered: he is where he went.
+ *
+ * Args:
+ *     result: The result associated.
+ */
+function leaveTheSearch(result: SearchResult): void {
+  markAdded(result);
+  store.touch();
+  if (currentPathname() !== ADD_SCREEN) return;
+  const entries = entriesAbovePage(addressSeam.homePage, String(store.read().state.page));
+  panel.close(true);
+  bridge.rewind(entries);
 }
 
 /**
@@ -120,8 +145,7 @@ registerVerb("add", (value) => {
   const result = resultAt(value);
   if (result === undefined) return;
   if (identifying()) {
-    identify(result);
-    return;
+    return identify(result);
   }
   // THE SAME ASK IS STILL OUT: a second tap sends nothing.
   if (isAsking(result)) return;
