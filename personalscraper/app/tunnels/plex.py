@@ -88,6 +88,7 @@ __all__ = [
     "PLEX_WAIT_S",
     "PlexMatchRung",
     "find_filed_item",
+    "held_key",
     "held_keys",
     "held_title",
 ]
@@ -201,6 +202,28 @@ def held_keys(folder: Path) -> frozenset[str]:
         ``"<provider>:<id>"`` for each provider id; empty without a readable NFO.
     """
     return frozenset(f"{provider}:{value}" for provider, value in _held(folder).metadata.provider_ids.items())
+
+
+def held_key(folder: Path, former: str | None) -> str | None:
+    """The key of the medium a filed folder's NFO names now.
+
+    A correction may stop past its new sheet, the former film's files not removed: its journey keeps the former key,
+    which the relaunch compares, while the folder and the library hold the medium chosen.
+
+    Args:
+        folder: The filed folder.
+        former: The key the journey carries, ``"<provider>:<id>"``; ``None`` when it carries none.
+
+    Returns:
+        It, a show's by TVDB and a film's by TMDB first; ``former`` where the NFO still names it, or names nothing.
+    """
+    held = _held(folder)
+    ids = held.metadata.provider_ids
+    provider, _, number = (former or "").partition(":")
+    if number and ids.get(provider) == number:
+        return former
+    order = ("tvdb", "tmdb", "imdb") if held.kind == "show" else ("tmdb", "tvdb", "imdb")
+    return next((f"{one}:{ids[one]}" for one in order if ids.get(one)), former)
 
 
 def held_title(folder: Path, key: str) -> str | None:

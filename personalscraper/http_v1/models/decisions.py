@@ -277,7 +277,10 @@ class SettledDecisionModel(ContractModel):
             values["choice"] = DecisionChoiceModel.from_choice(decision.choice)
         if decision.folder in places.held_as:
             held: HeldIdentity | None = places.held_as[decision.folder]
-            values["held_as"] = None if held is None else HeldIdentityModel(provider=held.provider, id=held.id)
+            choice = decision.choice
+            # ITS SHEET NAMES THE CHOICE, only the former medium's files left to remove: the choice is what it is.
+            if held is None or choice is None or not held.is_the(choice.provider, choice.provider_id):
+                values["held_as"] = None if held is None else HeldIdentityModel(provider=held.provider, id=held.id)
         return cls(**values)
 
 
