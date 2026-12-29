@@ -4641,7 +4641,7 @@
       },
       "JourneyAudio": {
         "additionalProperties": false,
-        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and look for another release.",
+        "description": "``answerJourneyAudio``'s body.\n\nAttributes:\n    answer: ``keep`` the files as they are, or ``replace``: set them aside and search for another release.",
         "properties": {
           "answer": {
             "enum": [

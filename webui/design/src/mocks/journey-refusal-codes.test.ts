@@ -167,6 +167,15 @@ describe("answerJourneyAudio", () => {
     }
   });
 
+  it("names the search of the other release on the journey, and moves it on", () => {
+    const { journeyId } = deafCard();
+    ask(journeyId, "audio", { answer: "replace" });
+    const ladder = call("GET", `/acquisition/journeys/${encodeURIComponent(journeyId)}`).payload;
+    const [search] = ladder.flatMap((rung: any) => rung.blocks ?? []).flatMap((block: any) => block.search ?? []);
+    expect(search).toEqual({ runUid: expect.any(String), refused: null });
+    expect(mockState().searchRuns).toHaveProperty(search.runUid);
+  });
+
   it("refuses another release for a closed request, and an answer that is none", () => {
     const { journeyId } = deafCard("closed");
     expect(refusal(ask(journeyId, "audio", { answer: "replace" }))).toEqual([409, "journey.audio_not_awaited"]);

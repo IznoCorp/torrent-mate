@@ -235,7 +235,10 @@ frame both).
 
 `answerJourneyAudio` answers the question. « Keep » files the medium as it is. « Replace » puts the request back to
 pending with the release among its tried ones, in one transaction, then moves the files into the staging's `_quarantine`,
-a journal line before and after each move; it starts no search, and leaves the torrent and its seeding obligation alone.
+a journal line before and after each move, and leaves the torrent and its seeding obligation alone. The files gone, it
+asks the search of `searchForFollow`, by the same service and in the name of the account that answered: an equal search
+waiting is joined, and what refuses that button refuses this one. The journey's lifted block serves the run, or the code
+of the refusal (`LiftedBlock.search`); the interface follows the run as that button's. Nothing is searched by itself.
 Cut short, it is done again: a release grabbed since is left as it is. Of a season held in one release, only the episodes
 named are set aside, and each is asked again by itself, the season's request closing as `fallback_episodes`; the season
 waits whole for the answer. The question says why no other release can be looked for, and offers « keep » alone, when the
