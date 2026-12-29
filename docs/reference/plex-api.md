@@ -181,6 +181,11 @@ medium, or none: `GET /library/metadata/{key}/matches?manual=1&title=tmdb-<id>` 
 does not show it, and ends once it does. A person is asked only when Plex resolves the id to no single medium, or
 after 15 minutes. A sandbox does it under its own roots alone.
 
+A person's choice wins. A match confirmed on the card passes at every later filing of the medium while Plex shows it.
+Plex does not say whether a match was made by hand, so none is sent over an item that was there before the filing
+(`addedAt`, which it keeps when the file is replaced), nor on « Revérifier »: the card asks. A correction made in the
+application is the later choice, and is sent.
+
 ---
 
 ## Section resolution — longest prefix

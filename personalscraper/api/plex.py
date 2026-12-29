@@ -125,9 +125,12 @@ class PlexItem:
             with no provider guid at all; ``local://…`` or ``""`` for an item it matched to nothing.
         updated_at: When Plex last changed the item, epoch seconds; ``None`` when it gives none.
         year: The year it displays; ``None`` when it gives none.
+        added_at: When it entered the library, epoch seconds, kept when its file is replaced; ``None`` when Plex
+            gives none.
     """
 
     __slots__ = (
+        "added_at",
         "files",
         "grandparent_key",
         "guids",
@@ -150,6 +153,7 @@ class PlexItem:
         own_guid: str = "",
         updated_at: int | None = None,
         year: int | None = None,
+        added_at: int | None = None,
     ) -> None:
         """Store the item identity, its provider guids and its media paths.
 
@@ -163,6 +167,7 @@ class PlexItem:
             own_guid: The item's own guid (``""`` when Plex gives none).
             updated_at: When Plex last changed it (``None`` when Plex gives none).
             year: The year Plex displays (``None`` when Plex gives none).
+            added_at: When it entered the library (``None`` when Plex gives none).
         """
         self.rating_key = rating_key
         self.title = title
@@ -173,6 +178,7 @@ class PlexItem:
         self.own_guid = own_guid
         self.updated_at = updated_at
         self.year = year
+        self.added_at = added_at
 
     def __repr__(self) -> str:
         """Return a debug repr (no credential is involved in an item)."""
@@ -594,6 +600,7 @@ class PlexClient:
                     full.locations,
                     own_guid=full.own_guid,
                     updated_at=full.updated_at,
+                    added_at=full.added_at,
                 )
                 shows[episode.grandparent_key] = show
             show.files.extend(episode.files)
@@ -964,6 +971,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
         title = entry.get("title")
         own_guid = entry.get("guid")
         updated_at = entry.get("updatedAt")
+        added_at = entry.get("addedAt")
         year = entry.get("year")
         items.append(
             PlexItem(
@@ -976,6 +984,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
                 own_guid=own_guid if isinstance(own_guid, str) else "",
                 updated_at=updated_at if isinstance(updated_at, int) else None,
                 year=year if isinstance(year, int) else None,
+                added_at=added_at if isinstance(added_at, int) else None,
             )
         )
     return items

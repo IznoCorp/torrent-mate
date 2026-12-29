@@ -9,6 +9,7 @@ operator confirms the match, or corrects it with the identity held.
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -119,7 +120,14 @@ class _Plex:
         self.matched: list[tuple[str, str]] = []
 
     def scan(
-        self, folder: Path, *guids: str, title: str = "Inception", own: str = "", key: str = "42", updated: int = 0
+        self,
+        folder: Path,
+        *guids: str,
+        title: str = "Inception",
+        own: str = "",
+        key: str = "42",
+        updated: int = 0,
+        added: int | None = None,
     ) -> None:
         """Make the server hold the film in *folder*.
 
@@ -130,6 +138,7 @@ class _Plex:
             own: The item's own guid, as Plex answers it.
             key: Its rating key.
             updated: When Plex last changed it, epoch seconds.
+            added: When it entered the library, epoch seconds.
         """
         [item] = _parse_items(
             {
@@ -140,6 +149,7 @@ class _Plex:
                             "title": title,
                             "guid": own,
                             "updatedAt": updated,
+                            "addedAt": added,
                             "Guid": [{"id": guid} for guid in guids],
                             "Media": [{"Part": [{"file": str(folder / "Inception.mkv")}]}],
                         }
@@ -308,11 +318,12 @@ class _World:
         """The tunnel service over the store, correcting on the fake server."""
         return TunnelService(store=self.store, event_bus=self.bus, clock=self.clock, plex=self.plex)
 
-    def run(self, action: TunnelAction = TunnelAction.START) -> TunnelRunOutcome:
+    def run(self, action: TunnelAction = TunnelAction.START, tunnel_id: TunnelId = _ID) -> TunnelRunOutcome:
         """Run the tunnel: every engine rung passes, the dispatch records the folder, Plex is checked.
 
         Args:
             action: What the request asks.
+            tunnel_id: The tunnel.
 
         Returns:
             How the execution ended.
@@ -329,8 +340,8 @@ class _World:
 
         kernels = {rung: lambda tunnel, medium: None for rung in Rung}
         kernels[Rung.DISPATCH] = dispatch
-        kernels[Rung.PLEX] = PlexMatchRung(self.plex, clock=self.clock)
-        return run_tunnel(_ID, self.context(kernels), action=action)
+        kernels[Rung.PLEX] = PlexMatchRung(self.plex, clock=self.clock, filed_into=self.store.tunnels.filed_into)
+        return run_tunnel(tunnel_id, self.context(kernels), action=action)
 
     def context(self, kernels: dict[Rung, Callable[..., None]]) -> TunnelRunContext:
         """The runner's context over the world.
@@ -484,6 +495,82 @@ def test_an_item_still_showing_another_id_under_the_right_guid_is_waited_for(wor
     world.plex.scan(world.folder, _WRONG, own=_CANDIDATE.guid)
 
     assert world.run() is TunnelRunOutcome.WAITING
+    assert world.plex.matched == []
+
+
+def _filed_again(world: _World) -> TunnelRunOutcome:
+    """File a new release of the same film into the same folder, the former journey ended, and check it.
+
+    Args:
+        world: The world.
+
+    Returns:
+        How the new journey's execution ended.
+    """
+    world.clock.now += 100
+    now = int(world.clock.now)
+    world.store.tunnels.save(Tunnel(id=TunnelId("tunnel-2"), created_at=now, updated_at=now))
+    return world.run(tunnel_id=TunnelId("tunnel-2"))
+
+
+@pytest.mark.parametrize("wrong", [_WRONG, None], ids=["another_id", "no_id"])
+def test_a_match_a_person_confirmed_stands_at_the_next_filing(world: _World, wrong: str | None) -> None:
+    """« Plex has it right »: a new release of the film neither sends another match nor asks again."""
+    guids = () if wrong is None else (wrong,)
+    world.plex.scan(world.folder, *guids, own="plex://movie/chosen", added=1000)
+    world.plex.candidates = []
+    if wrong is None:
+        assert world.run() is TunnelRunOutcome.WAITING
+        world.clock.now += PLEX_WAIT_S
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    world.clock.now += 60
+    world.service.resolve_plex(_ADMIN, _ID)
+    world.plex.candidates = [_CANDIDATE]
+
+    assert _filed_again(world) is TunnelRunOutcome.DONE
+    assert world.plex.matched == []
+
+
+def test_a_confirmed_match_plex_shows_no_longer_is_not_what_was_confirmed(world: _World) -> None:
+    """Another medium than the one confirmed: the item was there before, so a person is asked again."""
+    world.plex.scan(world.folder, _WRONG, added=1000)
+    world.plex.candidates = []
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    world.clock.now += 60
+    world.service.resolve_plex(_ADMIN, _ID)
+    world.plex.candidates = [_CANDIDATE]
+    world.plex.scan(world.folder, "tmdb://555", added=1000)
+
+    assert _filed_again(world) is TunnelRunOutcome.BLOCKED
+    assert world.plex.matched == []
+
+
+def test_a_match_that_was_in_plex_before_the_filing_is_asked_about_never_overwritten(world: _World) -> None:
+    """It may have been made by hand in Plex, which does not say so: the person chooses."""
+    world.plex.scan(world.folder, _WRONG, added=500)
+
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    assert world.plex.matched == []
+
+
+def test_a_new_item_dated_by_its_file_is_put_right(world: _World) -> None:
+    """Plex may give a new item its file's date: that says nothing of an older item."""
+    os.utime(world.folder / "Inception.mkv", (500, 500))
+    world.plex.scan(world.folder, _WRONG, added=500)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    assert world.plex.matched == [("42", _CANDIDATE.guid)]
+
+
+def test_a_match_made_in_plex_after_the_card_is_not_overwritten_by_the_recheck(world: _World) -> None:
+    """The person matched the item in Plex, then « Revérifier »: read again, never sent over."""
+    _blocked_on_a_mismatch(world)
+    world.plex.scan(world.folder, "tmdb://555", updated=int(world.clock.now))
+    world.service.requeue(_ADMIN, _ID)
+
+    assert world.run() is TunnelRunOutcome.WAITING
+    world.clock.now += 60
+    assert world.run() is TunnelRunOutcome.BLOCKED
     assert world.plex.matched == []
 
 
