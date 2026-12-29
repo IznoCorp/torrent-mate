@@ -66,7 +66,7 @@ function suggestionPanel(position: string, cache: PanelCache): PanelDescriptor |
           },
           profileDoor(suggestion, heldRights()),
           // A TITLE NOBODY IDENTIFIED HAS NO SHEET (§ 11).
-          providerAddress(suggestion.ids) === null ? null : {
+          providerAddress(suggestion.ids, suggestion.kind) === null ? null : {
             text: translate("panels.suggestion.seeSheet"),
             icone: icons.eye,
             target: { mediasheet: suggestion.title, ...identityTarget(suggestion.ids, suggestion.kind) },

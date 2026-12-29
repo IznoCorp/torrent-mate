@@ -60,7 +60,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
         { client },
         render!({
           type: "saisons",
-          follow: { title: TITLE, status: "pending", ids: { tvdb: 77041 } },
+          follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 77041 } },
           seasons: [[2, 3, 0], [1, 3, 1]],
         }),
       ),
@@ -84,7 +84,7 @@ describe("The follow panel's seasons of a show whose follow waits on one torrent
         { client },
         render!({
           type: "saisons",
-          follow: { title: TITLE, status: "pending", ids: { tvdb: 77041 } },
+          follow: { title: TITLE, kind: "show", status: "pending", ids: { tvdb: 77041 } },
           seasons: [[2, 3, 0]],
         }),
       ),

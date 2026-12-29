@@ -6,9 +6,11 @@ entries, plus ``ensure_staging_tree`` for idempotent filesystem bootstrap.
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.conf.ids import MOVIE_CATEGORY_IDS, TV_CATEGORY_IDS
 from personalscraper.conf.sandbox_guard import assert_within_sandbox
 from personalscraper.logger import get_logger
 
@@ -82,6 +84,21 @@ def folder_names_of(config: Config, file_type: FileType) -> frozenset[str]:
         when the configuration has none.
     """
     return frozenset(folder_name(entry) for entry in config.staging_dirs if entry.file_type == file_type.value)
+
+
+def library_series_of(config: Config) -> dict[str, bool]:
+    """Say of every library category folder whether it files series or films.
+
+    Args:
+        config: The loaded Config instance.
+
+    Returns:
+        By folder name (NFC), true for a series' category and false for a film's; a category that is neither is absent.
+    """
+    return {
+        unicodedata.normalize("NFC", config.category(category_id).folder_name): category_id in TV_CATEGORY_IDS
+        for category_id in MOVIE_CATEGORY_IDS | TV_CATEGORY_IDS
+    }
 
 
 def find_ingest_dir(config: Config) -> StagingDirConfig:

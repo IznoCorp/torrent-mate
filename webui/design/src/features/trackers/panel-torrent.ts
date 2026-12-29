@@ -304,14 +304,14 @@ function torrentPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   if (entry === undefined) return owed === undefined ? null : gonePanel(owed, subject);
   // A LINKED ENTRY LEADS TO ITS MEDIUM'S SHEET; an unlinked one to its folder's
   // resolution, when the engine holds a folder for it — and says so when not.
-  const path: Action | null = providerAddress(entry.ids) !== null
+  const path: Action | null = providerAddress(entry.ids, entry.kind) !== null
     ? { text: say("seeSheet"), icone: icons.eye, target: { mediasheet: entry.title, ...identityTarget(entry.ids, entry.kind) } }
     : entry.folder !== null
       ? { text: say("identify"), icone: icons.play, ton: "primary", target: { resolution: entry.folder } }
       : null;
   // A CROSS-SEED'S OBLIGATION SAYS WHOSE COPY IT IS, and leads to the original's sheet (S4).
   const origin = owed?.crossSeedOf ?? null;
-  const toOrigin: Action | null = origin === null || providerAddress(origin.media) === null
+  const toOrigin: Action | null = origin === null || providerAddress(origin.media, entry.kind) === null
     ? null
     : { text: say("seeOrigin"), icone: icons.eye, target: { mediasheet: origin.title, ...identityTarget(origin.media, entry.kind) } };
   const message = messageOf(owed);

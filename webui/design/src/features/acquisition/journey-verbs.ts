@@ -22,6 +22,7 @@ import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt } from "./todo-order";
+import { shortReasonInWords } from "../../lib/reasons";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
@@ -87,16 +88,22 @@ async function resumeJourney(
     toast?.show({
       message: outcome?.queued ? say(verb + "Queued") : say(verb + "Asked"),
     });
-    // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was.
+    // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was. WITH ITS
+    // CAUSE, where the card re-read serves one: « a échoué de nouveau » alone left nothing to do but relaunch again.
+    let cause: string | null = null;
     watchForReblock({
       key: journeyId,
       after,
       reread: async () => {
         await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         const card = await servedCardOfJourney(journeyId);
+        cause = card?.failedReason ? shortReasonInWords(card.failedReason) : null;
         return card === undefined || card.closure != null ? null : stoppedAt(card);
       },
-      said: () => toast?.show({ message: i18next.t("verbs.journey.blockedAgain", { title: before?.title ?? subject }) }),
+      said: () => toast?.show({
+        message: i18next.t(cause === null ? "verbs.journey.blockedAgain" : "verbs.journey.blockedAgainFor",
+          { title: before?.title ?? subject, reason: cause }),
+      }),
     });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a

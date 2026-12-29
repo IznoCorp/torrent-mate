@@ -2,7 +2,7 @@
 // The address the interface builds must carry the kind its card already holds; without it
 // the server answered the TV show for a film it did not hold.
 import { describe, expect, it } from "vitest";
-import { asMediaKind, kindSearch, mediaReadPath, mediaSearch, providerAddress } from "./held-identity";
+import { asMediaKind, identityAttributes, kindSearch, mediaReadPath, mediaSearch, providerAddress } from "./held-identity";
 
 describe("the kind an address carries", () => {
   it("pairs the identity with the kind the card knows", () => {
@@ -10,9 +10,12 @@ describe("the kind an address carries", () => {
     expect(providerAddress({ tmdb: 53565 }, "show")).toEqual({ provider: "tmdb", id: "53565", kind: "show" });
   });
 
-  it("carries no kind when the record says none, as an address always did", () => {
-    expect(providerAddress({ tmdb: 53565 })).toEqual({ provider: "tmdb", id: "53565" });
-    expect(providerAddress({ tmdb: 53565 }, "Film")).toEqual({ provider: "tmdb", id: "53565" });
+  it("gives no address where nothing says the kind: the number may be another title's", () => {
+    expect(providerAddress({ tmdb: 53565 }, null)).toBeNull();
+    expect(providerAddress({ tmdb: 53565 }, "Film")).toBeNull();
+    expect(identityAttributes({ tmdb: 53565 }, undefined)).toEqual({});
+    // @ts-expect-error the kind is asked of every caller: a link that leaves it out is not written
+    expect(providerAddress({ tmdb: 53565 })).toBeNull();
     expect(providerAddress(null, "movie")).toBeNull();
   });
 

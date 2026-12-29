@@ -4,7 +4,14 @@ import pytest
 
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.models.staging import StagingDirConfig
-from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, folder_names_of, staging_path
+from personalscraper.conf.staging import (
+    find_by_file_type,
+    find_ingest_dir,
+    folder_name,
+    folder_names_of,
+    library_series_of,
+    staging_path,
+)
 from personalscraper.core.media_types import FileType
 
 
@@ -40,6 +47,17 @@ _DEFAULT_DIRS = [
     {"id": 97, "name": "temp", "file_type": None, "role": "ingest"},
     {"id": 98, "name": "autres", "file_type": "other"},
 ]
+
+
+def test_a_library_category_folder_says_series_or_films():
+    """Each category's own folder name, a category of neither left out."""
+    config = _make_config(_DEFAULT_DIRS)
+
+    said = library_series_of(config)
+
+    assert said[config.category("movies").folder_name] is False
+    assert said[config.category("anime").folder_name] is True
+    assert config.category("audiobooks").folder_name not in said
 
 
 class TestFolderName:

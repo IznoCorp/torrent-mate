@@ -131,3 +131,45 @@ def test_the_blocks_that_arrive_late_leave_the_sign_out_where_it_was(
         moved[address] = (now["y"] - aimed["y"], _depth(page) - depth)
 
     assert moved == {address: (pytest.approx(0, abs=1), pytest.approx(0, abs=1)) for address, _ in _LATE_READS}
+
+
+@pytest.mark.parametrize("viewport", [(390, 844), (1440, 900)], ids=["phone", "desktop"])
+def test_an_account_signed_in_on_many_devices_keeps_a_short_page_that_stands_still(
+    app_server: AppServer, signed_in_page: Page, viewport: tuple[int, int]
+) -> None:
+    """Sixty devices draw three and a fold; the next visit keeps their room while the list is read.
+
+    Args:
+        app_server: The running server.
+        signed_in_page: The owner's page.
+        viewport: The screen's size.
+    """
+    page = signed_in_page
+    page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+    sessions = [
+        {"id": at, "current": at == 1, "device": f"Browser {at}", "createdAt": at, "lastSeenAt": 1_800_000_000 + at}
+        for at in range(1, 62)
+    ]
+    held: list[Route] = []
+    page.route("**/api/v1/auth/sessions", lambda route: route.fulfill(json={"sessions": sessions}))
+    page.goto(app_server.origin + "/account")
+    fold = page.locator('[data-part="profile/sessions-fold"]')
+    fold.wait_for()
+    rows = page.locator('[data-part="profile/session"]')
+    assert [row.is_visible() for row in rows.all()].count(True) == 4
+    fold.locator("summary").click()
+    assert page.locator('[data-part="profile/session-end"]:visible').count() == 60
+
+    page.unroute("**/api/v1/auth/sessions")
+    page.route("**/api/v1/auth/sessions", held.append)
+    page.reload()
+    page.locator('[data-part="profile/sessions"][data-state="loading"]').wait_for()
+    page.wait_for_function("() => document.fonts.status === 'loaded'")
+    for _, drawn in _LATE_READS[1:]:
+        page.locator(drawn).first.wait_for()
+    waiting = _depth(page)
+    for route in held:
+        route.fulfill(json={"sessions": sessions})
+    fold.wait_for()
+
+    assert _depth(page) == pytest.approx(waiting, abs=1)

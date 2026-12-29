@@ -28,6 +28,9 @@ const SCRAPED = "step.scrape.scraped";
 /** The code whose `errorClass` is worded by the exception's own class when the catalogue knows it. */
 const DETAILS_FAILED = "step.scrape.details_failed";
 
+/** The code of a sheet that could not be written, whose `cause` words what to do. */
+const SHEET_UNWRITTEN = "step.scrape.nfo_failed";
+
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";
 
@@ -92,6 +95,11 @@ export function reasonInWords(reason: StepReason): string {
     const errorClass = typeof reason.params.errorClass === "string" ? reason.params.errorClass : "Exception";
     const own = `reasons.errorClass.${errorClass}`;
     values.errorClassSaid = i18next.exists(own) ? i18next.t(own) : i18next.t("reasons.errorClass.unknown", { errorClass });
+  }
+  // A SHEET THAT WAS NOT WRITTEN says what kept it from being, and what to do of it.
+  if (reason.code === SHEET_UNWRITTEN) {
+    const own = `reasons.sheetCause.${String(reason.params.cause)}`;
+    values.causeSaid = i18next.t(i18next.exists(own) ? own : "reasons.sheetCause.unknown");
   }
   // A REASON STORED BEFORE ITS CAUSE EXISTED (or one this build does not know) says the plain fact, never a bare
   // placeholder.
@@ -230,7 +238,7 @@ export function failureInWords(step: string, reason: StepReason | null | undefin
  * A SMALL SURFACE (a card) SAYS THE CAUSE, NOT THE SENTENCE: the long sentence, with its name and its way out, is said
  * on the two panels and the run page. A code's short forms live under `reasons.short.<code>`, one line per value of
  * the reason's `cause`, and the line `unknown` says a reason served with no cause or a cause this build does not
- * know. A short form carries no name, no way out and no full stop; the checks a verification refused for are its cause.
+ * know. A short form carries no name and no full stop, and its way out in a few words at most; the checks a verification refused for are its cause.
  *
  * @param reason The code and its facts.
  * @returns The few words; `null` for a code the catalogue holds no short form for.

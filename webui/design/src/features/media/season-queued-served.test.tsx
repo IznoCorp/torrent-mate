@@ -119,7 +119,7 @@ describe("« En file » on a season", () => {
       createElement(
         QueryClientProvider,
         { client },
-        render!({ type: "saisons", follow: { title: TITLE, ids: IDS }, seasons: [[2, 10, 0], [3, 10, 0]] }),
+        render!({ type: "saisons", follow: { title: TITLE, kind: "show", ids: IDS }, seasons: [[2, 10, 0], [3, 10, 0]] }),
       ),
     );
     expect(marks(html)).toEqual({ queued: 1, requested: 1 });

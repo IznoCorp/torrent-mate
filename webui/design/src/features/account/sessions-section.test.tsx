@@ -49,6 +49,30 @@ describe("a session's last use", () => {
   });
 });
 
+describe("an account signed in on many devices", () => {
+  /** The section over the device in hand and others, the last of the list the last used. */
+  function drawnOver(others: number): string {
+    const client = new QueryClient();
+    client.setQueryData(SESSIONS_KEY, { sessions: [
+      ...Array.from({ length: others }, (_, at) => ({ id: at + 2, current: false, device: `Reader ${at + 1}`, lastSeenAt: 1_800_000_000 + at })),
+      { id: 1, current: true, device: "Tablet One", lastSeenAt: 1_800_000_000 },
+    ] });
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(SessionsSection)));
+  }
+
+  it("shows the device in hand and the three last used, and folds the rest, each still ended from there", () => {
+    const [shown, folded] = drawnOver(65).split('data-part="profile/sessions-fold"');
+    expect([...shown.matchAll(/(Tablet One|Reader \d+)</g)].map((one) => one[1])).toEqual(["Tablet One", "Reader 65", "Reader 64", "Reader 63"]);
+    expect(folded).toContain(i18next.t(`${WORDS}.seeOthers`, { count: 62 }));
+    expect(folded.match(/data-part="profile\/session-end"/g)).toHaveLength(62);
+  });
+
+  it("folds nothing where the fold would hold a single device", () => {
+    expect(drawnOver(4)).not.toContain('data-part="profile/sessions-fold"');
+    expect(drawnOver(4).match(/data-part="profile\/session-end"/g)).toHaveLength(4);
+  });
+});
+
 describe("a notice of a state that ended since", () => {
   /**
    * The notices' markup, over a refused start of the engine and an engine that answers now.

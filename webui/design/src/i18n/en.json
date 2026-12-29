@@ -2334,6 +2334,8 @@
         "current": "This device",
         "lastSeen": "Last active around {{moment}}",
         "inUse": "In use now",
+        "seeOthers_one": "See the other device",
+        "seeOthers_other": "See the {{count}} others",
         "onlyCurrent": "No other session is open on your account.",
         "end": "End session",
         "ending": "Ending…",
@@ -4724,6 +4726,7 @@
       "yearRefused": "The year was not saved: nothing changed.",
       "yearInvalid": "Type a year between {{first}} and {{last}}.",
       "blockedAgain": "“{{title}}” failed again at the same step: running it again did not unblock it.",
+      "blockedAgainFor": "“{{title}}” failed again at the same step: {{reason}}.",
       "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
       "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",
@@ -5795,6 +5798,14 @@
       "ProviderTitleUnreadableError": "the provider's title is corrupted: the medium was not processed rather than filed under a damaged name. If the other provider knows it, choosing it by hand with that provider's id processes it.",
       "unknown": "the details could not be read ({{errorClass}})"
     },
+    "sheetCause": {
+      "denied": "The disk refuses writing there: check that it accepts writing and that this folder is not protected, then run the step again.",
+      "full": "Its disk is full: free some space, then run the step again.",
+      "gone": "The folder cannot be found there: check that its disk is plugged in, then run the step again.",
+      "disk": "The disk answered with an error: check it in System, then run the step again.",
+      "content": "What was received does not allow composing it: run the step again later, or choose another identity.",
+      "unknown": "Check its disk in System, then run the step again."
+    },
     "found": {
       "nfo": "sheet written",
       "artwork_one": "{{count}} artwork",
@@ -5886,7 +5897,7 @@
         "details_failed": "{{name}}: {{errorClassSaid}}",
         "providers_unavailable": "{{name}}: the information sources do not answer",
         "rename_failed": "{{name}}: renaming failed ({{errorClass}})",
-        "nfo_failed": "{{name}}: sheet not written ({{errorClass}})",
+        "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
         "failed": "{{name}}: identification failed ({{errorClass}})",
         "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
         "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
@@ -5984,6 +5995,31 @@
       "step": {
         "folder_lost": {
           "unknown": "folder not found since a step was cut short"
+        },
+        "scrape": {
+          "nfo_failed": {
+            "denied": "sheet not written, the disk refuses writing; check it, then run it again",
+            "full": "sheet not written, the disk is full; free some space, then run it again",
+            "gone": "sheet not written, folder not found; check its disk, then run it again",
+            "disk": "sheet not written, disk error; check it, then run it again",
+            "content": "sheet impossible to compose; run it again later, or change the identity",
+            "unknown": "sheet impossible to write there; check its disk, then run it again"
+          },
+          "rename_failed": {
+            "unknown": "folder not renamed; check its disk, then run it again"
+          },
+          "match_failed": {
+            "unknown": "search for a match interrupted; run it again later"
+          },
+          "details_failed": {
+            "unknown": "medium's information unreadable; run it again later, or change the identity"
+          },
+          "providers_unavailable": {
+            "unknown": "the information sources do not answer; run it again later"
+          },
+          "library_folder_taken": {
+            "unknown": "another folder already bears this name; settle it first, or change the identity"
+          }
         },
         "verify": {
           "blocked": {

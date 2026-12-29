@@ -2,7 +2,7 @@
 // them: a release CANDIDATE, a settled DECISION, and the list of candidates
 // with what the ranking is allowed to claim about them. Each keeps the reason
 // it is the shape it is; the screen keeps only the arbitration.
-import { asMediaKind } from "../../lib/held-identity";
+import type { MediaKind } from "../../lib/held-identity";
 import { useTranslation } from "react-i18next";
 import { dayStampOf } from "../../lib/clock";
 import { type PendingDecision, type SettledDecision } from "./types";
@@ -55,7 +55,7 @@ export function ReleaseCard({
     noPoster?: boolean;
     overview?: string;
     /** The provider identity the poster opens the sheet at, when the cache holds none under the title. */
-    identity?: { provider: string; id: number | string };
+    identity?: { provider: string; id: number | string; kind: MediaKind };
     /** The candidate a re-opened decision had kept (« Corriger »): marked, so the choice being corrected is seen. */
     kept?: boolean;
     /** The provider that names the candidate, announced with the pick. */
@@ -96,7 +96,7 @@ export function ReleaseCard({
     "data-provider": opts.identity?.provider,
     "data-provider-id": opts.identity === undefined ? undefined : String(opts.identity.id),
     // THE KIND THE CANDIDATE IS OF: its number may also be a TV show's (row 533).
-    "data-kind": opts.identity === undefined ? undefined : asMediaKind(opts.k) ?? undefined,
+    "data-kind": opts.identity?.kind,
     "aria-label": t("surfaces.card.sheetOf", { title }),
   };
   return (
@@ -282,7 +282,7 @@ export function Candidates({ decision }: { decision: PendingDecision }) {
             poster: candidate.poster,
             noPoster: candidate.withoutPoster,
             overview: candidate.overview,
-            identity: { provider: candidate.provider, id: candidate.id },
+            identity: { provider: candidate.provider, id: candidate.id, kind: decision.kind },
             // A RE-OPENED DECISION OFFERS ITS OWN CANDIDATES, the one it kept
             // marked: « Corriger » is read against what is being corrected.
             kept: decision.kept?.provider === candidate.provider && decision.kept?.id === candidate.id,

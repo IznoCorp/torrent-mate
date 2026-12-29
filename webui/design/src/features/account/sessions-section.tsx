@@ -10,9 +10,12 @@
 // asks first — a confirmation that names the device — because ending a session cannot be undone.
 // The end is the registered verb `session-end` (`session-end.ts`).
 //
-// WHILE THE LIST IS READ, THE ROOM OF ONE DEVICE IS KEPT, the one in hand: « Se déconnecter » stands under the
-// section, and a row landing as a finger came down took the button away from it. How many other devices there are
-// is not known before the answer.
+// THE DEVICE IN HAND AND THE FEW LAST USED ARE SHOWN, the rest behind « Voir les n autres »: an account signed in sixty
+// times had a page of sixty rows. Every one of them can still be ended, in the fold.
+//
+// WHILE THE LIST IS READ, THE ROOM OF WHAT IT DREW LAST ON THIS DEVICE IS KEPT (`sessions-room.ts`), of the device in
+// hand alone where nothing was kept: « Se déconnecter » stands under the section, and a row landing as a finger came
+// down took the button away from it.
 //
 // THE STATES ARE NAMED in `variants.ts`: loading, the list, only the current
 // session, one being ended, a refusal, and the network down (the end is HELD by the outbox and
@@ -30,11 +33,13 @@ import { useTranslation } from "react-i18next";
 import { momentOf } from "../../lib/clock";
 import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
+import { Disclosure } from "../../ui/disclosure";
 import { AwaitedRoom } from "../../ui/state-surfaces";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
 import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
-import { forgetEndings, SESSIONS_KEY, useEndings, WORDS } from "./session-end";
+import { forgetEndings, SESSIONS_KEY, useEndings, WORDS, type Ending } from "./session-end";
+import { keepRoom, keptRoom, shownAndFolded } from "./sessions-room";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
 
@@ -88,6 +93,88 @@ function CurrentSession({ device }: {
 }
 
 /**
+ * What the row of another device says.
+ *
+ * @param props.device The device's name.
+ * @param props.lastSeenAt When it was last seen, epoch seconds.
+ * @returns The row's words.
+ */
+function OtherSession({ device, lastSeenAt }: Pick<OwnSession, "device" | "lastSeenAt">): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="font-semibold">{device ?? t(`${WORDS}.unknownDevice`)}</div>
+      <div className={qualityHint()}>{t(`${WORDS}.lastSeen`, { moment: momentOf(lastSeenAt) })}</div>
+    </>
+  );
+}
+
+/**
+ * One session: the device, where its end stands, and « Mettre fin » where it can be ended.
+ *
+ * @param props.session The session.
+ * @param props.ending Where its end stands, if one was asked.
+ * @returns The row.
+ */
+function SessionLine({ session, ending }: { session: OwnSession; ending: Ending | undefined }): ReactElement {
+  const { t } = useTranslation();
+  const rowState = session.current ? "current" : (ending?.kind ?? "rest");
+  return (
+    <div className={`${keyValueRow()} ${settingRow()} ${actionRow()} ${sessionRow({ state: rowState })}`}
+      data-part="profile/session" data-session-state={rowState} data-current={session.current || undefined}>
+      <div className="min-w-0">
+        {/* THE INSTANT SERVED IS THE LAST TOKEN RENEWAL, written at most once an hour, never the last
+            request: the device in hand is in use now, and another device's instant is approximate. */}
+        {session.current ? <CurrentSession device={session.device ?? t(`${WORDS}.unknownDevice`)} /> : <OtherSession {...session} />}
+        {ending?.kind === "held" ? (
+          <div className={qualityHint()} role="status" data-part="profile/session-held">{t(`${WORDS}.held`)}</div>
+        ) : null}
+        {ending?.kind === "refused" ? (
+          <p className={surfaceError({ tone: "danger" })} role="status" data-part="profile/session-refusal">
+            {ending.words}
+          </p>
+        ) : null}
+      </div>
+      {session.current || ending?.kind === "held" ? null : (
+        <button type="button" className={actionButton({ kind: "panelAction" })} data-part="profile/session-end"
+          data-session-end={session.id} disabled={ending?.kind === "ending"}>
+          {t(ending?.kind === "ending" ? `${WORDS}.ending` : `${WORDS}.end`)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The room of the list while it is read: the device in hand, and as many others as this device drew last.
+ *
+ * @returns The placeholders, and the words that say the list is being read.
+ */
+function AwaitedSessions(): ReactElement {
+  const { t } = useTranslation();
+  const { others, folded } = keptRoom();
+  return (
+    <>
+      <div className={factsPanel()} data-part="panel">
+        <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
+          <div className="min-w-0"><AwaitedRoom><CurrentSession device={t(`${WORDS}.unknownDevice`)} /></AwaitedRoom></div>
+        </div>
+        {Array.from({ length: others }, (_, position) => (
+          <div key={position} className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
+            <div className="min-w-0"><AwaitedRoom><OtherSession device={null} lastSeenAt={0} /></AwaitedRoom></div>
+            {/* The room of « Mettre fin », taller than the words beside it: laid out and never shown. */}
+            <button type="button" className={`${actionButton({ kind: "panelAction" })} invisible`} disabled aria-hidden="true">{t(`${WORDS}.end`)}</button>
+          </div>
+        ))}
+      </div>
+      {folded ? <AwaitedRoom><Disclosure summary={t(`${WORDS}.seeOthers`, { count: 2 })}>{null}</Disclosure></AwaitedRoom> : null}
+      {/* Said by the placeholders where rows are kept: its line would leave as they land. */}
+      <p className={others > 0 ? "sr-only" : qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
+    </>
+  );
+}
+
+/**
  * The « Appareils connectés » section.
  *
  * @returns The section.
@@ -99,7 +186,12 @@ export function SessionsSection(): ReactElement {
   // A visit starts from the server's list: an end still held when Profil was left is not carried over.
   useEffect(() => forgetEndings, []);
 
-  const others = sessions.data?.sessions.filter((one) => !one.current) ?? [];
+  const { shown, folded } = shownAndFolded(sessions.data?.sessions ?? []);
+  const others = shown.filter((one) => !one.current);
+  const landed = sessions.data !== undefined;
+  useEffect(() => {
+    if (landed) keepRoom({ others: others.length, folded: folded.length > 0 });
+  }, [landed, others.length, folded.length]);
   const state = sessions.isError ? "failed" : sessions.data === undefined ? "loading" : others.length === 0 ? "only-current" : "list";
 
   return (
@@ -108,14 +200,7 @@ export function SessionsSection(): ReactElement {
       <h2 className={sectionHeading()} data-part="heading">{t(`${WORDS}.heading`)}</h2>
       <p className={guidance()} data-part="profile/sessions-guidance">{t(`${WORDS}.intro`)}</p>
       {state === "loading" ? (
-        <>
-          <div className={factsPanel()} data-part="panel">
-            <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
-              <div className="min-w-0"><AwaitedRoom><CurrentSession device={t(`${WORDS}.unknownDevice`)} /></AwaitedRoom></div>
-            </div>
-          </div>
-          <p className={qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
-        </>
+        <AwaitedSessions />
       ) : null}
       {state === "failed" ? (
         <div className={loadError()} role="alert" data-part="profile/sessions-failed">
@@ -125,40 +210,15 @@ export function SessionsSection(): ReactElement {
       ) : null}
       {sessions.data ? (
         <div className={factsPanel()} data-part="panel">
-          {sessions.data.sessions.map((session) => {
-            const ending = endings[session.id];
-            const rowState = session.current ? "current" : (ending?.kind ?? "rest");
-            return (
-              <div key={session.id} className={`${keyValueRow()} ${settingRow()} ${actionRow()} ${sessionRow({ state: rowState })}`}
-                data-part="profile/session" data-session-state={rowState} data-current={session.current || undefined}>
-                <div className="min-w-0">
-                  {/* THE INSTANT SERVED IS THE LAST TOKEN RENEWAL, written at most once an hour, never the last
-                      request: the device in hand is in use now, and another device's instant is approximate. */}
-                  {session.current ? <CurrentSession device={session.device ?? t(`${WORDS}.unknownDevice`)} /> : (
-                    <>
-                      <div className="font-semibold">{session.device ?? t(`${WORDS}.unknownDevice`)}</div>
-                      <div className={qualityHint()}>{t(`${WORDS}.lastSeen`, { moment: momentOf(session.lastSeenAt) })}</div>
-                    </>
-                  )}
-                  {ending?.kind === "held" ? (
-                    <div className={qualityHint()} role="status" data-part="profile/session-held">{t(`${WORDS}.held`)}</div>
-                  ) : null}
-                  {ending?.kind === "refused" ? (
-                    <p className={surfaceError({ tone: "danger" })} role="status" data-part="profile/session-refusal">
-                      {ending.words}
-                    </p>
-                  ) : null}
-                </div>
-                {session.current || ending?.kind === "held" ? null : (
-                  <button type="button" className={actionButton({ kind: "panelAction" })} data-part="profile/session-end"
-                    data-session-end={session.id} disabled={ending?.kind === "ending"}>
-                    {t(ending?.kind === "ending" ? `${WORDS}.ending` : `${WORDS}.end`)}
-                  </button>
-                )}
-              </div>
-            );
-          })}
+          {shown.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} />)}
         </div>
+      ) : null}
+      {folded.length > 0 ? (
+        <Disclosure data-part="profile/sessions-fold" summary={t(`${WORDS}.seeOthers`, { count: folded.length })}>
+          <div className={factsPanel()} data-part="panel">
+            {folded.map((session) => <SessionLine key={session.id} session={session} ending={endings[session.id]} />)}
+          </div>
+        </Disclosure>
       ) : null}
       {state === "only-current" ? (
         <p className={qualityHint()} data-part="profile/sessions-only-current">{t(`${WORDS}.onlyCurrent`)}</p>

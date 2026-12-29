@@ -11,7 +11,8 @@ import i18next from "../../i18n";
 const world = vi.hoisted(() => ({
   verbs: new Map<string, (subject: string, element?: HTMLElement) => void>(),
   toasts: [] as string[],
-  card: null as { title: string; closure: null; blockedSince: number | null } | null,
+  card: null as { title: string; closure: null; blockedSince: number | null;
+    failedReason?: { code: string; params: Record<string, string> } } | null,
   sendFails: false,
   queued: false,
 }));
@@ -78,6 +79,16 @@ describe("the requeue verb", () => {
     announce({ id: "1-0", type: "TunnelBlocked", data: {} });
     await settle();
     expect(world.toasts).toContain(again());
+  });
+
+  it("says why it blocked again, and what to do, where the card serves the reason", async () => {
+    await requeue();
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3,
+      failedReason: { code: "step.scrape.nfo_failed", params: { name: "Heat (1995)", errorClass: "PermissionError", cause: "denied" } } };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts.at(-1)?.replace(/\u00a0/g, " ")).toBe(
+      "« Env100.Proof.S04 » a échoué de nouveau à la même étape : fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez."); // french-ok: rendered
   });
 
   it("says nothing when the card is blocked with the block it had", async () => {

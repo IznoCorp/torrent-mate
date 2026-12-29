@@ -607,7 +607,7 @@ function failedStepSaid(step: string, reason: Schemas["StepReason"] | null | und
 export function mediumCardMarkup(medium: MediumCard, foot?: MediumCardFoot | MediumCardFoot[]): string {
   const title = medium.title;
   // A SHEET STANDS BEHIND A PROVIDER THE MEDIUM IS ADDRESSED BY, never behind its title.
-  const hasSheet = providerAddress(medium.ids) !== null;
+  const hasSheet = providerAddress(medium.ids, medium.k ?? medium.kind) !== null;
   const artworkMarkup = medium.withoutPoster
     ? `<span class="${posterFallback()}" data-part="card/poster-fallback"><b>${escapeMarkup(initials(title))}</b></span>`
     : posterArtworkMarkup(posterArtwork(icons, medium.poster, title, medium.k));

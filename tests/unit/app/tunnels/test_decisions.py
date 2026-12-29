@@ -16,6 +16,7 @@ import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1257,6 +1258,48 @@ class TestTheScrapeKernel:
             StepReasonCode.SCRAPE_LIBRARY_FOLDER_TAKEN, {"folder": "Heat (1995)"}
         )
         assert tunnel.filed_path == str(library)
+
+    @pytest.mark.parametrize(
+        ("fields", "said"),
+        [
+            (
+                {"code": StepReasonCode.SCRAPE_RENAME_FAILED, "error_class": "PermissionError"},
+                StepReason(
+                    StepReasonCode.SCRAPE_RENAME_FAILED, {"name": "Inception (2010)", "errorClass": "PermissionError"}
+                ),
+            ),
+            (
+                {
+                    "code": StepReasonCode.SCRAPE_NFO_FAILED,
+                    "refusal": StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"cause": "denied"}),
+                },
+                StepReason(StepReasonCode.SCRAPE_NFO_FAILED, {"cause": "denied"}),
+            ),
+            ({}, None),
+        ],
+    )
+    def test_a_failed_scrape_keeps_the_cause_it_gave(
+        self,
+        fields: dict[str, Any],
+        said: StepReason | None,
+        config: Config,
+        db_path: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Its card said « the step failed » whatever the scrape knew, and a relaunch said no more."""
+        library = tmp_path / "disk_a" / "movies" / "Inception (2010)"
+        library.mkdir(parents=True)
+        DecisionWriter(db_path).resolve(_pending(db_path, library), "tmdb", 64956)
+        _Scrapes(monkeypatch, ScrapeResult(media_path=library, media_type="movie", error="refused", **fields))
+        tunnel = Tunnel(
+            id=TunnelId("t"), created_at=1, updated_at=1, staging_path=str(library), filed_path=str(library)
+        )
+
+        with pytest.raises(RungRefused) as refused:
+            _kernels(config).scrape(tunnel, library)
+
+        assert refused.value.step_reason == said
 
 
 # ---------------------------------------------------------------------------

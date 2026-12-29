@@ -369,7 +369,7 @@ export function torrentItemMarkup(
   const say = (key: string, values: Record<string, string> = {}) => i18next.t(`screens.torrents.${key}`, values);
   const panelAddress = torrentPanelAddress(entry);
   const transfer = transferOf(entry);
-  const linked = providerAddress(entry.ids) !== null;
+  const linked = providerAddress(entry.ids, entry.kind) !== null;
   const notAsked = notAskedOf(entry);
   const card = cardMarkup({
     title: entry.name,

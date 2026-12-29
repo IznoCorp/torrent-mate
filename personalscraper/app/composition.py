@@ -1050,7 +1050,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
-    from personalscraper.conf.staging import folder_names_of  # noqa: PLC0415 — idem
+    from personalscraper.conf.staging import folder_names_of, library_series_of  # noqa: PLC0415 — idem
     from personalscraper.core.media_types import FileType  # noqa: PLC0415 — idem
     from personalscraper.indexer.ownership import IndexerOwnershipChecker  # noqa: PLC0415 — idem
     from personalscraper.ingest.tracker import IngestTracker, tracker_file  # noqa: PLC0415 — idem
@@ -1118,6 +1118,7 @@ def _build_tunnel_services(
             filings=lambda: app_store.filings.of_tunnels(),
             show_dirs=folder_names_of(config, FileType.TVSHOW),
             film_dirs=folder_names_of(config, FileType.MOVIE),
+            library_series=library_series_of(config),
             # The arrival watch's own record: a complete download it lists is never taken again, and its card
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),

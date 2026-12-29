@@ -2334,6 +2334,8 @@
         "current": "Cet appareil",
         "lastSeen": "Dernière activité vers {{moment}}",
         "inUse": "Utilisé en ce moment",
+        "seeOthers_one": "Voir l'autre appareil",
+        "seeOthers_other": "Voir les {{count}} autres",
         "onlyCurrent": "Aucune autre session n'est ouverte sur votre compte.",
         "end": "Mettre fin",
         "ending": "Fin en cours…",
@@ -4724,6 +4726,7 @@
       "yearRefused": "L'année n'a pas été enregistrée : rien n'a changé.",
       "yearInvalid": "Tapez une année entre {{first}} et {{last}}.",
       "blockedAgain": "« {{title}} » a échoué de nouveau à la même étape : relancer ne l'a pas débloqué.",
+      "blockedAgainFor": "« {{title}} » a échoué de nouveau à la même étape : {{reason}}.",
       "rescrapeAsked": "Passage re-scrapé — le pipeline reprend depuis le scrape.",
       "rescrapeQueued": "Re-scrape demandé : il partira dès que le pipeline sera disponible.",
       "rescrapeHeld": "Re-scrape demandé — en attente du réseau.",
@@ -5795,6 +5798,14 @@
       "ProviderTitleUnreadableError": "le titre fourni par le fournisseur est corrompu : le média n'a pas été traité plutôt que rangé sous un nom abîmé. Si l'autre fournisseur le connaît, le choisir à la main avec son identifiant le traitera.",
       "unknown": "les informations n'ont pas pu être lues ({{errorClass}})"
     },
+    "sheetCause": {
+      "denied": "Le disque y refuse l'écriture : vérifiez qu'il accepte l'écriture et que ce dossier n'est pas protégé, puis relancez l'étape.",
+      "full": "Son disque est plein : libérez de la place, puis relancez l'étape.",
+      "gone": "Le dossier est introuvable à cet endroit : vérifiez que son disque est branché, puis relancez l'étape.",
+      "disk": "Le disque a répondu par une erreur : vérifiez-le dans Système, puis relancez l'étape.",
+      "content": "Les informations reçues ne permettent pas de la composer : relancez l'étape plus tard, ou choisissez une autre identité.",
+      "unknown": "Vérifiez son disque dans Système, puis relancez l'étape."
+    },
     "found": {
       "nfo": "fiche écrite",
       "artwork_one": "{{count}} visuel",
@@ -5886,7 +5897,7 @@
         "details_failed": "{{name}} : {{errorClassSaid}}",
         "providers_unavailable": "{{name}} : les sources d'information ne répondent pas",
         "rename_failed": "{{name}} : renommage échoué ({{errorClass}})",
-        "nfo_failed": "{{name}} : fiche non écrite ({{errorClass}})",
+        "nfo_failed": "{{name}} : la fiche n'a pas pu être écrite dans son dossier. {{causeSaid}}",
         "failed": "{{name}} : identification échouée ({{errorClass}})",
         "merge_incomplete_one": "{{name}} : fusion incomplète, {{count}} fichier resté",
         "merge_incomplete_other": "{{name}} : fusion incomplète, {{count}} fichiers restés",
@@ -5984,6 +5995,31 @@
       "step": {
         "folder_lost": {
           "unknown": "dossier introuvable depuis une étape coupée"
+        },
+        "scrape": {
+          "nfo_failed": {
+            "denied": "fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez",
+            "full": "fiche non écrite, le disque est plein ; libérez de la place, puis relancez",
+            "gone": "fiche non écrite, dossier introuvable ; vérifiez son disque, puis relancez",
+            "disk": "fiche non écrite, erreur du disque ; vérifiez-le, puis relancez",
+            "content": "fiche impossible à composer ; relancez plus tard, ou changez d'identité",
+            "unknown": "fiche impossible à écrire à cet endroit ; vérifiez son disque, puis relancez"
+          },
+          "rename_failed": {
+            "unknown": "dossier non renommé ; vérifiez son disque, puis relancez"
+          },
+          "match_failed": {
+            "unknown": "recherche de correspondance interrompue ; relancez plus tard"
+          },
+          "details_failed": {
+            "unknown": "informations du média illisibles ; relancez plus tard, ou changez d'identité"
+          },
+          "providers_unavailable": {
+            "unknown": "les sources d'information ne répondent pas ; relancez plus tard"
+          },
+          "library_folder_taken": {
+            "unknown": "un autre dossier porte déjà ce nom ; réglez-le d'abord, ou changez d'identité"
+          }
         },
         "verify": {
           "blocked": {

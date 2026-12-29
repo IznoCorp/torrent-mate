@@ -882,7 +882,7 @@ class EngineKernels:
             f"scrape failed: {result.error}",
             code=RunErrorCode.SCRAPE_FAILED,
             params={"error": str(result.error)},
-            step_reason=result.refusal,
+            step_reason=result.refusal or _coded_refusal(result),
         )
 
     def _answer(self, folder: Path) -> tuple[OperatorChoice | None, bool]:
@@ -1832,6 +1832,23 @@ def _verify_reason(folder: Path, checks: Iterable[str], *, asks_year: bool = Fal
     if asks_year:
         facts[PARAM_MISSING] = MISSING_YEAR
     return StepReason(StepReasonCode.VERIFY_BLOCKED, facts)
+
+
+def _coded_refusal(result: ScrapeResult) -> StepReason | None:
+    """Why a scrape failed, from the code it gave: its card said the step alone, and a relaunch taught nothing.
+
+    Args:
+        result: What the scrape answered, in error.
+
+    Returns:
+        The reason; ``None`` for a failure that gave no code.
+    """
+    if result.code is None:
+        return None
+    params: dict[str, ReasonParam] = {"name": result.media_path.name}
+    if result.error_class is not None:
+        params["errorClass"] = result.error_class
+    return StepReason(result.code, params)
 
 
 def _ingest_step_reason(outcome: IngestOutcome, reasons: list[StepReason]) -> StepReason | None:

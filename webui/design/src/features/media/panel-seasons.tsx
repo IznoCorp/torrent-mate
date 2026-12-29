@@ -46,7 +46,7 @@ export type Follow = {
   status?: string;
   ids?: Record<string, number | string> | null;
   /** What it is — a film and a show can share one provider number, so its reads name it. */
-  kind?: string | null;
+  kind: string | null | undefined;
   /** Who asked for it (F27) — what decides whether its seasons are the account's to take. */
   requesters?: readonly { id: string }[];
 };

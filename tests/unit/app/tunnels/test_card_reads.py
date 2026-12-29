@@ -62,6 +62,7 @@ from personalscraper.app.tunnels.read_model import (
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
 from personalscraper.dispatch.filing_progress import FilingProgress, FilingState
+from personalscraper.http_v1.models.cards import QueueCardModel
 
 ALICE = AccountId("account-alice")
 BOB = AccountId("account-bob")
@@ -2803,7 +2804,22 @@ def _gone_reads(repository: TunnelRepository, acquisitions: FakeAcquisitions) ->
         staging_root=STAGING_ROOT,
         show_dirs=frozenset({"002-TVSHOWS"}),
         film_dirs=frozenset({"001-MOVIES"}),
+        library_series={"films": False, "séries": True},  # french-ok: an operator's own folder names
     )
+
+
+def test_a_correction_of_a_library_folder_is_what_its_category_files(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions
+) -> None:
+    """A correction names no kind: without it, a film's card led to the show that shares its TMDB number."""
+    folders = {"t-film": "/disk/films/Env Proof", "t-show": "/disk/séries/Env Show", "t-else": "/disk/livres/Env Book"}
+    for tunnel_id, folder in folders.items():
+        _gone_arrival(repository, tunnel_id, folder, filed_path=folder, media_key="tmdb:548")
+
+    cards = _gone_reads(repository, acquisitions).queue(_actor(OWNER)).arrivals
+    served = {str(card.journey_id): QueueCardModel.from_card(card).kind for card in cards}
+
+    assert served == {"t-film": "movie", "t-show": "show", "t-else": None}
 
 
 def test_an_arrival_whose_folder_is_gone_is_a_series_by_its_directory(
