@@ -19,16 +19,21 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from personalscraper.core.event_bus import EventBus, SubscriptionToken
 from personalscraper.dispatch.events import ItemDispatched
+from personalscraper.i18n import t
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
+    from rich.console import Console
+
     from personalscraper.api.plex import PlexClient
     from personalscraper.config import Settings
+    from personalscraper.maintenance.plex_guard import PlexGuardFinding
 
 log = get_logger(__name__)
 
@@ -44,7 +49,12 @@ class PlexSubscriber:
 
     name = "plex"
 
-    def __init__(self, bus: EventBus, client: PlexClient) -> None:
+    def __init__(
+        self,
+        bus: EventBus,
+        client: PlexClient,
+        confirmed: Callable[[Path, PlexGuardFinding], bool],
+    ) -> None:
         """Register the subscription and store the client.
 
         Args:
@@ -52,9 +62,17 @@ class PlexSubscriber:
             client: A pre-configured :class:`~personalscraper.api.plex.PlexClient`
                 (base URL and token already wired). Construction-time injection
                 keeps the subscriber free of transport and credential concerns.
+            confirmed: Says whether a person confirmed the match Plex shows on a folder: that one stands.
         """
         self._bus = bus
         self._client = client
+        self._confirmed = confirmed
+        #: An item Plex dates from before is one its library held before this command filed anything.
+        self._since = int(time.time())
+        #: The folders this command made: a medium filed again into one is still its own.
+        self._made: set[Path] = set()
+        #: What Plex still shows under another medium than the one filed: the folder, and the title shown.
+        self.left: list[tuple[Path, str]] = []
         #: The in-flight refresh/alignment threads, each with the folder it works on.
         self._threads: dict[threading.Thread, Path] = {}
         self._tokens: list[SubscriptionToken] = [bus.subscribe(ItemDispatched, self._on_item_dispatched)]
@@ -100,6 +118,8 @@ class PlexSubscriber:
         if target is None:
             log.debug("plex.skipped_no_target_path", item=event.item, action=event.action)
             return
+        if event.action == "moved":
+            self._made.add(Path(target))
         thread = threading.Thread(
             target=self._refresh,
             args=(target,),
@@ -132,18 +152,29 @@ class PlexSubscriber:
                 # film of the same title and year, and the show agent matches by title and year
                 # too: compare Plex's guid with the folder's id (a folder is at most one of the two).
                 from personalscraper.maintenance.plex_guard import (  # noqa: PLC0415
+                    STATE_ALIGNED,
+                    STATE_CONFIRMED,
+                    STATE_REPAIRED,
+                    Filing,
                     align_dispatched_movie,
                     align_dispatched_show,
                 )
 
                 folder = Path(str(target))
-                align_dispatched_movie(self._client, folder)
-                align_dispatched_show(self._client, folder)
+                filing = Filing(self._since, self._confirmed, new_folder=folder in self._made)
+                for align in (align_dispatched_movie, align_dispatched_show):
+                    finding = align(self._client, folder, filing)
+                    if finding is None or finding.state in (STATE_ALIGNED, STATE_REPAIRED, STATE_CONFIRMED):
+                        continue
+                    if finding.plex_title is not None and (folder, finding.plex_title) not in self.left:
+                        self.left.append((folder, finding.plex_title))
         except Exception as exc:  # noqa: BLE001 — fail-soft: a dispatch is never failed by its notifier
             log.warning("plex.refresh_failed", path=str(target), error=type(exc).__name__)
 
 
-def build_plex_subscriber(bus: EventBus, settings: Settings) -> PlexSubscriber | None:
+def build_plex_subscriber(
+    bus: EventBus, settings: Settings, confirmed: Callable[[Path, PlexGuardFinding], bool]
+) -> PlexSubscriber | None:
     """Build + wire the Plex refresh trigger for one dispatch entry point.
 
     The SINGLE owner of the wiring decision, for the same reason
@@ -165,6 +196,7 @@ def build_plex_subscriber(bus: EventBus, settings: Settings) -> PlexSubscriber |
     Args:
         bus: The process :class:`EventBus` the subscriber listens on.
         settings: Environment settings carrying ``plex_url`` / ``plex_token``.
+        confirmed: Says whether a person confirmed the match Plex shows on a folder.
 
     Returns:
         A subscribed :class:`PlexSubscriber`, or ``None`` when no token is
@@ -179,10 +211,22 @@ def build_plex_subscriber(bus: EventBus, settings: Settings) -> PlexSubscriber |
     from personalscraper.api.plex import PlexClient  # noqa: PLC0415
 
     try:
-        return PlexSubscriber(bus, PlexClient(settings.plex_url, settings.plex_token))
+        return PlexSubscriber(bus, PlexClient(settings.plex_url, settings.plex_token), confirmed)
     except Exception as exc:  # noqa: BLE001 — a notifier never breaks the caller's boot
         log.warning("plex_refresh_unavailable", error=type(exc).__name__)
         return None
 
 
-__all__ = ["PlexSubscriber", "build_plex_subscriber"]
+def print_left_matches(subscriber: PlexSubscriber, console: Console) -> None:
+    """Say, once the subscriber is closed, which filed folders Plex still shows under another medium.
+
+    Args:
+        subscriber: The closed subscriber.
+        console: Where the command prints.
+    """
+    for folder, title in subscriber.left:
+        said = t("cli_core.pipeline.plex_match_left", folder=folder.name, title=title)
+        console.print(said, style="yellow", markup=False, highlight=False)
+
+
+__all__ = ["PlexSubscriber", "build_plex_subscriber", "print_left_matches"]

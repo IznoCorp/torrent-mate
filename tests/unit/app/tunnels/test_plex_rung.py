@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -41,7 +41,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung, held_title
+from personalscraper.app.tunnels.plex import PLEX_WAIT_S, ConfirmedMatches, PlexMatchRung, held_title
 from personalscraper.app.tunnels.service import NothingToConfirm, PlexCorrectionRefused, TunnelService
 from personalscraper.app.tunnels.steps import (
     RungWaiting,
@@ -53,7 +53,9 @@ from personalscraper.app.tunnels.steps import (
 )
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
+from personalscraper.indexer.external_ids import ExternalIds, ProviderIds
 from personalscraper.lock import acquire_tunnel_lock, release_tunnel_lock, tunnel_locks_dir_for
+from personalscraper.maintenance.plex_guard import check_folder
 
 _ADMIN = Actor.system(
     InstanceCeiling(forbidden=frozenset(), read_only=False), account_id=AccountId("account-admin"), name="admin"
@@ -529,6 +531,30 @@ def test_a_match_a_person_confirmed_stands_at_the_next_filing(world: _World, wro
 
     assert _filed_again(world) is TunnelRunOutcome.DONE
     assert world.plex.matched == []
+
+
+def test_the_confirmed_matches_read_for_a_dispatch_by_hand(world: _World, tmp_path: Path) -> None:
+    """The confirmation of the card stands for a dispatch outside the journeys, for that folder and match alone."""
+    world.plex.scan(world.folder, _WRONG, added=1000)
+    world.plex.candidates = []
+    assert world.run() is TunnelRunOutcome.BLOCKED
+    confirmed = ConfirmedMatches(tmp_path / "app.db")
+    shown = check_folder(
+        world.plex,  # type: ignore[arg-type]
+        folder=world.folder,
+        kind="movie",
+        title=world.folder.name,
+        original_title=None,
+        external_ids=ExternalIds(tmdb=ProviderIds(series_id=_HELD.removeprefix("tmdb://"))),
+    )
+    assert not confirmed(world.folder, shown)
+    world.clock.now += 60
+    world.service.resolve_plex(_ADMIN, _ID)
+
+    assert confirmed(world.folder, shown)
+    assert not confirmed(world.folder.parent / "Another (2010)", shown)
+    assert not confirmed(world.folder, replace(shown, plex_guids=["tmdb://555"]))
+    assert not ConfirmedMatches(tmp_path / "absent.db")(world.folder, shown)
 
 
 def test_a_confirmed_match_plex_shows_no_longer_is_not_what_was_confirmed(world: _World) -> None:

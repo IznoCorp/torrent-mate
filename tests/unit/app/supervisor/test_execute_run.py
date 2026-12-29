@@ -99,7 +99,7 @@ def harness(test_config, monkeypatch: pytest.MonkeyPatch) -> _Harness:
     )
     monkeypatch.setattr("personalscraper.logger.cleanup_old_logs", lambda: None)
     monkeypatch.setattr("personalscraper.api.notify.healthchecks.HealthcheckClient.is_configured", lambda s: False)
-    monkeypatch.setattr("personalscraper.subscribers.plex.build_plex_subscriber", lambda bus, settings: None)
+    monkeypatch.setattr("personalscraper.subscribers.plex.build_plex_subscriber", lambda bus, settings, confirmed: None)
     monkeypatch.setattr("personalscraper.subscribers.redis_stream.build_redis_publisher", lambda bus, web, origin: None)
 
     class _FakePipeline:
