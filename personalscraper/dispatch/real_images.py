@@ -32,6 +32,7 @@ from personalscraper.scraper.held_images import (
     season_folders,
     season_posters,
 )
+from personalscraper.verify.unplaced import is_unplaced
 
 __all__ = ["carry_real_images", "keep_real_images", "restore_real_images"]
 
@@ -115,7 +116,7 @@ def _named(folder: Path, kind: str) -> list[str]:
     return artwork_names([one.name for one in folder.iterdir() if one.is_file()], kind)
 
 
-def keep_real_images(source: Path, dest: Path) -> frozenset[Path]:
+def keep_real_images(source: Path, dest: Path, leave: frozenset[Path] = frozenset()) -> frozenset[Path]:
     """Ready a staged show so that its merge loses no image its library folder holds.
 
     Only the staging is written to. An image taken from the video goes when the library shows the same thing for real.
@@ -126,6 +127,7 @@ def keep_real_images(source: Path, dest: Path) -> frozenset[Path]:
     Args:
         source: The staged show.
         dest: Its library folder.
+        leave: What stays in the staging, by path below *source*: no image of it is touched.
 
     Returns:
         The library's images the merge must leave where they are.
@@ -137,8 +139,11 @@ def keep_real_images(source: Path, dest: Path) -> frozenset[Path]:
         return frozenset()
     stay: set[Path] = set()
     for season_dir in sorted(one for one in source.iterdir() if one.is_dir() and SEASON_DIR_RE.match(one.name)):
-        _keep_episode_images(season_dir, dest, stay)
+        filed = [one for one in sorted(season_dir.iterdir()) if not is_unplaced(one.relative_to(source), leave)]
+        _keep_episode_images(season_dir, filed, dest, stay)
     for image in _images_below(source):
+        if is_unplaced(image.relative_to(source), leave):
+            continue
         known = judged(image, image_state)
         if image.parent == source and known.state is ImageState.STAND_IN:
             real, state = best_of(_shown_alike(image, source, dest), decode=True)
@@ -153,11 +158,12 @@ def keep_real_images(source: Path, dest: Path) -> frozenset[Path]:
     return frozenset(stay)
 
 
-def _keep_episode_images(season_dir: Path, dest: Path, stay: set[Path]) -> None:
+def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay: set[Path]) -> None:
     """Copy into a staged season the real images its episodes lack and the library holds.
 
     Args:
         season_dir: The staged season.
+        entries: What it holds that is filed.
         dest: The show's library folder.
         stay: Receives the library's images that cannot be read.
 
@@ -167,7 +173,6 @@ def _keep_episode_images(season_dir: Path, dest: Path, stay: set[Path]) -> None:
     season = season_number_from_dir(season_dir.name)
     if season is None:
         return
-    entries = sorted(season_dir.iterdir())
     staged = images_of_season(entries)
     library = [images_of_season(place.iterdir()) for place in season_folders(dest, season)]
     for video in entries:
