@@ -3428,8 +3428,11 @@ export interface components {
             metadataRefreshedAt?: string | null;
             /** @description whether the medium's library folder holds a trailer file while no provider trailer is served (`trailerVideo` null): the engine finds a trailer where the sheet's provider read does not look, in another language, and files it. The sheet then says the trailer is in the library rather than that the provider gives none. */
             trailerFiled?: boolean;
-            /** @description why the metadata provider gave nothing of a medium the library HOLDS: `provider.unavailable`, `provider.key_refused`, or `media.not_found` when it no longer knows the id. The sheet then carries the library's facts alone, with every act they allow, and what only the provider says is null: unread, never none. Absent when the provider answered. A medium the library does not hold is refused with the same codes instead: there is nothing to show of it. */
-            providerRefusal?: components["schemas"]["RefusalCode"];
+            /**
+             * @description why the metadata provider gave nothing of a medium the library HOLDS: `provider.unavailable`, `provider.key_refused`, or `media.not_found` when it no longer knows the id. The sheet then carries the library's facts alone, with every act they allow, and what only the provider says is null: unread, never none. Absent when the provider answered. A medium the library does not hold is refused with the same codes instead: there is nothing to show of it.
+             * @enum {string}
+             */
+            providerRefusal?: "provider.unavailable" | "provider.key_refused" | "media.not_found";
             /** @description the title the sheet is filed under */
             title: string;
         };

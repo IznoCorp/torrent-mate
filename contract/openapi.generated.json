@@ -6204,12 +6204,18 @@
           "providerRefusal": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RefusalCode"
+                "enum": [
+                  "provider.unavailable",
+                  "provider.key_refused",
+                  "media.not_found"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Providerrefusal"
           },
           "rating": {
             "anyOf": [

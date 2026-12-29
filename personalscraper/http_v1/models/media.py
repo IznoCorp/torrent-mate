@@ -35,6 +35,11 @@ from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
 #: writes the union as a ``oneOf`` — the two are disjoint — where pydantic writes an ``anyOf``.
 ProviderIdValue = Annotated[int | str, WithJsonSchema({"oneOf": [{"type": "integer"}, {"type": "string"}]})]
 
+#: Why a provider gave nothing of a medium the library holds: the only refusals its read raises.
+ProviderSilence = Literal[
+    RefusalCode.PROVIDER_UNAVAILABLE, RefusalCode.PROVIDER_KEY_REFUSED, RefusalCode.MEDIA_NOT_FOUND
+]
+
 
 def poster_route_url(provider: Provider, provider_id: str, kind: Literal["movie", "show"]) -> str:
     """``readMediaPoster``'s URL for one identity, prefix included, usable as an image source.
@@ -247,7 +252,7 @@ class MediaSheet(ContractModel):
     hero: str | None = None
     metadata_refreshed_at: date | None = None
     trailer_filed: bool = False
-    provider_refusal: RefusalCode | None = None
+    provider_refusal: ProviderSilence | None = None
 
     @classmethod
     def from_facts(cls, facts: MediaSheetFacts) -> MediaSheet:

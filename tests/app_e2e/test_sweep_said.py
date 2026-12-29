@@ -85,7 +85,7 @@ def test_a_held_medium_keeps_its_acts_when_its_provider_does_not_answer(
 
     title = app_server.library.movie if "tmdb" in address else app_server.library.show
     page.get_by_role("heading", name=title).first.wait_for()
-    page.locator('[data-part="sheet/provider-silent"]').wait_for()
+    page.locator('[data-part="surface-error"]').wait_for()
     assert page.locator("[data-rescrape]").count() > 0
     assert page.locator('[data-part="sheet/actions"] button', has_text="Delete").count() > 0
 
@@ -139,8 +139,11 @@ def test_a_second_tap_on_validate_opens_nothing_under_the_panel(
     page.wait_for_timeout(1_000)
 
     page.locator("[data-save]").wait_for()
-    assert "panel=" not in page.url
-    assert page.locator("[data-commitsetting]").count() == 0
+    assert page.url == f"{app_server.origin}/settings"
+    # SOMETHING STOOD THERE TO BE OPENED: the same place, tapped on purpose a moment later, takes the reader somewhere.
+    page.mouse.click(*at)
+    page.wait_for_timeout(500)
+    assert page.url != f"{app_server.origin}/settings"
 
 
 @pytest.mark.usefixtures("config_files")

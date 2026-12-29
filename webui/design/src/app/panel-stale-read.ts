@@ -16,13 +16,20 @@ export type OpenPanel = {
 };
 
 /**
- * Whether the finger is in one of the open panel's fields: a redraw would take it away.
+ * Whether the reader is writing in one of the open panel's fields: a redraw would take it away.
  *
- * @returns True while a field of the panel holds the focus.
+ * A FIELD THAT ONLY HOLDS THE FOCUS is not written in: a role's panel gives it to the name as it opens, and followed
+ * no event until the reader tapped elsewhere.
+ *
+ * @returns True while a field of the panel that was typed in, or a list, holds the focus.
  */
 function isTypingInPanel(): boolean {
   const focused = document.activeElement;
-  return focused !== null && focused.closest?.("#sheet") != null && focused.matches("input, textarea, select");
+  if (focused === null || focused.closest?.("#sheet") == null) return false;
+  if (focused.matches("select")) return true;
+  if (!focused.matches("input, textarea")) return false;
+  const field = focused as HTMLInputElement | HTMLTextAreaElement;
+  return field.value !== field.defaultValue;
 }
 
 /**

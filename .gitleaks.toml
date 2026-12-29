@@ -20,4 +20,6 @@ regexes = [
     '''^PLEX-T0KEN-DELETION-[a-z0-9]+$''',
     # A keyword argument's own name, read as the value of the one before it: Settings(tmdb_api_key="key", tvdb_api_key=…).
     '''^tvdb_api_key=$''',
+    # The same misreading of EnvironmentIsolationError(…, key=_DATA_DIR_KEY, kind=IsolationKind.UNMARKED).
+    '''^kind=IsolationKind\.[A-Z_]+$''',
 ]
