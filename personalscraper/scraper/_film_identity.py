@@ -19,7 +19,7 @@ A bracket holding a number is never a qualifier: « Rocky (II) » is not « Rock
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 #: The restore compares two things WE wrote (the filed NFO and its row): v1 refuses what v0
@@ -95,6 +95,38 @@ def identity_mismatch(
                 if _covers_distinct(held_words, words, compared) and _covers_distinct(words, held_words, compared):
                     return None
     return IdentityMismatch("title", readable[0] if readable else "none", held_title)
+
+
+def same_under_another_title(
+    mismatch: IdentityMismatch,
+    held_title: str,
+    held_year: int | None,
+    known_titles: Callable[[], Sequence[str]],
+) -> bool:
+    """Tell whether a title that differs is another title of the very medium held (a translation).
+
+    A provider answers one title, in the reader's language: « Planète Terre II » for the folder
+    « Planet Earth II » the application filed itself. The provider is then asked every title it knows under that id,
+    and one of them must name the held medium by the same rule: a sequel, or another film's id, still names nothing.
+    A year that differs is never forgiven.
+
+    Args:
+        mismatch: The refusal of :func:`identity_mismatch`.
+        held_title: The title of the medium we hold.
+        held_year: Its year, already compared.
+        known_titles: Reads every title the provider knows under the id; asked for a refused title only.
+
+    Returns:
+        ``True`` when one of those titles names the held medium.
+
+    Raises:
+        Exception: Whatever *known_titles* raises.
+    """
+    if mismatch.field != "title":
+        return False
+    titles = [str(title) for title in known_titles()]
+    # The years were compared by the caller, whose tolerance is its own: only the titles are left to judge.
+    return identity_mismatch(held_title, held_year, titles, held_year, year_tolerance=0, year_required=False) is None
 
 
 def _words(text: str) -> list[str]:

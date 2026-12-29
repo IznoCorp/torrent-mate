@@ -659,6 +659,9 @@ def rescrape_item(
         total=t("cli_library.analyze.total", total=total),
     )
     console.print(summary)
+    # A medium left as it is says why, as its run's reasons do.
+    for why in [one for action in result.items if action.actions_skipped for one in action.failures]:
+        console.print(reason_in_words(why), markup=False, highlight=False, soft_wrap=True)
     # The files the episode pass left as they are: counted nowhere, so the run's output names them.
     for line in episodes_kept_lines(result.items):
         console.print(line, markup=False, highlight=False, soft_wrap=True)

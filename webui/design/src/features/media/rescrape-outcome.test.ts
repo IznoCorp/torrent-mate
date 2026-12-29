@@ -92,6 +92,26 @@ describe("what an accepted rescrape came to", () => {
     expect(world.said).toEqual([ASKED(), i18next.t("verbs.media.rescrapeUnchanged", { title: TITLE })]);
   });
 
+  it.each([
+    ["an id that names another title", { code: "step.scrape.identity_mismatch", params: { name: TITLE, fetched: "Other Film (2011)" } },
+      // french-ok: the rendered words
+      "l'identifiant enregistré désigne « Other Film (2011) », pas ce dossier ; corrigez son identification"],
+    ["no match", { code: "step.scrape.unmatched", params: { name: TITLE } },
+      // french-ok: the rendered words
+      "aucune correspondance chez les fournisseurs"],
+    ["no sure match", { code: "step.scrape.low_confidence", params: { name: TITLE } },
+      // french-ok: the rendered words
+      "aucune correspondance n'est assez sûre"],
+  ])("says why the medium was left as it was: %s", async (_label, why, words) => {
+    world.runs.push(run("success", { fixed: 0, skipped: 1, errors: 0 }, { reasons: [why] }));
+
+    await rescrape();
+
+    const said = world.said.at(-1)?.replace(/\u00a0/g, " ");
+    // french-ok: the rendered words
+    expect(said).toBe(`Re-scrape de « ${TITLE} » terminé, rien n'a été modifié : ${words}.`);
+  });
+
   it("says the medium left the library when it was deleted while its rescrape waited", async () => {
     world.runs = [run("success", { fixed: 0, errors: 0 }, {
       reasons: [{ code: "step.scrape.medium_gone", params: { name: "Invented Film" } }],

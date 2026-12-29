@@ -119,7 +119,9 @@
       "folder_unreadable": "{{name}}: its folder could not be read on the disks (a disk is absent, or the folder is missing). Nothing was changed.",
       "folder_removed": "{{name}}: its folder is no longer on the disks, so the library took it off its list. Nothing was changed.",
       "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
-      "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun."
+      "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun.",
+      "identity_mismatch": "{{name}}: left as it was, nothing was changed. Its recorded id names “{{fetched}}”, not this folder. Correct its identification from its sheet.",
+      "low_confidence": "{{name}}: left as it was, no match is sure enough."
     },
     "cleanup": {
       "removed": "Removed: {{path}}",
@@ -248,6 +250,15 @@
         }
       },
       "scrape": {
+        "identity_mismatch": {
+          "unknown": "its recorded id names “{{fetched}}”, not this folder; correct its identification"
+        },
+        "low_confidence": {
+          "unknown": "no match is sure enough"
+        },
+        "unmatched": {
+          "unknown": "no match at the providers"
+        },
         "nfo_failed": {
           "denied": "sheet not written, the disk refuses writing; check it, then run it again",
           "full": "sheet not written, the disk is full; free some space, then run it again",

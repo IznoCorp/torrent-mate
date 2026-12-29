@@ -20066,6 +20066,8 @@
           "step.scrape.folder_removed",
           "step.scrape.row_replaced",
           "step.scrape.row_unknown",
+          "step.scrape.identity_mismatch",
+          "step.scrape.low_confidence",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",
