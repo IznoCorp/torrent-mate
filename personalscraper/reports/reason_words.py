@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 from personalscraper.i18n import has_text, t, t_code
-from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
+from personalscraper.reports.reasons import QUESTION_UNWRITTEN, ReasonParam, StepReason, StepReasonCode
 
 #: The namespace of :class:`StepReasonCode`'s words (a code set of ``tests/unit/i18n/test_catalogue.py``).
 NAMESPACE = "cli_reasons"
@@ -107,6 +107,8 @@ def reason_in_words(reason: StepReason) -> str:
     Returns:
         The sentence, without markup.
     """
+    if reason.code is StepReasonCode.SCRAPE_FAILED and reason.params.get("cause") == QUESTION_UNWRITTEN:
+        return t(f"{NAMESPACE}.{reason.code}QuestionUnwritten", name=str(reason.params["name"]))
     values: dict[str, Any] = {}  # Any: a ``**`` of mixed texts and counts is not a ``language`` for the checker
     for name, value in reason.params.items():
         if isinstance(value, list):

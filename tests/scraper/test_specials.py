@@ -247,16 +247,16 @@ def test_no_file_crosses_between_the_specials_and_the_seasons(
 def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
     scraper: Scraper, test_config: Config, tmp_path: Path
 ) -> None:
-    """``season-specials-poster.jpg`` is read by Plex too: no second one is fetched nor asked for."""
+    """``season00-poster.jpg`` is read by Plex too: no second one is fetched nor asked for."""
     folder = tmp_path / "Sherlock (2010)"
     folder.mkdir()
     (folder / "Sherlock.S00E01.mkv").write_bytes(b"video")
-    (folder / "season-specials-poster.jpg").write_bytes(jpeg())
+    (folder / "season00-poster.jpg").write_bytes(jpeg())
 
     result, images = _scrape(scraper, folder, by_hand=True)
 
     assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
-    assert "season-specials-poster.jpg" not in images
+    assert not {"season00-poster.jpg", "season-specials-poster.jpg"} & set(images)
     assert not [one for one in _verified(test_config, result.media_path)[1] if "season" in one]
     assert scraper._check_missing_tvshow_artwork(result.media_path) == []
 

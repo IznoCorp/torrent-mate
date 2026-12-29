@@ -91,6 +91,7 @@
       "nfo_failed": "{{name}}: its sheet could not be written in its folder. {{causeSaid}}",
       "former_left": "{{name}}: the files of the former title could not be removed from its folder. {{causeSaid}}",
       "failed": "{{name}}: identification failed ({{errorClass}})",
+      "failedQuestionUnwritten": "{{name}}: its identity is yours to settle, but the question could not be recorded. The next run asks it again.",
       "merge_incomplete_one": "{{name}}: merge incomplete, {{count}} file left",
       "merge_incomplete_other": "{{name}}: merge incomplete, {{count}} files left",
       "video_rename_failed": "{{name}}: {{file}} not renamed ({{errorClass}})",
