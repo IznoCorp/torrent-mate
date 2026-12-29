@@ -552,14 +552,36 @@ def test_a_sign_out_asked_for_is_never_said_an_expired_session(
         _magnolia_is_asked(filed, "pick")
 
 
-def test_a_session_that_ended_by_itself_is_said_so(app_server: AppServer, signed_in_page: Page) -> None:
-    """The session gone from the server while the page is open: the next read lands on the sign-in page, with why."""
+@pytest.mark.parametrize("noticed_by", ["a-read-in-flight", "the-next-tap"])
+def test_a_session_that_ended_by_itself_is_said_so(
+    app_server: AppServer, signed_in_page: Page, noticed_by: str
+) -> None:
+    """The session gone from the server while the page is open: the sign-in page comes up, and says why."""
     page = signed_in_page
-    page.goto(app_server.origin + "/media")
-    page.locator('[data-part="avatar"]').wait_for()
-    page.context.clear_cookies()
+    held: list[Route] = []
+    over: list[bool] = []
 
-    page.locator('[data-page="discover"]:visible').click()
+    def answer(route: Route) -> None:
+        """Hold the page's first reads, but the account's, until the session is over."""
+        if noticed_by == "a-read-in-flight" and not over and "/auth/" not in route.request.url:
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/v1/**", answer)
+    page.goto(app_server.origin + "/media")
+    page.locator('[data-page="discover"]:visible').wait_for()
+    if noticed_by == "the-next-tap":
+        page.wait_for_load_state("networkidle")
+
+    page.context.clear_cookies()
+    over.append(True)
+    for route in held:
+        route.continue_()
+    if noticed_by == "the-next-tap":
+        # In the page, at once: a read of its own may bring the sign-in page up first, and take the button with it.
+        page.evaluate("document.querySelector('[data-page=\"discover\"]')?.click()")
 
     page.locator('[data-part="login/reason"]:visible').wait_for()
     assert "expired" in page.locator('[data-part="login/reason"]').inner_text()
+    assert bool(held) == (noticed_by == "a-read-in-flight")
