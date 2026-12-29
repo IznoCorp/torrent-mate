@@ -68,7 +68,9 @@ function useConnection() {
  */
 export function ConnectionMark(): ReactElement | null {
   const { t } = useTranslation();
-  const { condition } = useConnection();
+  const connection = useConnection();
+  // A SIGN-OUT ASKED FOR IS NO EXPIRY: the dot rests until the sign-in page covers it.
+  const condition = connection.signedOut ? "connecting" : connection.condition;
   const waiting = useWaiting();
   const anchor = document.getElementById(HEADER_ANCHOR);
   if (anchor === null) return null;
@@ -255,15 +257,15 @@ const NOTICE_CONDITIONS: readonly RelayCondition[] = ["lost", "refused"];
  */
 export function ConnectionNotice(): ReactElement | null {
   const { t } = useTranslation();
-  const { condition, currentSince } = useConnection();
+  const { condition, currentSince, signedOut } = useConnection();
   const waiting = useWaiting();
   const refused = useRefused();
   const unsent = useUnsentCount();
   const sending = useSyncExternalStore(subscribeToOutbox, departing);
   const restarting = useSyncExternalStore(subscribeToRestart, restartUnderWay);
   // A CONNECTION LOST TO THE RESTART THE READER ASKED is that restart, already said where it was asked: one message.
-  // A session refused is another fact, and stays.
-  const owed = NOTICE_CONDITIONS.includes(condition) && !(restarting && condition === "lost");
+  // A session refused is another fact, and stays; but for the one the person has just closed.
+  const owed = NOTICE_CONDITIONS.includes(condition) && !(restarting && condition === "lost") && !signedOut;
   // SOMETHING WAITING IS ENOUGH ON ITS OWN. A mutation can be held while the
   // stream is perfectly healthy — a request refused by a network the socket
   // survived — and that is the case where saying nothing is worst: the screen

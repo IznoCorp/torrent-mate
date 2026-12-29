@@ -28,6 +28,7 @@ import type { Envelope } from "../app/outbox-store";
 import type { components, paths } from "../contract/types";
 import { refusalCode } from "./refusal";
 import { SERVER_BASE } from "./server-base";
+import { endSessionClosing, sessionClosing } from "./session-closing";
 import { gestureOf, holdingOf, replacesEarlier, settledBy } from "./write-holding";
 
 /**
@@ -138,6 +139,8 @@ export function onSessionLostBecause(say: (code: string | undefined) => void): v
  */
 function noticeSession(answer: Response): void {
   if (answer.status !== NO_SESSION) return;
+  // THE SIGN-OUT THE PERSON ASKED FOR: the gate comes up by it, and says nothing of an expiry.
+  if (sessionClosing()) return;
   // THE GATE COMES UP AT ONCE; the reason follows once the body is read. The body is read from a CLONE,
   // so the caller still reads its own — and a body that is no problem says no reason rather than failing.
   sessionLost();
@@ -183,6 +186,7 @@ export function forgetServerState(): void {
 export function readAgain(): boolean {
   const closed = nobodyReads;
   nobodyReads = false;
+  endSessionClosing();
   return closed;
 }
 
@@ -688,6 +692,8 @@ export async function read<Result>(
   const address = query && [...query.keys()].length ? `${path}?${query}` : path;
   const answer = await globalThis.fetch(address);
   noticeSession(answer);
+  // NOR DOES THE PAGE BEING LEFT DRAW IT: what it read stays until the gate covers it.
+  if (answer.status === NO_SESSION && sessionClosing()) throw new CancelledError({ silent: true });
   if (!answer.ok) throw await failureOf(answer, `GET ${path}`);
   return await answer.json() as Result;
 }

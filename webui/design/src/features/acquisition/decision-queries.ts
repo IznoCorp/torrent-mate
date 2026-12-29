@@ -9,7 +9,7 @@
 // its invalidations.
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { read } from "../../lib/query-client";
-import type { FiledDecision } from "../../lib/decision-resolution";
+import type { FiledDecision, Subject } from "../../lib/decision-resolution";
 import { correctedDecisionOf, openedJourney, openedMedium, pendingDecisionOf, type JoinedCard } from "./pending-decision";
 import type { PendingDecision, SettledDecision } from "./types";
 
@@ -114,6 +114,18 @@ export function filedDecisionOf(
 export function filedFolderOf(journey: string | null): string | undefined {
   if (journey === null) return undefined;
   return (pendingDecisions?.() ?? []).find((one) => one.mediaId === null && one.journeyId === journey)?.folder;
+}
+
+/**
+ * The decision an act of the arbitration answers, waiting or settled.
+ *
+ * @param subject The staged medium's id, or a filed one's decision.
+ * @returns It; undefined where none is held.
+ */
+export function decisionOf(subject: Subject | undefined): PendingDecision | SettledDecision | undefined {
+  if (subject == null) return undefined;
+  return [...(pendingDecisions?.() ?? []), ...(settledDecisions?.() ?? [])].find((one) =>
+    typeof subject === "string" ? one.mediaId === subject : one.id === subject.decisionId);
 }
 
 /** The pending decisions, read synchronously by the dying engine — filled at install. */

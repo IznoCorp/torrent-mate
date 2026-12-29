@@ -34,8 +34,8 @@ vi.mock("../../lib/queue", () => ({
 
 import { announce, resetCursor } from "../../lib/relay-events";
 import { installJourneyVerbs } from "./journey-verbs";
-import { forgetAskedChecks } from "./asked-checks";
-import { resumePlexChecks } from "./plex-check-watch";
+import { forgetAskedOutcomes } from "./asked-outcomes";
+import { resumeAskedOutcomes } from "./plex-check-watch";
 import { installPlexVerbs } from "./plex-verbs";
 
 const client = {
@@ -74,7 +74,7 @@ beforeEach(async () => {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => void storage.set(key, value),
   });
-  forgetAskedChecks();
+  forgetAskedOutcomes();
   resetCursor();
   world.toasts.length = 0;
   world.refetched = 0;
@@ -164,7 +164,7 @@ async function reload(meanwhile: () => void = () => undefined): Promise<void> {
   kept.forEach((value, key) => storage.set(key, value));
   world.toasts.length = 0;
   meanwhile();
-  resumePlexChecks(client);
+  resumeAskedOutcomes(client);
   await settle();
 }
 

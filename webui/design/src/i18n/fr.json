@@ -1,4 +1,9 @@
 {
+  "medium": {
+    "titled": "« {{title}} »",
+    "ofYear": "« {{title}} » de {{year}}",
+    "numbered": "« {{title}} » ({{number}})"
+  },
   "server": {
     "login": {
       "title": "TorrentMate Design — connexion",
@@ -3488,7 +3493,7 @@
         "unknown": "origine inconnue"
       },
       "plexMatch": "Plex l'a reconnu comme « {{title}} », pas comme ce titre.",
-      "plexMatchYear": "Plex l'a reconnu comme « {{title}} » de {{year}}, pas comme celui de {{held}}.",
+      "plexMatchYear": "Plex l'a reconnu comme {{medium}}, pas comme celui de {{held}}.",
       "plexMatchNumber": "Plex l'a reconnu comme un autre « {{title}} » : {{number}} dans Plex, {{held}} ici.",
       "plexMatchOther": "Plex l'a reconnu comme un autre média du même titre.",
       "plexTitleSuspect": "Plex a le bon identifiant, sous un autre titre : « {{title}} ». Confirmez si c'est bien ce média.",
@@ -4577,7 +4582,7 @@
       "searchNone": "« {{title}} » : aucun tracker n'a été interrogé.",
       "completionNotOffered": "« {{title}} » : la recherche de cette série n'est pas lancée depuis votre compte, rien n'est cherché.",
       "tmdbConnected": "Compte TMDB connecté — la réserve se remplit, vos notes sont lues.",
-      "identified": "« {{target}} » identifié comme « {{title}} » — le scrape reprend, aucun suivi créé.",
+      "identified": "« {{target}} » identifié comme {{medium}} — le scrape reprend, aucun suivi créé.",
       "identifyRefused": "« {{target}} » n'a pas pu être identifié : le serveur a refusé, le dossier reste à traiter.",
       "continuedNotIdentified": "« {{target}} » reprend sans identification : aucune décision n'attendait ce dossier, « {{title}} » n'a pas été appliqué.",
       "decisionsUnread": "« {{target}} » reprend sans identification : les décisions en attente n'ont pas pu être lues, « {{title}} » n'a pas été appliqué.",
@@ -4681,7 +4686,7 @@
       "left": "« {{title}} » mis de côté — il vous attend, replié en fin d'« À traiter ».",
       "leftAlready": "« {{title}} » est déjà mis de côté : rien n'a changé.",
       "leftNothing": "« {{title}} » n'attend aucune réponse : rien n'a changé.",
-      "chosen": "Choix pris en compte : « {{choice}} » sera envoyé dans quelques secondes.",
+      "chosen": "Choix pris en compte : {{medium}} sera envoyé dans quelques secondes.",
       "closureSeen": "« {{title}} » marqué comme vu : sa carte quitte « À traiter ».",
       "closureSeenRefused": "« {{title}} » n'a pas pu être marqué comme vu : sa carte reste dans « À traiter ».",
       "held": "Hors connexion : l'action est gardée et partira au retour du réseau.",
@@ -4690,7 +4695,7 @@
       "reclassifyUndone": "« {{title}} » est de retour dans les acquisitions.",
       "choiceUndone": "Choix annulé : « {{title}} » attend toujours votre réponse.",
       "choiceGone": "Trop tard pour annuler : votre choix pour « {{title}} » est déjà parti.",
-      "keptIdentified": "Choix enregistré : « {{title}} » est bien l'identité retenue."
+      "keptIdentified": "Choix enregistré : {{medium}} est bien l'identité retenue."
     },
     "media": {
       "seasonResume": {

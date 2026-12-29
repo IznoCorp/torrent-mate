@@ -42,7 +42,9 @@ vi.mock("./todo-order", () => ({
 }));
 
 import { announce, resetCursor } from "../../lib/relay-events";
+import { forgetAskedOutcomes } from "./asked-outcomes";
 import { installJourneyVerbs } from "./journey-verbs";
+import { resumeAskedOutcomes } from "./plex-check-watch";
 
 const client = { refetchQueries: async () => undefined } as never;
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -52,6 +54,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-21T12:00:00Z"));
   resetCursor();
+  forgetAskedOutcomes();
   world.toasts.length = 0;
   world.sendFails = false;
   world.queued = false;
@@ -174,5 +177,67 @@ describe("the requeue verb", () => {
     announce({ id: "1-0", type: "TunnelBlocked", data: {} });
     await settle();
     expect(world.toasts.filter((one) => one === again())).toHaveLength(1);
+  });
+});
+
+// Dev, 2026-12-29: « Relancer », the page loaded again, and its outcome said nowhere.
+describe("a page loaded again after a relaunch", () => {
+  const plain = () => world.toasts.map((one) => one.replace(/\u00a0/g, " "));
+
+  /** Loads the page again: its watches are gone, and what the device keeps is left. */
+  async function reload(): Promise<void> {
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+    world.toasts.length = 0;
+    resumeAskedOutcomes(client);
+    await settle();
+  }
+  const kept = new Map<string, string>();
+  beforeEach(() => {
+    kept.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says it went through while the page was closed, once", async () => {
+    await requeue();
+    world.card = null;
+    world.ladder = [{ rung: "verified", state: "done" }];
+    await reload();
+    expect(plain()).toEqual(["« Env100.Proof.S04 » est allé jusqu'au bout : rangé, et bien reconnu par Plex."]); // french-ok: rendered
+    await reload();
+    expect(plain()).toEqual([]);
+  });
+
+  it("waits for an outcome that has not come, and tells the same stop from another", async () => {
+    await requeue();
+    await reload();
+    expect(plain()).toEqual([]);
+
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3 };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts).toEqual([again()]);
+  });
+
+  it("says the step it stopped at, when it is another than the one relaunched", async () => {
+    await requeue();
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3, reason: "identity_pending" };
+    await reload();
+    expect(plain()).toEqual([
+      "« Env100.Proof.S04 » s'est arrêté à l'étape « identification ». L'identification attend votre choix."]); // french-ok: rendered
+  });
+
+  it("leaves each of two outcomes the time to be read", async () => {
+    await requeue();
+    world.verbs.get("journey-requeue")?.("Other", { dataset: { journeyId: "j-2" } } as unknown as HTMLElement);
+    await settle();
+    world.card = null;
+    world.ladder = [{ rung: "verified", state: "done" }];
+    await reload();
+    expect(world.toasts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(world.toasts).toHaveLength(2);
   });
 });

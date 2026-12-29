@@ -4,38 +4,18 @@
 // a relaunch is watched for: the card moved without a word. The watch lasts as long as the card is under check.
 import i18next from "i18next";
 import type { QueryClient } from "@tanstack/react-query";
-import { read } from "../../lib/query-client";
 import type { QueueCard } from "../../lib/engine-queue";
-import type { Schemas } from "../../lib/contract-schemas";
 import { plexCheckOwed } from "../../lib/arrival-slots";
-import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
-import { toast } from "../../lib/shell-doors";
-import { whenSeen } from "../../lib/when-seen";
-import { askedChecks, keepAskedCheck, takeAskedCheck, type AskedCheck } from "./asked-checks";
+import { servedCardOfJourney } from "../../lib/queue";
+import { askedOutcomes, keepAsked, sayAsked, takeAsked, type AskedCheck } from "./asked-outcomes";
 import { stopSaid } from "./card-markup";
+import { passed } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
+import { followRelaunch } from "./relaunch-watch";
 import { stoppedAt, stoppedRung } from "./todo-order";
 
 /** The queue the card is served from. */
 const QUEUE = ["/api/v1/acquisition/to-handle"];
-
-/** The ladder's last rung: Plex agreed. */
-const VERIFIED = "verified";
-
-/**
- * Whether a journey ended with Plex agreeing, read from its own ladder: a card gone may be an abandoned journey's.
- *
- * @param journeyId The journey's key.
- * @returns True when its last rung is done; false when it is not, or was not read.
- */
-export async function passed(journeyId: string): Promise<boolean> {
-  try {
-    const ladder = await read<Schemas["JourneyStage"][]>(journeyAddress(journeyId));
-    return ladder.some((rung) => rung.rung === VERIFIED && rung.state === "done");
-  } catch {
-    return false; // not read: no success is announced
-  }
-}
 
 /**
  * Watches one Plex check until its outcome, and says it: Plex agreed, or where the card stands and why.
@@ -46,20 +26,23 @@ export async function passed(journeyId: string): Promise<boolean> {
  * @param title The medium, where no card names it any more.
  */
 export function watchPlexCheck(client: QueryClient, journeyId: string, after: number, title: string): void {
-  keepAskedCheck(journeyId, { after, title });
+  keepAsked(journeyId, { kind: "plex", after, title });
   follow(client, journeyId, { after, title }, false);
 }
 
 /**
- * Takes up again, on arrival, the watch of every check asked for on this device whose outcome was not said: the page
- * that watched it was reloaded, or closed.
+ * Takes up again, on arrival, the watch of every check and every relaunch asked for on this device whose outcome was not
+ * said: the page that watched it was reloaded, or closed.
  *
- * ONE WHOSE ANSWER CAME MEANWHILE IS SAID AT ONCE: the first look finds its card blocked again, or gone.
+ * ONE WHOSE OUTCOME CAME MEANWHILE IS SAID AT ONCE: the first look finds its card blocked again, or gone.
  *
  * @param client The cache the surfaces read.
  */
-export function resumePlexChecks(client: QueryClient): void {
-  for (const [journeyId, check] of Object.entries(askedChecks())) follow(client, journeyId, check, true);
+export function resumeAskedOutcomes(client: QueryClient): void {
+  for (const [journeyId, asked] of Object.entries(askedOutcomes())) {
+    if (asked.kind === "relaunch") followRelaunch(client, journeyId, asked, true);
+    else follow(client, journeyId, asked, true);
+  }
 }
 
 /**
@@ -74,9 +57,6 @@ export function resumePlexChecks(client: QueryClient): void {
  */
 function follow(client: QueryClient, journeyId: string, { after, title }: AskedCheck, arrived: boolean): void {
   let card: QueueCard | undefined;
-  const say = (message: string) => whenSeen(() => {
-    if (takeAskedCheck(journeyId)) toast?.show({ message });
-  });
   watchForReblock({
     key: journeyId,
     after,
@@ -87,14 +67,16 @@ function follow(client: QueryClient, journeyId: string, { after, title }: AskedC
       return card === undefined || card.closure != null ? null : stoppedAt(card);
     },
     said: () => {
-      const rung = card === undefined ? undefined : stoppedRung(card);
-      if (card === undefined || rung === undefined) return;
-      say(i18next.t("verbs.journey.plexStopped", { title: card.title, why: stopSaid(card, rung) }));
+      const now = card;
+      const rung = now === undefined ? undefined : stoppedRung(now);
+      if (now === undefined || rung === undefined) return;
+      sayAsked(journeyId, () => i18next.t("verbs.journey.plexStopped", { title: now.title, why: stopSaid(now, rung) }));
     },
     underWay: () => card !== undefined && plexCheckOwed(card),
     ended: async () => {
-      if (await passed(journeyId)) say(i18next.t("verbs.journey.plexPassed", { title }));
-      else takeAskedCheck(journeyId);
+      const agreed = await passed(journeyId);
+      if (agreed === true) sayAsked(journeyId, () => i18next.t("verbs.journey.plexPassed", { title }));
+      else if (agreed === false) takeAsked(journeyId);
     },
   });
 }
