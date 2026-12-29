@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from personalscraper.api.metadata._base import SearchResult, Video
 from personalscraper.api.metadata._tmdb_parsers import (
     _build_image_url,
@@ -292,8 +294,17 @@ class TestParseVideo:
         assert v.id != ""
         assert v.key != ""
         assert v.site in ("youtube", "vimeo")
-        assert v.type in ("trailer", "teaser", "clip")
+        assert v.type in ("trailer", "teaser", "clip", "other")
         assert isinstance(v.official, bool)
+
+    @pytest.mark.parametrize(
+        ("tmdb_type", "read"),
+        [("Trailer", "trailer"), ("Teaser", "teaser"), ("Featurette", "other"), ("Behind the Scenes", "other")],
+    )
+    def test_what_is_no_trailer_is_not_read_as_one(self, tmdb_type: str, read: str) -> None:
+        """An interview filed « Featurette » was read as a trailer, and downloaded as « Rebecca »'s."""
+        video = parse_video({"id": "1", "site": "YouTube", "key": "k", "type": tmdb_type})
+        assert video is not None and video.type == read
 
 
 class TestParseEpisode:

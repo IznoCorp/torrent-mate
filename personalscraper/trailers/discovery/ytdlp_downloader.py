@@ -114,9 +114,10 @@ def missing_solver() -> str | None:
     named = _SOLVER_WANTED.search(" ".join(importlib.metadata.requires("yt-dlp") or ()))
     if named is not None and installed.split(".")[:2] != named[1].split("."):
         return f"{_SOLVER_PACKAGE} {named[1]}"
-    places = os.pathsep.join((sysconfig.get_path("scripts"), os.environ.get("PATH", os.defpath)))
+    beside = sysconfig.get_path("scripts")
     names = [name if name != "quickjs" else "qjs" for name in _JS_RUNTIMES]
-    return None if any(shutil.which(name, path=places) for name in names) else "javascript runtime"
+    found = any(shutil.which(name) or shutil.which(name, path=beside) for name in names)
+    return None if found else "javascript runtime"
 
 
 class _WallClockTimeout(Exception):
