@@ -170,6 +170,42 @@ class TestSearch:
         assert sources.search.search.call_count == 1
 
 
+class TestNamesakes:
+    """An upload without a year, for a title of two words."""
+
+    def _bearers(self, sources: _Sources, *ids: str) -> None:
+        """TMDB's films titled « Fight Club », by id; the search answers one trailer without a year."""
+        sources.tmdb.search_movie.return_value = [
+            SimpleNamespace(media_type="movie", provider_id=held, title="Fight club", original_title=None)
+            for held in ids
+        ] + [SimpleNamespace(media_type="movie", provider_id="9", title="Fight Club 2", original_title=None)]
+        sources.tmdb.search_tv.return_value = []
+        sources.search.search.return_value = [Upload("yt", "Bande annonce - Fight Club", 109)]
+
+    def test_it_is_taken_when_the_medium_alone_bears_the_title(self, sources: _Sources) -> None:
+        """TMDB holds no other: the title names it."""
+        self._bearers(sources, "550")
+        assert sources.candidates() == [_YT + "yt"]
+
+    @pytest.mark.parametrize("ids", [("550", "551"), ("551",), ()])
+    def test_it_is_left_when_another_bears_it(self, sources: _Sources, ids: tuple[str, ...]) -> None:
+        """« Swan Song » is a dozen films."""
+        self._bearers(sources, *ids)
+        assert sources.candidates() == []
+
+    def test_it_is_left_when_tmdb_cannot_say(self, sources: _Sources) -> None:
+        """Unknown is not alone."""
+        self._bearers(sources, "550")
+        sources.tmdb.search_tv.side_effect = RuntimeError("down")
+        assert sources.candidates() == []
+
+    def test_tmdb_is_not_asked_when_the_upload_names_the_year(self, sources: _Sources) -> None:
+        """The ordinary case costs no request."""
+        sources.search.search.return_value = [Upload("yt", "Fight Club (1999) trailer", 109)]
+        assert sources.candidates() == [_YT + "yt"]
+        sources.tmdb.search_movie.assert_not_called()
+
+
 class TestAnOutageIsNotNoTrailer:
     """What could not be read is said, never kept as « no trailer »."""
 
