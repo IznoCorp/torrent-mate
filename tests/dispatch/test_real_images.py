@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from personalscraper.dispatch import _movie, _transfer, _tv, real_images
+from personalscraper.dispatch import _movie, _transfer, _tv, crash_recovery, real_images
 from personalscraper.dispatch.real_images import keep_real_images
+from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg, stand_in
 
 _NAME = "Film (2020)"
@@ -395,3 +396,98 @@ def test_the_images_of_what_stays_in_the_staging_are_left(tmp_path: Path, monkey
         stay = keep_real_images(staged, library, frozenset({Path("Saison 01")}))
 
     assert (stay, (staged / name).read_bytes()) == (frozenset(), stand_in())
+
+
+def _merge_whose_image_cannot_be_given_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """End a merge whose disk refuses to give a person's poster back.
+
+    Args:
+        tmp_path: Pytest's temporary directory.
+        monkeypatch: Pytest's patcher.
+
+    Returns:
+        The library's show: the image of the video in place, the backup kept.
+    """
+    show = _folder(
+        tmp_path / "disk" / "series" / "Show (2020)",
+        {
+            "poster.jpg": stand_in(),
+            "Saison 01/S01E01 - New.mkv": b"new",
+            ".merge_backup/poster.jpg": jpeg(10),
+            ".merge_backup/Saison 01/S01E01 - Old.mkv": b"old",
+        },
+    )
+
+    def refuse(*_: object, **__: object) -> None:
+        """Refuse, for this time."""
+        raise OSError(5, "Input/output error")
+
+    with monkeypatch.context() as disk:
+        disk.setattr(real_images, "take_place", refuse)
+        _tv._clean_after_merge(_folder(tmp_path / "staged", {"tvshow.nfo": b"x"}), show / ".merge_backup", show)
+    assert (show / ".merge_backup" / "poster.jpg").read_bytes() == jpeg(10)
+    return show
+
+
+def _sweep(show: Path, left: list[Path]) -> int:
+    """Run the sweep over the show's disk.
+
+    Args:
+        show: The show.
+        left: Receives the backups left.
+
+    Returns:
+        What it settled.
+    """
+    root = crash_recovery.SweepRoot(show.parent.parent, crash_recovery.RootKind.MEDIA_TREE)
+    return crash_recovery.sweep_orphans([root], dry_run=False, destruction=RecordingJournal(), left=left)
+
+
+def test_the_sweep_gives_back_the_image_a_merge_could_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The former episode does not come back beside the new one, and the show is free for its next merge."""
+    show = _merge_whose_image_cannot_be_given_back(tmp_path, monkeypatch)
+    left: list[Path] = []
+
+    assert _sweep(show, left) == 1
+
+    held = {str(one.relative_to(show)): one.read_bytes() for one in show.rglob("*") if one.is_file()}
+    assert held == {"poster.jpg": jpeg(10), "Saison 01/S01E01 - New.mkv": b"new"}
+    assert (left, (show / ".merge_backup").exists()) == ([], False)
+
+
+def test_the_show_s_next_merge_gives_it_back_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No show is blocked for good by an image: the merge settles it, then runs."""
+    show = _merge_whose_image_cannot_be_given_back(tmp_path, monkeypatch)
+    source = _folder(tmp_path / "next", {"Saison 01/S01E02 - T.mkv": b"two"})
+
+    assert _tv.merge(source, show)
+
+    assert (show / "poster.jpg").read_bytes() == jpeg(10)
+    assert (show / "Saison 01" / "S01E02 - T.mkv").exists()
+    assert not (show / ".merge_backup").exists()
+
+
+def test_a_real_image_obtained_meanwhile_frees_the_show(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The retry found the poster since: the last arrival is kept, and the backup goes."""
+    show = _merge_whose_image_cannot_be_given_back(tmp_path, monkeypatch)
+    (show / "poster.jpg").write_bytes(jpeg(200))
+
+    assert _sweep(show, []) == 1
+
+    assert ((show / "poster.jpg").read_bytes(), (show / ".merge_backup").exists()) == (jpeg(200), False)
+
+
+def test_an_image_still_refused_stays_and_is_said(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The disk still refuses: the only copy is never dropped, and the run's report names the backup."""
+    show = _merge_whose_image_cannot_be_given_back(tmp_path, monkeypatch)
+
+    def refuse(*_: object, **__: object) -> None:
+        """Refuse again."""
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(real_images, "take_place", refuse)
+    left: list[Path] = []
+
+    assert _sweep(show, left) == 0
+
+    assert ((show / ".merge_backup" / "poster.jpg").read_bytes(), left) == (jpeg(10), [show / ".merge_backup"])

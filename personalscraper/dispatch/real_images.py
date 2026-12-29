@@ -8,6 +8,7 @@ Whatever it is named: every name Plex reads counts, and an episode's image is kn
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -22,8 +23,9 @@ from personalscraper.core.image_file import (
     take_place,
 )
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, is_trailer_filename
+from personalscraper.dispatch._transfer import list_tree_entries, remove_emptied_tree
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, season_number_from_dir
+from personalscraper.naming_patterns import SEASON_DIR_RE, is_merge_landing, season_number_from_dir
 from personalscraper.scraper.episode_manager import episode_name_span
 from personalscraper.scraper.held_images import (
     best_of,
@@ -34,7 +36,14 @@ from personalscraper.scraper.held_images import (
 )
 from personalscraper.verify.unplaced import is_unplaced
 
-__all__ = ["carry_real_images", "keep_real_images", "restore_real_images"]
+__all__ = [
+    "carry_real_images",
+    "holds_images_alone",
+    "keep_images_alone",
+    "keep_real_images",
+    "restore_real_images",
+    "settle_image_backup",
+]
 
 log = get_logger("dispatcher.images")
 
@@ -203,7 +212,7 @@ def _keep_episode_images(season_dir: Path, entries: list[Path], dest: Path, stay
                 drop_image(one, known)
 
 
-def restore_real_images(backup: Path, dest: Path) -> bool:
+def restore_real_images(backup: Path, dest: Path, moved_back: Callable[[Path, Path], None] | None = None) -> bool:
     """Put back, once a show is merged, the real images its merge moved away and nothing real replaces.
 
     A person may have put one there while the merge ran, which copies for minutes: the backup then holds the only copy.
@@ -211,6 +220,7 @@ def restore_real_images(backup: Path, dest: Path) -> bool:
     Args:
         backup: The merge's backup.
         dest: The show's library folder, merged.
+        moved_back: Called with the former and the new place of each image put back.
 
     Returns:
         Whether the backup holds no such image any more: it is then free to go.
@@ -236,6 +246,8 @@ def restore_real_images(backup: Path, dest: Path) -> bool:
             known = judged(shown) if shown is not None else None
             place.parent.mkdir(parents=True, exist_ok=True)
             take_place(image, place)
+            if moved_back is not None:
+                moved_back(image, place)
             if shown is not None and known is not None and place != shown:
                 drop_image(shown, known)
             log.info("merge_real_image_restored", image=str(place))
@@ -243,6 +255,73 @@ def restore_real_images(backup: Path, dest: Path) -> bool:
             log.warning("merge_real_image_not_restored", image=str(image), error=str(exc))
             settled = False
     return settled
+
+
+def holds_images_alone(backup: Path) -> bool:
+    """Whether a merge's backup is what a finished merge keeps when the disk refused to give a real image back.
+
+    A merge stopped before its end holds the files of the episodes it replaces too, or images alone: those are then
+    settled by the same rule, the one every merge follows.
+
+    Args:
+        backup: The ``.merge_backup`` folder.
+
+    Returns:
+        Whether every file of it is an image, all its folders being read.
+    """
+    if backup.is_symlink():
+        return False
+    files, unread = list_tree_entries(backup)
+    return bool(files) and not unread and all(_is_image(one) for one in files)
+
+
+def keep_images_alone(backup: Path) -> None:
+    """Remove from a finished merge's backup all but its images: the episodes it replaced are not to come back.
+
+    Args:
+        backup: The ``.merge_backup`` folder.
+
+    Raises:
+        OSError: A file could not be removed.
+    """
+    for file in list_tree_entries(backup)[0]:
+        if not _is_image(file):
+            file.unlink()
+
+
+def settle_image_backup(backup: Path, dest: Path, moved_back: Callable[[Path, Path], None] | None = None) -> bool:
+    """Try again to give back the images a merge kept, then remove the backup: it blocks its show's next merge.
+
+    Args:
+        backup: A backup that holds images alone (:func:`holds_images_alone`).
+        dest: The show's library folder.
+        moved_back: As :func:`restore_real_images` takes it.
+
+    Returns:
+        Whether it is gone; ``False`` leaves every image it still holds.
+    """
+    if not restore_real_images(backup, dest, moved_back):
+        return False
+    try:
+        # What is left is broken, of the video, or replaced by a real one: what a merge removes with its backup.
+        for file in list_tree_entries(backup)[0]:
+            file.unlink()
+    except OSError as exc:
+        log.warning("merge_image_backup_not_removed", backup=str(backup), error=str(exc))
+        return False
+    return remove_emptied_tree(backup)
+
+
+def _is_image(file: Path) -> bool:
+    """Whether a file of a backup is an image, an interrupted copy of one left out.
+
+    Args:
+        file: It.
+
+    Returns:
+        Whether it is.
+    """
+    return file.suffix.lower() in IMAGE_SUFFIXES and not file.is_symlink() and not is_merge_landing(file)
 
 
 def _place_of(image: Path, backup: Path, dest: Path) -> Path | None:

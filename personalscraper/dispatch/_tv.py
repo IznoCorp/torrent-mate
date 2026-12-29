@@ -18,7 +18,13 @@ from personalscraper.dispatch._item import (
 from personalscraper.dispatch._types import DispatchResult, FilingPrecedencePort, GuardVeto
 from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.filing_signal import announce_filed
-from personalscraper.dispatch.real_images import keep_real_images, restore_real_images
+from personalscraper.dispatch.real_images import (
+    holds_images_alone,
+    keep_images_alone,
+    keep_real_images,
+    restore_real_images,
+    settle_image_backup,
+)
 from personalscraper.indexer._fs_capability import NTFS_MACFUSE, FilesystemCapability
 from personalscraper.indexer.destructive_journal import OP_OVERWRITE
 from personalscraper.logger import get_logger
@@ -208,7 +214,7 @@ def merge(
         True if successful.
     """
     backup_dir = dest / MERGE_BACKUP_NAME
-    if backup_dir.exists() or backup_dir.is_symlink():
+    if (backup_dir.exists() or backup_dir.is_symlink()) and not holds_images_alone(backup_dir):
         log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
         return False
     if _staged_tree_refusal(source) is not None:
@@ -237,6 +243,9 @@ def _merge_held(
     Returns:
         True if successful.
     """
+    if holds_images_alone(backup_dir):
+        # An earlier merge ended, but the disk refused to give an image back: tried again.
+        settle_image_backup(backup_dir, dest)
     if backup_dir.exists() or backup_dir.is_symlink():
         # Written by the earlier merge while it was waited for.
         log.error("merge_refused_backup_present", show=dest.name, backup=str(backup_dir))
@@ -300,7 +309,14 @@ def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozen
             log.error("merge_cleanup_failed", path=str(source), error=str(e))
         leftovers = []
     if backup_dir.exists() and not restore_real_images(backup_dir, dest):
+        # Kept for its images alone, tried again by every sweep and by the show's next merge: with the former
+        # episodes in it, the sweep would bring those back beside the new ones.
         log.warning("dispatch.merge_backup_image_kept", backup=str(backup_dir), show=dest.name)
+        if landings == []:
+            try:
+                keep_images_alone(backup_dir)
+            except OSError as e:
+                log.error("merge_cleanup_failed", path=str(backup_dir), error=str(e))
     elif landings is None or landings:
         # A landing may hold the only copy: the backup stays, said here and by every sweep's
         # ``merge_backups_left``, and the show's next merge refuses until it is checked by hand.

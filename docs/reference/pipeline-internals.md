@@ -189,7 +189,9 @@ A tunnel's dispatch and a pipeline run's are followed (`filing_progress.reportin
 - **Crash recovery.** `crash_recovery.py` owns the single orphan sweep: `.tmp_dispatch_*` stages and their older
   `_tmp_dispatch_*` form, `.merge_backup/` snapshots, `.ingest_tmp_*` copy stages and a stale torrent-client lockout
   file. A `.merge_backup/` is never deleted with what it holds: each file goes back to its free place in the library;
-  one whose place is taken stays, and the backup is left and reported (`merge_backup_left`).
+  one whose place is taken stays, and the backup is left and reported (`merge_backup_left`). One that
+  holds images alone is a finished merge's whose disk refused to give a real image back: the sweep and the show's next
+  merge try again (`settle_image_backup`), and it goes once nothing real is left in it.
   A `<name>.case-rename-tmp`, a medium killed between the two halves of a case-only rename, is named back when its
   place is free and never deleted; its own journey and a re-scrape name it back too. Each removal is journalled,
   intent first. A standalone `personalscraper dispatch` runs it itself; in a full run the pipeline's boot-time recovery owns it.
