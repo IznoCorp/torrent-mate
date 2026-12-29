@@ -1982,6 +1982,8 @@
           "value_other": "{{count}} vidéos · {{size}}",
           "lostStrong": "Le dossier gardé n'a pas ces épisodes :",
           "lost": " {{episodes}}. Ils seront perdus.",
+          "audioUnnamedStrong": "La langue de l'audio n'est pas précisée dans :",
+          "audioUnnamed": " {{folders}}. Ce peut être le français : écoutez avant de supprimer.",
           "others_one": "{{count}} autre fichier de ces dossiers part aussi (bonus, piste audio…).",
           "others_other": "{{count}} autres fichiers de ces dossiers partent aussi (bonus, pistes audio…).",
           "allOrNone": "Si un dossier doit encore être partagé à un tracker, aucun n'est supprimé.",

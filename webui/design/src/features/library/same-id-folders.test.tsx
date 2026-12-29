@@ -168,6 +168,21 @@ describe("an identifier several folders hold", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("says before anything goes which copies do not name the language of an audio track, the kept one too", async () => {
+    const warned = (folders: string) => i18next.t("screens.library.sameId.confirm.audioUnnamed", { folders });
+    const unnamed = { ...SECOND, audioUnnamed: true };
+    const going = show(FIRST, unnamed);
+    drawn(going);
+    await tap("same-id-keep", going, FIRST);
+    expect(said()).toContain(warned("tv/Demo Uncut"));
+    await tap("same-id-keep", going, unnamed);
+    expect(said()).toContain(warned("tv/Demo Uncut"));
+    const named = show(FIRST, SECOND);
+    drawn(named);
+    await tap("same-id-keep", named, FIRST);
+    expect(said()).not.toContain(i18next.t("screens.library.sameId.confirm.audioUnnamedStrong"));
+  });
+
   it("says why every folder was kept, never that one went", async () => {
     const medium = show(FIRST, SECOND);
     drawn(medium);
