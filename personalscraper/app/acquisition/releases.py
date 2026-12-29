@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, get_args
 
 from personalscraper.acquire.domain import OPEN_WANTED_STATUSES, WantedKind
 from personalscraper.acquire.domain import release_handle as identity_handle
-from personalscraper.acquire.orchestrator import filter_to_movie, states_a_year
+from personalscraper.acquire.orchestrator import filter_to_movie, states_a_year, without_shows
 from personalscraper.app.accounts.authorise import requires
 from personalscraper.app.acquisition.follow_repository import FollowRepository
 from personalscraper.app.acquisition.model import FollowId
@@ -264,7 +264,10 @@ class ReleaseReads:
         if film is None:
             return candidates
         titles = [film.title, film.original_title]
-        kept = {one.title for one in filter_to_movie(candidates, titles, film.year, already_found=True)}
+        kept = {
+            one.title
+            for one in filter_to_movie(without_shows(candidates, titles), titles, film.year, already_found=True)
+        }
         return [one for one in candidates if one.title in kept]
 
     def _offers_of_every(self, actor: Actor, season: int | None, episode: int | None) -> tuple[ReleaseOffer, ...]:

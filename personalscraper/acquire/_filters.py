@@ -999,6 +999,24 @@ class _Named(Protocol):
         ...
 
 
+def without_shows[Named: _Named](results: list[Named], titles: Sequence[str | None]) -> list[Named]:
+    """Drop a film's search results that are a show's: a season or an episode.
+
+    A film has none (``Les.Grands.Mythes.L.Odyssee.S01.2026`` for « L'Odyssée »), whatever its title says:
+    :func:`filter_to_movie` compares titles and years, and a show often bears a film's (« Fargo »).
+
+    Args:
+        results: Raw tracker results for the film's query, or the candidates a search kept.
+        titles: Every known title of the film; one that holds such a mark itself drops nothing.
+
+    Returns:
+        The results that name no season, in the same order.
+    """
+    if any(_SEASON_MARK_RE.search(title) for title in titles if title):
+        return results
+    return [one for one in results if not _SEASON_MARK_RE.search(one.title)]
+
+
 def filter_to_movie[Named: _Named](
     results: list[Named],
     titles: Sequence[str | None],
@@ -1077,9 +1095,6 @@ def filter_to_movie[Named: _Named](
     for r in results:
         # A film's making-of states the film's title and its year (``The.Odyssey.The.Making.of.an.Epic.2026``).
         if _MAKING_OF_RE.search(r.title) and not any(_MAKING_OF_RE.search(title) for title in known_titles):
-            continue
-        # A film has no season (``Les.Grands.Mythes.L.Odyssee.S01.2026`` for « L'Odyssée »).
-        if _SEASON_MARK_RE.search(r.title) and not any(_SEASON_MARK_RE.search(title) for title in known_titles):
             continue
         names, parsed_year = _film_names(r.title, known_titles, year)
         both_known = _original_title_known(titles)
@@ -2230,4 +2245,5 @@ __all__ = [
     "season_year_window",
     "states_a_year",
     "title_words",
+    "without_shows",
 ]

@@ -80,6 +80,7 @@ from personalscraper.acquire._filters import (
     season_year_window,
     states_a_year,
     unmarked_language,
+    without_shows,
 )
 from personalscraper.acquire._query import build_glued_search_query, build_search_query, search_spellings
 from personalscraper.acquire._resolve_walk import resolve_first_available
@@ -1297,7 +1298,7 @@ class GrabOrchestrator:
             # language while the follow carries the localized display title.
             named = self._other_film_named_resolver
             narrowed = filter_to_movie(
-                results,
+                without_shows(results, [title, original_title]),
                 [title, original_title],
                 year,
                 other_titles=other_titles,
@@ -2408,6 +2409,7 @@ __all__ = [
     "INCONCLUSIVE_OUTCOMES",
     "filter_to_episode",
     "filter_to_movie",
+    "without_shows",
     "filter_to_season",
     "rank_candidates",
     "season_year_window",

@@ -414,10 +414,14 @@ def _run_dry(
                 # a higher-seeded « Wicker* » of a different year. Every known
                 # title (#435): a release named in the original language must
                 # survive here exactly as it does in the real grab.
-                from personalscraper.acquire.orchestrator import filter_to_movie  # noqa: PLC0415
+                from personalscraper.acquire.orchestrator import filter_to_movie, without_shows  # noqa: PLC0415
 
                 narrowed = filter_to_movie(
-                    narrowed, [title, original_title], year, other_titles=other_titles, other_film=other_film
+                    without_shows(narrowed, [title, original_title]),
+                    [title, original_title],
+                    year,
+                    other_titles=other_titles,
+                    other_film=other_film,
                 )
             if narrowed:
                 known = {(one.provider, one.tracker_id, one.title) for one in results or []}

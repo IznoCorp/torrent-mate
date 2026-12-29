@@ -14,7 +14,14 @@ import pytest
 
 from personalscraper.acquire._catalogue_titles import CACHE_SECONDS, FAILURE_SECONDS
 from personalscraper.acquire._dedup import SearchOutcome
-from personalscraper.acquire._filters import audio_tier_of, filter_to_movie, filter_to_season
+from personalscraper.acquire._filters import (
+    _parse_release_identity,
+    _read_as_a_film,
+    audio_tier_of,
+    filter_to_movie,
+    filter_to_season,
+    without_shows,
+)
 from personalscraper.acquire._query import search_spellings
 from personalscraper.acquire.desired import QualityProfile, Resolution
 from personalscraper.acquire.detect import DetectService
@@ -192,6 +199,14 @@ def test_a_longer_title_another_film_bears_is_that_films() -> None:
     assert [one.title for one in kept] == names[1:]
 
 
+def test_a_show_that_bears_the_films_title_is_no_film() -> None:
+    """« Fargo » is a film and a show: a season of it names the film word for word, and states no year."""
+    names = ["Fargo.S01.MULTi.1080p.WEB.x264-A", "Fargo.S02E03.VFF.1080p.WEB.x264-B", "Fargo.1996.MULTi.1080p.x264-C"]
+    found = [_release(one) for one in names]
+    assert [one.title for one in without_shows(found, ["Fargo"])] == names[2:]
+    assert without_shows(found, ["Fargo S01 : the film"]) == found
+
+
 @pytest.mark.parametrize(
     ("ref", "found", "answer"),
     [
@@ -206,6 +221,20 @@ def test_the_wanted_films_own_alias_is_never_another_films(
 ) -> None:
     """The follow known by that very title, or a follow no id tells, refuses nothing."""
     assert _films(*found).names_another(ref, "Dune Part One") is answer
+
+
+def test_films_and_seasons_are_read_alike_in_any_order() -> None:
+    """The two readings give the parser different options in one long-lived process: neither may keep the other's."""
+    names = ["Dune.2021.MULTi.1080p.WEB-A", "The.Office.US.S03.MULTi.1080p.WEB-B", "Scrubs.2026.S01.MULTI.1080p.WEB"]
+
+    def read(order: list[tuple[str, bool]]) -> dict[tuple[str, bool], tuple[str, int | None]]:
+        """Parse the names in this order, nothing kept from before."""
+        _read_as_a_film.cache_clear()
+        return {(name, film): _parse_release_identity(name, film=film) for name, film in order}
+
+    asked = [(name, film) for name in names for film in (True, False)]
+    assert read(asked) == read(asked[::-1])
+    assert read(asked)[(names[1], False)] == ("The Office US", None)
 
 
 # --- What the audio is ---------------------------------------------------------------------------------------------

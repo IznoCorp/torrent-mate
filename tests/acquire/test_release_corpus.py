@@ -27,6 +27,7 @@ from personalscraper.acquire._filters import (
     filter_to_episode,
     filter_to_movie,
     filter_to_season,
+    without_shows,
 )
 from personalscraper.acquire.desired import QualityProfile
 from personalscraper.api.tracker._base import TrackerResult
@@ -81,7 +82,7 @@ def _of_the_medium(asked: dict[str, Any], results: list[TrackerResult]) -> list[
     titles = [asked["title"], asked["original_title"]]
     if asked["kind"] == "movie":
         return filter_to_movie(
-            results,
+            without_shows(results, titles),
             titles,
             asked["year"],
             other_titles=lambda: asked["other_titles"],
