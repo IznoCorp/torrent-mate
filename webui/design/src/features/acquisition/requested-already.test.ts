@@ -100,3 +100,28 @@ describe("a series the library holds, in the « + » screen's panel", () => {
     expect(panelOf(show).words).not.toContain(i18next.t("panels.add.ownedShow"));
   });
 });
+
+// THE QUEUE UNREAD, « nothing asked for it » is no answer: neither the card nor the panel offers a second ask.
+describe("a film found while the queue could not be read", () => {
+  const client = () => held.client as ReturnType<typeof createQueryClient>;
+  const unread = (state: object) => {
+    client().removeQueries({ queryKey: currentQueueQuery().queryKey });
+    client().getQueryCache().build(client(), { queryKey: currentQueueQuery().queryKey }).setState(state);
+  };
+
+  it.each([
+    ["failed", { status: "error", error: new Error("down"), errorUpdateCount: 1 }],
+    ["read again", { status: "pending", error: null, errorUpdateCount: 1, fetchStatus: "fetching" }],
+  ])("is not offered as if nobody had asked for it (%s)", (_, state) => {
+    unread(state);
+    expect(resultCard(film, "0", [], true)).not.toContain("data-add=");
+    const { words, acts } = panelOf(film);
+    expect(acts.filter((act) => "add" in act.target)).toEqual([]);
+    expect(words).toContain(i18next.t("screens.media.askWaitsForRead"));
+  });
+
+  it("is offered once the queue has answered", () => {
+    expect(resultCard(film, "0", [], true)).toContain("data-add=");
+    expect(panelOf(film).acts.filter((act) => "add" in act.target)).toHaveLength(1);
+  });
+});

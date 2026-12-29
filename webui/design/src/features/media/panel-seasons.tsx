@@ -36,6 +36,8 @@ import { useSettlingSeasons } from "./season-settling";
 import { SeasonOffCatalogue, SeasonUncounted, SeasonUndated } from "./season-off-catalogue";
 import { SeasonUnknown } from "./season-unknown";
 import { NoInfo } from "./no-info";
+import { useRequestsUnread } from "./film-acquisition";
+import { SurfaceUnread } from "../../ui/state-surfaces";
 
 // The slice of a "follow" record the season blocks read: `ids` for the medium's
 // two served reads — the owned numbers and the episode catalogue — `title` for
@@ -130,6 +132,7 @@ function SeasonDetails({
   served,
   owns,
   settling,
+  requestUnread,
 }: {
   follow: Follow;
   season: Season;
@@ -138,6 +141,8 @@ function SeasonDetails({
   owns: boolean;
   /** Whether the season's tunnel just ended and its count is being read again (row 478). */
   settling: boolean;
+  /** Whether what is being acquired could not be read: the season may be under way. */
+  requestUnread: boolean;
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -270,7 +275,7 @@ function SeasonDetails({
           call to the wrong one. The act itself is a React handler and NOT a
           delegation target: the engine died by subtraction (D5), and a verb
           that needed a line in it was a verb that had not moved. */}
-      {complete || askedOnce || settling || !takeOffered || followKey === null || served.onlyListed === true ? null : (
+      {complete || askedOnce || requestUnread || settling || !takeOffered || followKey === null || served.onlyListed === true ? null : (
         <button
           type="button"
           className={`${actionButton({ kind: "panelAction" })} ${seasonGrabSpacing()} ${seasonGrabTaken()}`}
@@ -376,9 +381,12 @@ function SeasonsDrawn({
   served: Served;
   owns: boolean;
 }) {
+  const { t } = useTranslation();
   const { follow, seasons } = block;
   // THE SEASONS JUST FILED whose count is being read again: neither missing nor offered.
   const settling = useSettlingSeasons(follow.title);
+  // A SEASON UNDER WAY CANNOT BE TOLD where the queue could not be read: said once, and none is offered.
+  const requestsUnread = useRequestsUnread();
   const hasUpcoming = seasons.some((season) =>
     (catalogFor(served, season[0]) ?? []).some(
       (episode) => episode.airDate && episode.airDate > today(),
@@ -398,6 +406,7 @@ function SeasonsDrawn({
   return (
     <>
       <EpisodeLegend present={statesPresent} />
+      {requestsUnread === null ? null : <SurfaceUnread subject={t("screens.media.requestsSubject")} unread={requestsUnread} />}
       {seasons.map((season) => (
         <SeasonDetails
           key={season[0]}
@@ -406,6 +415,7 @@ function SeasonsDrawn({
           served={served}
           owns={owns}
           settling={settling.has(season[0])}
+          requestUnread={requestsUnread !== null}
         />
       ))}
     </>

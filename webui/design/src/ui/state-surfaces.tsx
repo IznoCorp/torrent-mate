@@ -19,6 +19,7 @@
 // THE RETRY STAYS DELEGATED until a surface has a query to re-ask. See the
 // note on `SurfaceError`: a callback was written here and taken back in the
 // same phase, because it made a component write a server-state key.
+import type { Unread } from "../lib/unread";
 import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { failureWords } from "../lib/refusal";
@@ -117,6 +118,8 @@ type FailedRead = {
   failure?: unknown;
   /** Re-asks the caller's own read. Without one, the retry stays delegated. */
   onRetry?: () => void;
+  /** Whether it is being read again: said in place of the reason, and the retry reads as taken. */
+  again?: boolean;
 };
 
 /** A notice: the caller's words, in a tone — warning, info and success are never alerts. */
@@ -186,7 +189,7 @@ export function SurfaceError(props: FailedRead | Notice): ReactElement {
       </div>
     );
   }
-  const { subject, failure, onRetry } = props;
+  const { subject, failure, onRetry, again = false } = props;
   const reason = failureWords(failure);
   return (
     <div className={surfaceError()} data-part="surface-error" role="alert">
@@ -194,7 +197,7 @@ export function SurfaceError(props: FailedRead | Notice): ReactElement {
       {/* PRESENCE, NOT TRUTHINESS. A failure whose reason is an empty string is
           still a failure that ANSWERED, and falling back on the timeout sentence
           there says the opposite of what happened. */}
-      {reason !== undefined ? (
+      {again ? <span data-part="surface-error/again">{t("surfaces.error.again")}</span> : reason !== undefined ? (
         <span data-part="surface-error/detail">{reason}</span>
       ) : (
         t("surfaces.error.body")
@@ -211,9 +214,21 @@ export function SurfaceError(props: FailedRead | Notice): ReactElement {
         data-part="surface-error/retry"
         onClick={onRetry}
         data-retry={onRetry ? undefined : ""}
+        aria-busy={again || undefined}
       >
         {t("surfaces.error.retry")}
       </button>
     </div>
   );
+}
+
+/**
+ * The error surface of a read known to be unread (`lib/unread.ts`), from its failure until it has answered.
+ *
+ * @param props.subject What could not be loaded, in the interface's own words.
+ * @param props.unread What is unread.
+ * @returns The surface.
+ */
+export function SurfaceUnread({ subject, unread }: { subject: string; unread: Unread }): ReactElement {
+  return <SurfaceError subject={subject} failure={unread.failure} again={unread.again} onRetry={unread.retry} />;
 }

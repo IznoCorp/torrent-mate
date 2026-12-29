@@ -56,7 +56,7 @@ vi.mock("../../lib/shell-doors", () => ({
     read: () => ({ message: world.said.at(-1) ?? null, shown: true, edge: "bottom" }),
   },
   broughtTitles: undefined,
-  followedTitles: () => [],
+  followedTitles: () => [], readFollowedTitles: undefined,
   stopFollow: () => undefined,
   searchScheduled: () => undefined,
 }));

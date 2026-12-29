@@ -355,7 +355,8 @@ class EngineKernels:
         Raises:
             RungRefused: The tunnel has no medium in the staging yet.
             RungFolderLost: The folder left its name when a step was cut short, and none there is proved to be it.
-            PlacementChanged: It was joined to another folder then: the journey stands on that one now.
+            PlacementChanged: It was joined to another folder then: the journey stands on that one now. Or another act
+                holds the library folder: nothing moved, and the journey waits.
             RungBlocked: ``content_missing``: the folder's volume is not mounted.
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
@@ -373,8 +374,9 @@ class EngineKernels:
                 f"the medium's volume is not mounted: {volume}",
             )
         # Killed between the two halves of a case-only rename: no record moved, the name alone comes back.
-        if folder.parent.is_dir() and name_back(folder):
-            return folder
+        with self._library_held(tunnel, folder):
+            if folder.parent.is_dir() and name_back(folder):
+                return folder
         if tunnel.filed and tunnel.folder_mark is not None:
             return self._cut_short(tunnel, folder, tunnel.folder_mark)
         marks = [] if tunnel.filed else self._marks(tunnel, folder)
@@ -397,6 +399,9 @@ class EngineKernels:
         medium's, the folder takes its former name back, with its seeding records, and the correction starts again as
         if it had never begun. Once it is, the folder keeps its name and the records follow it.
 
+        HELD BY BOTH ITS NAMES, as the correction holds it: a deletion of either would go under the rename. What the
+        disk said of it before is read again then.
+
         Args:
             tunnel: The correction.
             folder: The folder, by the name it had: nothing is there.
@@ -407,8 +412,10 @@ class EngineKernels:
 
         Raises:
             RungFolderLost: No folder beside that name is proved to be it: nothing is renamed.
+            PlacementChanged: Another act holds it, or changed it meanwhile: nothing is renamed, and the journey waits.
             OSError: The rename failed, or what is recorded of the folder could not follow: it keeps its name.
         """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
         from personalscraper.scraper.rename_service import rename_filed  # noqa: PLC0415 — with the scrape
         from personalscraper.scraper.run import filed_records  # noqa: PLC0415 — idem
         from personalscraper.written_files import media_named_by  # noqa: PLC0415 — idem
@@ -416,18 +423,23 @@ class EngineKernels:
         found = find_marked(folder, [mark])
         if found is None or not bears(found, mark):
             raise RungFolderLost(folder)
-        named = media_named_by(found)
-        if self._is_corrected(tunnel, folder, named):
+        with self._library_held(tunnel, folder, found):
+            if folder.exists() or find_marked(folder, [mark]) != found:
+                raise PlacementChanged(folder)
+            named = media_named_by(found)
+            if not self._is_corrected(tunnel, folder, named):
+                rename_filed(found, folder, filed_records(self.config, getattr(self.acquire, "store", None)))
+                log.info(
+                    "tunnel.corrected_folder_named_back", tunnel_id=tunnel.id, folder=str(folder), found=str(found)
+                )
+                return folder
             # The new sheet is written once the seeding records have followed the folder.
-            media_type = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
             self._follow(folder, found)
             tunnel.staging_path = tunnel.filed_path = str(found)
-            refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus)
-            log.info("tunnel.corrected_folder_followed", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
-            return found
-        rename_filed(found, folder, filed_records(self.config, getattr(self.acquire, "store", None)))
-        log.info("tunnel.corrected_folder_named_back", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
-        return folder
+        media_type = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
+        refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus)
+        log.info("tunnel.corrected_folder_followed", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
+        return found
 
     def _is_corrected(self, tunnel: Tunnel, folder: Path, named: Collection[str]) -> bool:
         """Whether a folder's own sheet names the medium a correction chose, no longer the one it had.
@@ -1175,6 +1187,37 @@ class EngineKernels:
             journal=journal,
             decision=chosen.decision_id,
         )
+
+    @contextmanager
+    def _library_held(self, tunnel: Tunnel, *folders: Path) -> Iterator[None]:
+        """Hold a filed medium's folder, by each name it may have, against the library's other acts.
+
+        The journey holds the folder's own tunnel lock already, which comes first
+        (:mod:`personalscraper.former_files`).
+
+        Args:
+            tunnel: The tunnel.
+            folders: The names, the one the journey knows first.
+
+        Yields:
+            Nothing: they are held; a staged medium holds none.
+
+        Raises:
+            PlacementChanged: Another act still holds one of them: nothing moved, and the journey waits.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.core.sqlite import SqliteLockError  # noqa: PLC0415
+        from personalscraper.lock import library_folders_lock  # noqa: PLC0415
+
+        with ExitStack() as held:
+            if tunnel.filed:
+                try:
+                    held.enter_context(
+                        library_folders_lock(folders, self.config.paths.data_dir, timeout=CORRECTION_WAIT_S)
+                    )
+                except SqliteLockError as exc:
+                    raise PlacementChanged(folders[0]) from exc
+            yield
 
     @contextmanager
     def _correcting(self, tunnel: Tunnel, folder: Path, former: FormerAside | None) -> Iterator[None]:

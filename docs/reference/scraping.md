@@ -71,9 +71,11 @@ after its new title. A season the provider says it does not have (404) stops not
 While something else works on the library the choice is taken and its scrape waits its turn. The one order of the locks of
 every act on a kept place is `former_files.py`'s docstring.
 However it ends once the new sheet is written (refused, broken off, stopped by a person, killed then refused by the next
-pass), the library is told the medium the folder now is; a worker being stopped writes it down, and the supervisor tells
-it (`app/tunnels/corrected_index.py`). One broken off before that takes its former name back at once. The ways back: `maintenance.md`, « What a correction set
-aside ».
+pass), the library is told the medium the folder now is. What it is to be told, the rows to retire included, is written
+down before the index is touched and forgotten once told: a worker stopped or killed leaves it to the supervisor
+(`app/tunnels/corrected_index.py`). One broken off before that takes its former name back at once, under the library
+folder's lock by both its names; while another act holds it, the next pass does. The ways back: `maintenance.md`,
+« What a correction set aside ».
 
 A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then
 « forced » (`Film.sdh.en.srt`, `Film.fr.forced.srt`), an idx/sub pair together, two of one language kept apart. The
@@ -125,7 +127,8 @@ and where its folder was (`core/decision_port.py`, `ReleasedFolder`). A folder r
 the journal: its decision keeps it.
 
 The index is told of a corrected folder once the write has ended (`app/tunnels/corrected_index.py`). When a scan holds
-the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles.
+the index, what is owed is kept in `<data_dir>/index-refreshes/` and the supervisor tells it on its next cycles; after
+ten failures it waits longer after each, a day at most, and never gives up (`library-doctor` counts it past a day).
 The medium the folder no longer is leaves the index with it. One an earlier version left there goes too, once for each
 start of the supervisor (`docs/reference/indexer.md` « Ghost items »).
 

@@ -17,7 +17,9 @@ import { mediaReadPath, type MediaKind } from "../../lib/held-identity";
 import { read } from "../../lib/query-client";
 import { refusalCode } from "../../lib/refusal";
 import type { Schemas } from "../../lib/contract-schemas";
+import { unreadOf } from "../../lib/unread";
 import { Chip } from "../../ui/chip";
+import { SurfaceUnread } from "../../ui/state-surfaces";
 import { factDetail, factList, factName, factRow, factRowBody, optionKind, sectionHeading, sheetFacts } from "../../ui/variants";
 import { CROSS_SEED_TONE, refusalSaid, stateWord, type CrossSeedPair } from "./cross-seed-state";
 import { orderedPairs } from "./panel-cross-seed";
@@ -96,7 +98,8 @@ function MediaPairRow({ pair, origin }: { pair: CrossSeedPair; origin: string })
  * The block, for the medium a sheet is addressed by — or nothing: for an
  * account without `trackers.view`, before the read lands, and for a medium no
  * torrent in the client carries. A CLIENT THAT DOES NOT ANSWER IS SAID
- * (NE-DOIT-PAS-5): nothing would read as a medium without a torrent; so is one the configuration switched off.
+ * (NE-DOIT-PAS-5): nothing would read as a medium without a torrent; so is one the configuration switched off, and
+ * a read that failed for any other reason.
  *
  * @param props.provider The provider the sheet is addressed by.
  * @param props.identifier The medium's identifier there.
@@ -108,16 +111,19 @@ export function MediaCrossSeed(
 ): ReactElement | null {
   const { t } = useTranslation();
   const sees = useRights().holds("trackers.view");
-  const { data, error } = useMediaCrossSeed(provider, identifier, sees, kind);
+  const pairs = useMediaCrossSeed(provider, identifier, sees, kind);
+  const { data, error } = pairs;
   // ROWS ALREADY READ STAND: only a sheet with nothing to draw says the client is away. A refusal is an
   // OUTAGE; a client the configuration switched off is no refusal, the read says so itself (`clientOff`).
   const away = data === undefined && refusalCode(error) === "download.client_unavailable";
   const off = data?.clientOff === true;
+  // ANY OTHER FAILURE IS SAID TOO, with the way to read it again: nothing drawn passed for a medium no torrent carries.
+  const unread = away ? null : unreadOf(pairs);
   // THE ENGINE OFF IS SAID WHENEVER THE BLOCK HAS A TORRENT TO SPEAK OF, as the torrent's panel says it
   // over the same pairs: « pas encore cherché » is then not « not yet », and « aucun autre tracker n'est
   // éligible » alone left out that nothing is searched at all (journeys 2026-12-25).
   const engineOff = useEngineOff(sees) && (data?.torrents ?? []).length > 0;
-  if (!sees || (!away && !off && (data === undefined || data.torrents.length === 0))) return null;
+  if (!sees || (!away && !off && unread === null && (data === undefined || data.torrents.length === 0))) return null;
   return (
     <section className={sheetFacts()} data-part="media/cross-seed" aria-label={t("screens.crossSeed.media.heading")}>
       <h2 className={sectionHeading()} data-part="heading">
@@ -129,6 +135,9 @@ export function MediaCrossSeed(
           {t(off ? "screens.torrents.clientOffBody" : "screens.torrents.clientUnavailableBody")}
         </p>
       ) : null}
+      {unread === null ? null : (
+        <SurfaceUnread subject={t("screens.crossSeed.media.subject")} unread={unread} />
+      )}
       {engineOff ? (
         <p className={factDetail()} data-part="media/cross-seed-engine-off">
           {t("screens.crossSeed.switch.engineOff")}

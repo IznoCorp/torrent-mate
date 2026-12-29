@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 log = get_logger("indexer.reidentify")
 
-__all__ = ["retire_emptied", "stage_corrected_folder", "stage_unknown_folder"]
+__all__ = ["owners_of", "retire_emptied", "stage_corrected_folder", "stage_unknown_folder"]
 
 #: ``deleted_item.reason`` of a row whose one folder was given to another medium.
 RETIRED_REASON = "reidentified"
@@ -103,10 +103,32 @@ def _owners(conn: sqlite3.Connection, folders: Sequence[Path]) -> list[int]:
     return [one for one in dict.fromkeys(found) if one is not None]
 
 
+def owners_of(config: Config, folder: Path, scraped: Path) -> list[int]:
+    """The rows that own a corrected folder now: nothing says it any more once :func:`stage_corrected_folder` began.
+
+    Args:
+        config: The configuration, naming ``library.db``.
+        folder: The folder before its scrape.
+        scraped: The folder after it.
+
+    Returns:
+        Their ids, each once.
+
+    Raises:
+        sqlite3.Error: When the index cannot be read.
+    """
+    db_path = config.indexer.db_path
+    assert db_path is not None  # resolved by the config loader
+    with closing(_connected(db_path)) as conn:
+        return _owners(conn, list(dict.fromkeys((folder, scraped))))
+
+
 def stage_corrected_folder(
     config: Config, disk: DiskConfig, folder: Path, scraped: Path, kind: MediaItemKind
-) -> list[int]:
+) -> int | None:
     """Give a corrected folder the row its new NFO names, before its files are refreshed.
+
+    The rows that owned it, for :func:`retire_emptied`, are to be read first (:func:`owners_of`).
 
     Args:
         config: The configuration, naming the categories and ``library.db``.
@@ -116,8 +138,8 @@ def stage_corrected_folder(
         kind: ``"movie"`` or ``"show"``.
 
     Returns:
-        The rows that owned the folder until now and are not its new row, for :func:`retire_emptied`.
-        Empty when the folder lies in no category of the disk: nothing was written.
+        Its row now; ``None`` when the folder lies in no category of the disk, or its sheet names nothing: it has
+        none of its own.
 
     Raises:
         sqlite3.Error: When the index cannot be read or written.
@@ -127,7 +149,7 @@ def stage_corrected_folder(
     category = next((one for one, root in _category_dirs_on_disk(config, disk) if scraped.parent == root), None)
     if category is None:
         log.warning("indexer.reidentify.no_category", folder=str(scraped))
-        return []
+        return None
     with closing(_connected(db_path)) as conn:
         owners = _owners(conn, list(dict.fromkeys((folder, scraped))))
         own = {str(folder), str(scraped)}
@@ -150,7 +172,7 @@ def stage_corrected_folder(
         for file_id, _item_id, path in _files_of(conn, [scraped]) if staged is not None else ():
             relink_after_rename(conn, file_id, path)
     log.info("indexer.reidentify.staged", folder=str(scraped), item_id=staged, owners=owners)
-    return [owner for owner in owners if owner != staged] if staged is not None else []
+    return staged
 
 
 def stage_unknown_folder(config: Config, disk: DiskConfig, folder: Path) -> None:
@@ -182,7 +204,8 @@ def retire_emptied(db_path: Path, owners: Sequence[int]) -> int:
 
     Args:
         db_path: Path of ``library.db``.
-        owners: What :func:`stage_corrected_folder` returned, once the folder's files were refreshed.
+        owners: What :func:`owners_of` said before the folder had its new row, that row left out, once the folder's
+            files were refreshed.
 
     Returns:
         The rows removed.
