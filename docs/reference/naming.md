@@ -60,6 +60,10 @@ Show Name (Year)/
 ```
 
 - Season folders use **French** naming: `Saison 01`, `Saison 02`, etc.
+- **Specials are season 0**: `Saison 00/S00E01 - Title.mkv`, the folder and the number Plex reads as « Specials ».
+  They are scraped, named and verified as any season's episodes. Their poster is written `season00-poster.jpg`;
+  `season-specials-poster.jpg`, which other tools write and Plex reads alike, counts as it. A special its provider
+  does not list keeps its name: it is never taken for the same number of another season.
 - Episode files follow the pattern: `S{nn}E{nn} - {Episode Title}.{ext}`.
 - Verify accepts the episode names dispatch reads (`personalscraper/verify/episode_names.py`): a
   season of two digits or four (a year-numbered season, `S1946E14`), an episode of two or three

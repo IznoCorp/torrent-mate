@@ -74,8 +74,6 @@ def _fetch_season_episodes(
     """
     api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
     for s_num in season_numbers:
-        if s_num == 0:
-            continue
         try:
             s_detail = tmdb.get_tv_season(tmdb_id, s_num)
             for ep in s_detail.episodes:
@@ -112,8 +110,6 @@ def _fetch_season_episodes_tvdb(
     """
     api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
     for s_num in season_numbers:
-        if s_num == 0:
-            continue
         try:
             s_detail = tvdb.get_series_episodes(tvdb_id, s_num)
             for ep in s_detail.episodes:

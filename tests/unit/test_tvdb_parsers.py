@@ -174,11 +174,16 @@ class TestParseSearchResult:
             assert replace(shown, display_title="") == replace(plain, overview=shown.overview)
             assert shown.title == item["name"]
 
-    def test_display_title_empty_when_the_language_has_no_translation(self) -> None:
-        """No ``fra`` translation → empty ``display_title``, the caller shows ``title``."""
-        item = unwrap(_load("search_movie.json"))[1]  # Female Fight Club: no fra
-        assert "fra" not in item["translations"]
-        assert parse_search_result(item, "tvdb", language="fra").display_title == ""
+    def test_display_title_is_english_when_the_language_has_no_translation(self) -> None:
+        """No ``fra`` translation: the English one; neither, and the caller shows ``title``."""
+        item = {
+            "id": "1",
+            "name": "カウボーイビバップ",
+            "translations": {"eng": "Cowboy Bebop", "jpn": "カウボーイビバップ"},
+        }
+        assert parse_search_result(item, "tvdb", language="fra").display_title == "Cowboy Bebop"
+        original = {**item, "translations": {"jpn": "カウボーイビバップ"}}
+        assert parse_search_result(original, "tvdb", language="fra").display_title == ""
 
     def test_display_title_language_is_the_one_asked(self) -> None:
         """The language is the argument's: ``hun`` picks the Hungarian translation, not a fixed ``fra``."""

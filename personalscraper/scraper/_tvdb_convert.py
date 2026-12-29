@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper.api._contracts import MediaType
 from personalscraper.api.metadata._base import MediaDetails
-from personalscraper.api.metadata._tvdb_parsers import map_language
+from personalscraper.api.metadata._tvdb_parsers import map_language, parse_origin_countries
 from personalscraper.logger import get_logger
 from personalscraper.scraper.models import ScraperExternalIds
 
@@ -149,14 +149,10 @@ def _tvdb_series_to_show_data(
         overview_text = tvdb_data.overview
         status_name = ""  # MediaDetails does not preserve TVDB ``status.name``.
         content_ratings_results: list[dict[str, str]] = []
-        seasons = [
-            {"season_number": s.season_number, "poster_path": s.poster_url}
-            for s in tvdb_data.seasons
-            if s.season_number > 0
-        ]
-        # Genre names are available; IDs are dropped at this boundary because
-        # the legacy dict shape only exposes ``[{"name": ...}]``.
+        seasons = [{"season_number": s.season_number, "poster_path": s.poster_url} for s in tvdb_data.seasons]
         genres = [{"name": g} for g in tvdb_data.genres if g]
+        genre_ids = list(tvdb_data.genre_ids)
+        origin_country = list(tvdb_data.origin_countries)
         # first_air_date built from MediaDetails.year when present.
         first_air = f"{tvdb_data.year}-01-01" if tvdb_data.year else ""
         # Build external_ids dict from the resolved ScraperExternalIds.
@@ -183,11 +179,13 @@ def _tvdb_series_to_show_data(
         seasons = []
         for s in tvdb_data.get("seasons", []) or []:
             s_num = s.get("number", s.get("season_number", 0))
-            if s_num and s_num > 0:
+            if isinstance(s_num, int):
                 seasons.append({"season_number": s_num, "poster_path": ""})
 
         # Genres in legacy dict shape (already TVDB-style)
         genres = [{"name": g.get("name", "")} for g in (tvdb_data.get("genres") or [])]
+        genre_ids = [g["id"] for g in (tvdb_data.get("genres") or []) if isinstance(g.get("id"), int)]
+        origin_country = parse_origin_countries(tvdb_data)
 
         # first_air_date: TVDB uses firstAired ("YYYY-MM-DD"); fallback to year field.
         first_air = tvdb_data.get("firstAired") or ""
@@ -246,12 +244,15 @@ def _tvdb_series_to_show_data(
         "overview": overview_text,
         "status": status_name,
         "genres": genres,
+        # Apart from ``genres``, whose ids are read as TMDB's: the two providers number other genres alike.
+        "tvdb_genre_ids": genre_ids,
+        "origin_country": origin_country,
         "networks": [],
         "first_air_date": first_air,
         "vote_average": 0.0,
         "vote_count": 0,
         "number_of_episodes": 0,
-        "number_of_seasons": len(seasons),
+        "number_of_seasons": sum(1 for season in seasons if season["season_number"] != 0),
         "external_ids": external_ids_typed,
         "content_ratings": {"results": content_ratings_results},
         "seasons": seasons,

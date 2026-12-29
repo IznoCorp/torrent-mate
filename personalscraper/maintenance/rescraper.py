@@ -1211,7 +1211,7 @@ def _rescrape_episodes(
         errors: When given, receives one message per episode left under its name because its NFO or its
             thumbnail could not be copied under the new one.
     """
-    from personalscraper.naming_patterns import SEASON_DIR_RE
+    from personalscraper.naming_patterns import season_number_from_dir
     from personalscraper.scraper._movie_convert import _coerce_to_show_data
     from personalscraper.scraper.episode_manager import (
         create_season_dirs,
@@ -1227,11 +1227,11 @@ def _rescrape_episodes(
     # yet; leaving it out of the request made the pack look like a phantom season and
     # relabelled it. A season only a loose file names and the provider does not list stays out.
     provider_seasons = _provider_season_numbers(_coerce_to_show_data(show_data))
-    season_nums = _seasons_to_request(
-        {int(m.group(1)) for d in show_dir.iterdir() if d.is_dir() and (m := SEASON_DIR_RE.match(d.name))},
-        _local_show_seasons(show_dir),
-        provider_seasons,
-    )
+    # The specials are left out: those of the library may be numbered as another provider numbers them, and a
+    # rename by number alone would give them another special's title.
+    dir_seasons = {s for d in show_dir.iterdir() if d.is_dir() and (s := season_number_from_dir(d.name)) is not None}
+    requested = _seasons_to_request(dir_seasons, _local_show_seasons(show_dir), provider_seasons)
+    season_nums = [season for season in requested if season != 0]
     if not season_nums:
         return
 

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from personalscraper._fs_utils import name_key
 from personalscraper.logger import get_logger
-from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
+from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing, season_number_from_dir
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -265,7 +265,7 @@ class ExistingValidatorMixin:
 
         repaired = False
         try:
-            season_nums = sorted({s for s, _ in root_new if s > 0})
+            season_nums = sorted({s for s, _ in root_new})
             if tvdb_id:
                 # Lazy import: tv_service imports from this module, so a top-level
                 # import would be circular. The conversion is needed because
@@ -382,7 +382,7 @@ class ExistingValidatorMixin:
             # relabelled it. It is also the bootstrap for a raw torrent layout
             # (no Saison NN/ yet), so the repair can build the structure.
             dir_seasons = {
-                int(m.group(1)) for d in show_dir.iterdir() if d.is_dir() and (m := SEASON_DIR_RE.match(d.name))
+                s for d in show_dir.iterdir() if d.is_dir() and (s := season_number_from_dir(d.name)) is not None
             }
             local_seasons = _local_show_seasons(show_dir)
             # Lazy import (tv_service imports from this module): the seasons the provider
@@ -504,12 +504,12 @@ class ExistingValidatorMixin:
         if not (show_dir / self.patterns.tvshow_landscape).exists():
             missing.append(self.patterns.tvshow_landscape)
         for season_dir in show_dir.iterdir():
-            if not season_dir.is_dir() or not SEASON_DIR_RE.match(season_dir.name):
+            season_num = season_number_from_dir(season_dir.name) if season_dir.is_dir() else None
+            if season_num is None:
                 continue
-            season_num = int(season_dir.name.split()[-1])
-            poster_name = self.patterns.format("season_poster", Season=season_num)
-            if not (show_dir / poster_name).exists():
-                missing.append(poster_name)
+            names = self.patterns.season_poster_names(season_num)
+            if not any((show_dir / name).exists() for name in names):
+                missing.append(names[0])
         return missing
 
     @staticmethod

@@ -88,6 +88,7 @@ class StepReasonCode(StrEnum):
     SCRAPE_QUEUED_FOR_DECISION = "step.scrape.queued_for_decision"  # name
     SCRAPE_ALREADY_DONE = "step.scrape.already_done"  # name
     SCRAPE_NO_CATEGORY = "step.scrape.no_category"  # name
+    SCRAPE_CATEGORY_DEFAULTED = "step.scrape.category_defaulted"  # name, folder: no provider names a genre
     SCRAPE_SKIPPED = "step.scrape.skipped"  # name, action
     SCRAPE_MATCH_FAILED = "step.scrape.match_failed"  # name, errorClass
     SCRAPE_DETAILS_FAILED = "step.scrape.details_failed"  # name, errorClass
@@ -211,6 +212,7 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.SCRAPE_UNMATCHED,
         StepReasonCode.SCRAPE_QUEUED_FOR_DECISION,
         StepReasonCode.SCRAPE_NO_CATEGORY,
+        StepReasonCode.SCRAPE_CATEGORY_DEFAULTED,
         StepReasonCode.SCRAPE_MATCH_FAILED,
         StepReasonCode.SCRAPE_DETAILS_FAILED,
         StepReasonCode.SCRAPE_PROVIDERS_UNAVAILABLE,

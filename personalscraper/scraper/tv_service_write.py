@@ -193,6 +193,8 @@ class TvServiceWriteMixin:
             api_data=show_data,
             tmdb_id=tmdb_id,
             nfo_path=nfo_path if names_no_other(nfo_path, match.source, match.api_id) else None,
+            own_sheet=self._is_own_sheet(nfo_path),
+            result=result,
         )
         result.category_id = category_id
         if category_id is None and self.config is not None:
@@ -379,6 +381,21 @@ class TvServiceWriteMixin:
         result.episodes_renamed = total_renamed
         result.action = "scraped"
         return result
+
+    def _is_own_sheet(self, nfo_path: Path) -> bool:
+        """Whether a show's sheet is the application's own, no person having edited it since.
+
+        Args:
+            nfo_path: The sheet.
+
+        Returns:
+            ``False`` without a sheet, for one a person wrote or edited, and when nothing can be proven.
+        """
+        try:
+            return nfo_path.exists() and self._written.wrote(nfo_path)
+        except OSError as exc:
+            log.warning("show_sheet_owner_unknown", path=str(nfo_path), error=str(exc))
+            return False
 
     def _apply_external_ids(
         self,

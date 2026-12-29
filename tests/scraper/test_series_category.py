@@ -1,0 +1,376 @@
+"""Each series goes to its category, whichever provider matched it and however it was identified.
+
+``series_categories/corpus.json`` holds what TVDB and TMDB really answered for known series, and
+``tvdb_genres.json`` TVDB's own list of genres. Every scrape here runs the scraper's real path over them.
+"""
+
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from personalscraper.api.metadata import _tmdb_parsers, _tvdb_parsers
+from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonDetails
+from personalscraper.conf import ids as CID
+from personalscraper.conf.classifier import classify_from_nfo
+from personalscraper.conf.loader import load_config_dir
+from personalscraper.conf.models.categories import GenreMapping
+from personalscraper.conf.models.config import Config
+from personalscraper.core.event_bus import EventBus
+from personalscraper.naming_patterns import NamingPatterns
+from personalscraper.scraper.confidence import MatchResult
+from personalscraper.scraper.orchestrator import Scraper
+from personalscraper.scraper.scraper import ScrapeResult
+from tests._destruction_journal import RecordingJournal
+
+_RECORDED = Path(__file__).parents[1] / "fixtures" / "series_categories"
+_CORPUS: list[dict[str, Any]] = json.loads((_RECORDED / "corpus.json").read_text(encoding="utf-8"))
+_BY_TITLE = {row["title"]: row for row in _CORPUS}
+_TITLES = sorted(_BY_TITLE)
+
+#: The table every installation was seeded with, its ids misnumbered.
+_MISNUMBERED = {
+    27: CID.ANIME,
+    17: CID.TV_SHOWS_ANIMATION,
+    3: CID.TV_SHOWS_DOCUMENTARY,
+    8: CID.TV_PROGRAMS,
+    10: CID.TV_PROGRAMS,
+    11: CID.TV_PROGRAMS,
+}
+
+
+def _tvdb(row: dict[str, Any], **changes: Any) -> MediaDetails:
+    """Read a row's recorded TVDB answer as the client does.
+
+    Args:
+        row: The corpus row.
+        **changes: Fields of the recorded answer given another value.
+
+    Returns:
+        The details.
+    """
+    return _tvdb_parsers.parse_media_details({**row["tvdb"], **changes}, "tvdb")
+
+
+def _tmdb(row: dict[str, Any], **changes: Any) -> MediaDetails:
+    """Read a row's recorded TMDB answer as the client does.
+
+    Args:
+        row: The corpus row.
+        **changes: Fields of the recorded answer given another value.
+
+    Returns:
+        The details.
+    """
+    return _tmdb_parsers.parse_media_details({**row["tmdb"], **changes}, "tmdb")
+
+
+@pytest.fixture
+def installed(test_config: Config) -> Config:
+    """The configuration as it is installed: no rule on a genre's name, which would hide what the ids say.
+
+    Args:
+        test_config: The synthetic configuration, whose rules read the genres' names.
+
+    Returns:
+        The configuration without them.
+    """
+    return test_config.model_copy(update={"category_rules": []})
+
+
+@pytest.fixture
+def scraper(installed: Config, mock_registry: MagicMock) -> Scraper:
+    """A scraper with a configuration and two clients that answer from the corpus.
+
+    Args:
+        installed: The configuration.
+        mock_registry: The clients.
+
+    Returns:
+        The scraper.
+    """
+    made = Scraper(
+        MagicMock(),
+        NamingPatterns(),
+        event_bus=EventBus(),
+        registry=mock_registry,
+        config=installed,
+        journal=RecordingJournal(),
+    )
+    for name in ("tvdb", "tmdb"):
+        client = mock_registry.get(name)
+        season = SeasonDetails(name, "1", 1, [EpisodeInfo(1, "One", season_number=1)])
+        client.get_series_episodes.return_value = season
+        client.get_tv_season.return_value = season
+    return made
+
+
+def _answers(scraper: Scraper, tvdb: MediaDetails | Exception, tmdb: MediaDetails | Exception) -> None:
+    """Set what the two providers answer.
+
+    Args:
+        scraper: The scraper.
+        tvdb: TVDB's answer, or the error it raises.
+        tmdb: TMDB's.
+    """
+    for client, method, said in (("tvdb", "get_series", tvdb), ("tmdb", "get_tv", tmdb)):
+        call = getattr(scraper._registry.get(client), method)
+        call.side_effect = said if isinstance(said, Exception) else None
+        call.return_value = None if isinstance(said, Exception) else said
+
+
+def _staged(tmp_path: Path, title: str) -> Path:
+    """Stage one episode of a series.
+
+    Args:
+        tmp_path: The test's directory.
+        title: The series.
+
+    Returns:
+        Its folder.
+    """
+    folder = tmp_path / title.replace(":", "").replace("/", " ")
+    folder.mkdir()
+    (folder / "Release.S01E01.1080p.mkv").write_bytes(b"video")
+    return folder
+
+
+def _scrape(scraper: Scraper, folder: Path, provider: str, provider_id: int, *, by_hand: bool) -> ScrapeResult:
+    """Scrape a folder, its identity found by the application or given by a person.
+
+    Args:
+        scraper: The scraper.
+        folder: The folder.
+        provider: The provider that names it.
+        provider_id: Its id there.
+        by_hand: A person chose the identity: also the path of a correction and of a relaunch.
+
+    Returns:
+        The scrape's result.
+    """
+    with patch("personalscraper.scraper.artwork.ArtworkDownloader.download_image", return_value=False):
+        if by_hand:
+            result = scraper.scrape_tvshow_forced(folder, provider, provider_id)
+        else:
+            match = MatchResult(folder.name, None, provider_id, 1.0, provider)
+            with patch(
+                "personalscraper.scraper.tv_service_episodes.match_tvshow_single_detailed", return_value=(match, [])
+            ):
+                result = scraper.scrape_tvshow(folder)
+    assert result.action == "scraped", result.error
+    return result
+
+
+def _codes(result: ScrapeResult) -> list[str]:
+    """List the codes a scrape says.
+
+    Args:
+        result: The scrape's result.
+
+    Returns:
+        The codes.
+    """
+    return [str(reason.code) for reason in result.reasons]
+
+
+@pytest.mark.parametrize("by_hand", [False, True], ids=["found", "chosen"])
+@pytest.mark.parametrize("provider", ["tvdb", "tmdb"])
+@pytest.mark.parametrize("title", _TITLES)
+def test_a_known_series_goes_to_its_category(
+    scraper: Scraper, tmp_path: Path, title: str, provider: str, by_hand: bool
+) -> None:
+    """The category is the series' own, whichever provider named it, and its sheet tells the filing the same."""
+    row = _BY_TITLE[title]
+    _answers(scraper, _tvdb(row), _tmdb(row))
+
+    result = _scrape(scraper, _staged(tmp_path, title), provider, row[provider]["id"], by_hand=by_hand)
+
+    assert result.category_id == row["category"]
+    assert "step.scrape.category_defaulted" not in _codes(result)
+    assert scraper.config is not None
+    sheet = result.media_path / "tvshow.nfo"
+    assert classify_from_nfo(scraper.config, sheet, media_type="tvshow")[0] == row["category"]
+
+
+def test_the_corpus_covers_every_category_of_a_series() -> None:
+    """The corpus holds at least three series of each category."""
+    held = [row["category"] for row in _CORPUS]
+    for category in (
+        CID.ANIME,
+        CID.TV_SHOWS_ANIMATION,
+        CID.TV_SHOWS_DOCUMENTARY,
+        CID.TV_PROGRAMS,
+        CID.TV_SHOWS,
+    ):
+        assert held.count(category) >= 3, category
+
+
+@pytest.mark.parametrize(
+    ("genre", "category"),
+    [
+        ("Anime", CID.ANIME),
+        ("Animation", CID.TV_SHOWS_ANIMATION),
+        ("Documentary", CID.TV_SHOWS_DOCUMENTARY),
+        ("Reality", CID.TV_PROGRAMS),
+        ("News", CID.TV_PROGRAMS),
+        ("Game Show", CID.TV_PROGRAMS),
+        ("Talk Show", CID.TV_PROGRAMS),
+        ("Awards Show", CID.TV_PROGRAMS),
+        ("Fantasy", None),
+        ("Family", None),
+        ("Drama", None),
+    ],
+)
+def test_the_seeded_table_numbers_the_genres_as_tvdb_does(genre: str, category: str | None) -> None:
+    """Each genre id of ``config.example/`` is the one TVDB's own list gives that genre."""
+    listed = {one["name"]: one["id"] for one in json.loads((_RECORDED / "tvdb_genres.json").read_text("utf-8"))}
+    table = load_config_dir(Path(__file__).parents[2] / "config.example").genre_mapping.tvdb
+
+    assert table.get(listed[genre]) == category
+    # An installation seeded with the misnumbered table reads the right one, its file untouched.
+    assert GenreMapping(tvdb=_MISNUMBERED).tvdb == table
+
+
+def test_a_table_a_person_changed_is_read_as_written() -> None:
+    """Only the misnumbered table itself is read otherwise."""
+    changed = {**_MISNUMBERED, 13: CID.TV_SHOWS_DOCUMENTARY}
+
+    assert GenreMapping(tvdb=changed).tvdb == changed
+
+
+def _untold(details: MediaDetails) -> MediaDetails:
+    """The same answer without its genres.
+
+    Args:
+        details: The answer.
+
+    Returns:
+        The answer, no genre named.
+    """
+    return replace(details, genres=[], genre_ids=[])
+
+
+@pytest.mark.parametrize("asked", ["tvdb", "tmdb"])
+def test_missing_genres_are_asked_of_the_other_provider(scraper: Scraper, tmp_path: Path, asked: str) -> None:
+    """A documentary its own provider gives no genre for is filed by what the other one says."""
+    row = _BY_TITLE["Planet Earth II"]
+    tvdb, tmdb = _tvdb(row), _tmdb(row)
+    _answers(scraper, _untold(tvdb) if asked == "tvdb" else tvdb, _untold(tmdb) if asked == "tmdb" else tmdb)
+
+    result = _scrape(scraper, _staged(tmp_path, "Planet Earth II"), asked, row[asked]["id"], by_hand=False)
+
+    assert result.category_id == CID.TV_SHOWS_DOCUMENTARY
+    assert "step.scrape.category_defaulted" not in _codes(result)
+
+
+def test_an_animation_of_no_known_country_is_asked_of_the_other_provider(scraper: Scraper, tmp_path: Path) -> None:
+    """Without a country nothing tells an anime from a cartoon: the other provider says it."""
+    row = _BY_TITLE["Cowboy Bebop"]
+    bare = _tvdb(row, originalCountry=None, genres=[{"id": 17, "name": "Animation"}])
+    _answers(scraper, bare, _tmdb(row))
+
+    result = _scrape(scraper, _staged(tmp_path, "Cowboy Bebop"), "tvdb", row["tvdb"]["id"], by_hand=True)
+
+    assert result.category_id == CID.ANIME
+
+
+def test_genres_that_contradict_each_other_are_settled_by_the_other_provider(scraper: Scraper, tmp_path: Path) -> None:
+    """A series TVDB calls a documentary and reality TV is what TMDB, clearer, says it is."""
+    row = _BY_TITLE["Planet Earth II"]
+    both = [{"id": 3, "name": "Reality"}, {"id": 13, "name": "Documentary"}]
+    game = [{"id": 10764, "name": "Reality"}]
+    _answers(scraper, _tvdb(row, genres=both), _tmdb(row, genres=game))
+
+    result = _scrape(scraper, _staged(tmp_path, "Planet Earth II"), "tvdb", row["tvdb"]["id"], by_hand=False)
+
+    assert result.category_id == CID.TV_PROGRAMS
+
+
+@pytest.mark.parametrize("down", [False, True], ids=["no-genre-there", "does-not-answer"])
+def test_a_default_category_is_said(scraper: Scraper, tmp_path: Path, down: bool) -> None:
+    """No genre at either provider: the default category is taken, and the scrape says so."""
+    row = _BY_TITLE["Planet Earth II"]
+    _answers(scraper, _untold(_tvdb(row)), RuntimeError("TMDB down") if down else _untold(_tmdb(row)))
+
+    result = _scrape(scraper, _staged(tmp_path, "Planet Earth II"), "tvdb", row["tvdb"]["id"], by_hand=False)
+
+    assert result.category_id == CID.TV_SHOWS
+    said = [reason for reason in result.reasons if str(reason.code) == "step.scrape.category_defaulted"]
+    assert scraper.config is not None
+    assert [reason.params["folder"] for reason in said] == [scraper.config.category(CID.TV_SHOWS).folder_name]
+
+
+def test_a_drama_takes_the_default_category_in_silence(scraper: Scraper, tmp_path: Path) -> None:
+    """Genres none of which names a category are an answer: nobody else is asked, and nothing is said."""
+    row = _BY_TITLE["Breaking Bad"]
+    _answers(scraper, _tvdb(row), _tmdb(row))
+
+    result = _scrape(scraper, _staged(tmp_path, "Breaking Bad"), "tvdb", row["tvdb"]["id"], by_hand=False)
+
+    assert result.category_id == CID.TV_SHOWS
+    assert "step.scrape.category_defaulted" not in _codes(result)
+
+
+def _named(sheet: Path, category: str) -> None:
+    """Write a category in a sheet.
+
+    Args:
+        sheet: The sheet.
+        category: The category.
+    """
+    tree = ET.parse(sheet)
+    named = tree.getroot().find("category")
+    assert named is not None
+    named.text = category
+    tree.write(sheet, encoding="unicode")
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["the-application's", "a-person's"])
+def test_a_rescrape_corrects_the_category_it_wrote_and_keeps_a_persons(
+    scraper: Scraper, tmp_path: Path, own: bool
+) -> None:
+    """A category an earlier scrape found wrong is found again; one a person wrote is theirs."""
+    row = _BY_TITLE["Cowboy Bebop"]
+    _answers(scraper, _tvdb(row), _tmdb(row))
+    first = _scrape(scraper, _staged(tmp_path, "Cowboy Bebop"), "tvdb", row["tvdb"]["id"], by_hand=True)
+    sheet = first.media_path / "tvshow.nfo"
+    _named(sheet, CID.TV_SHOWS)
+
+    wrote: Callable[[Path], bool] = lambda path: own  # noqa: E731
+    with patch.object(scraper._written, "wrote", side_effect=wrote):
+        again = _scrape(scraper, first.media_path, "tvdb", row["tvdb"]["id"], by_hand=True)
+
+    assert again.category_id == (CID.ANIME if own else CID.TV_SHOWS)
+
+
+@pytest.mark.parametrize(
+    ("genres", "country", "category"),
+    [
+        (["Drama", "Anime"], None, CID.ANIME),
+        (["Animation"], "Japan", CID.TV_SHOWS_ANIMATION),
+        (["Animation"], "JP", CID.ANIME),
+        (["Documentaire"], None, CID.TV_SHOWS_DOCUMENTARY),  # french-ok: TMDB's own genre name
+        (["Reality"], None, CID.TV_PROGRAMS),
+        (["Drama", "Fantasy"], None, CID.TV_SHOWS),
+    ],
+)
+def test_a_sheet_that_names_no_category_is_read_by_its_genres(
+    installed: Config, tmp_path: Path, genres: list[str], country: str | None, category: str
+) -> None:
+    """A show whose sheet holds genre names alone is not a plain series for want of their ids."""
+    root = ET.Element("tvshow")
+    for genre in genres:
+        ET.SubElement(root, "genre").text = genre
+    if country is not None:
+        ET.SubElement(root, "country").text = country
+    sheet = tmp_path / "tvshow.nfo"
+    ET.ElementTree(root).write(sheet, encoding="unicode")
+
+    assert classify_from_nfo(installed, sheet, media_type="tvshow")[0] == category

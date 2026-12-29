@@ -17,6 +17,29 @@ from personalscraper.conf.models._base import _StrictModel
 #: A setting that names a category takes a built-in one, or one the configuration adds.
 _NAMES_A_CATEGORY: Final[JsonDict] = {"choices": [*CATEGORY_IDS_IN_ORDER], "choices_from": "custom_categories"}
 
+#: The TVDB genres that name a category, in the order that settles a series holding several of them.
+SHIPPED_TVDB_MAPPING: Final[dict[int, str]] = {
+    27: "anime",  # Anime
+    17: "tv_shows_animation",  # Animation
+    13: "tv_shows_documentary",  # Documentary
+    3: "tv_programs",  # Reality
+    4: "tv_programs",  # News
+    8: "tv_programs",  # Game Show
+    23: "tv_programs",  # Talk Show
+    36: "tv_programs",  # Awards Show
+}
+
+#: The table ``config.example/`` seeded before its ids were checked against TVDB's own list: 3 is Reality, 10
+#: Fantasy, 11 Family. Nothing read it then; applied as it stands, every fantasy series would be a TV program.
+_MISNUMBERED_TVDB_MAPPING: Final[dict[int, str]] = {
+    27: "anime",
+    17: "tv_shows_animation",
+    3: "tv_shows_documentary",
+    8: "tv_programs",
+    10: "tv_programs",
+    11: "tv_programs",
+}
+
 
 class CategoryConfig(_StrictModel):
     """Customisation of the folder name of a category.
@@ -194,7 +217,7 @@ class GenreMapping(_StrictModel):
     Attributes:
         tmdb_movies: TMDB Movies genre_id → category_id.
         tmdb_tv: TMDB TV genre_id → category_id.
-        tvdb: TVDB genre_id → category_id.
+        tvdb: TVDB genre_id → category_id; its order settles a series holding several mapped genres.
         default_movies_category: Fallback if no movie genre matches.
         default_tv_category: Fallback if no TV genre matches.
     """
@@ -212,6 +235,19 @@ class GenreMapping(_StrictModel):
     tvdb: dict[int, str] = Field(
         default_factory=dict, description="TVDB genre_id → category_id.", json_schema_extra=_NAMES_A_CATEGORY
     )
+
+    @field_validator("tvdb", mode="after")
+    @classmethod
+    def _renumbered(cls, table: dict[int, str]) -> dict[int, str]:
+        """Read the misnumbered table every installation was seeded with as the one it meant to be.
+
+        Args:
+            table: The table of the configuration.
+
+        Returns:
+            The right table in place of the misnumbered one; any other table as it is.
+        """
+        return dict(SHIPPED_TVDB_MAPPING) if table == _MISNUMBERED_TVDB_MAPPING else table
 
     default_movies_category: str = Field(
         default="movies", description="Fallback when no movie genre matches.", json_schema_extra=_NAMES_A_CATEGORY

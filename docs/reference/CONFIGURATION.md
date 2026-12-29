@@ -127,7 +127,7 @@ absolute in a deployed environment.
 | `anime_rule.requires_origin_country` | list of string | `["JP"]` | ISO origin-country codes. |
 | `anime_rule.maps_to` | string | `anime` | The category it gives. |
 | `anime_rule.applies_to` | `movie`, `tv`, `both` | `tv` | The media types it covers. |
-| `genre_mapping.tmdb_movies`, `.tmdb_tv`, `.tvdb` | map of genre id → category | `{}` | The category of a genre, per provider. |
+| `genre_mapping.tmdb_movies`, `.tmdb_tv`, `.tvdb` | map of genre id → category | `{}` | The category of a genre, per provider. For a series holding several genres of `.tvdb`, the table's first line wins. The table seeded before 2026-12-29 misnumbered TVDB's genres: exactly that one is read as today's, any other as written. |
 | `genre_mapping.default_movies_category` | string | `movies` | The fallback when no movie genre matches. |
 | `genre_mapping.default_tv_category` | string | `tv_shows` | The fallback when no show genre matches. |
 

@@ -57,9 +57,10 @@ class SearchResult:
             search response carries these inline, which lets the interactive TV
             search correlate a TVDB row with its TMDB counterpart at zero extra
             API cost. Empty for providers (and rows) that name none.
-        display_title: The title the add screen shows when the provider holds a translation in
-            the client's language (TVDB ``translations[<language>]``), else empty and ``title`` is
-            shown. DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
+        display_title: The title the screens offer (the add screen, the candidates of a decision) when
+            the provider holds a translation in the client's language, else in English (TVDB
+            ``translations``); empty when it holds neither, and ``title`` is shown.
+            DISPLAY ONLY: no matcher reads it (scoring, ranking, correlation and dedup
             keys all stay on ``title``, ``original_title`` and ``aliases``).
     """
 
