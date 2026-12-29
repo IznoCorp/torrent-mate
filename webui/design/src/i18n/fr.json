@@ -1860,8 +1860,8 @@
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
         "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
-        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres) n'arrive pas depuis plus d'un jour.",
-        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres) n'arrivent pas depuis plus d'un jour."
+        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images) n'arrive pas depuis plus d'un jour.",
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images) n'arrivent pas depuis plus d'un jour."
       },
       "errorDetail": "Détail technique",
       "rawLog": "Journal brut",
@@ -5796,7 +5796,7 @@
         },
         "media_owed": {
           "title": "Des médias restent incomplets",
-          "body": "Une bande-annonce ou des titres n'arrivent pas depuis plus d'un jour. Voir Maintenance."
+          "body": "Une bande-annonce, des titres ou des images n'arrivent pas depuis plus d'un jour. Voir Maintenance."
         }
       },
       "supervisor_down": {
@@ -5908,7 +5908,7 @@
         "log_unreadable": "Journal illisible : la vérification de santé n'avait pas pu le lire.",
         "disk_unmounted": "Disque non monté : {{disk}} n'était pas monté.",
         "disks_unmounted": "Disques non montés : {{disk}} n'étaient pas montés.",
-        "media_owed": "Médias incomplets : une bande-annonce ou des titres n'arrivaient pas depuis plus d'un jour."
+        "media_owed": "Médias incomplets : une bande-annonce, des titres ou des images n'arrivaient pas depuis plus d'un jour."
       },
       "supervisor_down": "Superviseur arrêté : il ne tournait plus, ou avait refusé de démarrer parce que sa base de la médiathèque ou sa base des acquisitions était refusée."
     }

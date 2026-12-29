@@ -172,7 +172,7 @@ def test_a_special_alone_is_placed_named_and_verified(
 
     assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
     assert (result.media_path / "Saison 00" / "S00E01 - Unaired Pilot.nfo").exists()
-    assert images["season00-poster.jpg"] == "https://images.example/s0.jpg"
+    assert images["season-specials-poster.jpg"] == "https://images.example/s0.jpg"
     status, failed = _verified(test_config, result.media_path)
     assert status in ("valid", "fixed"), failed
     assert not [one for one in failed if "season" in one.lower() or "saison" in one.lower()]
@@ -219,7 +219,7 @@ def test_a_pack_places_its_specials_beside_its_season(
         "Saison 01/S01E01 - A Study in Pink.mkv",
         "Saison 01/S01E02 - The Blind Banker.mkv",
     }
-    assert {"season00-poster.jpg", "season01-poster.jpg"} <= set(images)
+    assert {"season-specials-poster.jpg", "season01-poster.jpg"} <= set(images)
     status, failed = _verified(test_config, result.media_path)
     assert status in ("valid", "fixed"), failed
 
@@ -256,7 +256,7 @@ def test_the_specials_poster_another_tool_wrote_is_the_seasons_own(
     result, images = _scrape(scraper, folder, by_hand=True)
 
     assert _videos(result.media_path) == {"Saison 00/S00E01 - Unaired Pilot.mkv"}
-    assert "season00-poster.jpg" not in images
+    assert "season-specials-poster.jpg" not in images
     assert not [one for one in _verified(test_config, result.media_path)[1] if "season" in one]
     assert scraper._check_missing_tvshow_artwork(result.media_path) == []
 
@@ -266,7 +266,7 @@ def test_a_specials_folder_stops_no_check(scraper: Scraper, test_config: Config,
     folder = tmp_path / "Sherlock (2010)"
     (folder / "Specials").mkdir(parents=True)
 
-    assert "season00-poster.jpg" in scraper._check_missing_tvshow_artwork(folder)
+    assert "season-specials-poster.jpg" in scraper._check_missing_tvshow_artwork(folder)
     _verified(test_config, folder)
 
 

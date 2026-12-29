@@ -1860,8 +1860,8 @@
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
         "unrecorded": "This run did not record which: it predates their keeping.",
-        "media_owed_one": "{{count}} missing item (trailer, titles) has not come for more than a day.",
-        "media_owed_other": "{{count}} missing items (trailers, titles) have not come for more than a day."
+        "media_owed_one": "{{count}} missing item (trailer, titles, images) has not come for more than a day.",
+        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day."
       },
       "errorDetail": "Technical detail",
       "rawLog": "Raw log",
@@ -5796,7 +5796,7 @@
         },
         "media_owed": {
           "title": "Some media stay incomplete",
-          "body": "A trailer or titles have not come for more than a day. See Maintenance."
+          "body": "A trailer, titles or images have not come for more than a day. See Maintenance."
         }
       },
       "supervisor_down": {
@@ -5908,7 +5908,7 @@
         "log_unreadable": "Unreadable log: the health check could not read it.",
         "disk_unmounted": "Disk not mounted: {{disk}} was not mounted.",
         "disks_unmounted": "Disks not mounted: {{disk}} were not mounted.",
-        "media_owed": "Incomplete media: a trailer or titles had not come for more than a day."
+        "media_owed": "Incomplete media: a trailer, titles or images had not come for more than a day."
       },
       "supervisor_down": "Supervisor stopped: it was no longer running, or had refused to start because its library or its acquisition database was refused."
     }

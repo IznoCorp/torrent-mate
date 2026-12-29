@@ -26,7 +26,16 @@ from typing import Final, NamedTuple
 from personalscraper.io_utils import atomic_write_bytes
 from personalscraper.logger import get_logger
 
-__all__ = ["ImageState", "UndecodableImage", "UnjudgedImage", "fits", "image_state", "marked_stand_in", "write_image"]
+__all__ = [
+    "ImageState",
+    "UndecodableImage",
+    "UnjudgedImage",
+    "fits",
+    "image_state",
+    "marked_stand_in",
+    "state_of_start",
+    "write_image",
+]
 
 log = get_logger("core.image_file")
 
@@ -271,6 +280,19 @@ def marked_stand_in(jpeg: bytes) -> bytes:
     return _JPEG_START + segment + jpeg[len(_JPEG_START) :]
 
 
+def state_of_start(start: bytes) -> ImageState:
+    """Tell a real image from one taken from the video, by the start of a file known to be whole.
+
+    Args:
+        start: Its first 64 bytes, or more.
+
+    Returns:
+        ``STAND_IN`` when it carries the mark, else ``REAL``.
+    """
+    marked = start[len(_JPEG_START) + 4 :].startswith(_STAND_IN_MARK)
+    return ImageState.STAND_IN if marked else ImageState.REAL
+
+
 def image_state(path: Path, *, decode: bool = False) -> ImageState:
     """Judge what is at an image's place by its content.
 
@@ -294,7 +316,7 @@ def image_state(path: Path, *, decode: bool = False) -> ImageState:
     image = _structure(content)
     if image is None:
         return ImageState.BROKEN
-    if content[len(_JPEG_START) + 4 :].startswith(_STAND_IN_MARK):
+    if state_of_start(content) is ImageState.STAND_IN:
         return ImageState.STAND_IN
     if decode:
         return {True: ImageState.REAL, False: ImageState.BROKEN, None: ImageState.UNREAD}[_decoded(content, image)]

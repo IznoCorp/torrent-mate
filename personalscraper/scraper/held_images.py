@@ -7,7 +7,7 @@ image of the video beside a real one: the best counts.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Final
 
@@ -33,12 +33,15 @@ _THUMB: Final = "-thumb"
 _BEST_FIRST: Final = (ImageState.REAL, ImageState.UNREAD, ImageState.STAND_IN, ImageState.BROKEN)
 
 
-def best_of(images: Iterable[Path], *, decode: bool = False) -> tuple[Path | None, ImageState]:
+def best_of(
+    images: Iterable[Path], *, decode: bool = False, judge: Callable[[Path], ImageState] | None = None
+) -> tuple[Path | None, ImageState]:
     """Choose the best of several images of the same thing.
 
     Args:
         images: Them.
         decode: Whether each is decoded, for a decision to replace.
+        judge: Judges each in place of its content read here: a reader that remembers what it judged.
 
     Returns:
         The first real one, else the first nothing could judge, else one of the video, else a broken one, with its
@@ -46,7 +49,7 @@ def best_of(images: Iterable[Path], *, decode: bool = False) -> tuple[Path | Non
     """
     states: dict[ImageState, Path] = {}
     for image in images:
-        states.setdefault(image_state(image, decode=decode), image)
+        states.setdefault(judge(image) if judge else image_state(image, decode=decode), image)
         if ImageState.REAL in states:
             break
     return next(((states[state], state) for state in _BEST_FIRST if state in states), (None, ImageState.ABSENT))
@@ -174,7 +177,13 @@ def images_showing(
 
 
 def held_state(
-    folder: Path, part: MissingPart, season: int | None = None, episode: int | None = None, *, decode: bool = False
+    folder: Path,
+    part: MissingPart,
+    season: int | None = None,
+    episode: int | None = None,
+    *,
+    decode: bool = False,
+    judge: Callable[[Path], ImageState] | None = None,
 ) -> ImageState | None:
     """Judge what a folder holds of one part of a medium.
 
@@ -184,6 +193,7 @@ def held_state(
         season: Its season, if any.
         episode: Its episode, if any.
         decode: Whether each image is decoded.
+        judge: Judges each, as :func:`best_of` takes it.
 
     Returns:
         The state of the best one, a sheet being ``REAL`` or ``ABSENT``; ``None`` when the folder does not hold what it
@@ -197,4 +207,4 @@ def held_state(
         return None
     if part is MissingPart.EPISODE_NFO:
         return ImageState.REAL if found else ImageState.ABSENT
-    return best_of(found, decode=decode)[1]
+    return best_of(found, decode=decode, judge=judge)[1]

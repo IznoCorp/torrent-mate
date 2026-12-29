@@ -55,6 +55,10 @@ Nothing is lost by it: it comes late, or shows nowhere.
   time. Seen on dev, 2026-12-28.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
+- A sheet left open is not redrawn when the retry of what a filed medium misses fails, or puts an image in place: only a
+  trailer that comes sends an event (`TrailerDownloaded`). The new date, or the image, shows at the next read. It takes one
+  event sent by the retry after each try, with the medium's id and the kind, its line in `http_v1/event_rights.py` and one
+  rule in `features/media/live.ts`.
 
 ## 6. Not defects: not built
 

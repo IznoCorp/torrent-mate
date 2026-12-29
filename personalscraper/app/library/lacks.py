@@ -6,7 +6,7 @@ the cause: the folder does not say why an image is not there.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -33,12 +33,17 @@ _CODES = {
 }
 
 
-def folder_lacks(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "show"]) -> tuple[StepReason, ...] | None:
+def folder_lacks(
+    mounted: Sequence[tuple[str, str]],
+    kind: Literal["movie", "show"],
+    judge: Callable[[Path], ImageState] | None = None,
+) -> tuple[StepReason, ...] | None:
     """Say what the first folder of a medium that can be read lacks.
 
     Args:
         mounted: The medium's media folders, ``(mount path, folder)``, on mounted disks.
         kind: ``"movie"`` or ``"show"``.
+        judge: Judges an image; ``None`` reads each by its structure.
 
     Returns:
         One reason for each image or episode sheet that is not there, or that nothing could judge; empty when all is;
@@ -49,19 +54,22 @@ def folder_lacks(mounted: Sequence[tuple[str, str]], kind: Literal["movie", "sho
         if resolved is None:
             continue
         try:
-            return lacks_of_folder(resolved[1], show=kind == "show")
+            return lacks_of_folder(resolved[1], show=kind == "show", judge=judge)
         except OSError as exc:
             # A disk gone between the index and the read says nothing: the next folder may.
             log.info("library.lacks_unread", folder=folder, error=type(exc).__name__)
     return None
 
 
-def lacks_of_folder(folder: Path, *, show: bool) -> tuple[StepReason, ...]:
+def lacks_of_folder(
+    folder: Path, *, show: bool, judge: Callable[[Path], ImageState] | None = None
+) -> tuple[StepReason, ...]:
     """Say what one folder lacks.
 
     Args:
         folder: The medium's.
         show: Whether it is a show's.
+        judge: Judges an image, as :func:`folder_lacks` takes it.
 
     Returns:
         What it lacks.
@@ -72,7 +80,7 @@ def lacks_of_folder(folder: Path, *, show: bool) -> tuple[StepReason, ...]:
     entries = sorted(folder.iterdir())
     lacks: list[StepReason] = []
     for part in (MissingPart.POSTER, MissingPart.LANDSCAPE):
-        _add(lacks, folder, part, held_state(folder, part))
+        _add(lacks, folder, part, held_state(folder, part, judge=judge))
     if not show:
         return tuple(lacks)
     for season_dir in entries:
@@ -81,7 +89,13 @@ def lacks_of_folder(folder: Path, *, show: bool) -> tuple[StepReason, ...]:
         season = season_number_from_dir(season_dir.name)
         if season is None:
             continue
-        _add(lacks, folder, MissingPart.SEASON_POSTER, best_of(season_posters(folder, season))[1], season=season)
+        _add(
+            lacks,
+            folder,
+            MissingPart.SEASON_POSTER,
+            best_of(season_posters(folder, season), judge=judge)[1],
+            season=season,
+        )
         lacks += _episode_lacks(folder, season_dir, season)
     return tuple(lacks)
 

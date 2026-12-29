@@ -887,6 +887,7 @@ def test_scan_and_stage_dir_specials_dir_produces_season_zero(tmp_path: Path) ->
     (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">42</uniqueid></tvshow>')
     specials = show / "Specials"
     specials.mkdir()
+    (show / "season-specials-poster.jpg").write_bytes(b"image")
     (specials / "S00E01 - Behind the Scenes.mkv").write_bytes(b"\x00" * 100)
     (specials / "S00E01 - Behind the Scenes.nfo").write_text(
         "<episodedetails><title>Behind the Scenes</title></episodedetails>"
@@ -902,6 +903,7 @@ def test_scan_and_stage_dir_specials_dir_produces_season_zero(tmp_path: Path) ->
     ).fetchone()
     assert season is not None, "Specials/ dir must create a season row with number=0"
     assert season["episode_count"] == 1
+    assert season["has_poster"] == 1
     # The episode row exists and its title was read from the REAL Specials/ NFO
     # (proves the season dir was threaded through, not reconstructed as Saison 00).
     ep = conn.execute(

@@ -322,6 +322,20 @@ The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, t
 remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
 asked; it renames the episodes of a show owed its titles, which no other rescrape does.
 
+**Before the first pass** the sheet reads the folder itself: what it lacks is said to come, at the date the retry will keep.
+
+**The daily look opens no image that did not change** (`image_marks.py`, table `image_mark`, migration 047): each is remembered
+by its size and date. One never seen is judged by its two ends (128 bytes) and read whole only when they do not settle it; one
+that changed is read whole.
+
+**An open sheet** is read again when a trailer comes (`TrailerDownloaded`, relayed without its fields). A try that gave nothing
+says nothing on the stream: the new date shows at the next read.
+
+The images (`images.py`): one kind a part (poster, landscape, seasons' posters, episodes' images), over the reading the
+sheet shows (`app/library/lacks.py`) and the scraper's own repair (`scraper/missing_images.py`). An image of the video that
+stands in for a real one is still owed. A missing episode sheet asks the show's rescrape, which writes it; a special's is not
+asked for, since no rescrape writes one. The library block of the sheet says when each is asked for again.
+
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
 writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.
 

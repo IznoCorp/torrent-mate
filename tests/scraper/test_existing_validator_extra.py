@@ -555,7 +555,7 @@ class TestCheckMissingArtwork:
 
         missing = _make_validator()._check_missing_tvshow_artwork(tmp_path)
 
-        assert ("season00-poster.jpg" in missing) is (name is None)
+        assert ("season-specials-poster.jpg" in missing) is (name is None)
 
     def test_missing_tvshow_season_poster_listed(self, tmp_path: Path) -> None:
         """A missing per-season poster is appended to the list."""

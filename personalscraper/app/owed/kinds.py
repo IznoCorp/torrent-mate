@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Final
 
 from personalscraper.app.owed.episode_titles import EPISODE_TITLES
+from personalscraper.app.owed.images import IMAGES
 from personalscraper.app.owed.model import OwedKind
 from personalscraper.app.owed.trailer import TRAILER
 
 __all__ = ["KINDS"]
 
-KINDS: Final[tuple[OwedKind, ...]] = (TRAILER, EPISODE_TITLES)
+KINDS: Final[tuple[OwedKind, ...]] = (TRAILER, EPISODE_TITLES, *IMAGES)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
 from personalscraper.core import MediaType
-from personalscraper.core.completeness import media_completeness
+from personalscraper.core.completeness import trailer_present
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates
 from personalscraper.owed import OwedKindId
@@ -46,7 +46,7 @@ def _lacks(config: Config, medium: OwedMedium) -> bool | None:
     """
     try:
         next(medium.folder.iterdir(), None)
-        return not media_completeness(medium.folder, "tvshow" if medium.item.kind == "show" else "movie").has_trailer
+        return not trailer_present(medium.folder, "tvshow" if medium.item.kind == "show" else "movie")
     except OSError:
         return None
 
@@ -66,7 +66,12 @@ def say_trailers_came(tunnels: TunnelRepository) -> int:
     for tunnel in tunnels.ended_without_trailer():
         folder = Path(str(tunnel.filed_path))
         kind: Literal["movie", "tvshow"] = "tvshow" if (folder / "tvshow.nfo").is_file() else "movie"
-        if media_completeness(folder, kind).has_trailer:
+        try:
+            there = trailer_present(folder, kind)
+        except OSError:
+            # A disk away says nothing: the next look will.
+            continue
+        if there:
             tunnels.trailer_came(tunnel.id)
             came += 1
     if came:

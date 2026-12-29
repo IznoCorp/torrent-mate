@@ -453,7 +453,7 @@ class TestDownloadTvshowArtwork:
 
         address, dest = mock_dl.call_args_list[-1].args
         assert "specials.jpg" in address
-        assert dest.name == "season00-poster.jpg"
+        assert dest.name == "season-specials-poster.jpg"
 
     def test_no_poster_for_specials_the_show_does_not_hold(self, tmp_path: Path) -> None:
         """Season 0 without a folder gets none, as any season."""

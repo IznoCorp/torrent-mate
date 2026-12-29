@@ -11,6 +11,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.jobs.health_check import check_media_owed, found_in_facts
 from personalscraper.app.owed.reads import OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
+from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 
 from .conftest import DAY, HOUR, Library
@@ -41,15 +42,85 @@ def _failing(library: Library, **changes: object) -> OwedRow:
     return replace(row, **changes)  # type: ignore[arg-type]
 
 
+def _item(library: Library, title: str, tmdb: str, age: float = 0.0) -> IndexItem:
+    """File a film without its trailer.
+
+    Args:
+        library: The library.
+        title: Its title.
+        tmdb: Its id.
+        age: How long ago, seconds.
+
+    Returns:
+        Its row of the index.
+    """
+    row, _folder = library.movie(title, tmdb, age=age)
+    with LibraryIndex(library.index.path).reader() as reader:
+        return next(one for one in reader.live_items() if one.item_id == row)
+
+
 def test_a_medium_says_when_it_is_tried_again_the_closed_lane_included(library: Library) -> None:
     """Nothing is tried before the lane opens: the date said is that one."""
+    film, other = _item(library, "Film", "1"), _item(library, "Other", "2")
     library.store.owed.save(_failing(library))
-    before = library.reads().of(["movie:tvdb:7", "movie:tmdb:1"])
+    before = library.reads().of(film, {"trailer"})
     library.store.owed.close_lane(ClosedLane("youtube", library.now, 1, library.now + 6 * HOUR))
 
     assert before == (OwedThing(OwedKindId.TRAILER, "failed", library.now + HOUR),)  # type: ignore[arg-type]
-    assert library.reads().of(["movie:tmdb:1"])[0].next_try_at == library.now + 6 * HOUR
-    assert library.reads().of(["movie:tmdb:2"]) == ()
+    assert library.reads().of(film, {"trailer"})[0].next_try_at == library.now + 6 * HOUR
+    assert library.reads().of(film, None)[0].next_try_at == library.now + 6 * HOUR
+    assert library.reads().of(other, None) == library.reads().of(other, set()) == ()
+
+
+def test_what_came_by_another_way_is_no_longer_said_to_come(library: Library) -> None:
+    """The row outlives the thing by up to a day: the folder is right."""
+    film = _item(library, "Film", "1")
+    library.store.owed.save(_failing(library))
+
+    assert library.reads().of(film, set()) == ()
+
+
+@pytest.mark.parametrize(
+    ("age", "looked", "when"),
+    [
+        pytest.param(0.0, None, HOUR, id="just filed"),
+        pytest.param(3 * HOUR, None, 0.0, id="filed three hours ago"),
+        pytest.param(30 * DAY, 20 * HOUR, 4 * HOUR, id="filed long ago, before the next look"),
+    ],
+)
+def test_a_medium_the_retry_does_not_know_yet_says_when_it_will_be_tried(
+    library: Library, age: float, looked: float | None, when: float
+) -> None:
+    """In the hour after a filing the sheet said that no trailer exists, which nobody had answered."""
+    film = _item(library, "Film", "1", age=age)
+    if looked is not None:
+        library.store.owed.looked("trailer", library.now - looked)
+
+    assert library.reads().of(film, {"trailer"}) == (OwedThing(OwedKindId.TRAILER, None, library.now + when),)
+
+
+def test_the_date_said_of_a_new_medium_is_the_one_its_first_pass_keeps(library: Library) -> None:
+    """The sheet speaks before the retry does: both must say the same."""
+    film = _item(library, "Film", "1", age=600.0)
+    [said] = library.reads().of(film, {"trailer"})
+
+    library.work().run()
+
+    row = library.row("movie:tmdb:1")
+    assert row is not None and row.next_try == said.next_try_at == library.now - 600.0 + HOUR
+
+
+def test_media_filed_long_ago_say_their_turn_and_not_all_the_next_hour(library: Library) -> None:
+    """Two a pass: the fifth waits two passes, and « within the hour » was said of every one."""
+    for number in range(1, 6):
+        library.movie(f"Old{number}", str(number), age=30 * DAY)
+        library.store.owed.save(
+            OwedRow(f"movie:tmdb:{number}", "trailer", library.now, backlog=True, next_try=library.now)
+        )
+
+    dates = [one.things[0].next_try_at for one in library.reads().read(_ADMIN)]
+
+    assert dates == [library.now + wait * HOUR for wait in (0, 0, 1, 1, 2)]
 
 
 def test_the_list_names_the_media_of_the_library_alone(library: Library) -> None:

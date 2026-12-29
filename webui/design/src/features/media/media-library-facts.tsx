@@ -17,6 +17,7 @@ import { Chip } from "../../ui/chip";
 import { type FollowStanding } from "./follow-of";
 import { trackLines } from "./video-tracks";
 import { lacksOf } from "../../lib/lacks";
+import { owedWords } from "../../lib/owed-words";
 import { wholly, type MediaFiles } from "../../lib/media-files";
 import { catalogueWords, knownCatalogue } from "../../lib/media-sheet";
 
@@ -342,6 +343,12 @@ export function MediaLibraryFacts({
             <span>{said}</span>
           </div>
         )) : null}
+      {/* AND WHEN IT IS ASKED FOR AGAIN: the hero says it of the trailer and the titles alone. */}
+      {owns ? (sheet?.owed ?? []).filter(({ kind }) => kind !== "trailer" && kind !== "episode_titles").map((thing) => (
+        <div key={thing.kind} className={keyValueRow()} data-part="key-value" data-line="owed">
+          <span>{owedWords(thing)}</span>
+        </div>
+      )) : null}
       </div>
       <SeasonList
         followed={followed}
