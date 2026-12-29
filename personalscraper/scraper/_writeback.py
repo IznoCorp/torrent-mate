@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
     from personalscraper.api.metadata.tmdb import TMDBClient
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.former_files import FormerAside
     from personalscraper.naming_patterns import NamingPatterns
     from personalscraper.scraper._shared import ScrapeResult
     from personalscraper.scraper.artwork import ArtworkDownloader
@@ -113,6 +114,30 @@ def remove_former_medium(written: WrittenFiles, folder: Path, journal: Destructi
         refuse_former_left(result, exc)
         result.action = "error"
         log.error("former_medium_not_removed", folder=str(folder), error=str(exc))
+        return False
+    return True
+
+
+def keep_former_apart(former: FormerAside | None, folder: Path, result: ScrapeResult) -> bool:
+    """Move out of a folder being corrected what a person confirmed of its former medium, its new sheet to be written.
+
+    Args:
+        former: What moves them; ``None`` when nothing was confirmed.
+        folder: The media folder, under its name of now.
+        result: The scrape's result, whose error says a file that could not move: all of them are where they were.
+
+    Returns:
+        Whether the new sheet may be written.
+    """
+    if former is None:
+        return True
+    try:
+        former.carry_out(folder)
+    except OSError as exc:
+        result.error = f"The former medium's files could not be kept apart: {exc}"
+        refuse_former_left(result, exc)
+        result.action = "error"
+        log.error("former_files_not_kept_apart", folder=str(folder), error=str(exc))
         return False
     return True
 

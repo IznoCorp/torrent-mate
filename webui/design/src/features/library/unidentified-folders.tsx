@@ -2,16 +2,17 @@
 //
 // Every row of the listing is identified: that is what gives it a sheet, a poster and its acts. A
 // folder the index holds with no id was therefore on no screen at all, while the System page counted
-// it. It is listed here with the path that finds it on the disk, READ-ONLY: it has no sheet to open
-// and no act the server could address (an act names a medium by its provider id).
+// it. It is listed here with the path that finds it on the disk, and « Identifier » says what it is: it
+// has no sheet to open, and every other act names a medium by its provider id.
 //
 // FOLDED, AND ABOVE. The listing pages without end (its foot is the sentinel that loads the next
 // page), so anything under it is reached after the whole library. Above it, the section costs one
 // line whatever the number of folders: the fold opens on a finger and writes nothing.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { useRights } from "../../lib/account";
 import { Disclosure } from "../../ui/disclosure";
-import { factDetail, factKey, factList, factName, factRow, factRowBody } from "../../ui/variants";
+import { actionButton, factDetail, factKey, factList, factName, factRow, factRowBody } from "../../ui/variants";
 import type { UnidentifiedFolder } from "./queries";
 
 /**
@@ -22,6 +23,7 @@ import type { UnidentifiedFolder } from "./queries";
  */
 export function UnidentifiedFolders({ folders }: { folders: readonly UnidentifiedFolder[] }): ReactElement | null {
   const { t } = useTranslation();
+  const mayIdentify = useRights().holds("pipeline.control");
   if (folders.length === 0) return null;
   return (
     <Disclosure
@@ -41,6 +43,13 @@ export function UnidentifiedFolders({ folders }: { folders: readonly Unidentifie
                   {folder.path ?? t("screens.library.unidentifiedNoPath")}
                 </span>
               </span>
+              {mayIdentify && folder.path !== null ? (
+                <button type="button" className={actionButton({ kind: "cardFoot" })} data-part="library/identify"
+                  data-library-identify={folder.path}
+                  aria-label={t("screens.library.unidentifiedActOf", { title: folder.title })}>
+                  {t("screens.library.unidentifiedAct")}
+                </button>
+              ) : null}
             </div>
           </li>
         ))}

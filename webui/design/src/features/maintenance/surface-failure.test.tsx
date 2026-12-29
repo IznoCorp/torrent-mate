@@ -29,7 +29,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => {
     reads.onlyRefused === undefined || reads.onlyRefused === options.queryKey[0]
       ? reads.holdsData
         ? options.queryKey[0] === "/api/v1/auth/me" ? answered
-        : options.queryKey[0] === "/api/v1/staging/quarantine" ? { ...refused, data: { entries: [] } }
+        : options.queryKey[0] === "/api/v1/staging/quarantine" ? { ...refused, data: { entries: [], disksAway: [] } }
         : options.queryKey[0] === "/api/v1/maintenance/owed" ? { ...refused, data: { media: [], stillInPlex: [] } }
         : { ...refused, data: options.queryKey[0] === JOURNAL_ADDRESS ? { pages: [{ total: 0, rows: [] }] } : [] }
         : refused

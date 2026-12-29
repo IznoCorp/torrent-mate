@@ -10,7 +10,7 @@ import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { QuarantinedEntry } from "./quarantine-act";
 
 const seen = vi.hoisted(() => ({
-  opened: [] as unknown[], toasts: [] as string[], sent: [] as unknown[], answer: undefined as unknown, may: true,
+  opened: [] as unknown[], toasts: [] as string[], sent: [] as unknown[], answer: undefined as unknown, may: true, lacks: "",
 }));
 
 vi.mock("../../lib/shell-doors", () => ({
@@ -18,7 +18,7 @@ vi.mock("../../lib/shell-doors", () => ({
   dialog: { open: (descriptor: unknown) => seen.opened.push(descriptor) },
   toast: { show: ({ message }: { message: string }) => seen.toasts.push(message.replace(/\u00a0/g, " ")), hide: () => undefined },
 }));
-vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => seen.may }) }));
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: (right: string) => seen.may && right !== seen.lacks }) }));
 vi.mock("../../lib/query-client", async (original) => ({
   ...(await original<typeof import("../../lib/query-client")>()),
   send: async (method: string, address: string, body: unknown) => {
@@ -29,16 +29,16 @@ vi.mock("../../lib/query-client", async (original) => ({
 }));
 
 const { QuarantineSection } = await import("./quarantine");
-const { askToEmpty } = await import("./quarantine-act");
+const { askToEmpty, askToReturn } = await import("./quarantine-act");
 
 const entry = (id: string, over: Partial<QuarantinedEntry> = {}): QuarantinedEntry => ({
-  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, ...over,
+  id, title: id, origin: `001-MOVIES/${id}`, setAsideAt: 1786190400, sizeBytes: 2 ** 30, files: 3, state: `state-${id}`, kept: null, deletionQueued: false, returnQueued: false, former: false, ...over,
 });
 
 /** The section as drawn over what the quarantine answered. */
-function drawn(entries: QuarantinedEntry[]): string {
+function drawn(entries: QuarantinedEntry[], disksAway: string[] = []): string {
   const client = new QueryClient();
-  client.setQueryData(["/api/v1/staging/quarantine"], { entries });
+  client.setQueryData(["/api/v1/staging/quarantine"], { entries, disksAway });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(QuarantineSection))).replace(/\u00a0/g, " ");
 }
 
@@ -51,7 +51,7 @@ async function empty(entries: QuarantinedEntry[]): Promise<void> {
 beforeEach(async () => {
   await i18next.changeLanguage("fr");
   seen.opened.length = seen.toasts.length = seen.sent.length = 0;
-  [seen.answer, seen.may] = [undefined, true];
+  [seen.answer, seen.may, seen.lacks] = [undefined, true, ""];
 });
 
 describe("what the quarantine holds", () => {
@@ -160,5 +160,83 @@ describe("deleting what was chosen", () => {
     seen.answer = { status: 409, code: "nothing.known" };
     await empty([entry("Heat (1995)")]);
     expect(seen.toasts.at(-1)).toMatch(/rien n.a été supprimé/); // french-ok: the words of the catalogue
+  });
+});
+
+describe("a library disk that is away", () => {
+  it("is named, and the list is never said empty", () => {
+    const html = drawn([], ["Disk2"]);
+    expect(html).toContain("Disk2");
+    expect(html).not.toContain(i18next.t("screens.maintenance.quarantine.empty").replace(/\u00a0/g, " "));
+    expect(drawn([entry("Release")], ["Disk2"])).toContain("quarantine/away");
+    expect(drawn([])).not.toContain("quarantine/away");
+  });
+});
+
+// A CORRECTION MOVED THEM without knowing whose they were: what is a person's goes back to its folder.
+describe("giving a corrected folder its files back", () => {
+  const kept = entry("Heat (1995)", { former: true, origin: "Disk1:films/Heat (1995)" });
+
+  it("is offered on what a correction moved alone, to an account that may, and says where it came from", () => {
+    const html = drawn([kept, entry("Release")]);
+    expect(html.match(/data-part="quarantine\/return"/g)).toHaveLength(1);
+    expect(html).toContain("venaient de Disk1:films/Heat (1995)");
+    expect(drawn([{ ...kept, deletionQueued: true }])).not.toContain("quarantine/return");
+    seen.may = false;
+    expect(drawn([kept])).not.toContain("quarantine/return");
+  });
+
+  it("asks first, then says how many are back and why the others are not", async () => {
+    seen.answer = { back: ["poster.jpg", "landscape.jpg"], kept: [{ name: "movie.nfo", reason: "names_another" }], act: null };
+    askToReturn(kept);
+    expect(seen.sent).toEqual([]);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+
+    expect(seen.sent).toEqual([["POST", "/api/v1/staging/quarantine/return", { id: "Heat (1995)", state: "state-Heat (1995)" }]]);
+    expect(seen.toasts.at(-1)).toContain("2 fichiers de « Heat (1995) » sont de retour"); // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)).toContain("1 fichier reste gardé"); // french-ok: the words of the catalogue
+  });
+
+  it("says apart a file its disk refused and one that names another medium", async () => {
+    seen.answer = {
+      back: ["poster.jpg"], act: null,
+      kept: [{ name: "movie.nfo", reason: "names_another" }, { name: "trailer.mp4", reason: "not_moved" }],
+    };
+    askToReturn(kept);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect(seen.toasts.at(-1)).toContain("1 fichier de « Heat (1995) » est de retour"); // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)).toContain("1 fichier n'a pas pu être déplacé"); // french-ok: the words of the catalogue
+    expect(seen.toasts.at(-1)).toContain("1 fichier reste gardé"); // french-ok: the words of the catalogue
+  });
+
+  it("waits its turn behind a run: said so, shown so, and not asked twice", async () => {
+    seen.answer = { back: [], kept: [], act: "act-7" };
+    askToReturn(kept);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect(seen.toasts.at(-1)).toBe(i18next.t("acts.taken", { what: i18next.t("acts.what.return_quarantined"), title: "Heat (1995)" })
+      .replace(/\u00a0/g, " "));
+    const html = drawn([{ ...kept, returnQueued: true }]);
+    expect(html).toContain("quarantine/queued");
+    expect(html).not.toContain("quarantine/return");
+    expect(html).toContain("disabled");
+  });
+
+  it("can be asked by who may not delete the library's files, who cannot choose them", () => {
+    seen.lacks = "library.delete";
+    const html = drawn([kept]);
+    expect(html).toContain("quarantine/return");
+    expect(html).toContain("quarantine/kept");
+    expect(html).not.toContain("quarantine/delete");
+  });
+
+  it("is not offered where nothing says which folder they came from", () => {
+    expect(drawn([{ ...kept, origin: null }])).not.toContain("quarantine/return");
+  });
+
+  it("says a refusal, and that they are still kept", async () => {
+    seen.answer = { status: 409, code: "quarantine.folder_gone" };
+    askToReturn(kept);
+    await (seen.opened[0] as DialogDescriptor).actions[0].run!();
+    expect(seen.toasts.at(-1)).toBe(i18next.t("refusals.quarantine.folder_gone").replace(/\u00a0/g, " "));
   });
 });

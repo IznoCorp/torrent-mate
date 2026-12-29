@@ -17,6 +17,7 @@ const PAGE = {
 };
 
 vi.mock("../../lib/store-access", () => ({ useUiState: () => ui, useStoreContent: () => 0 }));
+vi.mock("../../lib/account", () => ({ useRights: () => ({ holds: () => true }) }));
 vi.mock("../../lib/engine-drawing", () => ({ useEngineDrawing: () => ({}) }));
 vi.mock("../../lib/mock-sample", () => ({ readsTheMocksSample: () => false }));
 vi.mock("./queries", () => ({

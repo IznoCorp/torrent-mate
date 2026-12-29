@@ -591,6 +591,8 @@ class TvServiceMixin:
         match: Any,
         tmdb_id: int | None,
         episode_default_name: str,
+        *,
+        unread: list[Exception] | None = None,
     ) -> dict[tuple[int, int], dict[str, Any]]:
         """Fetch episode data from TVDB/TMDB keyed by (season, episode).
 
@@ -610,6 +612,7 @@ class TvServiceMixin:
                 on TVDB-matched shows or ``match.api_id`` on TMDB-matched
                 shows). ``None`` disables the TMDB branch.
             episode_default_name: Fallback title prefix for unnamed episodes.
+            unread: When given, receives what each season no provider answered for raised.
 
         Returns:
             Dict mapping ``(season, episode)`` to ``{"title", "still_path"}``.
@@ -688,7 +691,11 @@ class TvServiceMixin:
 
         api_episodes: dict[tuple[int, int], dict[str, Any]] = {}
         for s_num in season_nums:
-            api_episodes.update(self._fetch_season_with_fallback(s_num, providers))
+            api_episodes.update(
+                self._fetch_season_with_fallback(s_num, providers)
+                if unread is None
+                else self._fetch_season_with_fallback(s_num, providers, unread)
+            )
         if tvdb_id is not None and self.config is not None and not self.dry_run:
             note_unread_titles(self.config.app_db_path, tvdb_id, api_episodes)
         return api_episodes
@@ -761,6 +768,7 @@ class TvServiceMixin:
         self,
         season: int,
         providers: list[tuple[str, Callable[[int], list[tuple[int, dict[str, Any]]]]]],
+        unread: list[Exception] | None = None,
     ) -> dict[tuple[int, int], dict[str, Any]]:
         """Iterate providers in priority order, return the first non-empty result.
 
@@ -769,7 +777,7 @@ class TvServiceMixin:
         """
         from personalscraper.scraper.tv_service_episodes import fetch_season_with_fallback  # noqa: PLC0415
 
-        return fetch_season_with_fallback(season, providers)
+        return fetch_season_with_fallback(season, providers, unread)
 
     def _match_seasons(
         self,

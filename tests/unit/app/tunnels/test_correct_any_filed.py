@@ -1,0 +1,932 @@
+"""A filed medium the application holds no record of is corrected whole, and nothing of a person's is lost.
+
+A library an earlier version filed, or a person put there: no decision, no record of what was written. The scrape, the
+moves, the stores and the disk are real; only the provider and its images are invented.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper import former_files
+from personalscraper.app.errors import AppConflict, AppNotFound, AppRefusal, AppUnavailable, RefusalCode
+from personalscraper.app.library.folder_identity import (
+    FolderIdentities,
+    FolderStanding,
+    IdentityShown,
+    IdentityTarget,
+)
+from personalscraper.app.tunnels.corrected_index import refresh_corrected
+from personalscraper.app.tunnels.decisions import DecisionService
+from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
+from personalscraper.app.tunnels.quarantine import Quarantine
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.staging import LibraryJournal
+from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.core._contracts import ApiError
+from personalscraper.core.event_bus import EventBus
+from personalscraper.core.identity import MediaRef
+from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
+from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.library_view import LibraryIndex
+from personalscraper.lock import library_folder_lock
+from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
+from tests.unit.app.tunnels.test_corrected_identity import (
+    _CHOSEN,
+    _FORMER,
+    _Chain,
+    _drawn_for,
+    _ids_said,
+    _sheet,
+    chain,
+    config,
+    disk,
+)
+from tests.unit.app.tunnels.test_decisions import _SYSTEM
+
+__all__ = ["chain", "config", "disk"]
+
+_FILM_FILES = {
+    "Autumn Quarry.nfo",
+    "Autumn Quarry-poster.jpg",
+    "Autumn Quarry-landscape.jpg",
+    "Autumn Quarry (2018)-trailer.mp4",
+    ".plexmatch",
+}
+_SHOW_FILES = {
+    "tvshow.nfo",
+    "poster.jpg",
+    "landscape.jpg",
+    "season01-poster.jpg",
+    ".plexmatch",
+    "Saison 01/S01E01 - Arrivals.nfo",
+    "Saison 01/S01E01 - Arrivals-thumb.jpg",
+    "Trailers/Autumn Quarry (2018).mp4",
+}
+
+
+class _Unrecorded:
+    """A medium of the library no record says anything of, and what a person does with it."""
+
+    def __init__(self, medium: _Chain) -> None:
+        """File the medium, then forget everything recorded of it.
+
+        Args:
+            medium: What stages and files it.
+        """
+        self.medium = medium
+        self.config = medium.config
+        medium.identify(_FORMER, "Autumn Quarry", "2018-01-01")
+        assert medium.climb() is TunnelRunOutcome.DONE, medium.tunnel.block_details
+        self.folder = medium.folder
+        # Heavier than an image, as a video is: it is what proves the folder on the disk.
+        [video] = self.folder.rglob("*.mkv")
+        video.write_bytes(b"\x00" * 100_000)
+        trailer = (
+            self.folder / f"{self.folder.name}-trailer.mp4"
+            if medium.kind == "movie"
+            else self.folder / "Trailers" / f"{self.folder.name}.mp4"
+        )
+        trailer.parent.mkdir(exist_ok=True)
+        trailer.write_bytes(b"trailer")
+        if medium.kind == "tvshow":  # one TVDB names has it, and this one is TMDB's
+            (self.folder / ".plexmatch").write_text("tvdbid: 900003\n")
+        with closing(sqlite3.connect(self.config.app_db_path)) as conn, conn:
+            conn.execute("DELETE FROM written_file")
+            conn.execute("DELETE FROM scrape_decision")
+        self.index(self.folder)
+        medium.provider.media[_CHOSEN] = _sheet(medium.kind, _CHOSEN, "Winter Harbour", "2021-05-04")
+        self.mounted = True
+        self._opened = iter(range(1, 100))
+        self._clock = iter(range(3000, 9000)).__next__
+        tunnels = TunnelService(store=medium.store, event_bus=EventBus(), clock=lambda: float(self._clock()))
+        self.decisions = DecisionService(
+            db_path=self.config.app_db_path,
+            store=medium.store,
+            tunnels=tunnels,
+            search=lambda *_asked: [],
+            staging_root=self.config.paths.staging_dir,
+            bus=EventBus(),
+            clock=lambda: float(self._clock()),
+            new_id=lambda: TunnelId(f"opened-{next(self._opened)}"),
+        )
+        self.identities = FolderIdentities(
+            config=self.config,
+            index=LibraryIndex(self.index_path),
+            decisions=self.decisions,
+            mounted=lambda _disk: self.mounted,
+        )
+        self.quarantine = Quarantine(
+            config=self.config,
+            store=medium.store,
+            journal=LibraryJournal(self.config.app_db_path),
+            torrents=None,
+            bus=EventBus(),
+            folder_now=self.decisions.folder_now,
+            mounted=lambda _disk: self.mounted,
+        )
+
+    def index(self, folder: Path) -> None:
+        """Have the library list a folder, as a scan does.
+
+        Args:
+            folder: The folder.
+        """
+        refresh_corrected(self.config, folder, folder, self.medium.kind, event_bus=EventBus())
+
+    @property
+    def index_path(self) -> Path:
+        """``library.db``."""
+        path = self.config.indexer.db_path
+        assert path is not None
+        return path
+
+    @property
+    def disk(self) -> Path:
+        """The library disk the medium is on."""
+        return next(one.path for one in self.config.disks if self.folder.is_relative_to(one.path))
+
+    @property
+    def target(self) -> IdentityTarget:
+        """The folder, as the list of those no id names sends it."""
+        return IdentityTarget(folder=str(self.folder))
+
+    def shown(self, target: IdentityTarget | None = None) -> IdentityShown:
+        """What the screen says before a choice.
+
+        Args:
+            target: What is corrected; the folder when ``None``.
+
+        Returns:
+            It.
+        """
+        return self.identities.read(_SYSTEM, target or self.target, search=False)
+
+    def listed(self) -> set[str]:
+        """The files that would move, by the path the screen shows.
+
+        Returns:
+            Them.
+        """
+        return {file.path for one in self.shown().folders for file in one.files}
+
+    def correct(self, provider_id: int = _CHOSEN, *, target: IdentityTarget | None = None, seen: str = "") -> int:
+        """A person says what it is.
+
+        Args:
+            provider_id: The medium.
+            target: What is corrected; the folder when ``None``.
+            seen: The state shown; what is there now when empty.
+
+        Returns:
+            How many folders are being corrected.
+        """
+        return self.identities.correct(
+            _SYSTEM,
+            target or self.target,
+            "tmdb",
+            provider_id,
+            via="search_override",
+            title="Winter Harbour",
+            seen=seen or self.shown(target).seen,
+        )[0]
+
+    @property
+    def journey(self) -> Tunnel:
+        """The latest correction, as the store holds it."""
+        opened = [one for one in self.medium.store.tunnels.listed() if str(one.id).startswith("opened-")]
+        return max(opened, key=lambda one: int(str(one.id).split("-")[1]))
+
+    def run(self, *, writing: bool = False) -> TunnelRunOutcome:
+        """Run the latest correction's scrape, relaunched when it is blocked.
+
+        Args:
+            writing: Whether a run writes the library meanwhile.
+
+        Returns:
+            How it ended.
+        """
+        journey = self.journey
+        if journey.state is TunnelState.BLOCKED:
+            journey.resume(float(self._clock()))
+            self.medium.store.tunnels.save(journey)
+        context = TunnelRunContext(
+            tunnels=self.medium.store.tunnels,
+            kernels={Rung.SCRAPE: self.medium.kernels().scrape},
+            data_dir=self.config.paths.data_dir,
+            event_bus=EventBus(),
+            clock=lambda: float(self._clock()),
+            writer_running=lambda: writing,
+        )
+        return run_tunnel(journey.id, context)
+
+    @property
+    def now(self) -> Path:
+        """The folder of the latest correction."""
+        filed = self.journey.filed_path
+        assert filed is not None
+        return Path(filed)
+
+    def kept(self) -> dict[str, bytes]:
+        """What the disk keeps apart, by the path each file had.
+
+        Returns:
+            The files and their contents, their record left out.
+        """
+        root = self.disk / KEPT_DIR
+        return {
+            "/".join(one.relative_to(root).parts[1:]): one.read_bytes()
+            for one in root.rglob("*")
+            if one.is_file() and not one.name.startswith(former_files.RECORD)
+        }
+
+    def give_back(self) -> GivenBack:
+        """A person asks the files of the one place kept back.
+
+        Returns:
+            What became of them.
+        """
+        [entry] = self.quarantine.read(_SYSTEM)
+        assert entry.former
+        return self.quarantine.give_back(_SYSTEM, entry.id, seen=entry.state)
+
+
+@pytest.fixture
+def filed(chain: Callable[[str], _Chain]) -> Callable[[str], _Unrecorded]:
+    """What files a medium of a kind and forgets what was recorded of it.
+
+    Args:
+        chain: What stages one.
+
+    Returns:
+        It.
+    """
+    return lambda kind: _Unrecorded(chain(kind))
+
+
+def _content(folder: Path) -> dict[str, bytes]:
+    """Every file of a folder.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Their contents, by path.
+    """
+    return {one.relative_to(folder).as_posix(): one.read_bytes() for one in folder.rglob("*") if one.is_file()}
+
+
+@pytest.mark.parametrize(("kind", "files"), [("movie", _FILM_FILES), ("tvshow", _SHOW_FILES)])
+def test_the_files_are_named_before_the_choice_and_nothing_is_written(
+    filed: Callable[[str], _Unrecorded], kind: str, files: set[str]
+) -> None:
+    """Opening the correction reads: no decision, no journey, not a byte on the disk.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+        files: What the application names in its folder.
+    """
+    medium = filed(kind)
+    before, journeys = _content(medium.disk), len(medium.medium.store.tunnels.listed())
+
+    shown = medium.shown()
+
+    assert {file.path for file in shown.folders[0].files} == files
+    assert (shown.kind, shown.title, shown.year) == ("show" if kind == "tvshow" else "movie", "Autumn Quarry", 2018)
+    assert _content(medium.disk) == before
+    assert len(medium.medium.store.tunnels.listed()) == journeys
+    with closing(sqlite3.connect(medium.config.app_db_path)) as conn:
+        assert conn.execute("SELECT count(*) FROM scrape_decision").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+def test_the_medium_is_the_one_chosen_and_its_former_files_are_kept_apart(
+    filed: Callable[[str], _Unrecorded], kind: str
+) -> None:
+    """Sheet, images, episodes' sheets and thumbnails: the new medium's, every one; the former's, whole, on the disk.
+
+    Args:
+        filed: What files a medium.
+        kind: ``movie`` or ``tvshow``.
+    """
+    medium = filed(kind)
+    listed, before = medium.listed(), _content(medium.folder)
+
+    assert medium.correct() == 1
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    after = medium.now
+    assert after.name == "Winter Harbour (2021)" and not medium.folder.exists()
+    assert _ids_said(after) == _drawn_for(after) == {str(_CHOSEN)}
+    assert medium.kept() == {name: before[name] for name in listed}
+    assert not list(after.rglob("*railer*.mp4")) + list(after.rglob("Autumn*"))
+    moved = [row for row in list_recent(medium.config.app_db_path) if "kept apart" in str(row)]
+    assert len(moved) >= len(listed)
+    [entry] = medium.quarantine.read(_SYSTEM)
+    assert (entry.title, entry.former, entry.files) == ("Autumn Quarry (2018)", True, len(listed))
+
+
+def test_a_person_s_own_files_never_move(filed: Callable[[str], _Unrecorded]) -> None:
+    """A video, a subtitle and a name the application does not give stay, whatever they look like.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("movie")
+    mine = {
+        "Autumn Quarry.fr.srt": b"subtitle",
+        "notes.nfo": b"my notes",
+        "behind.jpg": b"my picture",
+        "mine-trailer.mkv": b"my own cut",
+        "Extras/Autumn Quarry-poster.jpg": b"my scan",
+    }
+    for name, content in mine.items():
+        (medium.folder / name).parent.mkdir(exist_ok=True)
+        (medium.folder / name).write_bytes(content)
+
+    assert medium.listed() == _FILM_FILES
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE
+
+    left = _content(medium.now)
+    assert left.pop("Winter Harbour.mkv") and left.pop("Winter Harbour.fr.srt") == b"subtitle"
+    assert {name: left[name] for name in mine if name in left} == {
+        name: content for name, content in mine.items() if not name.endswith(".srt")
+    }
+
+
+def test_a_show_two_folders_hold_is_corrected_in_both(filed: Callable[[str], _Unrecorded]) -> None:
+    """A sheet names a medium, and every folder that holds it is another: both are listed, and both corrected.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("tvshow")
+    second = medium.folder.with_name("Autumn Quarry (2018) [2]")
+    (second / "Saison 01").mkdir(parents=True)
+    for name in ("tvshow.nfo", "poster.jpg"):
+        (second / name).write_bytes((medium.folder / name).read_bytes())
+    video = second / "Saison 01" / "S01E02 - Tides.mkv"
+    video.write_bytes(b"\x00" * 2048)
+    medium.index(second)
+    target = IdentityTarget(medium=(MediaRef(tmdb_id=_FORMER), "show"))
+
+    shown = medium.shown(target)
+
+    assert {one.path for one in shown.folders} == {medium.folder, second}
+    assert {file.path for one in shown.folders if one.path == second for file in one.files} == {
+        "tvshow.nfo",
+        "poster.jpg",
+    }
+    assert medium.correct(target=target) == 2
+    chosen = [one for one in medium.medium.store.tunnels.listed() if str(one.id).startswith("opened-")]
+    assert {one.filed_path for one in chosen} == {str(medium.folder), str(second)}
+    assert {one.state for one in chosen} == {TunnelState.QUEUED}
+
+
+def test_a_show_filed_in_several_times_has_one_correction(filed: Callable[[str], _Unrecorded]) -> None:
+    """Three releases merged into one folder, each with its journey and its decision: the folder is corrected once.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("tvshow")
+    staging = medium.config.paths.staging_dir / "002-TVSHOWS"
+    season = medium.folder / "Saison 01"
+    for number in (2, 3):
+        (season / f"S01E0{number} - Later.mkv").write_bytes(b"\x00" * 2048)
+        (season / f"S01E0{number} - Later.nfo").write_text("<episodedetails><title>Later</title></episodedetails>")
+        staged = staging / f"Autumn Quarry {number}"
+        decision = medium.medium.decisions.upsert(staged, "tvshow", staged.name, None, "mid_band", "[]", None)
+        assert decision is not None and medium.medium.decisions.resolve(decision, "tmdb", _FORMER)
+        journey = Tunnel(
+            id=TunnelId(f"merged-{number}"),
+            created_at=1000 + number,
+            updated_at=1000,
+            info_hash=str(number) * 40,
+            staging_path=str(staged),
+        )
+        journey.advance(Rung.DISPATCH, 1100)
+        journey.filing_complete(str(medium.folder), 1150)
+        journey.advance(Rung.PLEX, 1200)
+        journey.done(1300)
+        medium.medium.store.tunnels.save(journey)
+    listed, before = medium.listed(), _content(medium.folder)
+    assert {"Saison 01/S01E02 - Later.nfo", "Saison 01/S01E03 - Later.nfo"} <= listed
+
+    assert medium.correct() == 1
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert medium.now.name == "Winter Harbour (2021)"
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+    assert medium.kept() == {name: before[name] for name in listed}
+    assert len(list(medium.now.rglob("*.mkv"))) == 3
+
+
+def test_a_folder_whose_sheet_names_no_medium_is_identified(filed: Callable[[str], _Unrecorded]) -> None:
+    """The folder of the list « no identification »: its sheet says nothing, and it is one of those kept apart.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("movie")
+    (medium.folder / "Autumn Quarry.nfo").write_text("<movie><title>Autumn Quarry</title></movie>")
+
+    assert "Autumn Quarry.nfo" in medium.listed()
+    medium.correct()
+    assert medium.run() is TunnelRunOutcome.DONE
+
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+    assert "Autumn Quarry.nfo" in medium.kept()
+
+
+def test_the_medium_it_is_already_keeps_its_files(filed: Callable[[str], _Unrecorded]) -> None:
+    """Said again to be what its sheet names, a folder loses nothing: these are that medium's own files.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("movie")
+    medium.correct(_FORMER)
+    assert medium.run() is TunnelRunOutcome.DONE
+    assert medium.kept() == {}
+
+
+@pytest.mark.parametrize("fails", ["get_movie", "get_tv", "get_tv_season"])
+def test_a_provider_that_fails_leaves_everything_in_place(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    """The new identity is read whole first: the details, and a show's episodes.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        fails: What the provider does not answer.
+    """
+    medium = filed("movie" if fails == "get_movie" else "tvshow")
+    before = _content(medium.disk)
+    medium.correct()
+
+    def refused(*_asked: object, **_options: object) -> None:
+        """Answer nothing."""
+        raise ConnectionError("no answer")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(medium.medium.provider, fails, refused, raising=False)
+        assert medium.run() is TunnelRunOutcome.BLOCKED
+
+    assert _content(medium.disk) == before
+    assert medium.run() is TunnelRunOutcome.DONE
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+def test_a_season_the_provider_does_not_have_is_no_outage(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The show filed has a season the one chosen has not: said by a 404, it stopped the correction at every try.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    medium = filed("tvshow")
+    medium.correct()
+
+    def absent(*_asked: object, **_options: object) -> None:
+        """Answer that there is no such season."""
+        raise ApiError(provider="TMDB", http_status=404, message="not found")
+
+    monkeypatch.setattr(medium.medium.provider, "get_tv_season", absent)
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+    assert len(list(medium.now.rglob("*.mkv"))) == 1
+
+
+def test_a_sheet_that_cannot_be_written_gives_the_files_back(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder has its files and its name again, and nothing is kept; relaunched, the correction ends.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    medium = filed("movie")
+    before = _content(medium.disk)
+    medium.correct()
+    with monkeypatch.context() as patched:
+
+        def refused(*_asked: object, **_options: object) -> None:
+            """Refuse the sheet."""
+            raise OSError("no")
+
+        patched.setattr("personalscraper.scraper.nfo_generator.NFOGenerator.write_nfo", refused)
+        assert medium.run() is TunnelRunOutcome.BLOCKED
+
+    assert _content(medium.disk) == before
+    assert medium.run() is TunnelRunOutcome.DONE
+    assert _ids_said(medium.now) == _drawn_for(medium.now) == {str(_CHOSEN)}
+
+
+def _dies(*_asked: object, **_options: object) -> None:
+    """End the process.
+
+    Raises:
+        SystemExit: Always.
+    """
+    raise SystemExit(137)
+
+
+@pytest.mark.parametrize("kind", ["movie", "tvshow"])
+@pytest.mark.parametrize("moves", [0, 1, 3, 99])
+def test_a_process_killed_while_they_move_is_finished_by_the_next(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, kind: str, moves: int
+) -> None:
+    """Before the first, between two, and after the last: no file is lost, and the next pass ends the work.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        kind: ``movie`` or ``tvshow``.
+        moves: How many files had moved.
+    """
+    medium = filed(kind)
+    listed, before = medium.listed(), _content(medium.folder)
+    medium.correct()
+    done = iter(range(moves))
+    move, write = former_files._move, former_files.atomic_write_text
+
+    def moved(source: Path, target: Path) -> None:
+        """Move until the process dies."""
+        if next(done, None) is None:
+            _dies()
+        move(source, target)
+
+    def told(path: Path, text: str) -> None:
+        """Write the record, dying before it says the work done."""
+        if moves == 99 and '"done"' in text:
+            _dies()
+        write(path, text)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(former_files, "_move", moved)
+        patched.setattr(former_files, "atomic_write_text", told)
+        patched.setattr("personalscraper.scraper._film_subtitles.NamesGiven.give_back", lambda _self: None)
+        with pytest.raises(SystemExit):
+            medium.run()
+    held = _content(medium.disk)
+    assert sorted(held.values(), key=len)[-1]  # the video
+    assert set(before.values()) <= set(held.values())
+
+    journey = medium.journey
+    journey.block(BlockReason.STEP_ERROR, {}, 9000)
+    medium.medium.store.tunnels.save(journey)
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert medium.kept() == {name: before[name] for name in listed}
+    assert _ids_said(medium.now) == _drawn_for(medium.now) == {str(_CHOSEN)}
+
+
+def test_a_process_killed_before_the_new_sheet_moves_nothing_twice(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The place is whole: what bears such a name by the next pass is not of the former medium, and stays.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    medium = filed("movie")
+    listed, before = medium.listed(), _content(medium.folder)
+    medium.correct()
+    with monkeypatch.context() as patched:
+        patched.setattr("personalscraper.scraper.nfo_generator.NFOGenerator.generate_movie_nfo", _dies)
+        with pytest.raises(SystemExit):
+            medium.run()
+    assert medium.kept() == {name: before[name] for name in listed}
+    [renamed] = medium.folder.parent.iterdir()
+    (renamed / "Autumn Quarry-poster.jpg").write_bytes(b"put there since")
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert (medium.now / "Autumn Quarry-poster.jpg").read_bytes() == b"put there since"
+    assert medium.kept() == {name: before[name] for name in listed}
+
+
+class TestTheWayBack:
+    """What was kept apart returns, under the medium's name of today."""
+
+    def test_a_person_s_images_return_and_the_sheet_stays(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """The poster takes the place of the one fetched; the former sheet, which would undo all, is still kept.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        poster = jpeg(size=(60, 90), comment=b"mine")
+        (medium.folder / "Autumn Quarry-poster.jpg").write_bytes(poster)
+        medium.correct()
+        medium.run()
+
+        done = medium.give_back()
+
+        assert set(done.back) == {
+            "Winter Harbour-poster.jpg",
+            "Winter Harbour-landscape.jpg",
+            "Winter Harbour (2021)-trailer.mp4",
+        }
+        assert dict(done.kept) == {
+            "Autumn Quarry.nfo": LeftKept.NAMES_ANOTHER,
+            ".plexmatch": LeftKept.NAMES_ANOTHER,
+        }
+        assert (medium.now / "Winter Harbour-poster.jpg").read_bytes() == poster
+        assert _ids_said(medium.now) == {str(_CHOSEN)}
+        assert set(medium.kept()) == {"Autumn Quarry.nfo", ".plexmatch"}, "the images fetched were the application's"
+
+    @pytest.mark.parametrize("kind", ["movie", "tvshow"])
+    def test_corrected_back_the_folder_has_everything_again(
+        self, filed: Callable[[str], _Unrecorded], kind: str
+    ) -> None:
+        """A choice made by mistake: the folder is said to be what it was, and takes its files back, sheet included.
+
+        Args:
+            filed: What files a medium.
+            kind: ``movie`` or ``tvshow``.
+        """
+        medium = filed(kind)
+        before = _content(medium.folder)
+        medium.correct()
+        assert medium.run() is TunnelRunOutcome.DONE
+        corrected = medium.now
+        medium.correct(_FORMER, target=IdentityTarget(folder=str(corrected)))
+        assert medium.run() is TunnelRunOutcome.DONE
+
+        done = medium.give_back()
+
+        assert done.kept == ()
+        assert medium.now == medium.folder
+        assert _content(medium.now) == before
+        assert medium.quarantine.read(_SYSTEM) == ()
+        assert not (medium.disk / KEPT_DIR).exists()
+
+    def test_what_a_person_put_since_is_kept_in_exchange(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """A name a person's own file bears by now: the two change places, and neither is lost.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        (medium.now / "Winter Harbour-poster.jpg").write_bytes(b"chosen since")
+
+        medium.give_back()
+
+        assert b"chosen since" in medium.kept().values()
+
+    @pytest.mark.parametrize("step", [1, 2, 3])
+    def test_an_exchange_cut_short_loses_neither_file(
+        self, filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, step: int
+    ) -> None:
+        """Killed before each of its renames: asked again, the exchange ends.
+
+        Args:
+            filed: What files a medium.
+            monkeypatch: The test's monkeypatch.
+            step: The rename it dies at.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        (medium.now / "Winter Harbour-landscape.jpg").write_bytes(b"chosen since")
+        former = medium.kept()["Autumn Quarry-landscape.jpg"]
+        done = iter(range(step - 1))
+        move = former_files._move
+
+        def moved(source: Path, target: Path) -> None:
+            """Move until the process dies."""
+            if next(done, None) is None:
+                _dies()
+            move(source, target)
+
+        with monkeypatch.context() as patched:
+            patched.setattr(former_files, "_move", moved)
+            with pytest.raises(SystemExit):
+                medium.give_back()
+        assert {b"chosen since", former} <= set(_content(medium.disk).values())
+
+        medium.give_back()
+
+        assert (medium.now / "Winter Harbour-landscape.jpg").read_bytes() == former
+        assert b"chosen since" in medium.kept().values()
+
+    def test_nothing_moves_while_something_works_on_the_folder(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Held, gone, or on a disk that is not there: said, and still kept.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        kept = medium.kept()
+
+        with library_folder_lock(medium.now, medium.config.paths.data_dir, timeout=0):
+            with pytest.raises(AppConflict) as held:
+                medium.give_back()
+        assert held.value.code is RefusalCode.LIBRARY_LOCKED
+
+        away = medium.now.rename(medium.now.with_name("Away"))
+        with pytest.raises(AppConflict) as gone:
+            medium.give_back()
+        assert gone.value.code is RefusalCode.QUARANTINE_FOLDER_GONE
+        away.rename(medium.now)
+
+        with pytest.raises(AppNotFound):
+            medium.quarantine.give_back(_SYSTEM, "nothing", seen="")
+        assert medium.kept() == kept
+
+    def test_a_kept_place_is_deleted_like_the_rest(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """The person who wants none of it empties it where the staging's are.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        [entry] = medium.quarantine.read(_SYSTEM)
+
+        medium.quarantine.delete(_SYSTEM, entry.id, seen=entry.state)
+
+        assert medium.kept() == {} and medium.quarantine.read(_SYSTEM) == ()
+        assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+class TestRefusedBeforeAnythingMoves:
+    """Each obstacle is said, and the disk and the stores are as they were."""
+
+    def _refused(self, medium: _Unrecorded, code: RefusalCode, **asked: Any) -> AppRefusal:
+        """Ask a correction that must be refused.
+
+        Args:
+            medium: The medium.
+            code: Its refusal.
+            **asked: What :meth:`_Unrecorded.correct` takes.
+
+        Returns:
+            The refusal.
+        """
+        before, journeys = _content(medium.disk), len(medium.medium.store.tunnels.listed())
+        with pytest.raises(AppRefusal) as refused:
+            medium.correct(**asked)
+        assert refused.value.code is code
+        assert _content(medium.disk) == before
+        assert len(medium.medium.store.tunnels.listed()) == journeys
+        return refused.value
+
+    def test_a_journey_at_work_on_it(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Another correction runs.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        running = Tunnel(
+            id=TunnelId("r"), created_at=1, updated_at=1, staging_path=str(medium.folder), filed_path=str(medium.folder)
+        )
+        running.advance(Rung.SCRAPE, 1)
+        running.state = TunnelState.RUNNING
+        medium.medium.store.tunnels.save(running)
+        self._refused(medium, RefusalCode.DECISION_STARTED)
+
+    def test_a_disk_away(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """The disk is not there: the screen says so before the choice too.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        seen = medium.shown().seen
+        medium.mounted = False
+        assert medium.shown().folders[0].standing is FolderStanding.DISK_AWAY
+        refused = self._refused(medium, RefusalCode.LIBRARY_DISK_AWAY, seen=seen)
+        assert isinstance(refused, AppUnavailable)
+
+    def test_the_same_id_held_elsewhere(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Another folder is the medium chosen: it is named.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        other = medium.folder.with_name("Harbour in Winter (2021)")
+        other.mkdir()
+        (other / "Harbour in Winter.mkv").write_bytes(b"\x00" * 2048)
+        sheet = (medium.folder / "Autumn Quarry.nfo").read_text().replace(str(_FORMER), str(_CHOSEN))
+        (other / "Harbour in Winter.nfo").write_text(sheet)
+        medium.index(other)
+
+        refused = self._refused(medium, RefusalCode.LIBRARY_ID_ELSEWHERE)
+
+        assert refused.params["folder"] == other.name
+
+    def test_files_that_changed_since_they_were_shown(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """A file put there meanwhile was not confirmed.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        seen = medium.shown().seen
+        (medium.folder / "Autumn Quarry-poster.jpg").write_bytes(b"another one")
+        self._refused(medium, RefusalCode.LIBRARY_FOLDERS_CHANGED, seen=seen)
+
+    def test_a_name_another_folder_bears(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """Known once the provider is read: the journey says it, and the folder is as it was.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.folder.with_name("Winter Harbour (2021)").mkdir()
+        before = _content(medium.disk)
+        medium.correct()
+
+        assert medium.run() is TunnelRunOutcome.BLOCKED
+
+        assert "library_folder_taken" in str(medium.journey.block_details)
+        assert _content(medium.disk) == before and medium.folder.is_dir()
+
+    def test_a_journal_that_does_not_answer(self, filed: Callable[[str], _Unrecorded]) -> None:
+        """No file moves that is not journaled.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        before = _content(medium.disk)
+
+        medium.medium.journal = RecordingJournal(reachable=False)
+        assert medium.run() is TunnelRunOutcome.BLOCKED
+
+        assert _content(medium.disk) == before
+
+
+@pytest.mark.parametrize("held", ["writer", "folder"])
+def test_a_choice_made_while_something_works_waits_its_turn(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    """A run at work, or a filing in the folder: the choice is taken, and its journey goes behind it (DOIT-4).
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        held: What is at work.
+    """
+    medium = filed("movie")
+    before = _content(medium.disk)
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.CORRECTION_WAIT_S", 0.0)
+
+    with library_folder_lock(medium.folder, medium.config.paths.data_dir, timeout=0):
+        assert medium.correct() == 1
+        assert medium.journey.state is TunnelState.QUEUED
+        assert medium.run(writing=held == "writer") is TunnelRunOutcome.LOCKED
+        assert _content(medium.disk) == before
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+def test_a_choice_of_the_decisions_screen_that_showed_no_file_is_refused(
+    filed: Callable[[str], _Unrecorded],
+) -> None:
+    """Whatever screen it comes from, a filed medium's choice says the files it moves.
+
+    Args:
+        filed: What files a medium.
+    """
+    medium = filed("movie")
+    opened = medium.decisions.identify_anew(_SYSTEM, medium.folder, "movie", "Autumn Quarry", 2018, ("tmdb", "1"))
+
+    with pytest.raises(AppConflict) as refused:
+        medium.decisions.resolve(_SYSTEM, str(opened.decision_id), "tmdb", _CHOSEN)
+
+    assert refused.value.code is RefusalCode.LIBRARY_FOLDERS_CHANGED
+    assert medium.correct(target=IdentityTarget(decision=str(opened.decision_id))) == 1
+    assert medium.run() is TunnelRunOutcome.DONE
+    with closing(sqlite3.connect(medium.config.app_db_path)) as conn:
+        [(choice,)] = conn.execute("SELECT resolution_json FROM scrape_decision").fetchall()
+    assert "former" not in json.loads(choice), "done once: a later rescrape moves nothing"

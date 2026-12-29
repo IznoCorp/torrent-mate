@@ -100,6 +100,9 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "readLibraryDuplicates": holds(Right.LIBRARY_DELETE),
         "keepLibraryFolder": holds(Right.LIBRARY_DELETE),
         "reidentifyLibraryFolder": holds(Right.PIPELINE_CONTROL),
+        # What a filed medium, or a folder no id names, is said to be: it settles its identity, as a decision does.
+        "readFolderIdentity": holds(Right.PIPELINE_CONTROL),
+        "correctFolderIdentity": holds(Right.PIPELINE_CONTROL),
         # The episodes the provider's catalogue does not know. A correction renames a file of the library and never
         # deletes one: it is what a rescrape does, so it asks the same right.
         "readOffCatalogue": holds(Right.LIBRARY_RESCRAPE),
@@ -164,6 +167,7 @@ OPERATION_RIGHTS: Final[Mapping[str, Requirement]] = MappingProxyType(
         "runDetection": holds(Right.PIPELINE_CONTROL),
         "deleteStagedMedia": holds(Right.PIPELINE_CONTROL),
         "deleteQuarantined": holds(Right.PIPELINE_CONTROL),
+        "returnQuarantined": holds(Right.PIPELINE_CONTROL),
         "continueStagedMedia": holds(Right.PIPELINE_CONTROL),
         "discardStagedMedia": holds(Right.PIPELINE_CONTROL),
         "reclassifyStagedMedia": holds(Right.PIPELINE_CONTROL),

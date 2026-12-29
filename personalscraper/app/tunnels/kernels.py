@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
 from pathlib import Path
@@ -50,6 +50,7 @@ from personalscraper.app.tunnels.blocks import (
     volume_of,
 )
 from personalscraper.app.tunnels.corrected_index import refresh_corrected
+from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
 from personalscraper.app.tunnels.folder_mark import bears, find_marked, interrupted_marks
 from personalscraper.app.tunnels.model import (
@@ -96,6 +97,7 @@ from personalscraper.core.folder_renames import following_renames, rename_folder
 from personalscraper.core.ownership import OWNERSHIP_UNKNOWN
 from personalscraper.core.run_history_port import RunErrorCode
 from personalscraper.core.sqlite import is_mounted
+from personalscraper.former_files import FormerAside, FormerOrder
 from personalscraper.ingest.outcome import DeferralReason, OutcomeKind
 from personalscraper.logger import get_logger
 from personalscraper.reports.reasons import PROBLEM_CODES, ReasonParam, StepReason, StepReasonCode
@@ -131,6 +133,9 @@ __all__ = [
 ]
 
 log = get_logger("app.tunnels.kernels")
+
+#: How long a correction waits for an act that holds the folder or what is kept apart of it, before it stands back.
+CORRECTION_WAIT_S: Final = 30.0
 
 #: The states of a tunnel that has ended: it shares no folder any more.
 _ENDED: Final = frozenset({TunnelState.DONE, TunnelState.CLOSED})
@@ -971,14 +976,36 @@ class EngineKernels:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {"trigger": row.trigger}, "sent to arbitration by hand")
         return records.operator_choice(folder), row is not None and row.status == "dismissed"
 
+    def _former_done(self, decision_id: int) -> None:
+        """Forget what a choice had moved out of its folder, now it is done; a failure is logged.
+
+        Left, it moves nothing again: the kept place says it is whole.
+
+        Args:
+            decision_id: The decision.
+        """
+        from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter  # noqa: PLC0415
+
+        db_path = self._app_db()
+        try:
+            if db_path is not None:
+                DecisionWriter(db_path).former_done(decision_id)
+        except DecisionWriteError as exc:
+            log.warning("tunnel.former_not_forgotten", decision_id=decision_id, error=str(exc))
+        self.event_bus.emit(StagingChanged(media_id=str(decision_id)))  # « Maintenance » lists what is kept
+
     def _record_chosen(self, tunnel: Tunnel, chosen: OperatorChoice | None, result: ScrapeResult) -> None:
         """Say on the provenance of a staged folder's torrents which medium a person said it holds.
+
+        A filed medium's choice forgets what it had moved out of its folder, now done.
 
         Args:
             tunnel: The tunnel; a filed medium's torrents keep what was recorded at its filing.
             chosen: What a person chose, or ``None`` when no one did.
             result: The scrape's result.
         """
+        if chosen is not None and chosen.former is not None:
+            self._former_done(chosen.decision_id)
         if chosen is None or tunnel.filed:
             return
         from personalscraper.dispatch import record_folder_medium  # noqa: PLC0415
@@ -1021,10 +1048,97 @@ class EngineKernels:
         ):
             context.scraper.typed_year = self._typed_on(tunnel, folder)
             if chosen is not None:
-                with self._entering_staged(folder) as context.scraper.enter_staged:
+                former = self._former(tunnel, folder, chosen)
+                with (
+                    self._correcting(tunnel, folder, former),
+                    self._entering_staged(folder) as context.scraper.enter_staged,
+                ):
+                    context.scraper.former = former
                     return scrape_item_forced(folder, chosen.media_kind, chosen.provider, chosen.provider_id, context)
             context.reopens = left
             return scrape_item(folder, context)
+
+    def _former(self, tunnel: Tunnel, folder: Path, chosen: OperatorChoice) -> FormerAside | None:
+        """What moves out of a filed medium's folder the files its operator confirmed, before the new ones come.
+
+        WHERE NO FILE WAS SHOWN, one keeps apart the sheet a person put since: the new one bears its name.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder.
+            chosen: The identity chosen, and the files confirmed with it.
+
+        Returns:
+            It; ``None`` when the medium chosen is the one the folder's sheet names, whose files these are.
+
+        Raises:
+            RungRefused: The folder is on none of the library's disks: nothing moved.
+        """
+        from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
+
+        if not tunnel.filed:
+            return None
+        order = chosen.former
+        if order is None:
+            from personalscraper.written_files import media_named_by  # noqa: PLC0415 — idem
+
+            named = media_named_by(folder)
+            if f"{chosen.media_kind}:{chosen.provider}:{chosen.provider_id}" in named:
+                return None
+            order = FormerOrder.unasked(chosen.decision_id, named)
+        disk = next((one.path for one in self.config.disks if folder.is_relative_to(one.path)), None)
+        if disk is None:
+            raise RungRefused(
+                f"scrape failed: {folder} is on no disk of the library",
+                code=RunErrorCode.SCRAPE_FAILED,
+                params={"error": "the folder is on no disk of the library"},
+            )
+        journal = require_destruction(self.destruction)
+        return FormerAside(
+            order,
+            title=folder.name,
+            disk=disk,
+            kind=chosen.media_kind,
+            written=WrittenFiles(Path(self.config.app_db_path)),
+            journal=journal,
+            decision=chosen.decision_id,
+        )
+
+    @contextmanager
+    def _correcting(self, tunnel: Tunnel, folder: Path, former: FormerAside | None) -> Iterator[None]:
+        """Hold a filed medium's folder and what is kept apart of it while the scrape corrects it.
+
+        The journey holds the folder's own tunnel lock already, which the library's deletion does not read: it takes
+        the library's. The order of the three is :mod:`personalscraper.former_files`'s.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder.
+            former: What moves its former files out, if anything does.
+
+        Yields:
+            Nothing: they are held; a staged medium holds none.
+
+        Raises:
+            PlacementChanged: Another act still holds one of them: nothing moved, and the journey waits.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.core.sqlite import SqliteLockError  # noqa: PLC0415
+        from personalscraper.former_files import place_held  # noqa: PLC0415
+        from personalscraper.lock import library_folder_lock  # noqa: PLC0415
+
+        if not tunnel.filed:
+            yield
+            return
+        data_dir = self.config.paths.data_dir
+        with ExitStack() as held:
+            try:
+                held.enter_context(library_folder_lock(folder, data_dir, timeout=CORRECTION_WAIT_S))
+                if former is not None:
+                    held.enter_context(place_held(former.place, data_dir, timeout=CORRECTION_WAIT_S))
+            except SqliteLockError as exc:
+                raise PlacementChanged(folder) from exc
+            yield
 
     @contextmanager
     def _entering_staged(self, scraped: Path) -> Iterator[Callable[[Path], None]]:

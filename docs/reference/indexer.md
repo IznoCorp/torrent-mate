@@ -235,7 +235,8 @@ show's folder. No walk enters them, in any mode (`scanner/_exclusions.py`, names
 a scan wrote for them before that rule leave at the start of the next full, incremental or quick scan, without the wait of
 the N strikes (`drift.retire_dispatch_marks`): only rows under such a name go, on a disk that answers, and no file is
 touched. They are deleted, not soft-deleted, and one soft-deleted before goes too: it is no medium that could come back. The marker that declares a disk root a sandbox's own
-(`.tm-preprod-root`, `.tm-dev-root`, `conf/sandbox_guard.py`) is left out and retired the same way.
+(`.tm-preprod-root`, `.tm-dev-root`, `conf/sandbox_guard.py`) is left out and retired the same way, as is
+`.torrentmate-kept`, where a disk keeps what a correction moved out of a folder.
 
 ### Repair queue
 

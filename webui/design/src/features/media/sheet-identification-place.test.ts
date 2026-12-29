@@ -54,11 +54,13 @@ describe("« Identification » on a sheet", () => {
     expect(rows(await sheet({ pending: [], settled: [DECISION] }), "decision")).toBe(4);
   });
 
-  it("is drawn with the buttons under it once read, and leaves nothing where there is none", async () => {
+  // A MEDIUM AN EARLIER VERSION FILED HAS NO DECISION: its sheet told to correct it and offered no way to.
+  it("is drawn with the buttons under it once read, and offers « Corriger » where no decision is recorded", async () => {
     expect(await sheet({ pending: [], settled: [DECISION] })).toContain("data-del=");
     const none = await sheet({ pending: [], settled: [] });
     expect(none).toContain("data-del=");
-    expect(none).not.toContain('data-part="decision');
+    expect(rows(none, "decision")).toBe(0);
+    expect(none).toContain('data-library-correct="movie:tmdb:424242"');
   });
 });
 

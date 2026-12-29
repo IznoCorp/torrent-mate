@@ -738,8 +738,13 @@ def test_a_filed_medium_renamed_by_a_scrape_that_fails_after_is_found_again(
     former = film.folder
     film.identify_filed(_CHOSEN, "Winter Harbour", "2021-05-04")
     tunnel = film.tunnel
+
+    def unread(*_asked: object) -> None:
+        """Fail once the new sheet is written: read before it, the record stops the scrape with nothing renamed."""
+        raise OSError("unable to open database file")
+
     with monkeypatch.context() as patched:
-        _blinded(patched)
+        patched.setattr("personalscraper.written_files.WrittenFiles.remove_former", unread)
         with pytest.raises(RungRefused):
             film.kernels().scrape(tunnel, former)
 

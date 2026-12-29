@@ -141,7 +141,7 @@ describe("the end of an act", () => {
     expect(endWords(act)).toBe(words());
   });
 
-  it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "correct_episode", "undo_correction"] as const)(
+  it.each(["delete_library", "keep_folder", "discard_staged", "delete_staged", "enqueue_staged", "abandon_journey", "correct_episode", "undo_correction", "delete_quarantined", "return_quarantined"] as const)(
     "has a sentence for %s in both languages", async (verb) => {
       for (const language of ["fr", "en"]) {
         await i18next.changeLanguage(language);

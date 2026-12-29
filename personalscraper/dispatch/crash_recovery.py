@@ -50,6 +50,7 @@ from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.dispatch_marks import (
     COPY_RECORD_PREFIX,
     DISPATCH_TMP_PREFIX,
+    KEPT_DIR,
     LEGACY_DISPATCH_TMP_PREFIX,
     MERGE_BACKUP_NAME,
     REPLACE_NEW_PREFIX,
@@ -571,6 +572,9 @@ def _sweep_media_tree(
         if not category.is_dir():
             if not dry_run and category.name.startswith(COPY_RECORD_PREFIX):
                 forget_ended_copy(category)
+            continue
+        if category.name == KEPT_DIR:
+            # A person's files, moved out of a folder being corrected: whatever they are called, no dispatch left them.
             continue
         stage_rule = next((r for r in top_level if category.name.startswith(r.marker)), None)
         if stage_rule is not None:

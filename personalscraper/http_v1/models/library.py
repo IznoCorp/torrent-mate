@@ -18,6 +18,7 @@ from pydantic import Field, WithJsonSchema
 
 from personalscraper.app.acts.service import QueuedAct, QueuedDeletion
 from personalscraper.app.library.deletion import DeletionPreview, KeptReason, MediaDeletion, PlexOutcome
+from personalscraper.app.library.folder_identity import FolderStanding, FormerPart, IdentityShown
 from personalscraper.app.library.identity import Provider, ref_key
 from personalscraper.app.library.reads import (
     CategoryCount,
@@ -32,6 +33,7 @@ from personalscraper.app.library.reads import (
 from personalscraper.app.library.same_id import FolderBlock, SameIdMedium
 from personalscraper.core.identity import MediaRef
 from personalscraper.http_v1.contract import ContractModel
+from personalscraper.http_v1.models.decisions import DecisionCandidateModel
 from personalscraper.http_v1.models.media import ProviderIdValue, poster_of_medium
 
 #: The contract's ``LibraryIds``: its ``ProviderIds`` (a map of ids, each an integer or a
@@ -145,7 +147,7 @@ class LibraryItem(ContractModel):
 
 
 class UnidentifiedFolder(ContractModel):
-    """One library folder no provider id names: shown apart, read-only (it has no sheet and no act).
+    """One library folder no provider id names: shown apart, with no sheet; ``correctFolderIdentity`` says what it is.
 
     Attributes:
         title: The title the index holds for it.
@@ -168,6 +170,126 @@ class UnidentifiedFolder(ContractModel):
             The body.
         """
         return cls(title=item.title, kind="show" if item.kind == "show" else "movie", path=item.folder)
+
+
+class FormerFileModel(ContractModel):
+    """A file a correction moves out of a folder.
+
+    Attributes:
+        name: Its path in the folder.
+        part: What it is.
+    """
+
+    name: str
+    part: FormerPart
+
+
+#: Why a folder cannot be corrected now, with the ``null`` the contract lists among its members.
+_StandingOrNone = Annotated[
+    FolderStanding | None,
+    WithJsonSchema({"type": ["string", "null"], "enum": [*(one.value for one in FolderStanding), None]}),
+]
+
+
+class IdentityFolder(ContractModel):
+    """One folder a correction renames and writes in.
+
+    Attributes:
+        path: It, on its disk.
+        disk: Its disk.
+        files: What the correction would move out of it, kept and given back on demand.
+        standing: Why it cannot be corrected now; ``None`` when it can.
+    """
+
+    path: str
+    disk: str
+    files: list[FormerFileModel]
+    standing: _StandingOrNone
+
+
+class FolderIdentity(ContractModel):
+    """``readFolderIdentity``'s answer: what is shown before a choice.
+
+    Attributes:
+        kind: ``movie`` or ``show``.
+        title: The title its folder's name gives.
+        year: Its year, or ``None``.
+        folders: The folders that hold it.
+        seen: Their state, given back by ``correctFolderIdentity``.
+        candidates: What the providers offer for that title.
+    """
+
+    kind: Literal["movie", "show"]
+    title: str
+    year: int | None
+    folders: list[IdentityFolder]
+    seen: str
+    candidates: list[DecisionCandidateModel]
+
+    @classmethod
+    def from_shown(cls, shown: IdentityShown) -> FolderIdentity:
+        """Map what the service read.
+
+        Args:
+            shown: It.
+
+        Returns:
+            The body.
+        """
+        return cls(
+            kind="show" if shown.kind == "show" else "movie",
+            title=shown.title,
+            year=shown.year,
+            folders=[
+                IdentityFolder(
+                    path=str(one.path),
+                    disk=one.disk,
+                    files=[FormerFileModel(name=file.path, part=file.part) for file in one.files],
+                    standing=one.standing,
+                )
+                for one in shown.folders
+            ],
+            seen=shown.seen,
+            candidates=[DecisionCandidateModel.from_candidate(one) for one in shown.candidates],
+        )
+
+
+class CorrectFolderIdentityBody(ContractModel):
+    """``correctFolderIdentity``'s request: the folder, the medium chosen and the state shown.
+
+    Attributes:
+        ref: The medium a sheet names; ``None`` when a folder or a decision is named.
+        kind: What *ref* names.
+        folder: A library folder; ``None`` when a medium or a decision is named.
+        decision_id: A filed medium's decision; ``None`` when a medium or a folder is named.
+        provider: The provider of the medium chosen.
+        provider_id: Its id there.
+        via: How it was reached.
+        title: Its title, as it was shown.
+        seen: The state of the folders shown.
+    """
+
+    ref: MediaRefModel | None = None
+    kind: Literal["movie", "show"] | None = None
+    folder: str | None = None
+    decision_id: str | None = None
+    provider: Literal["tmdb", "tvdb"]
+    provider_id: int
+    via: Literal["pick", "search_override"] = "pick"
+    title: str | None = None
+    seen: str
+
+
+class FolderIdentityCorrected(ContractModel):
+    """``correctFolderIdentity``'s answer.
+
+    Attributes:
+        corrected: How many folders are being corrected.
+        folders: Of how many shown: fewer, and something began to work on one meanwhile, which is as it was.
+    """
+
+    corrected: int
+    folders: int
 
 
 class LibraryItemsPage(ContractModel):

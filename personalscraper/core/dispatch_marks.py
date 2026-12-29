@@ -1,9 +1,11 @@
-"""The names of what the application leaves on a library disk while it works: never a medium.
+"""The names of what the application leaves on a library disk beside the media: never a medium.
 
 One home, below every layer: the dispatch writes these folders and files and sweeps them
 (:mod:`personalscraper.dispatch.crash_recovery`, :mod:`personalscraper.dispatch.copy_hold`), the indexer
-walks past them. One is not a dispatch's: the empty file an emptied category folder holds while Plex scans it
-(:mod:`personalscraper.app.library.category_folders`). A name added here is skipped by every walk of the indexer.
+walks past them. A name added here is skipped by every walk of the indexer. The place where a disk keeps what a
+correction moved out of a folder (:mod:`personalscraper.former_files`) is one of them: indexed, its files stood in
+System among those no medium owns. So is the empty file an emptied category folder holds while Plex scans it
+(:mod:`personalscraper.app.library.category_folders`).
 """
 
 from __future__ import annotations
@@ -34,6 +36,9 @@ MERGE_BACKUP_NAME: Final = ".merge_backup"
 #: Name of the empty file put in an emptied category folder for the time of a Plex scan.
 PLEX_SCAN_MARK: Final = ".tmp_plex_scan"
 
+#: Where a disk keeps what a correction moved out of its folders: hidden at its root, and no category's name.
+KEPT_DIR: Final = ".torrentmate-kept"
+
 #: The prefixes no file or folder of a medium carries.
 DISPATCH_PREFIXES: Final = (
     DISPATCH_TMP_PREFIX,
@@ -46,7 +51,7 @@ DISPATCH_PREFIXES: Final = (
 
 
 def is_dispatch_mark(name: str) -> bool:
-    """Whether an entry of a library disk is the application's own, never a medium's.
+    """Whether an entry of a library disk is a dispatch's own, or what a correction keeps apart: never a medium's.
 
     Args:
         name: The entry's bare name.
@@ -54,7 +59,7 @@ def is_dispatch_mark(name: str) -> bool:
     Returns:
         Whether it is.
     """
-    return name == MERGE_BACKUP_NAME or name.startswith(DISPATCH_PREFIXES)
+    return name in (MERGE_BACKUP_NAME, KEPT_DIR) or name.startswith(DISPATCH_PREFIXES)
 
 
 def inside_dispatch_mark(rel_path: str) -> bool:
@@ -73,6 +78,7 @@ __all__ = [
     "COPY_RECORD_PREFIX",
     "DISPATCH_PREFIXES",
     "DISPATCH_TMP_PREFIX",
+    "KEPT_DIR",
     "LEGACY_DISPATCH_TMP_PREFIX",
     "MERGE_BACKUP_NAME",
     "PLEX_SCAN_MARK",

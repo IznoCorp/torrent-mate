@@ -86,6 +86,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.completeness import CatalogueView
     from personalscraper.app.library.deleting import LibraryDeletion
     from personalscraper.app.library.episode_correction import EpisodeCorrections
+    from personalscraper.app.library.folder_identity import FolderIdentities
     from personalscraper.app.library.off_catalogue import OffCatalogue
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.library.reads import LibraryReads
@@ -715,6 +716,7 @@ def build_app_services(
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
     same_id = _build_same_id(config, deletion, tunnels)
+    identities = _build_identities(config, tunnels)
     off_catalogue, corrections = _build_off_catalogue(config, view, deletion, app_store, event_bus)
     return AppServices(
         event_bus=event_bus,
@@ -724,6 +726,7 @@ def build_app_services(
         rescrape=rescrape,
         deletion=deletion,
         same_id=same_id,
+        identities=identities,
         off_catalogue=off_catalogue,
         owed=owed,
         corrections=corrections,
@@ -1154,6 +1157,14 @@ def _build_tunnel_services(
             remarks=lambda tunnel_id: remarks_of(config.paths.data_dir, tunnel_id),
         )
 
+    decisions = DecisionService(
+        db_path=config.app_db_path,
+        store=app_store,
+        tunnels=tunnels,
+        search=search,
+        staging_root=config.paths.staging_dir,
+        bus=event_bus,
+    )
     return TunnelServices(
         tunnels=tunnels,
         staged=StagedMedia(
@@ -1175,17 +1186,11 @@ def _build_tunnel_services(
             # A client configured and switched off still holds its torrents: it lists none, and nothing is deleted.
             torrents=SharedTorrentClient(config.torrent).every if config.torrent.active else None,
             bus=event_bus,
+            folder_now=decisions.folder_now,
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
-        decisions=DecisionService(
-            db_path=config.app_db_path,
-            store=app_store,
-            tunnels=tunnels,
-            search=search,
-            staging_root=config.paths.staging_dir,
-            bus=event_bus,
-        ),
+        decisions=decisions,
         decision_media=lambda: DecisionMedia(
             app_store.tunnels,
             StagingTree(config),
@@ -1927,6 +1932,28 @@ def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelSer
         deletion=deletion,
         ranking=config.ranking,
         identify=tunnels.decisions.identify_anew,
+    )
+
+
+def _build_identities(config: Config, tunnels: TunnelServices) -> FolderIdentities:
+    """Build what a library folder is said to be, over the index and the decisions.
+
+    Args:
+        config: The configuration, naming ``library.db``, the disks and the categories.
+        tunnels: The tunnels' services, whose decisions a correction settles.
+
+    Returns:
+        The service; nothing is opened yet.
+    """
+    from personalscraper.app.library.folder_identity import FolderIdentities  # noqa: PLC0415 — the library tree
+    from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+
+    index_db = config.indexer.db_path
+    assert index_db is not None  # resolved by the config loader
+    return FolderIdentities(
+        config=config,
+        index=LibraryIndex(index_db),
+        decisions=tunnels.decisions,
     )
 
 

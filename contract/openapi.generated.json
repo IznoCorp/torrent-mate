@@ -351,7 +351,8 @@
           "correct_episode",
           "undo_correction",
           "close_correction",
-          "delete_quarantined"
+          "delete_quarantined",
+          "return_quarantined"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -1053,6 +1054,102 @@
           "seen"
         ],
         "title": "CorrectEpisodeBody",
+        "type": "object"
+      },
+      "CorrectFolderIdentityBody": {
+        "additionalProperties": false,
+        "description": "``correctFolderIdentity``'s request: the folder, the medium chosen and the state shown.\n\nAttributes:\n    ref: The medium a sheet names; ``None`` when a folder or a decision is named.\n    kind: What *ref* names.\n    folder: A library folder; ``None`` when a medium or a decision is named.\n    decision_id: A filed medium's decision; ``None`` when a medium or a folder is named.\n    provider: The provider of the medium chosen.\n    provider_id: Its id there.\n    via: How it was reached.\n    title: Its title, as it was shown.\n    seen: The state of the folders shown.",
+        "properties": {
+          "decisionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionid"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "movie",
+                  "show"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "provider": {
+            "enum": [
+              "tmdb",
+              "tvdb"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "providerId": {
+            "title": "Providerid",
+            "type": "integer"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRefModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "via": {
+            "default": "pick",
+            "enum": [
+              "pick",
+              "search_override"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "providerId",
+          "seen"
+        ],
+        "title": "CorrectFolderIdentityBody",
         "type": "object"
       },
       "CorrectionBlock": {
@@ -3621,6 +3718,92 @@
         "title": "FolderBlock",
         "type": "string"
       },
+      "FolderIdentity": {
+        "additionalProperties": false,
+        "description": "``readFolderIdentity``'s answer: what is shown before a choice.\n\nAttributes:\n    kind: ``movie`` or ``show``.\n    title: The title its folder's name gives.\n    year: Its year, or ``None``.\n    folders: The folders that hold it.\n    seen: Their state, given back by ``correctFolderIdentity``.\n    candidates: What the providers offer for that title.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionCandidateModel"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityFolder"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seen": {
+            "title": "Seen",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "year",
+          "folders",
+          "seen",
+          "candidates"
+        ],
+        "title": "FolderIdentity",
+        "type": "object"
+      },
+      "FolderIdentityCorrected": {
+        "additionalProperties": false,
+        "description": "``correctFolderIdentity``'s answer.\n\nAttributes:\n    corrected: How many folders are being corrected.\n    folders: Of how many shown: fewer, and something began to work on one meanwhile, which is as it was.",
+        "properties": {
+          "corrected": {
+            "title": "Corrected",
+            "type": "integer"
+          },
+          "folders": {
+            "title": "Folders",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "corrected",
+          "folders"
+        ],
+        "title": "FolderIdentityCorrected",
+        "type": "object"
+      },
+      "FolderStanding": {
+        "description": "Why a folder cannot be corrected now.",
+        "enum": [
+          "disk_away",
+          "unreadable"
+        ],
+        "title": "FolderStanding",
+        "type": "string"
+      },
       "FolderWithoutSection": {
         "additionalProperties": false,
         "description": "A folder the engine files into that no section of Plex covers (the contract's ``FolderWithoutSection``).\n\nAttributes:\n    category: The category filed there; the interface names it.\n    folder: The folder to add to a section, as the disk spells it.",
@@ -4262,6 +4445,40 @@
         "title": "FollowRuleRefModel",
         "type": "object"
       },
+      "FormerFileModel": {
+        "additionalProperties": false,
+        "description": "A file a correction moves out of a folder.\n\nAttributes:\n    name: Its path in the folder.\n    part: What it is.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "part": {
+            "$ref": "#/components/schemas/FormerPart"
+          }
+        },
+        "required": [
+          "name",
+          "part"
+        ],
+        "title": "FormerFileModel",
+        "type": "object"
+      },
+      "FormerPart": {
+        "description": "What one of these files is, for the words the interface says it in.",
+        "enum": [
+          "sheet",
+          "poster",
+          "landscape",
+          "season_poster",
+          "episode_sheet",
+          "episode_image",
+          "trailer",
+          "plex_hint"
+        ],
+        "title": "FormerPart",
+        "type": "string"
+      },
       "GenreId": {
         "description": "The contract's closed genre tokens; the interface names each one.",
         "enum": [
@@ -4373,6 +4590,46 @@
           "id"
         ],
         "title": "HeldIdentityModel",
+        "type": "object"
+      },
+      "IdentityFolder": {
+        "additionalProperties": false,
+        "description": "One folder a correction renames and writes in.\n\nAttributes:\n    path: It, on its disk.\n    disk: Its disk.\n    files: What the correction would move out of it, kept and given back on demand.\n    standing: Why it cannot be corrected now; ``None`` when it can.",
+        "properties": {
+          "disk": {
+            "title": "Disk",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FormerFileModel"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "standing": {
+            "enum": [
+              "disk_away",
+              "unreadable",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "path",
+          "disk",
+          "files",
+          "standing"
+        ],
+        "title": "IdentityFolder",
         "type": "object"
       },
       "IncompleteShow": {
@@ -5119,6 +5376,15 @@
         ],
         "title": "LatestError",
         "type": "object"
+      },
+      "LeftKept": {
+        "description": "Why a kept file is not given back.",
+        "enum": [
+          "names_another",
+          "not_moved"
+        ],
+        "title": "LeftKept",
+        "type": "string"
       },
       "LibraryCategory": {
         "additionalProperties": false,
@@ -8613,8 +8879,15 @@
       },
       "QuarantineModel": {
         "additionalProperties": false,
-        "description": "``readQuarantine``'s answer.\n\nAttributes:\n    entries: What the quarantine holds, the heaviest first.",
+        "description": "``readQuarantine``'s answer.\n\nAttributes:\n    entries: What the quarantine holds, the heaviest first.\n    disks_away: The library disks that could not be read: what they keep is not in the list.",
         "properties": {
+          "disksAway": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disksaway",
+            "type": "array"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/QuarantinedModel"
@@ -8624,7 +8897,8 @@
           }
         },
         "required": [
-          "entries"
+          "entries",
+          "disksAway"
         ],
         "title": "QuarantineModel",
         "type": "object"
@@ -8718,7 +8992,7 @@
       },
       "QuarantinedModel": {
         "additionalProperties": false,
-        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.",
+        "description": "One entry of the staging's quarantine.\n\nAttributes:\n    id: What names it.\n    title: The staged folder it was; its name in the quarantine when nothing says.\n    origin: Where it was, relative to the staging; ``None`` when nothing says.\n    set_aside_at: When it was put aside; ``None`` when nothing says.\n    size_bytes: What its files weigh.\n    files: How many they are.\n    state: What it holds now: handed back with its deletion, which refuses anything else.\n    kept: Why it would not be deleted; ``None`` when it would.\n    deletion_queued: Whether its deletion is asked already, and waits its turn or runs.\n    former: Whether it is what a correction moved out of a library folder: ``returnQuarantined`` gives it back.",
         "properties": {
           "deletionQueued": {
             "title": "Deletionqueued",
@@ -8727,6 +9001,10 @@
           "files": {
             "title": "Files",
             "type": "integer"
+          },
+          "former": {
+            "title": "Former",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -8757,6 +9035,10 @@
               }
             ],
             "title": "Origin"
+          },
+          "returnQueued": {
+            "title": "Returnqueued",
+            "type": "boolean"
           },
           "setAsideAt": {
             "anyOf": [
@@ -8792,7 +9074,9 @@
           "files",
           "state",
           "kept",
-          "deletionQueued"
+          "deletionQueued",
+          "returnQueued",
+          "former"
         ],
         "title": "QuarantinedModel",
         "type": "object"
@@ -10150,6 +10434,8 @@
           "library.file_not_waiting",
           "library.folder_unreadable",
           "library.locked",
+          "library.disk_away",
+          "library.id_elsewhere",
           "library.obligations_unreadable",
           "library.unavailable",
           "acquisition.not_found",
@@ -10181,6 +10467,8 @@
           "staging.place_taken",
           "staging.not_enqueueable",
           "staging.in_tunnel",
+          "quarantine.not_returnable",
+          "quarantine.folder_gone",
           "staging.quarantine_unreadable",
           "staging.folder_gone",
           "staging.unreadable",
@@ -10778,6 +11066,63 @@
         ],
         "title": "RestartFate",
         "type": "string"
+      },
+      "ReturnQuarantinedResult": {
+        "additionalProperties": false,
+        "description": "``returnQuarantined``'s answer.\n\nAttributes:\n    back: The files in their folder again, by the name they have there now.\n    kept: Those still kept.\n    act: The act that waits its turn, nothing having moved yet; ``None`` when it was done.",
+        "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
+          "back": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Back",
+            "type": "array"
+          },
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/ReturnedFileModel"
+            },
+            "title": "Kept",
+            "type": "array"
+          }
+        },
+        "required": [
+          "back",
+          "kept",
+          "act"
+        ],
+        "title": "ReturnQuarantinedResult",
+        "type": "object"
+      },
+      "ReturnedFileModel": {
+        "additionalProperties": false,
+        "description": "A file ``returnQuarantined`` left where it is kept.\n\nAttributes:\n    name: The name it had in its folder.\n    reason: Why it stays.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/LeftKept"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "ReturnedFileModel",
+        "type": "object"
       },
       "Right": {
         "description": "One right of the ACL, in the contract's own names (``#/components/schemas/Right``).",
@@ -14932,7 +15277,7 @@
       },
       "UnidentifiedFolder": {
         "additionalProperties": false,
-        "description": "One library folder no provider id names: shown apart, read-only (it has no sheet and no act).\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.",
+        "description": "One library folder no provider id names: shown apart, with no sheet; ``correctFolderIdentity`` says what it is.\n\nAttributes:\n    title: The title the index holds for it.\n    kind: ``movie`` or ``show``.\n    path: Its media folder, or ``None`` when the index records none.",
         "properties": {
           "kind": {
             "enum": [
@@ -24940,6 +25285,330 @@
         "summary": "Reidentify Library Folder"
       }
     },
+    "/library/identity": {
+      "get": {
+        "description": "What a correction starts from: the folders, the files it would move out of them, and what they may be.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n    provider: The provider of the medium a sheet names.\n    provider_id: Its id there.\n    kind: What that id names.\n    folder: A library folder.\n    decision_id: A filed medium's decision.\n    search: ``\"1\"`` to search the providers under the folder's title.\n\nReturns:\n    It; nothing is written.",
+        "operationId": "readFolderIdentity",
+        "parameters": [
+          {
+            "description": "the provider of the medium a sheet names",
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Provider"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "the provider of the medium a sheet names",
+              "title": "Provider"
+            }
+          },
+          {
+            "description": "its id there",
+            "in": "query",
+            "name": "providerId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "its id there",
+              "title": "Providerid"
+            }
+          },
+          {
+            "description": "what that id names",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "what that id names",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "a library folder, for one no id names",
+            "in": "query",
+            "name": "folder",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a library folder, for one no id names",
+              "title": "Folder"
+            }
+          },
+          {
+            "description": "a filed medium's decision",
+            "in": "query",
+            "name": "decisionId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "a filed medium's decision",
+              "title": "Decisionid"
+            }
+          },
+          {
+            "description": "whether the providers are searched",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "1",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "whether the providers are searched",
+              "title": "Search"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Read Folder Identity"
+      },
+      "post": {
+        "description": "Say what a filed medium is: its decision opened and settled at once, its folder scraped in place.\n\nArgs:\n    body: The folder, the medium chosen and the state shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    How many folders are being corrected.",
+        "operationId": "correctFolderIdentity",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectFolderIdentityBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderIdentityCorrected"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Correct Folder Identity"
+      }
+    },
     "/library/incomplete": {
       "get": {
         "description": "The shows missing aired episodes.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    The incomplete shows, most missing first, each with its episodes owned and aired:\n    the client derives how many are missing.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when ``library.db`` cannot be read.",
@@ -30906,7 +31575,7 @@
     },
     "/staging/quarantine": {
       "delete": {
-        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.",
+        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots; ``right.missing`` when\n        one is a library folder's, without ``library.delete``.",
         "operationId": "deleteQuarantined",
         "parameters": [
           {
@@ -31016,7 +31685,7 @@
         "summary": "Delete Quarantined"
       },
       "get": {
-        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, why it would be kept if anything needs it, and whether its deletion\n    already waits its turn.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
+        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, why it would be kept if anything needs it, and whether an act on it\n    already waits its turn; and the disks that could not be read.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
         "operationId": "readQuarantine",
         "responses": {
           "200": {
@@ -31091,6 +31760,128 @@
           }
         },
         "summary": "Read Quarantine"
+      }
+    },
+    "/staging/quarantine/return": {
+      "post": {
+        "description": "Give a library folder back the files its correction moved out of it.\n\nArgs:\n    ask: The entry, as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each file, or the act that waits while something holds the folder.\n\nRaises:\n    AppNotFound: ``media.not_found`` when nothing of that name is kept.\n    AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``\n        or ``library.folder_unreadable``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what is kept is not known.",
+        "operationId": "returnQuarantined",
+        "parameters": [
+          {
+            "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "pattern": "^[\\x21-\\x7e]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Names this write. Sent again with the same request, the first answer is answered and nothing is applied again; sent with another request, it is refused 409 `request.key_reused`; sent while the first is still running, it is refused 409 `request.in_progress`. Kept 24 hours, per signed-in account. Only a success or a final refusal (400, 404, 405, 409, 410, 415, 422) is kept; any other answer keeps nothing and the retry applies. The public sign-in doors take none: they sign no account in, and are never held offline.",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuarantinedChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnQuarantinedResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A refusal, answered as a Problem."
+          }
+        },
+        "summary": "Return Quarantined"
       }
     },
     "/system/dependencies": {

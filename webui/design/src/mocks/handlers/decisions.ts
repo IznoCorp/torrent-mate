@@ -384,6 +384,39 @@ function reopen(decisionId: string): unknown {
   return { decisionId: settled.id, folder: settled.folder, candidatesCount: candidates.length };
 }
 
+/** A medium of the library a decision names, as its correction reads it. */
+export type DecidedMedium = Pick<HeldPendingDecision, "folder" | "kind" | "title" | "candidates"> & { year?: number | null };
+
+/**
+ * The filed medium a decision names.
+ *
+ * @param decisionId The id the decision served.
+ * @returns It; undefined for no such decision, or one whose medium is still staged.
+ */
+export function decidedMedium(decisionId: string): DecidedMedium | undefined {
+  const found = pendingOf(decisionId) ?? settledOf(decisionId);
+  return found === undefined || mediumOfFolder(found.folder) !== null ? undefined : found;
+}
+
+/**
+ * Settles a filed medium's correction: its own decision again, or one opened for it.
+ *
+ * @param medium The medium.
+ * @param chosen What it was said to be.
+ */
+export function settleCorrection(
+  medium: DecidedMedium, chosen: { provider: string; providerId: number; via: DecisionRoute; title?: string },
+): void {
+  const held = mockState();
+  const settled = held.settledDecisions.find((one) => one.folder === medium.folder);
+  if (settled !== undefined) reopen(settled.id);
+  const waiting = held.pendingDecisions.find((one) => one.folder === medium.folder);
+  settle(waiting ?? {
+    folder: medium.folder, kind: medium.kind, title: medium.title, reason: SENT_BY_HAND, at: settledNow(),
+    year: medium.year ?? null, candidates: medium.candidates,
+  }, RESOLVED, chosen);
+}
+
 /** Every route this subject answers. */
 export function decisionRoutes(): MockRoute[] {
   return [
