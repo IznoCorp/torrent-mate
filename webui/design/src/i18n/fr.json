@@ -1008,6 +1008,20 @@
       "catalogueKnown": "connu",
       "owned": "Possédé",
       "file": "Fichier",
+      "tracks": {
+        "image": "Image",
+        "audio": "Audio",
+        "subtitles": "Sous-titres",
+        "noLanguage": "langue non précisée",
+        "forced": "forcés",
+        "external": "fichier à part",
+        "noAudio": "aucun",
+        "noSubtitles": "aucun",
+        "episodeUnknown": "épisode non reconnu",
+        "foldersUnread": "dossiers non lus : {{count}}",
+        "some": "{{fact}} ({{count}} sur {{total}})",
+        "unread": "non lus : {{count}}"
+      },
       "seasons": "Saisons",
       "airedEpisodes": "Épisodes diffusés",
       "ownedPlural": "Possédés",
@@ -1817,6 +1831,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
         "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
@@ -3763,6 +3778,7 @@
     "inactive": "inactif",
     "disabled": "désactivé",
     "paused": "en pause",
+    "waiting": "en attente",
     "reachable": "joignable",
     "on_time": "à l'heure",
     "room": "de la place",
@@ -4228,6 +4244,10 @@
             "name": "Changements perdus",
             "found": "changements jamais arrivés à l'index : {{count}}. Une indexation complète les rattrape"
           },
+          "filings_unindexed": {
+            "name": "Médias rangés portés à la médiathèque",
+            "found": "médias rangés ou corrigés que la médiathèque n'a pas fini de lire depuis plus d'un jour : {{count}}. De nouveaux essais ont lieu tout seuls"
+          },
           "merkle_drift": {
             "name": "Index inchangé depuis la dernière indexation",
             "found": "disques dont l'index a changé depuis leur dernière indexation : {{count}}. Une indexation complète les remet d'accord"
@@ -4238,7 +4258,7 @@
           },
           "phantom_paths": {
             "name": "Dossiers de l'index présents sur les disques",
-            "found": "dossiers absents des disques : {{count}}. Une indexation complète les retire de l'index ; ceux dont des fichiers y comptent encore, après plusieurs passages sans les revoir"
+            "found": "dossiers absents des disques : {{count}}. Ils quittent l'index dans l'heure ; ceux dont des fichiers y comptent encore, après plusieurs indexations sans les revoir"
           },
           "nfo_missing": {
             "name": "NFO des médias",
@@ -4861,6 +4881,11 @@
       "watchLaunchedDetects": "Vérification lancée — elle est en cours, son résultat s'affichera ici et dans Système."
     },
     "maintenance": {
+      "ended": "« {{title}} » : terminé.",
+      "endedDry": "« {{title}} » : essai à blanc terminé, rien n'a été modifié.",
+      "stopped": "« {{title}} » a été arrêté avant la fin.",
+      "failed": "« {{title}} » a échoué. Son passage est dans l'historique de Système.",
+      "failedFor": "« {{title}} » a échoué. {{reason}}",
       "queued": "Commande en file — suivez-la dans « Système ».",
       "dryQueued": "Essai à blanc en file — il ne modifiera rien. Suivez-le dans « Système ».",
       "dryHeld": "Essai à blanc demandé — en attente du réseau.",
@@ -4909,6 +4934,10 @@
       "refused": "Ce réglage a été refusé."
     },
     "crossSeed": {
+      "end": "Cross-seed de « {{title}} » : {{pairs}}",
+      "endPair": "{{tracker}}, {{state}}.",
+      "endDraft": "{{tracker}}, brouillon gardé.",
+      "endFailed": "{{tracker}}, échec. {{reason}}",
       "switchHeading": "Couper le cross-seed sur {{tracker}} ?",
       "switchBody": "Le moteur ne fera plus de nouveau cross-seed sur {{tracker}}.",
       "switchNoneRunning": "Aucun cross-seed ne tourne sur {{tracker}}.",
@@ -5992,7 +6021,7 @@
         "already_done": "{{name}} : déjà identifié",
         "no_category": "{{name}} : aucune catégorie",
         "category_defaulted": "{{name}} : ses genres n'ont pu être lus ni chez TVDB ni chez TMDB, rangé par défaut avec « {{folder}} »",
-        "season_unread": "{{name}} : la saison {{season}} n'a pas pu être lue chez le fournisseur, ses épisodes attendent la prochaine analyse",
+        "season_unread": "{{name}} : la saison {{season}} n'a pas pu être lue chez le fournisseur, ses épisodes attendent la prochaine analyse",
         "skipped": "{{name}} : laissé de côté ({{action}})",
         "match_failed": "{{name}} : la recherche de correspondance a échoué ({{errorClass}})",
         "details_failed": "{{name}} : {{errorClassSaid}}",

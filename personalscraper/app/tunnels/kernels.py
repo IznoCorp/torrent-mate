@@ -352,6 +352,7 @@ class EngineKernels:
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
         from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.scraper.rename_service import name_back  # noqa: PLC0415 — with the scrape
 
         folder = _required(medium)
         if folder.exists():
@@ -363,6 +364,9 @@ class EngineKernels:
                 {"path": str(folder), "volume": volume},
                 f"the medium's volume is not mounted: {volume}",
             )
+        # Killed between the two halves of a case-only rename: no record moved, the name alone comes back.
+        if folder.parent.is_dir() and name_back(folder):
+            return folder
         if tunnel.filed and tunnel.folder_mark is not None:
             return self._cut_short(tunnel, folder, tunnel.folder_mark)
         marks = [] if tunnel.filed else self._marks(tunnel, folder)
@@ -800,7 +804,8 @@ class EngineKernels:
                 (``identity_pending``, by hand).
             RungRefused: No medium, a filed medium whose new name another library folder holds
                 (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused`` when every
-                provider of a chain refused its key, the first of them named).
+                provider of a chain refused its key, the first of them named; ``question_unwritten`` when the
+                decision it needs could not be written, tried again).
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
@@ -832,6 +837,12 @@ class EngineKernels:
             result.action, result.error = "error", "no category of the library fits the medium chosen"
         if result.action == "error":
             self._refused(tunnel, folder, result, exhausted)
+        if result.question_unwritten:
+            # Waiting for an answer to a question nobody sees would be for ever: a relaunch asks it again.
+            raise RungRefused(
+                "scrape failed: the question of its identity could not be written",
+                code=RunErrorCode.QUESTION_UNWRITTEN,
+            )
         if is_enqueued(result):
             raise RungBlocked(
                 BlockReason.IDENTITY_PENDING,
@@ -844,10 +855,40 @@ class EngineKernels:
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
-        tunnel.media_key = _media_key(result.media_type, result.media_path)
+        tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
         keep_remarks(self.config.paths.data_dir, tunnel.id, result.media_path.name, result.reasons)
         return result.media_path
+
+    def _keyed(self, result: ScrapeResult) -> str | None:
+        """Name the medium just scraped by its own sheet.
+
+        Args:
+            result: The scrape's result.
+
+        Returns:
+            Its key, as :func:`_media_key` answers it; ``None`` too for a folder gone from a disk that is there:
+            nothing is left to name, and the next step closes the journey over its absent files.
+
+        Raises:
+            RungBlocked: ``content_missing``: its disk left under the scrape. The journey waits for it, and reads
+                the sheet at the remount.
+            RungRefused: The sheet is there and cannot be read.
+        """
+        try:
+            return _media_key(result.media_type, result.media_path)
+        except (RungRefused, FileNotFoundError) as exc:
+            volume = volume_of(str(result.media_path))
+            if volume is None or self.mounted(volume):
+                if isinstance(exc, RungRefused):
+                    raise
+                log.warning("tunnel.folder_gone_after_scrape", folder=str(result.media_path))
+                return None
+            raise RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"path": str(result.media_path), "volume": volume},
+                f"the medium's volume is not mounted: {volume}",
+            ) from exc
 
     def _refused(
         self, tunnel: Tunnel, folder: Path, result: ScrapeResult, exhausted: list[ProviderExhaustedEvent]
@@ -1365,8 +1406,9 @@ class EngineKernels:
         The medium is verified again, without fixes, for its category: a dispatch files only what
         verifies at the moment it files, and a tunnel resumed at this rung has no earlier result.
         After the filing: the records of what it placed, the post-dispatch maintenance and the
-        reconcile of the acquisition it closes, as the batch's dispatch step runs them — fail-soft,
-        logged with the tunnel: the medium is filed, so the rung has passed whatever they raise.
+        reconcile of the acquisition it closes, as the batch's dispatch step runs them. The medium
+        is filed, so the rung has passed whatever they raise: what fails is owed and tried again
+        (:mod:`.filed_index`).
 
         The media folder it filed into is kept on the tunnel (``filed_path``), which the Plex check
         reads. The runner saves it as soon as the filing is complete: a tunnel stopped in what runs
@@ -1388,14 +1430,9 @@ class EngineKernels:
             RungRefused: No medium, it no longer verifies, or the dispatch skipped or failed it.
             RungSuperseded: A release chosen later holds the medium's place: nothing was filed.
         """
-        from personalscraper.app.jobs.catalogue import fill_after_dispatch  # noqa: PLC0415
+        from personalscraper.app.tunnels.filed_index import owing_filings, settle_filing  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmJourneys  # noqa: PLC0415
         from personalscraper.dispatch.filing_signal import announce_filed, announce_filing_complete  # noqa: PLC0415
-        from personalscraper.dispatch.post_maintenance import (  # noqa: PLC0415
-            collect_touched_destinations,
-            maybe_run_post_dispatch_maintenance,
-            read_filed_files,
-        )
         from personalscraper.dispatch.run import dispatch_one  # noqa: PLC0415
         from personalscraper.subscribers.dispatch_reconcile import (  # noqa: PLC0415
             build_post_dispatch_reconcile_subscriber,
@@ -1430,58 +1467,56 @@ class EngineKernels:
             carried_torrents=journeys.torrents_on_their_way,
         )
         try:
-            result = dispatch_one(
-                verified,
-                self.settings,
-                self.config,
-                event_bus=self.event_bus,
-                disk_lock=True,
-                precedence=precedence,
-                destruction=self.destruction,
-                **self._dispatch_authority(tunnel, verified),
-            )
-            if result.action == _SUPERSEDED and result.winner is not None:
-                raise RungSuperseded(result.winner)
-            if result.action not in _FILED:
-                _raise_lack_of_room(result, verified.category)
-                params = {"action": result.action, "reason": result.reason or _NO_REASON}
-                # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
-                # run page says it plainly; the reason itself stays the log's.
-                if (
-                    result.step_reason is not None
-                    and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
-                ):
-                    params["refusal"] = "outside_sandbox"
-                # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
-                # A skip that gave none says the batch's own « filing failed ».
-                said = result.step_reason or StepReason(
-                    StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+            with owing_filings(self.config):
+                result = dispatch_one(
+                    verified,
+                    self.settings,
+                    self.config,
+                    event_bus=self.event_bus,
+                    disk_lock=True,
+                    precedence=precedence,
+                    destruction=self.destruction,
+                    **self._dispatch_authority(tunnel, verified),
                 )
-                raise RungRefused(
-                    f"dispatch {result.action}: {result.reason}",
-                    code=RunErrorCode.DISPATCH_REFUSED,
-                    params=params,
-                    step_reason=said,
+                if result.action == _SUPERSEDED and result.winner is not None:
+                    raise RungSuperseded(result.winner)
+                if result.action not in _FILED:
+                    _raise_lack_of_room(result, verified.category)
+                    params = {"action": result.action, "reason": result.reason or _NO_REASON}
+                    # A SANDBOX'S GUARD REFUSED THE DESTINATION (row 718): marked beside the raw reason, so the
+                    # run page says it plainly; the reason itself stays the log's.
+                    if (
+                        result.step_reason is not None
+                        and result.step_reason.code is StepReasonCode.DISPATCH_DESTINATION_REFUSED
+                    ):
+                        params["refusal"] = "outside_sandbox"
+                    # THE STEP'S OWN REASON travels with the refusal (row 949): the page words it, not the raw line.
+                    # A skip that gave none says the batch's own « filing failed ».
+                    said = result.step_reason or StepReason(
+                        StepReasonCode.DISPATCH_FAILED, {"name": verified.media_path.name}
+                    )
+                    raise RungRefused(
+                        f"dispatch {result.action}: {result.reason}",
+                        code=RunErrorCode.DISPATCH_REFUSED,
+                        params=params,
+                        step_reason=said,
+                    )
+                if result.destination is not None:
+                    # The dispatch's template announced it already; said again for whatever filed without it, and
+                    # so that a folder the runner could not save then is saved before what follows.
+                    announce_filing_complete(result.destination)
+                    tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+                # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
+                # when it raises, never a block. No kill interrupts it either: the moves announce it at their
+                # commit, and this says it again for whatever filed without one of them.
+                announce_filed()
+                settle_filing(
+                    self.config,
+                    [result],
+                    event_bus=self.event_bus,
+                    registry=self.registry,
+                    reconcile=reconcile.settle if reconcile is not None else None,
                 )
-            if result.destination is not None:
-                # The dispatch's template announced it already; said again for whatever filed without it, and
-                # so that a folder the runner could not save then is saved before what follows.
-                announce_filing_complete(result.destination)
-                tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
-            # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
-            # when it raises, never a block. No kill interrupts it either: the moves announce it at their
-            # commit, and this says it again for whatever filed without one of them.
-            announce_filed()
-            try:
-                maybe_run_post_dispatch_maintenance(self.config, [result], dry_run=False, event_bus=self.event_bus)
-                # A show filed after the day's catalogue refresh has no catalogue yet: fill it now (fail-soft).
-                fill_after_dispatch(self.config, self.registry, [result], dry_run=False)
-                if reconcile is not None:
-                    reconcile.settle()
-                # Last: nothing waits on the quality of what was filed.
-                read_filed_files(self.config, collect_touched_destinations([result]), event_bus=self.event_bus)
-            except Exception:  # the batch's next maintenance and reconcile catch up
-                log.warning("tunnel.after_dispatch_failed", tunnel_id=tunnel.id, exc_info=True)
         finally:
             if reconcile is not None:
                 reconcile.close()
@@ -1723,6 +1758,10 @@ def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
     return tuple(sorted({key for name in names for key in covered_episodes(name, marked_only=True)}))
 
 
+#: The pauses between two reads of a sheet the disk refuses, in seconds.
+_SHEET_READ_WAITS_S: Final = (1.0, 3.0)
+
+
 def _media_key(media_type: str, folder: Path) -> str | None:
     """Name a scraped medium as K3 keys it (``AcquisitionKey``), from the ids of its NFO.
 
@@ -1735,10 +1774,30 @@ def _media_key(media_type: str, folder: Path) -> str | None:
 
     Returns:
         The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
-    """
-    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
 
-    ref = media_ref_from_nfo(media_type, folder)
+    Raises:
+        FileNotFoundError: Its folder is no longer there, which reading it again would not change.
+        RungRefused: The NFO cannot be read: filed with no key, the medium would be nobody's, and another release
+            of it would not be known for the same one.
+    """
+    from personalscraper.dispatch import read_media_ref  # noqa: PLC0415
+
+    for wait in (*_SHEET_READ_WAITS_S, None):
+        try:
+            ref = read_media_ref(media_type, folder)
+            break
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if wait is None:
+                log.error("tunnel.sheet_unread", folder=str(folder), error=str(exc))
+                raise RungRefused(
+                    f"scrape failed: the medium's sheet cannot be read: {exc}",
+                    code=RunErrorCode.SCRAPE_FAILED,
+                    params={"error": str(exc)},
+                ) from exc
+            log.info("tunnel.sheet_read_again", folder=str(folder), wait_s=wait, error=str(exc))
+            time.sleep(wait)
     if ref is None:
         return None
     wire = AcquisitionKey.of(ref, "movie" if media_type == "movie" else "show").wire

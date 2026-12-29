@@ -14,7 +14,9 @@ from unittest.mock import MagicMock
 from personalscraper.app.composition import _build_tunnel_services
 from personalscraper.app.tunnels.model import Rung, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.read_model import Acquisition
+from personalscraper.app.tunnels.remarks import keep_remarks
 from personalscraper.conf.models.config import Config
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 
 def _config() -> Config:
@@ -115,3 +117,18 @@ def test_the_card_reads_name_a_medium_identified_otherwise_by_its_staged_sheet(t
 
     assert (card.title, card.poster, card.media_key) == ("Harbour Lights, the film", poster, "tmdb:7000002")
     assert card.asked_for == "Autumn Quarry"
+
+
+def test_the_card_reads_get_what_a_scrape_left(tmp_path: Path) -> None:
+    """What the scrape kept for a journey under the data directory is what its card is given."""
+    config = _config()
+    config.paths.data_dir = tmp_path
+    services = _build_tunnel_services(config, MagicMock(), MagicMock(), MagicMock(), MagicMock(), MagicMock(), None)
+    left = StepReason(StepReasonCode.SCRAPE_SUBTITLE_LEFT, {"files": ["Subs/eng.srt"]})
+    keep_remarks(tmp_path, TunnelId("t-film"), "Copper Meridian (1950)", [left])
+
+    reads = services.cards()
+
+    named = StepReason(left.code, {"name": "Copper Meridian (1950)", "files": ["Subs/eng.srt"]})
+    assert reads._remarks is not None and reads._remarks(TunnelId("t-film")) == (named,)
+    assert reads._remarks(TunnelId("t-other")) == ()

@@ -71,6 +71,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.acquisition.verdictSentence",
   // The state of an act that waits, then its own line: two placeholders and a full stop.
   "panels.journey.queuedAct",
+  // A tracker's name then the state of the pair on it, itself translated: two placeholders, a comma and a full stop.
+  "verbs.crossSeed.endPair",
   // Two sentences of the cost limits, one after the other: the template is two placeholders and a comma.
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",
@@ -82,7 +84,7 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "settings.subjects.qbittorrent", "settings.subjects.transmission", "settings.subjects.tmdb",
   "settings.subjects.tvdb", "settings.subjects.omdb", "settings.subjects.trakt",
   "settings.subjects.healthchecks", "settings.subjects.cross_seed",
-  "settings.subjects.audio", "screens.trackers.tabTorrents", "screens.trackers.tabTrackers",
+  "settings.subjects.audio", "screens.media.tracks.audio", "screens.trackers.tabTorrents", "screens.trackers.tabTrackers",
   "settings.labels.imdb", "settings.labels.rotten_tomatoes", "settings.subjects.imdb",
   "settings.subjects.rotten_tomatoes", "settings.subjects.digitalcore", "settings.subjects.draupnirr",
   "settings.subjects.v3x", "settings.subjects.fcm", "settings.subjects.youtube", "settings.subjects.ytdlp",

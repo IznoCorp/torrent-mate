@@ -4,8 +4,10 @@
 // O-6 B): its result is on the follow and in the release picker only once its run has ended, and no
 // event says so. The run the 202 named is therefore read until it settles — BOUNDED, with a wait that
 // grows, and only for an ask this interface made.
-import { isRequestFailure, read } from "../../lib/query-client";
-import type { AcquisitionStatus } from "./queries";
+import { isRequestFailure, read } from "./query-client";
+
+/** Where an asked run stands, as the scheduler answers it. */
+type AskedRun = { runState: "queued" | "running" | "settled" | null };
 
 const FIRST_WAIT_MILLISECONDS = 1_000;
 const LONGEST_WAIT_MILLISECONDS = 10_000;
@@ -25,7 +27,7 @@ export async function runSettled(runUid: string): Promise<boolean> {
   for (let waited = 0; waited < FOLLOWED_FOR_MILLISECONDS; waited += wait, wait = Math.min(wait * 2, LONGEST_WAIT_MILLISECONDS)) {
     await new Promise((resume) => setTimeout(resume, wait));
     try {
-      const { runState } = await read<AcquisitionStatus>("/api/v1/acquisition/status", question);
+      const { runState } = await read<AskedRun>("/api/v1/acquisition/status", question);
       // NULL: no run answers to that uid, so there is nothing left to wait for.
       if (runState === "settled" || runState === null) return true;
     } catch (failure) {

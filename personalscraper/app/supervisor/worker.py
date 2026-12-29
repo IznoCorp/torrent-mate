@@ -770,6 +770,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
         """
         from personalscraper.acquire.store import build_acquire_store  # noqa: PLC0415 — the tunnels load only for one
         from personalscraper.app.tunnels.decisions import DecisionRecords  # noqa: PLC0415
+        from personalscraper.app.tunnels.filed_index import owe_again  # noqa: PLC0415
         from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415
         from personalscraper.app.tunnels.model import TunnelId  # noqa: PLC0415
         from personalscraper.app.tunnels.steps import (  # noqa: PLC0415
@@ -803,7 +804,12 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                 FilmJourneys(config.app_db_path).on_their_way,
             ).subscribe(bus)
             blank = TunnelRunContext(
-                tunnels=store.tunnels, kernels={}, data_dir=data_dir, event_bus=bus, writer_running=writer_running
+                tunnels=store.tunnels,
+                kernels={},
+                data_dir=data_dir,
+                event_bus=bus,
+                owe_filed=partial(owe_again, config),
+                writer_running=writer_running,
             )
             try:
                 before = store.tunnels.get(tunnel_id)
@@ -819,6 +825,7 @@ def tunnel_body(opener: KernelOpener | None = None, events: TunnelEventsOpener =
                         killed=killed,
                         filing_settled=switch.filing_settled,
                         asked_since=DecisionRecords(config.app_db_path).asked_since,
+                        owe_filed=partial(owe_again, config),
                         writer_running=writer_running,
                     )
                     outcome = run_tunnel(tunnel_id, context, action=job.action)

@@ -158,7 +158,8 @@ Three callers use it:
   repairs with `--repair`;
 - the Plex subscriber ([`event-bus.md`](event-bus.md#subscribers-that-ship)): `align_dispatched_movie` and
   `align_dispatched_show` right after a dispatch, on the movie's TMDB id and the show's TVDB id, because the Movie agent
-  does not read the `.plexmatch` hint and nothing else compares Plex's guid with the folder's id at that moment;
+  does not read the `.plexmatch` hint and nothing else compares Plex's guid with the folder's id at that moment. They
+  never replace a match a person may have made (`Filing`; states `kept` and `confirmed`);
 - a tunnel's Plex check: `check_folder`, which compares one folder with the identity held, writing nothing. A folder no Plex
   section covers blocks it at once (`no_section`), and the card says so: no scan will ever show it.
 

@@ -405,13 +405,10 @@ def _as_int(value: Any) -> int | None:
 
 
 def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
-    """Return the provider ids of a dispatched medium, read from its NFO.
+    """Return the provider ids of a dispatched medium, read from its NFO, for what only tells of it.
 
-    Tries each folder in order (the destination first — it holds the NFO the
-    index will see — then the staging source) and returns the first that carries
-    at least one usable id. A movie reads ``<title>.nfo``; a show reads
-    ``tvshow.nfo``. Never raises: an unreadable or absent NFO is ``None``, the
-    event simply carries no reference.
+    Never raises: a sheet that cannot be read is said by a log line and is ``None``, the event simply carries
+    no reference. What decides on the medium asks :func:`read_media_ref`, which tells the two apart.
 
     Args:
         media_type: ``"movie"`` or ``"tvshow"`` (``DispatchSpec.media_type``).
@@ -420,11 +417,50 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
     Returns:
         A :class:`MediaRef`, or ``None`` when no folder yields an id.
     """
+    try:
+        return read_media_ref(media_type, *folders)
+    except OSError as exc:
+        log.warning("dispatch.sheet_unread", folders=[str(one) for one in folders], error=str(exc))
+        return None
+
+
+def read_media_ref(media_type: str, *folders: Path) -> MediaRef | None:
+    """Read the provider ids a medium's own sheet names.
+
+    Tries each folder in order (the destination first — it holds the NFO the
+    index will see — then the staging source) and returns the first that carries
+    at least one usable id. A movie reads ``<title>.nfo``; a show reads
+    ``tvshow.nfo``.
+
+    Args:
+        media_type: ``"movie"`` or ``"tvshow"``.
+        *folders: Candidate folders, most authoritative first.
+
+    Returns:
+        A :class:`MediaRef`, or ``None`` when no folder there names an id: one with no sheet names none.
+
+    Raises:
+        OSError: No folder names an id and one of them could not be read, or not one of them is there
+            (``FileNotFoundError``: a disk unmounted, a folder moved): nothing says the medium names none.
+    """
     read = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
+    unread: OSError | None = None
+    gone: FileNotFoundError | None = None
+    there = False
     for folder in folders:
         try:
+            folder.stat()  # a show's reader answers « no sheet » of a folder that is not there
+        except FileNotFoundError as exc:
+            gone = gone or exc
+            continue
+        except OSError as exc:
+            unread = unread or exc
+            continue
+        there = True
+        try:
             ids = read(folder)
-        except OSError:
+        except OSError as exc:
+            unread = unread or exc
             continue
         if ids is None:
             continue
@@ -432,6 +468,10 @@ def media_ref_from_nfo(media_type: str, *folders: Path) -> MediaRef | None:
         tvdb, tmdb = _as_int(ids.get("tvdb_id")), _as_int(ids.get("tmdb_id"))
         if tvdb is not None or tmdb is not None or imdb:
             return MediaRef(tvdb_id=tvdb, tmdb_id=tmdb, imdb_id=imdb or None)
+    if unread is not None:
+        raise unread
+    if gone is not None and not there:
+        raise gone
     return None
 
 
@@ -462,6 +502,7 @@ __all__ = [
     "conflicting_ids",
     "media_ref_from_nfo",
     "merge_identity_conflict",
+    "read_media_ref",
     "record_folder_medium",
     "replace_identity_conflict",
     "unverified_cause",

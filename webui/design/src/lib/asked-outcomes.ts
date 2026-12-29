@@ -1,5 +1,5 @@
 // The outcomes a person asked for on this device and was not told yet: a Plex check, a relaunch, a rescrape, a search, an
-// act that waits its turn.
+// act that waits its turn, a maintenance command, a cross-seed, the service's restart.
 //
 // ON THE DEVICE, because each outlives the page: it lasts up to a quarter of an hour and more, and the page is reloaded or
 // the application killed meanwhile. The card says that something is under way; it does not say that a person asked for
@@ -30,11 +30,21 @@ export type AskedRelaunch = AskedOfJourney & { kind: "relaunch"; was?: StoppedAs
 /** One run asked for, kept by its uid: a medium's rescrape, a follow's search. */
 export type AskedRun = Asked & { kind: "rescrape" | "search" };
 
+/** One maintenance command asked for, kept by its run's uid, its title the command's id: blank, it changed nothing. */
+export type AskedCommand = Asked & { kind: "maintenance"; dry: boolean };
+
+/** One cross-seed asked for, searched or published: the origin's hash and the trackers asked about. */
+export type AskedCrossSeed = Asked & { kind: "cross-seed"; infoHash: string; trackers: string[] };
+
+/** The service's restart, asked for once at a time: the instant it was, epoch milliseconds. */
+export type AskedRestart = Asked & { kind: "restart"; at: number };
+
 /** One act that waits its turn, kept by its uid. */
 export type AskedAct = Asked & { kind: "act" };
 
 /** One outcome owed. */
-export type AskedOutcome = AskedCheck | AskedRelaunch | AskedRun | AskedAct;
+export type AskedOutcome =
+  | AskedCheck | AskedRelaunch | AskedRun | AskedAct | AskedCommand | AskedCrossSeed | AskedRestart;
 
 /** One as it is kept: when it was asked for, and whether it was said since. */
 type Kept = AskedOutcome & { asked: number; told?: true };

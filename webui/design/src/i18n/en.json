@@ -1008,6 +1008,20 @@
       "catalogueKnown": "known",
       "owned": "Owned",
       "file": "File",
+      "tracks": {
+        "image": "Picture",
+        "audio": "Audio",
+        "subtitles": "Subtitles",
+        "noLanguage": "language not stated",
+        "forced": "forced",
+        "external": "separate file",
+        "noAudio": "none",
+        "noSubtitles": "none",
+        "episodeUnknown": "episode not recognised",
+        "foldersUnread": "folders not read: {{count}}",
+        "some": "{{fact}} ({{count}} of {{total}})",
+        "unread": "not read: {{count}}"
+      },
       "seasons": "Seasons",
       "airedEpisodes": "Aired episodes",
       "ownedPlural": "Owned",
@@ -1817,6 +1831,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "question_unwritten": "The identification needs your choice, but the question could not be saved: the database did not answer. Relaunch the step, it will be asked again.",
         "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
@@ -3763,6 +3778,7 @@
     "inactive": "inactive",
     "disabled": "disabled",
     "paused": "paused",
+    "waiting": "waiting",
     "reachable": "reachable",
     "on_time": "on time",
     "room": "room left",
@@ -4228,6 +4244,10 @@
             "name": "Lost changes",
             "found": "changes that never reached the index: {{count}}. A full index scan catches them up"
           },
+          "filings_unindexed": {
+            "name": "Filed titles carried to the library",
+            "found": "filed or corrected titles the library has not finished reading for more than a day: {{count}}. They are tried again on their own"
+          },
           "merkle_drift": {
             "name": "Index unchanged since the last index scan",
             "found": "disks whose index changed since their last index scan: {{count}}. A full index scan settles them"
@@ -4238,7 +4258,7 @@
           },
           "phantom_paths": {
             "name": "Folders of the index present on the disks",
-            "found": "folders missing from the disks: {{count}}. A full indexing takes them out of the index; those whose files still count there, after several passes without seeing them"
+            "found": "folders missing from the disks: {{count}}. They leave the index within the hour; those whose files still count there, after several index scans without seeing them"
           },
           "nfo_missing": {
             "name": "NFO of the titles",
@@ -4772,7 +4792,7 @@
       "rescrapeRefreshed": "Rescrape of “{{title}}” done: its metadata is refreshed.",
       "rescrapeUnchanged": "Rescrape of “{{title}}” done: nothing was changed, the medium was left as it is.",
       "rescrapeGone": "“{{title}}” is no longer in the library: it was deleted before its rescrape, there was nothing left to rescrape.",
-      "rescrapeFailed": "The rescrape of “{{title}}” failed. Its run is in Système's history.",
+      "rescrapeFailed": "The rescrape of “{{title}}” failed. Its run is in System's history.",
       "rescrapeFailedFor": "The rescrape of “{{title}}” failed: {{reason}}.",
       "rescrapeFailedSaid": "The rescrape of “{{title}}” failed. {{reason}}",
       "rescrapeUnidentified": "“{{title}}” has no provider identity: there is nothing to rescrape until it is identified.",
@@ -4861,6 +4881,11 @@
       "watchLaunchedDetects": "Check launched — it is running, its result will appear here and in System."
     },
     "maintenance": {
+      "ended": "“{{title}}”: done.",
+      "endedDry": "“{{title}}”: dry run done, nothing was changed.",
+      "stopped": "“{{title}}” was stopped before its end.",
+      "failed": "“{{title}}” failed. Its run is in System's history.",
+      "failedFor": "“{{title}}” failed. {{reason}}",
       "queued": "Command queued — follow it in “System”.",
       "dryQueued": "Dry run queued — it will modify nothing. Follow it in “System”.",
       "dryHeld": "Dry run requested — waiting for the network.",
@@ -4909,6 +4934,10 @@
       "refused": "This setting was refused."
     },
     "crossSeed": {
+      "end": "Cross-seed of “{{title}}”: {{pairs}}",
+      "endPair": "{{tracker}}, {{state}}.",
+      "endDraft": "{{tracker}}, draft kept.",
+      "endFailed": "{{tracker}}, failed. {{reason}}",
       "switchHeading": "Switch off cross-seed on {{tracker}}?",
       "switchBody": "The engine will no longer start new cross-seeds on {{tracker}}.",
       "switchNoneRunning": "No cross-seed is running on {{tracker}}.",

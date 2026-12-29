@@ -24,6 +24,7 @@ from personalscraper.app.notifications.wiring import attach_push_relay
 from personalscraper.app.supervisor.model import (
     RunOptions as RunOptions,
 )  # re-exported: the CLI and the tests import it from here
+from personalscraper.app.tunnels.plex import ConfirmedMatches
 from personalscraper.conf.plex_scope import library_settings
 from personalscraper.core.app_store import ensure_app_schema
 from personalscraper.core.sqlite import SqliteMigrationError
@@ -44,6 +45,7 @@ from personalscraper.reports.reason_words import reason_in_words
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.run_journal import LogTailHandler
 from personalscraper.subscribers.debug_log import DebugLogSubscriber
+from personalscraper.subscribers.plex import print_left_matches
 from personalscraper.trailers.state import TrailerStepFailed
 
 if TYPE_CHECKING:
@@ -221,7 +223,8 @@ def _build_subscribers(
     # gate, deliberately OUTSIDE ``--headless``: this one makes the
     # dispatched media visible in Plex rather than producing operator
     # output, so a cron run needs it exactly as much.
-    subs.plex = build_plex_subscriber(event_bus, library_settings(config, settings))
+    confirmed = ConfirmedMatches(config.app_db_path)
+    subs.plex = build_plex_subscriber(event_bus, library_settings(config, settings), confirmed)
     if verbose:
         subs.debug = DebugLogSubscriber(event_bus)
     if not headless and not no_console and console is not None:
@@ -374,6 +377,8 @@ def execute_run(
             finally:
                 tail_handler.uninstall()
                 subscribers.close()
+                if subscribers.plex is not None and console is not None:
+                    print_left_matches(subscribers.plex, console)
         except TrailerStepFailed as exc:
             # Trailers step failed and --continue-on-trailer-error was not set.
             # Exit with code 2 (distinct from generic pipeline error exit 1) so

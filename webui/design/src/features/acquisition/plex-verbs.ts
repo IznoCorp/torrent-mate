@@ -105,31 +105,35 @@ function journeyOfFolder(title: string): string | null {
  * @param carried The journey's key the tapped act carried (K4b-G1), null where it carried none, and
  *   undefined where the door was opened from no card — the resolution screen, addressed by its folder's
  *   title until its route is by id.
+ * @returns True once it is taken or held, false when it was refused or failed.
  */
 export async function answerMatch(
   outcome: "confirm" | "correct",
   title: string,
   identity?: Identity,
   carried?: string | null,
-): Promise<void> {
+): Promise<boolean> {
   const journeyId = carried === undefined ? journeyOfFolder(title) : carried;
   // READ BEFORE THE SEND: what the refusal is worded against is the match the operator tapped on.
   const tapped = journeyId === null ? undefined : queueNow().settled.find((card) => card.journeyId === journeyId);
   const nothingFound = plexFoundNothing(journeyId === null ? heldMatch(title) : tapped?.plexMatch ?? null);
   // ADDRESSED BY THE JOURNEY'S KEY its card served; an act that carried none is not sent.
-  if (journeyId === null) return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+  if (journeyId === null) return notTaken(i18next.t("verbs.acquisition.failed"));
   const sent = await sendVerb("POST", journeyAddress(journeyId, "plex-match"),
     identity === undefined ? { outcome } : { outcome, identity });
   // HELD: the outbox keeps the answer, the match is not answered yet, and the queue is not read over it.
-  if (sent.kind === "held") return void toast?.show({ message: i18next.t("verbs.acquisition.held") });
+  if (sent.kind === "held") {
+    toast?.show({ message: i18next.t("verbs.acquisition.held") });
+    return true;
+  }
   if (sent.kind === "refused") {
     // A CODE KEEPS ITS OWN WORDS. Without one, a correction refused on a folder Plex shows no item
     // for says the refusal and asserts no cause; a confirmation is no correction, and is not said as one.
     const unexplained = outcome === "correct" && nothingFound && sent.failure.status === REFUSED_CORRECTION;
-    return void toast?.show({ message: refusalWords(sent.failure,
-      unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused") });
+    return notTaken(refusalWords(sent.failure,
+      unexplained ? "verbs.acquisition.plexCorrectionRefused" : "verbs.acquisition.refused"));
   }
-  if (sent.kind === "failed") return void toast?.show({ message: i18next.t("verbs.acquisition.failed") });
+  if (sent.kind === "failed") return notTaken(i18next.t("verbs.acquisition.failed"));
   // A CORRECTION IS A CHECK UNDER WAY: its outcome is said when it comes.
   if (outcome === "correct" && heldClient !== null)
     watchPlexCheck(heldClient, journeyId, (tapped && stoppedAt(tapped)) ?? Math.floor(Date.now() / 1000),
@@ -140,6 +144,18 @@ export async function answerMatch(
       ? i18next.t("verbs.acquisition.plexCorrected", { title, choice: identity?.title ?? title })
       : i18next.t("verbs.acquisition.plexConfirmed", { title }),
   });
+  return true;
+}
+
+/**
+ * Says why an answer was not taken.
+ *
+ * @param message The sentence.
+ * @returns False, always: the answer is still to be given.
+ */
+function notTaken(message: string): false {
+  toast?.show({ message });
+  return false;
 }
 
 /**

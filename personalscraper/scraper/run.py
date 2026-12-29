@@ -24,7 +24,7 @@ from personalscraper.core.filing_port import FiledRecords, NoFiledRecords
 from personalscraper.core.media_types import VIDEO_EXTENSIONS, FileType
 from personalscraper.logger import get_logger
 from personalscraper.models import StepReport
-from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE
+from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, series_title
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
@@ -601,7 +601,8 @@ def _write_decisions(
     # Enqueue ambiguous / mid-band / below-threshold items into the
     # scrape-arbiter decision queue so the operator can later resolve them
     # through the web UI (§5).  The DecisionWriter is fail-soft — a DB
-    # failure never aborts the pipeline.
+    # failure never aborts the pipeline, it marks the result
+    # ``question_unwritten`` and the tunnel stops on it.
     #
     # dry-run must NOT touch the DB (F47/F51): a preview classifies items
     # identically but the standing operator rule is "always --dry-run first",
@@ -638,6 +639,8 @@ def _write_decisions(
             for r in results:
                 if is_enqueued(r):
                     title, year = _parse_folder_name(r.media_path.name)
+                    if r.media_type == "tvshow":
+                        title = series_title(title)
                     candidates_json = (
                         json.dumps([c.model_dump() for c in r.decision_candidates]) if r.decision_candidates else "[]"
                     )
@@ -651,6 +654,10 @@ def _write_decisions(
                         run_uid=run_uid,
                         reopen=reopen,
                     )
+                    if decision_id is None:
+                        # Nobody will be asked: the folder is said failed, never awaiting an answer.
+                        r.question_unwritten = True
+                        continue
                     if prov_resolution is not None:
                         prov_resolution.provenance.set_resolution(
                             str(r.media_path),
@@ -857,6 +864,8 @@ def record_engine_decision(folder: Path, result: ScrapeResult, decisions: "Decis
     except ValueError:  # a provider the decisions do not name: the identity is kept, no candidate
         candidates = []
     title, year = _parse_folder_name(folder.name)
+    if result.media_type == "tvshow":
+        title = series_title(title)
     decisions.record_engine_match(
         folder, result.media_type, title, year, json.dumps(candidates), match.source, match.api_id, None
     )

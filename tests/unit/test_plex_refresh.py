@@ -339,6 +339,11 @@ class TestTokenIsNeverExposed:
 # ---------------------------------------------------------------------------
 
 
+def _none_confirmed(folder: Path, finding: object) -> bool:
+    """No match was confirmed by a person."""
+    return False
+
+
 class TestSubscriber:
     """``PlexSubscriber`` reacts to ``ItemDispatched`` and never breaks a dispatch."""
 
@@ -357,7 +362,7 @@ class TestSubscriber:
         """The subscriber passes the event's folder straight to the client."""
         bus = EventBus()
         client = MagicMock()
-        subscriber = PlexSubscriber(bus, client)
+        subscriber = PlexSubscriber(bus, client, _none_confirmed)
         target = Path("/Volumes/Disk2/medias/films/Margin Call (2011)")
 
         bus.emit(self._event(target))
@@ -370,7 +375,7 @@ class TestSubscriber:
         """No folder ⇒ nothing to scan; the event is skipped, not guessed."""
         bus = EventBus()
         client = MagicMock()
-        subscriber = PlexSubscriber(bus, client)
+        subscriber = PlexSubscriber(bus, client, _none_confirmed)
 
         bus.emit(self._event(None))
         _join_refresh_threads()
@@ -383,7 +388,7 @@ class TestSubscriber:
         bus = EventBus()
         client = MagicMock()
         client.refresh.side_effect = RuntimeError("boom")
-        subscriber = PlexSubscriber(bus, client)
+        subscriber = PlexSubscriber(bus, client, _none_confirmed)
 
         bus.emit(self._event(Path("/Volumes/Disk2/medias/films/X")))  # must not raise
         _join_refresh_threads()
@@ -395,7 +400,7 @@ class TestSubscriber:
         """After close(), a later dispatch triggers nothing."""
         bus = EventBus()
         client = MagicMock()
-        subscriber = PlexSubscriber(bus, client)
+        subscriber = PlexSubscriber(bus, client, _none_confirmed)
         subscriber.close()
 
         bus.emit(self._event(Path("/Volumes/Disk2/medias/films/X")))
@@ -407,7 +412,7 @@ class TestSubscriber:
         """End to end with the REAL client over a dead server: emit returns clean."""
         bus = EventBus()
         client, session = _client(requests.ConnectionError("refused"))
-        subscriber = PlexSubscriber(bus, client)
+        subscriber = PlexSubscriber(bus, client, _none_confirmed)
 
         bus.emit(self._event(Path("/Volumes/Disk2/medias/films/Margin Call (2011)")))
         _join_refresh_threads()
@@ -613,7 +618,7 @@ class TestTokenNeverReachesRenderedOutput:
 
     def test_subscriber_belt_does_not_render_the_token(self) -> None:
         """A client blowing up must not drag the headers into a rendered traceback."""
-        subscriber = PlexSubscriber(EventBus(), _BrokenClient(_TOKEN))  # type: ignore[arg-type]
+        subscriber = PlexSubscriber(EventBus(), _BrokenClient(_TOKEN), _none_confirmed)  # type: ignore[arg-type]
 
         with _rendered_console("personalscraper.subscribers.plex") as buf:
             subscriber._refresh(Path("/Volumes/Disk1/medias/films/Margin Call (2011)"))
@@ -629,7 +634,7 @@ class TestTokenNeverReachesRenderedOutput:
         session = _LeakySession()
         client = PlexClient("http://localhost:32400", _TOKEN, session=session)  # type: ignore[arg-type]
         client._sections = [PlexSection("1", "Films", ["/Volumes/Disk1/medias/films"])]
-        subscriber = PlexSubscriber(EventBus(), client)
+        subscriber = PlexSubscriber(EventBus(), client, _none_confirmed)
         target = Path("/Volumes/Disk1/medias/films/Film \udce9 (2020)")
 
         with (
@@ -653,7 +658,7 @@ class TestTokenNeverReachesRenderedOutput:
         client = PlexClient("http://localhost:32400", _TOKEN, session=session)  # type: ignore[arg-type]
         client._sections = [PlexSection("1", "Films", ["/Volumes/Disk1/medias/films"])]
         bus = EventBus()
-        PlexSubscriber(bus, client)
+        PlexSubscriber(bus, client, _none_confirmed)
 
         with (
             _rendered_console("personalscraper.subscribers.plex") as sub_buf,
@@ -813,7 +818,7 @@ class TestBuilderIsTheSingleOwner:
         bus = EventBus()
         settings = Settings(_env_file=None, plex_token="")  # type: ignore[call-arg]
 
-        assert build_plex_subscriber(bus, settings) is None
+        assert build_plex_subscriber(bus, settings, _none_confirmed) is None
         assert not bus._subscribers, "nothing may subscribe when the token is absent"
 
     def test_token_builds_a_subscriber_that_refreshes(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -836,7 +841,7 @@ class TestBuilderIsTheSingleOwner:
         bus = EventBus()
         settings = Settings(_env_file=None, plex_token=_TOKEN)  # type: ignore[call-arg]
 
-        subscriber = build_plex_subscriber(bus, settings)
+        subscriber = build_plex_subscriber(bus, settings, _none_confirmed)
         assert subscriber is not None
         bus.emit(
             ItemDispatched(
@@ -867,7 +872,7 @@ class TestBuilderIsTheSingleOwner:
         monkeypatch.setattr(plex_api, "PlexClient", _explode)
         settings = Settings(_env_file=None, plex_token=_TOKEN)  # type: ignore[call-arg]
 
-        assert build_plex_subscriber(EventBus(), settings) is None
+        assert build_plex_subscriber(EventBus(), settings, _none_confirmed) is None
 
 
 class TestBothDispatchRootsWireIt:

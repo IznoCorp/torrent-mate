@@ -24,19 +24,30 @@ What these tests pin, through the subscriber the dispatch really wires:
 
 from __future__ import annotations
 
+import io
 import logging
+import os
+import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
+from rich.console import Console
 
 import personalscraper.subscribers.plex as plex_subscriber_module
 from personalscraper.api.plex import PlexItem, PlexMatchCandidate, PlexSection
 from personalscraper.core.event_bus import EventBus
 from personalscraper.dispatch.events import ItemDispatched
-from personalscraper.maintenance.plex_guard import STATE_NO_CANDIDATE, STATE_NOT_FOUND, align_dispatched_movie
+from personalscraper.maintenance.plex_guard import (
+    STATE_NO_CANDIDATE,
+    STATE_NOT_FOUND,
+    Filing,
+    PlexGuardFinding,
+    align_dispatched_movie,
+)
 from personalscraper.subscribers.plex import PlexSubscriber
 
 _EXPECTED_TMDB = "1368337"
@@ -61,6 +72,8 @@ class _FakePlex:
             (before that Plex lists only a decoy, like a scan still running).
         refresh_ok: What ``refresh`` answers.
         gate: When set, the section listing blocks on it (a Plex that is slow).
+        added_at: When the film entered Plex's library.
+        own_guid: The film's own guid.
     """
 
     def __init__(
@@ -72,6 +85,8 @@ class _FakePlex:
         listed_from_read: int = 1,
         refresh_ok: bool = True,
         gate: threading.Event | None = None,
+        added_at: int | None = None,
+        own_guid: str = "",
     ) -> None:
         self._folder = folder
         self._guids = list(guids)
@@ -79,6 +94,8 @@ class _FakePlex:
         self._listed_from_read = listed_from_read
         self._refresh_ok = refresh_ok
         self._gate = gate
+        self._added_at = added_at
+        self._own_guid = own_guid
         self._section = PlexSection("4", "Films", [str(folder.parent)])
         self.matched: list[tuple[str, PlexMatchCandidate]] = []
         self.calls: list[str] = []
@@ -111,7 +128,15 @@ class _FakePlex:
     def item(self, rating_key: str) -> PlexItem | None:
         """Read the film with its provider guids."""
         self.calls.append("item")
-        return PlexItem(rating_key, "Odyssey", list(self._guids), [str(self._folder / "The Odyssey.mkv")], [])
+        return PlexItem(
+            rating_key,
+            "Odyssey",
+            list(self._guids),
+            [str(self._folder / "The Odyssey.mkv")],
+            [],
+            own_guid=self._own_guid,
+            added_at=self._added_at,
+        )
 
     def matches(self, rating_key: str, hint: str) -> tuple[bool, list[PlexMatchCandidate]]:
         """Resolve the id hint to the configured candidates."""
@@ -136,7 +161,7 @@ def _film_folder(tmp_path: Path, plexmatch: str) -> Path:
     return folder
 
 
-def _emit(bus: EventBus, folder: Path) -> None:
+def _emit(bus: EventBus, folder: Path, action: Literal["moved", "replaced"] = "moved") -> None:
     """Emit one ItemDispatched for the folder."""
     bus.emit(
         ItemDispatched(
@@ -144,18 +169,32 @@ def _emit(bus: EventBus, folder: Path) -> None:
             item="The Odyssey (2026)",
             target_disk=folder.parent.parent,
             category_id="movies",
-            action="moved",
+            action=action,
             target_path=folder,
         )
     )
 
 
-def _dispatch(client: _FakePlex, folder: Path) -> None:
+def _none_confirmed(folder: Path, finding: PlexGuardFinding) -> bool:
+    """No match was confirmed by a person."""
+    return False
+
+
+_FILING = Filing(0, _none_confirmed)
+
+
+def _dispatch(
+    client: _FakePlex,
+    folder: Path,
+    action: Literal["moved", "replaced"] = "moved",
+    confirmed: Callable[[Path, PlexGuardFinding], bool] = _none_confirmed,
+) -> PlexSubscriber:
     """Emit through a real subscriber, then close it: ``close()`` alone waits for the work."""
     bus = EventBus()
-    subscriber = PlexSubscriber(bus, client)  # type: ignore[arg-type]
-    _emit(bus, folder)
+    subscriber = PlexSubscriber(bus, client, confirmed)  # type: ignore[arg-type]
+    _emit(bus, folder, action)
     subscriber.close()
+    return subscriber
 
 
 def _events(caplog: pytest.LogCaptureFixture, name: str) -> list[dict[str, Any]]:
@@ -271,9 +310,9 @@ def test_the_poll_reads_until_the_film_is_listed_and_sleeps_between_reads(tmp_pa
     client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], listed_from_read=3)
     sleeps: list[float] = []
 
-    state = align_dispatched_movie(client, folder, attempts=8, delay=5.0, sleep=sleeps.append)  # type: ignore[arg-type]
+    finding = align_dispatched_movie(client, folder, _FILING, attempts=8, delay=5.0, sleep=sleeps.append)  # type: ignore[arg-type]
 
-    assert state == "repaired"
+    assert finding is not None and finding.state == "repaired"
     assert client.listing_reads == 3
     assert sleeps == [5.0, 5.0]
     assert client.matched == [("217163", _CANDIDATE)]
@@ -286,9 +325,9 @@ def test_the_poll_is_bounded_and_ends_in_a_not_found_warning(tmp_path: Path, cap
     sleeps: list[float] = []
 
     with caplog.at_level(logging.INFO):
-        state = align_dispatched_movie(client, folder, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
+        finding = align_dispatched_movie(client, folder, _FILING, attempts=4, delay=2.0, sleep=sleeps.append)  # type: ignore[arg-type]
 
-    assert state == STATE_NOT_FOUND
+    assert finding is not None and finding.state == STATE_NOT_FOUND
     assert client.listing_reads == 4
     assert sleeps == [2.0, 2.0, 2.0]
     assert client.matched == []
@@ -340,3 +379,87 @@ def test_close_gives_up_within_its_budget_and_names_the_unfinished_alignment(
     unfinished = _events(caplog, "plex.match_alignment_unfinished")
     assert [(entry["path"], entry["tmdb_id"]) for entry in unfinished] == [(str(folder), _EXPECTED_TMDB)]
     assert matched_at_close == []
+
+
+# ---------------------------------------------------------------------------
+# A match a person may have made is never overwritten
+# ---------------------------------------------------------------------------
+
+
+def test_a_film_that_was_in_plex_before_the_filing_keeps_its_match_and_the_command_says_it(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Plex does not say whether its match was made by hand: nothing is sent, and the command names it."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], added_at=1000)
+
+    with caplog.at_level(logging.INFO):
+        subscriber = _dispatch(client, folder, "replaced")
+
+    assert client.matched == []
+    assert [entry["state"] for entry in _events(caplog, "plex.match_not_aligned")] == ["kept"]
+    printed = io.StringIO()
+    plex_subscriber_module.print_left_matches(subscriber, Console(file=printed, width=400))
+    assert folder.name in printed.getvalue() and "Odyssey" in printed.getvalue()
+
+
+def test_a_film_deleted_then_filed_again_keeps_the_match_plex_brings_back(tmp_path: Path) -> None:
+    """A new folder proves nothing of the item: Plex gives back the one of before, with its date."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], added_at=1000)
+
+    assert _dispatch(client, folder).left == [(folder, "Odyssey")]
+    assert client.matched == []
+
+
+@pytest.mark.parametrize("dated", ["now", "file"])
+def test_a_film_the_filing_brought_is_put_right(tmp_path: Path, dated: str) -> None:
+    """Dated by its scan or by its file, which kept the date of its download."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    os.utime(folder / "The Odyssey.mkv", (1000, 1000))
+    added = 1000 if dated == "file" else int(time.time()) + 5
+    client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE], added_at=added)
+
+    assert _dispatch(client, folder).left == []
+    assert client.matched == [("217163", _CANDIDATE)]
+
+
+def test_an_older_film_plex_matched_to_nothing_is_put_right(tmp_path: Path) -> None:
+    """No match stands on it: none is lost."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, [], [_CANDIDATE], added_at=1000, own_guid="local://217163")
+
+    _dispatch(client, folder, "replaced")
+
+    assert client.matched == [("217163", _CANDIDATE)]
+
+
+def test_an_older_film_under_its_own_medium_with_no_provider_id_is_aligned(tmp_path: Path) -> None:
+    """Plex numbers some media by its own guid alone: that is the medium held, nothing to say nor to send."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, [], [_CANDIDATE], added_at=1000, own_guid=_CANDIDATE.guid)
+
+    assert _dispatch(client, folder, "replaced").left == []
+    assert client.matched == []
+
+
+def test_a_match_a_person_confirmed_stands_and_is_not_said_again(tmp_path: Path) -> None:
+    """Confirmed for this folder: neither another match, nor a word, even on an item just brought."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE])
+
+    assert _dispatch(client, folder, confirmed=lambda asked, _finding: asked == folder).left == []
+    assert client.matched == []
+
+
+def test_nothing_is_sent_when_the_confirmed_matches_cannot_be_read(tmp_path: Path) -> None:
+    """An unread answer is no leave to replace a match, and never fails the dispatch."""
+    folder = _film_folder(tmp_path, _MOVIE_PLEXMATCH)
+    client = _FakePlex(folder, _WRONG_ITEM_GUIDS, [_CANDIDATE])
+
+    def _unread(_folder: Path, _finding: PlexGuardFinding) -> bool:
+        raise sqlite3.OperationalError("database is locked")
+
+    _dispatch(client, folder, confirmed=_unread)
+
+    assert client.matched == []

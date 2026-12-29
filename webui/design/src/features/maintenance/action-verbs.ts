@@ -26,6 +26,7 @@ import { registerVerb } from "../../lib/verbs";
 import { IN_FLIGHT, fly } from "../../lib/acts-in-flight";
 import { dialog, panel, toast } from "../../lib/shell-doors";
 import { refusalWords } from "../../lib/refusal";
+import { watchCommand } from "./command-end";
 import { actionWords } from "./compose";
 import { launchedRunQuery, type LaunchedRun } from "./panel-outcome";
 import { maintenanceActionsQuery } from "./queries";
@@ -101,6 +102,8 @@ export async function sendRun(
   const uid = answered?.uid ?? null;
   if (uid !== null) client.setQueryData(launchedRunQuery(identifier), { uid, dry } satisfies LaunchedRun);
   toast?.show({ message: say(dry ? "dryQueued" : "queued") });
+  // ITS END IS SAID WHEREVER ITS READER IS, the page loaded again meanwhile or not.
+  if (uid !== null) watchCommand(uid, identifier, dry);
   // THE PIPELINE IS RE-READ, because that is where a real run becomes
   // visible: Système draws the pipeline's own state, and an answer nobody
   // invalidates leaves it showing the machine as it was before the command.

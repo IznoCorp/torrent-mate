@@ -24,6 +24,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.rights import WRITE_RIGHTS, Right
 from personalscraper.app.errors import AppForbidden, AppNotFound, AppUnavailable, RefusalCode
 from personalscraper.app.library.catalogue import Completeness
+from personalscraper.app.library.copies import AudioTrack, SubtitleTrack, VideoTracks
 from personalscraper.app.library.facts import (
     CastFact,
     EpisodeFact,
@@ -115,12 +116,25 @@ _SEASONS = SeasonsFacts(
 )
 
 _FILES = MediumFiles(
-    videos=(VideoFile(name="Nosferatu.mkv", size_bytes=9_523_537_062),),
+    videos=(
+        VideoFile(
+            name="Nosferatu.mkv",
+            size_bytes=9_523_537_062,
+            tracks=VideoTracks(
+                resolution="1080p",
+                codec="HEVC",
+                audio=(AudioTrack(language="fr", codec="EAC3", channels=6, atmos=False),),
+                subtitles=(SubtitleTrack(language="fr", forced=True, external=True),),
+            ),
+        ),
+        VideoFile(name="Vampyr.mkv", size_bytes=1),
+    ),
     trailer_files=1,
     trailer_bytes=165_000_000,
     side_files=4,
     side_bytes=1_024,
     unread=0,
+    unplaced_subtitles=(SubtitleTrack(language=None, forced=False, external=True),),
 )
 
 _READ = frozenset({Right.LIBRARY_READ})
@@ -701,12 +715,25 @@ class TestReadMediaFiles:
 
         assert response.status_code == 200
         assert response.json() == {
-            "videos": [{"name": "Nosferatu.mkv", "sizeBytes": 9_523_537_062}],
+            "videos": [
+                {
+                    "name": "Nosferatu.mkv",
+                    "sizeBytes": 9_523_537_062,
+                    "tracks": {
+                        "resolution": "1080p",
+                        "codec": "HEVC",
+                        "audio": [{"language": "fr", "codec": "EAC3", "channels": 6, "atmos": False}],
+                        "subtitles": [{"language": "fr", "forced": True, "external": True}],
+                    },
+                },
+                {"name": "Vampyr.mkv", "sizeBytes": 1, "tracks": None},
+            ],
             "trailerFiles": 1,
             "trailerBytes": 165_000_000,
             "sideFiles": 4,
             "sideBytes": 1_024,
             "unread": 0,
+            "unplacedSubtitles": [{"language": None, "forced": False, "external": True}],
         }
         assert asked == [("read_files", MediaRef(tmdb_id=653))]
 

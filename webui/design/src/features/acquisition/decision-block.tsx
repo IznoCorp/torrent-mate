@@ -16,6 +16,7 @@ import { dayStampOf } from "../../lib/clock";
 import { registerBlock } from "../../ui/panel/contract";
 import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFacts, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
+import { SkeletonLine } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { useDecisions, type Decisions } from "./decision-queries";
@@ -97,8 +98,40 @@ export function settledDecisionOf(decisions: Decisions | undefined, subject: Dec
   return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
 }
 
+/** The captions of the rows a decision is told in: its choice, among how many, by whom and when. */
+const CAPTIONS = ["chosen", "among", "by", "when"] as const;
+
 /**
- * The block: a medium's settled decision, or nothing.
+ * The place of a decision still being read: its heading, its rows and its act, each as high as what comes.
+ *
+ * @param props.act Whether the reader is offered « Corriger ».
+ * @returns The place.
+ */
+function DecisionAwaited({ act }: { act: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <section data-part="decision/awaited" aria-busy="true">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
+        {CAPTIONS.map((caption) => (
+          <div key={caption} className={keyValueRow()} data-part="key-value">
+            <span>{t(`surfaces.decision.${caption}`)}</span>
+            <span><SkeletonLine width="half" /></span>
+          </div>
+        ))}
+      </div>
+      {act ? <div className={sheetActions()}>
+        <button className={actionButton({ kind: "panelAction" })} disabled><SkeletonLine width="half" /></button>
+      </div> : null}
+    </section>
+  );
+}
+
+/**
+ * The block: a medium's settled decision, its place while it is read, or nothing.
+ *
+ * ITS PLACE IS KEPT for a medium the library holds: coming late, it pushed the sheet's buttons down under the finger
+ * (dev, 2026-12-29).
  *
  * @param props.subject The medium.
  * @returns The block, or null when the medium has no settled decision.
@@ -106,10 +139,11 @@ export function settledDecisionOf(decisions: Decisions | undefined, subject: Dec
 export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const { data } = useDecisions();
+  const { data, isPending, failureCount } = useDecisions();
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
   const correctOffered = useRights().holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
+  if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
   if (decision === null) return null;
   const state = decisionState(decision.state);
   const rows: [string, string, string][] = [

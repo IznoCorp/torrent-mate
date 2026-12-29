@@ -51,8 +51,10 @@ async function pauses(follows: unknown[]): Promise<{ verb: string; subject: stri
   const { offeredPauses } = await import("../acquisition/follow-pause");
   const { useRights } = await import("../../lib/account");
   void i18next.changeLanguage("fr");
+  const client = new QueryClient();
+  client.setQueryData(["/api/v1/decisions/"], { pending: [], settled: [] });
   const html = renderToStaticMarkup(createElement(
-    QueryClientProvider, { client: new QueryClient() },
+    QueryClientProvider, { client },
     createElement(MediaScreen, {
       readFollows: () => follows, crossSeed: () => null, followPauses: (follow) => offeredPauses(follow, useRights()),
     }),

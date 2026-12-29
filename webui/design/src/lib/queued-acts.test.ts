@@ -95,6 +95,16 @@ describe("the end of an act", () => {
     expect(neighbour).toBe("");
   });
 
+  // A DELETION DONE AT ONCE said « supprimé » twice (dev, 2026-12-29): the event of its end beat the answer that names it.
+  it("is said once, and never as waiting, where it came before the answer that names the act", () => {
+    const [done] = endedSince([{ ...ACT, uid: "a7" }], [ended({ uid: "a7" })]);
+    sayEnds(new QueryClient(), [done]);
+    sayQueued("delete_library", "Voyage", "a7");
+    expect(seen.toasts).toEqual([say("end.delete_library", { title: "Voyage" })]);
+    // THE PAGE LOADED AGAIN, or another tab, finds nothing owed.
+    expect(askedOutcomes()).toEqual({});
+  });
+
   it("is said to who asked it alone, and every moved read is asked again for anyone", () => {
     const client = new QueryClient();
     const read = vi.spyOn(client, "invalidateQueries");

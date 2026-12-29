@@ -30,10 +30,10 @@ _ASK_HERE = """(uid) => localStorage.setItem("tm-asked-plex-checks",
 
 
 @pytest.mark.parametrize("asked_here", [True, False], ids=["asked on this device", "asked on another"])
-def test_the_end_of_an_act_is_said_by_one_tab_of_the_device_it_was_asked_on(
+def test_the_end_of_an_act_is_said_by_one_tab_of_the_device(
     app_server: AppServer, signed_in_page: Page, asked_here: bool
 ) -> None:
-    """Two tabs learn of it at the same instant: both said it. One asked on another device is still said by each."""
+    """Two tabs learn of it at the same instant: both said it. So for one asked on another device."""
     act: dict[str, Any] = {
         "uid": "act-1", "verb": "delete_library", "title": "Heat", "state": "queued", "askedAt": time.time(),
         "settledAt": None, "waitReason": None, "outcome": None, "reason": None, "correctionBlock": None,
@@ -69,4 +69,4 @@ def test_the_end_of_an_act_is_said_by_one_tab_of_the_device_it_was_asked_on(
     tabs[0].wait_for_timeout(2_000)
 
     said = [sum("Heat" in one for one in tab.evaluate("window.heard")) for tab in tabs]
-    assert sorted(said) == ([0, 1] if asked_here else [1, 1]), said
+    assert sorted(said) == [0, 1], said

@@ -37,14 +37,15 @@ from personalscraper.acquire.events import GrabSucceeded, WantedEnqueued
 from personalscraper.acquire.orchestrator import GrabOrchestrator
 from personalscraper.acquire.service import AcquisitionService
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
-from personalscraper.api.torrent._base import TorrentSource
 from personalscraper.api.torrent._contracts import TorrentAdder
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
+from tests._torrent_payloads import payload
 
 # Pinned clock: 1h after the follow's detect time so the fresh wanted row is DUE
 # in the Hot cadence tier and inside the cutoff (mirrors test_service.py's pin).
@@ -90,8 +91,8 @@ class _EventSpy:
 
 
 def _config() -> SimpleNamespace:
-    """Minimal config exposing only ``acquire.cadence`` (all the services read)."""
-    return SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    """Minimal config: the cadence and the trackers, all the services read."""
+    return SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()), tracker=TrackerConfig())
 
 
 def _movie_result(title: str, info_hash: str, seeders: int = 50) -> TrackerResult:
@@ -207,8 +208,9 @@ class TestFullAcquisitionChain:
 
         # Real orchestrator + fake registry (one conforming release) + fake client.
         adder = MagicMock(spec=TorrentAdder)
-        adder.add.return_value = "grab-hash-01"
-        registry = _fake_registry([_movie_result("Inception.2010.MULTi.1080p.BluRay.x265-GRP", "grab-hash-01")])
+        source = payload("Inception")
+        adder.add.return_value = source.info_hash
+        registry = _fake_registry([_movie_result("Inception.2010.MULTi.1080p.BluRay.x265-GRP", source.info_hash)])
         orch = _real_orchestrator(store, registry, adder, bus)
         service = AcquisitionService(store=store, orchestrator=orch, event_bus=bus, config=_config())
 
@@ -224,7 +226,7 @@ class TestFullAcquisitionChain:
             # network externality faked at this tier — everything else is real.
             with patch(
                 "personalscraper.acquire._resolve_walk.resolve_source",
-                return_value=MagicMock(spec=TorrentSource),
+                return_value=source,
             ):
                 # F3: the grab command passes its CliRunRecorder.run_uid down to the pass.
                 summary = service.run(limit=10, run_uid="grabRUN01")
@@ -233,13 +235,13 @@ class TestFullAcquisitionChain:
         grabbed = store.wanted.find(followed_id=fid, kind="movie", season=None, episode=None)
         assert grabbed is not None
         assert grabbed.status == "grabbed"
-        assert grabbed.grabbed_hash == "grab-hash-01"
+        assert grabbed.grabbed_hash == source.info_hash
         adder.add.assert_called_once()
         assert any(isinstance(e, GrabSucceeded) for e in spy.events)
 
         # Phase 2 (provenance): the grab seeded a provenance row carrying the wanted
         # identity — the deterministic scrape seed for #30.
-        prov = store.provenance.by_hash("grab-hash-01")
+        prov = store.provenance.by_hash(source.info_hash)
         assert prov is not None and prov.status == "grabbed"
         assert prov.media_ref == MediaRef(tmdb_id=27205)
         # F3 run-linkage: the grab stage stamped its own pipeline_run.run_uid.

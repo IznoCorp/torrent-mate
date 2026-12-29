@@ -24,6 +24,9 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
+- A match made by hand in Plex on a medium just filed, before its journey's Plex check has ended, can be replaced by the
+  one of the id held: Plex does not say who made a match, and an item the filing brought is put right. A match made
+  once the check has ended, or confirmed on the card, stands. Code, 2026-12-29.
 - A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
   asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
   display fix.
@@ -37,17 +40,9 @@ What is done, read or attached less than the person was given to expect, however
 - A subtitle of a film or a show filed before its release's folders were read stays in its `Subs/` folder in the library,
   or beside its video without its language: only the staging is read (`scraper/_loose_subtitles.py`). Moving a filed file
   asks the index and Plex to follow.
-- A tap made less than 450 ms after a panel starts to close is ignored, and nothing says so: no tap is taken while the
-  panel slides, so that a double tap does not act on what it uncovers (`webui/design/src/lib/tap-guard.ts`).
-- An act's end is not said after a reload for: a restart of the service (the wait itself stops with the page), a
-  maintenance command (its run and outcome stay in Système's history, its panel forgets it), a season recovery and a
-  cross-seed (the card and the torrent's panel follow them, no message ends them).
-- The buttons of a film's or a show's sheet move down when its « Identification » block arrives late.
 - Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
   the application gives is right; why is not proved. Not the Unicode form: the disks are HFS+, which stores every name
   decomposed whatever form is written, so a video and its subtitle never differ there.
-- With reduced motion, the placeholder of a block still being read is almost invisible: its gradient stands still on the
-  colour of a card, which is nearly the page's (`skeleton`, `ui/variants/surfaces.ts`).
 - A trailer filed before 2026-12-27 was never recorded as the application's own: when its medium is corrected into another,
   it stays in the folder and passes for the new medium's, which is then owed none (`written_files.py`, `remove_former`).
 
@@ -58,8 +53,6 @@ Nothing is lost by it: it comes late, or shows nowhere.
 - The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
   journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
   time. Seen on dev, 2026-12-28.
-- Système shows a changed schedule up to a minute late: the server reads the files again once a minute at most, and the
-  page does not read its schedules again when a setting is saved.
 - A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
   reads text frames alone. The interface sends none. Read in the code, not reproduced.
 

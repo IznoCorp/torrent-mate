@@ -264,6 +264,38 @@ def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
     _magnolia_is_asked(filed, "search_override")
 
 
+def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """The refusal found him on the library's list, his search lost, to start again from the sheet."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+    page.route(
+        "**/decisions/*/resolve",
+        lambda route: route.fulfill(
+            status=409,
+            json={
+                "code": "decision.not_pending",
+                "title": "Conflict",
+                "status": 409,
+                "detail": "settled",
+                "params": {},
+            },
+        ),
+    )
+
+    page.locator("[data-manual]").click()
+    page.get_by_text("Magnolia", exact=True).click()
+    searched = page.url
+    page.locator("[data-add]").click()
+
+    page.locator("#toastmsg", has_text="decision").wait_for()
+    page.locator("[data-add]").wait_for(state="hidden")
+    page.wait_for_timeout(500)
+    assert page.url == searched and "/add" in searched
+    assert page.get_by_text("Magnolia", exact=True).first.is_visible()
+
+
 def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:

@@ -1878,3 +1878,28 @@ def test_episode_nfo_failure_appended_to_result_warnings(tmp_path: Path) -> None
     assert len(warnings) >= 1
     assert any("episode_nfo_failed:" in w for w in warnings)
     assert any("nfo boom" in w for w in warnings)
+
+
+@pytest.mark.parametrize(
+    ("folder", "searched", "year"),
+    [
+        ("Maid.S01E05.MULTi.1080p.WEB-GRP", "Maid", None),
+        ("Maid S01E05", "Maid", None),
+        ("Maid.2021.S01.FRENCH.1080p.WEB-GRP", "Maid", 2021),
+        ("24.S01E05.1080p.WEB-GRP", "24", None),
+        ("S4C Documentary", "S4C Documentary", None),
+    ],
+)
+def test_a_series_is_searched_by_its_title_not_by_the_episode_it_came_with(
+    tmp_path: Path, folder: str, searched: str, year: int | None
+) -> None:
+    """A release of one episode dropped by hand: a search for « Maid S01E05 » finds nothing."""
+    show = tmp_path / folder
+    show.mkdir()
+    mixin = _make_scrape_mocks()
+    lookup = MagicMock(return_value=None)
+    mixin._lookup_series = lookup  # type: ignore[method-assign]
+
+    mixin.scrape_tvshow(show)
+
+    assert lookup.call_args.args[:2] == (searched, year)

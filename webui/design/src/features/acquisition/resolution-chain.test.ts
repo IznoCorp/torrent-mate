@@ -22,7 +22,7 @@ const stuckCards = vi.hoisted(() => [] as { title: string; mediaId: string | nul
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => void verbs.set(name, act),
 }));
-vi.mock("../../lib/navigate", () => ({ go: () => undefined }));
+vi.mock("../../lib/navigate", () => ({ go: () => undefined, currentPathname: () => "/add" }));
 vi.mock("../../app/layers", () => ({ announceEntries: () => undefined }));
 vi.mock("@tanstack/react-router", () => ({ createBrowserHistory: () => ({}) }));
 vi.mock("../../lib/store-access", () => ({

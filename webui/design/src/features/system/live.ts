@@ -40,6 +40,13 @@ export const systemLiveRules: readonly LiveRule[] = [
       + "its last pass with theirs, so the two are read again together",
   },
   {
+    types: ["ConfigurationChanged"],
+    keys: [SCHEDULERS_KEY],
+    because:
+      "a schedule is a setting: saved, here or elsewhere, the job's row says its new cadence and its next pass. It said "
+      + "the former ones for up to a minute (dev, 2026-12-29)",
+  },
+  {
     types: ["ServiceStateChanged"],
     keys: [SERVICES_KEY, DEPENDENCIES_KEY, SCHEDULERS_KEY],
     because:

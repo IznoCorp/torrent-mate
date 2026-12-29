@@ -164,7 +164,7 @@ EVENT_OPERATIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "ProviderCallCompleted": ("readDependencies",),
         "ProviderExhaustedEvent": ("readDependencies",),
         "LockedCapabilityUnresolved": ("readErrors",),
-        "ConfigurationChanged": ("readSettings", "readConfigurationStatus", "readConfigurationFile"),
+        "ConfigurationChanged": ("readSettings", "readConfigurationStatus", "readConfigurationFile", "readSchedulers"),
         # The writes made by hand that no engine event names.
         "DecisionsChanged": ("readDecisions",),
         "StagingChanged": ("readStaging", "readDeletionJournal", "readQuarantine"),

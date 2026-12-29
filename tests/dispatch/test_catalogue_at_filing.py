@@ -12,7 +12,12 @@ from uuid import uuid4
 
 import pytest
 
-from personalscraper.acquire.catalogue import CatalogueStore, ProviderClients, fill_missing_catalogue
+from personalscraper.acquire.catalogue import (
+    CatalogueRefreshReport,
+    CatalogueStore,
+    ProviderClients,
+    fill_missing_catalogue,
+)
 from personalscraper.api._contracts import ApiError
 from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails, SeasonInfo
 from personalscraper.api.metadata.registry import UnknownProviderError
@@ -311,14 +316,13 @@ class TestTheFillIsBoundedAndSoft:
         log.warning.assert_not_called()
 
     def test_a_failing_fill_never_fails_the_filing(self, tmp_path: Path, test_config) -> None:
-        """Whatever the fill raises is logged and swallowed; the result is ``None``."""
+        """Whatever the fill raises is logged and swallowed; the result counts one failure, tried again later."""
         self._wired(tmp_path, test_config)
         fill = MagicMock(name="fill", side_effect=RuntimeError("the providers are down"))
 
         with patch("personalscraper.app.jobs.catalogue.log") as log:
-            assert (
-                fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill) is None
-            )
+            report = fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill)
+        assert report == CatalogueRefreshReport(failed=1)
         fill.assert_called_once()
         log.warning.assert_called_once()
 
@@ -329,9 +333,8 @@ class TestTheFillIsBoundedAndSoft:
         fill = MagicMock(name="fill")
 
         with patch("personalscraper.app.jobs.catalogue.log") as log:
-            assert (
-                fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill) is None
-            )
+            report = fill_after_dispatch(test_config, MagicMock(), [_filed("/d1/Show 1")], dry_run=False, fill=fill)
+        assert report == CatalogueRefreshReport(failed=1)
         fill.assert_not_called()
         log.warning.assert_called_once()
 

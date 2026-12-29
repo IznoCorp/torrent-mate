@@ -310,9 +310,10 @@ export function saveEdits(): Promise<void> {
  * Settles a held write of a configuration file once the outbox has sent it.
  *
  * @param replayed The write, and what it came back with.
+ * @returns Whether the reader was told what it came to.
  */
-async function settle({ key, path, body, answer, failure }: Replayed): Promise<void> {
-  if (!path.startsWith(FILE_ADDRESS)) return;
+async function settle({ key, path, body, answer, failure }: Replayed): Promise<boolean> {
+  if (!path.startsWith(FILE_ADDRESS)) return false;
   const name = decodeURIComponent(path.slice(FILE_ADDRESS.length).split("?")[0]);
   const file = fileStem(name);
   const { digest, edits } = body as { digest: string; edits: Record<string, unknown> };
@@ -352,6 +353,7 @@ async function settle({ key, path, body, answer, failure }: Replayed): Promise<v
   }
   await readAgain();
   store.touch();
+  return failure !== undefined || left === undefined || write !== undefined;
 }
 
 onReplayed(settle);

@@ -22,6 +22,7 @@ class DrainStats:
         deduped: Number of rows skipped as stale duplicates (marked done without applying).
         deferred: Number of rows moved to ``pending_op`` because their disk was unreachable.
         failed: Number of rows that exhausted retries and were marked failed.
+        waiting: Number of rows left pending because the index does not hold their medium yet.
         replayed: Number of ``pending_op`` rows replayed on remount.
     """
 
@@ -29,4 +30,5 @@ class DrainStats:
     deduped: int = field(default=0)
     deferred: int = field(default=0)
     failed: int = field(default=0)
+    waiting: int = field(default=0)
     replayed: int = field(default=0)

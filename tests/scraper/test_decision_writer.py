@@ -26,6 +26,7 @@ import pytest
 
 from personalscraper.core.app_store import APP_MIGRATIONS_DIR, ensure_app_schema
 from personalscraper.core.sqlite._pragmas import apply_pragmas
+from personalscraper.scraper import decision_writer
 from personalscraper.scraper.decision_writer import DecisionWriteError, DecisionWriter
 
 # ---------------------------------------------------------------------------
@@ -886,3 +887,71 @@ def test_upsert_writes_nothing_on_a_newer_store(tmp_path: Path) -> None:
         assert check.execute("SELECT COUNT(*) FROM scrape_decision").fetchone()[0] == 0
         assert check.execute("PRAGMA user_version").fetchone()[0] == newer
     check.close()
+
+
+def _refusing(monkeypatch: pytest.MonkeyPatch, times: int) -> list[float]:
+    """Have the store refuse its first opens as busy, and the waits between two tries pass at once.
+
+    Args:
+        monkeypatch: The test's monkeypatch.
+        times: How many opens are refused.
+
+    Returns:
+        The waits asked.
+    """
+    opened = decision_writer.connect_for_write
+    refused = iter(range(times))
+    waited: list[float] = []
+
+    def busy(db_path: Path) -> sqlite3.Connection:
+        if next(refused, None) is not None:
+            raise sqlite3.OperationalError("database is locked")
+        return opened(db_path)
+
+    monkeypatch.setattr(decision_writer, "connect_for_write", busy)
+    monkeypatch.setattr(decision_writer.time, "sleep", waited.append)
+    return waited
+
+
+def test_a_question_refused_by_a_busy_store_is_written_at_a_later_try(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two tries refused, the third writes: the person is asked."""
+    db_path = tmp_path / "app.db"
+    _create_db(db_path)
+    waited = _refusing(monkeypatch, 2)
+
+    decision_id = DecisionWriter(db_path).upsert("/s/Heat", "movie", "Heat", None, "mid_band", "[]", None)
+
+    assert decision_id is not None
+    row = _select_row(db_path, decision_id)
+    assert row is not None and row["status"] == "pending"
+    assert waited == list(decision_writer.WRITE_RETRY_WAITS_S)
+
+
+def test_a_question_no_try_could_write_is_said_unwritten_as_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The caller is told by ``None``, and the line is an error, which the health check pushes."""
+    db_path = tmp_path / "app.db"
+    _create_db(db_path)
+    _refusing(monkeypatch, 9)
+
+    assert DecisionWriter(db_path).upsert("/s/Heat", "movie", "Heat", None, "mid_band", "[]", None) is None
+
+    assert [r.levelname for r in caplog.records if "upsert_failed" in r.getMessage()] == ["ERROR"]
+
+
+def test_a_decision_follows_its_folder_at_a_later_try(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rename whose record was refused once is not lost: the decision is found by the new name."""
+    db_path = tmp_path / "app.db"
+    _create_db(db_path)
+    writer = DecisionWriter(db_path)
+    decision_id = writer.upsert("/s/Heat", "movie", "Heat", None, "mid_band", "[]", None)
+    assert decision_id is not None
+    _refusing(monkeypatch, 1)
+
+    writer.follow("/s/Heat", "/s/Heat (1995)")
+
+    row = _select_row(db_path, decision_id)
+    assert row is not None and row["staging_path"] == "/s/Heat (1995)"
