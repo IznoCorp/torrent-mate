@@ -1258,7 +1258,7 @@ def test_search_covers_every_declared_outcome() -> None:
 
 
 def test_on_intent_fires_before_add_with_the_chosen_hash() -> None:
-    """LOAD-BEARING (D2): the hook runs BEFORE ``add()``, with the chosen release's hash.
+    """LOAD-BEARING (D2): the hook runs BEFORE ``add()``, with the hash of the payload in hand.
 
     The ordering IS the guarantee: a hash written after the add would leave the
     exact window this closes. The fake client records the call order, so an
@@ -1272,7 +1272,7 @@ def test_on_intent_fires_before_add_with_the_chosen_hash() -> None:
         seeders=42,
         leechers=1,
         resolution="1080p",
-        info_hash="cafe1234",
+        info_hash="CAFE1234",
         download_url="/torrents/7/download",
     )
     registry = MagicMock()
@@ -1291,7 +1291,9 @@ def test_on_intent_fires_before_add_with_the_chosen_hash() -> None:
         bandwidth=BandwidthConfig(),
     )
 
-    with patch(_RESOLVE, return_value=MagicMock(spec=TorrentSource)):
+    source = MagicMock(spec=TorrentSource)
+    source.info_hash = "cafe1234"
+    with patch(_RESOLVE, return_value=source):
         outcome = orchestrator.grab(
             _make_wanted(),
             QualityProfile(),
