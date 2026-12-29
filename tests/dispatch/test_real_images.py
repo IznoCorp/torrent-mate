@@ -117,18 +117,38 @@ def test_a_real_staged_image_is_merged_as_ever(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("new", "held"), [({}, {"folder.jpg": 10}), ({"folder.jpg": 200}, {"folder.jpg": 200})], ids=["free", "taken"]
+    ("new", "held"),
+    [
+        ({}, {"folder.jpg": jpeg(10)}),
+        ({"folder.jpg": stand_in()}, {"folder.jpg": jpeg(10)}),
+        ({"Film-poster.jpg": stand_in()}, {"Film-poster.jpg": jpeg(10)}),
+        ({"folder.jpg": jpeg(200)}, {"folder.jpg": jpeg(200)}),
+        ({"folder.jpg": b"cut"}, {"folder.jpg": b"cut"}),
+        ({"Film-poster.jpg": b"cut"}, {"Film-poster.jpg": b"cut", "folder.jpg": jpeg(10)}),
+    ],
+    ids=["none", "of-the-video", "of-the-video-elsewhere", "another", "broken", "broken-elsewhere"],
 )
-def test_an_image_nothing_could_judge_takes_no_other_s_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new: dict[str, int], held: dict[str, int]
+def test_a_library_image_nothing_could_judge_outlives_the_video_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, new: dict[str, bytes], held: dict[str, bytes]
 ) -> None:
-    """Without a decoder the library's poster is kept where its own name is free, and replaces nothing."""
+    """Without a decoder it still takes the place of an image of the video, whatever their names, and no other's."""
     monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: None)
     dest = _folder(tmp_path / "Disk1" / "films" / _NAME, {"Film.mkv": b"old", "folder.jpg": jpeg(10)})
-    source = _folder(
-        tmp_path / "staging" / _NAME, {"Film.mkv": b"new", **{name: jpeg(shade) for name, shade in new.items()}}
-    )
+    source = _folder(tmp_path / "staging" / _NAME, {"Film.mkv": b"new", **new})
 
     assert _movie.replace(source, dest)
 
-    assert {one.name: one.read_bytes() for one in dest.glob("*.jpg")} == {n: jpeg(shade) for n, shade in held.items()}
+    assert {one.name: one.read_bytes() for one in dest.glob("*.jpg")} == held
+
+
+def test_a_show_s_unjudged_image_is_not_merged_over_by_the_video_s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same in a merge: the staged image of the video goes."""
+    monkeypatch.setattr("personalscraper.core.image_file._decoded", lambda *_: None)
+    library = _folder(tmp_path / "library", {"poster.jpg": jpeg(10)})
+    staged = _folder(tmp_path / "staged", {"poster.jpg": stand_in()})
+
+    drop_needless_stand_ins(staged, library)
+
+    assert list(staged.iterdir()) == []

@@ -25,9 +25,9 @@ _KINDS: Final = ("poster", "landscape")
 def carry_real_images(parked: Path, dest: Path) -> None:
     """Move the replaced film's real poster and landscape into its new copy, when that one has no real one.
 
-    An image the new copy holds for real is never written over, and one that could not be judged is kept under its own
-    name only when that place is free. A move that fails changes nothing of the replacement: the old image goes with
-    the old copy, as it always did.
+    An image the new copy holds for real is never written over, and one the application took from the video never
+    replaces the library's, judged or not. A library image that could not be judged takes no other image's place. A
+    move that fails changes nothing of the replacement: the old image goes with the old copy, as it always did.
 
     Args:
         parked: The replaced copy, parked.
@@ -39,14 +39,17 @@ def carry_real_images(parked: Path, dest: Path) -> None:
         held, filed = artwork_inventory(parked), artwork_inventory(dest)
         for kind in _KINDS:
             old, new = held[kind], filed[kind]
-            if old is None or (new is not None and not image_state(dest / new, decode=True).replaceable):
+            if old is None:
                 continue
+            there = ImageState.ABSENT if new is None else image_state(dest / new, decode=True)
             state = image_state(parked / old, decode=True)
-            if state is ImageState.UNREAD and not (dest / old).exists():
-                # Nothing says it is broken: it is kept under its own name, and takes no other's place.
-                os.replace(parked / old, dest / old)
-                log.warning("replace_image_carried_unjudged", image=str(dest / old))
-            if state is not ImageState.REAL:
+            if not there.replaceable or state not in (ImageState.REAL, ImageState.UNREAD):
+                continue
+            if state is ImageState.UNREAD and there is ImageState.BROKEN:
+                # Nothing says it is a real one: it takes no other's place, save that of an image of the video.
+                if not (dest / old).exists():
+                    os.replace(parked / old, dest / old)
+                    log.warning("replace_image_carried_unjudged", image=str(dest / old))
                 continue
             # The new copy's own name is kept when it has one: it goes by the title the folder now bears.
             named = new is not None and Path(new).suffix == Path(old).suffix
