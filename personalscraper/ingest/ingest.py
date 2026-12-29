@@ -26,7 +26,7 @@ from personalscraper.api.torrent._errors import (
     TorrentLockoutError,
     TorrentUnreachableError,
 )
-from personalscraper.brought_files import BroughtFiles, beside_the_medium
+from personalscraper.brought_files import BroughtFiles, sort_out
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name, staging_path
@@ -863,12 +863,15 @@ def _uncovered_by(source: Path, filed: Path, brought: BroughtFiles) -> str | Non
     by_size: dict[int, list[str]] = {}
     for rel, size in filed_sizes.items():
         by_size.setdefault(size, []).append(rel)
-    try:
-        left_out = {path for path in beside_the_medium(source) if brought.left_out(path)}
-    except OSError as exc:
-        log.warning("left_source_unread", source=str(source), filed=str(filed), error=str(exc))
-        return "."
-    wanted = sorted(rel for rel in source_sizes if (source if rel == "." else source / rel) not in left_out)
+    left_out: set[str] = set()
+    if source.is_dir():
+        try:
+            left_out = {
+                path.relative_to(source).as_posix() for path in sort_out(source, brought.held_by(source)).left_out
+            }
+        except Exception as exc:  # noqa: BLE001 — nothing is known to be left out: each file asks for its copy
+            log.warning("left_source_unread", source=str(source), filed=str(filed), error=str(exc))
+    wanted = sorted(rel for rel in source_sizes if rel not in left_out)
     if not wanted:
         return "."
     for rel in wanted:

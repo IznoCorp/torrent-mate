@@ -51,17 +51,24 @@ with no new match. An `OSError` while checking repairs counts as « repair neede
 
 ### What a release carries beside its video
 
-What is filed is a list of what is kept (`brought_files.is_kept_kind`): videos, subtitles and audio tracks at any depth,
-archives (the verification blocks on them), every file of a disc's structure, a sheet that names its medium at a
-provider, and what the application writes. The rest of a release (text files, links, cover, screenshots, its own NFO,
-its `.plexmatch`) is left out by the clean, after the archives are extracted and before the scrape
-(`process/release_files.py`): a release's `cover.jpg` was the poster Plex showed.
+The clean leaves out of a staged medium what its release carried beside the video, after the archives are extracted and
+before the scrape (`process/release_files.py`): a release's `cover.jpg` was the poster Plex showed. What may go is a
+short closed list (`brought_files.LEFT_OUT_EXTENSIONS`): texts and links, images, and an NFO that was read whole and
+names no provider in any form (`nfo_utils.may_name_a_provider`). Every other kind stays, an unknown one first of all.
 
-A name does not tell a release's image from a person's. The ingest records the content of each such file as it copies it
-(`brought_file` in `app.db`), and so does the extraction of an archive. Only a file recorded there is removed, from the
-staged copy alone, journaled first. A file not recorded stays and is said (`step.clean.unknown_kept`): a person's, or one
-staged before the record existed. So does a file of 32 MiB or more: it may be a video of a kind the application does not
-know. A source a move left behind counts as filed without the files left out (`ingest._uncovered_by`).
+Of the list itself, a file stays when it lies in a disc's structure (`VIDEO_TS`, `BDMV`, or any folder holding `.ifo`,
+`.bup`, `.vob`, `.m2ts` or `.mpls`), when it is empty or of 32 MiB or more, when it is a text of timed lines (a
+subtitle), and when a file that stays names it.
+
+Neither a name nor a content tells a release's image from a person's. The ingest records each such file as it lands in
+the staging (`brought_file` in `app.db`), and so does the extraction of an archive: its release, its place in it, its
+content, its identity on the disk, which a rename of the folder keeps and a copy never has. Only that very file, at that
+place, is removed, from the staged copy alone, journaled first. What stays and is of no kind media are made of is said
+(`step.clean.unknown_kept`): a person's file, or one staged before the record existed. A file that cannot be judged or
+removed, whatever went wrong, stays and is said (`step.clean.leave_out_failed`): neither its folder nor the batch stops.
+
+A source a move left behind counts as filed without the files left out, once each of its other files is found in the
+library (`ingest._uncovered_by`).
 
 ### Clean fast-skip
 

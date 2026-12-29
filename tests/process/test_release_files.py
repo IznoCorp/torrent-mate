@@ -7,20 +7,25 @@ a real ``app.db``, under ``tmp_path``.
 
 from __future__ import annotations
 
+import ast
+import re
+import shutil
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from personalscraper import brought_files
-from personalscraper.brought_files import BroughtFiles
+from personalscraper.brought_files import LEFT_OUT_EXTENSIONS, BroughtFiles, sort_out
 from personalscraper.conf.models.config import Config
 from personalscraper.core.app_store import connect_for_write
 from personalscraper.core.event_bus import EventBus
+from personalscraper.core.sqlite.errors import SqliteSchemaNewerError
 from personalscraper.ingest.ingest import IngestContext, _uncovered_by, ingest_one
 from personalscraper.ingest.outcome import OutcomeKind
 from personalscraper.ingest.tracker import IngestTracker
 from personalscraper.models import StepReport
+from personalscraper.nfo_utils import extract_nfo_metadata, is_nfo_complete
 from personalscraper.process.run import clean_item, cleanup_item, run_clean
 from personalscraper.reports.reasons import StepReasonCode
 from personalscraper.written_files import WrittenFiles
@@ -38,6 +43,7 @@ KEPT = {
     "Subs/2_French.idx": b"index",
     "Featurettes/Making of.mkv": b"extra",
     "BDMV/index.bdmv": b"menu",
+    "BDMV/META/DL/cover.jpg": b"the disc's own image",
 }
 #: What it holds beside, at any depth and under any name.
 JUNK = {
@@ -46,11 +52,10 @@ JUNK = {
     "Site.url": b"[InternetShortcut]",
     "cover.jpg": b"a release's cover",
     "movie alpha-poster.jpg": b"a release's poster",
-    ".plexmatch": b"tmdbid: 1",
     "Screens/01.png": b"one",
     "Screens/deep/02.PNG": b"two",
     "Featurettes/folder.jpg": b"three",
-    "unknown.xyz": b"four",
+    "film.sfv": b"film.mkv 00000000",
 }
 
 
@@ -212,15 +217,17 @@ def test_a_releases_sheet_naming_its_medium_stays(config: Config) -> None:
 
 
 def test_a_notable_unknown_file_stays_and_is_said(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A big file of an unknown kind may be a video the application does not know: kept, and said."""
+    """A kind nobody listed stays, and so does a listed one that weighs too much: both are said."""
     monkeypatch.setattr(brought_files, "NOTABLE_BYTES", 100)
-    _source, folder = _staged(config, KEPT | {"film.divx": b"v" * 100})
+    big = {"screen.png": b"p" * 100}
+    _source, folder = _staged(config, KEPT | big | {"film.divx": b"v"})
 
     report, cleaned = _clean(config, folder, RecordingJournal())
 
-    assert (cleaned / "film.divx").exists()
+    assert _held(cleaned) == KEPT | big | {"film.divx": b"v"}
     assert [r.params for r in report.reasons if r.code is StepReasonCode.CLEAN_UNKNOWN_KEPT] == [
-        {"path": f"001-MOVIES/{NAME}/film.divx"}
+        {"path": f"001-MOVIES/{NAME}/film.divx"},
+        {"path": f"001-MOVIES/{NAME}/screen.png"},
     ]
 
 
@@ -239,13 +246,13 @@ def test_an_image_the_application_wrote_stays(config: Config) -> None:
 
 
 def test_nothing_goes_when_the_journal_does_not_answer(config: Config) -> None:
-    """A removal that cannot be traced is not done, and the clean fails for it."""
+    """A removal that cannot be traced is not done: the file stays, is said, and the film goes on."""
     _source, folder = _staged(config, KEPT | {"cover.jpg": b"cover"})
 
     report, cleaned = _clean(config, folder, RecordingJournal(reachable=False))
 
     assert (cleaned / "cover.jpg").exists()
-    assert report.error_count == 1
+    assert report.error_count == 0
     assert any(reason.code is StepReasonCode.CLEAN_LEAVE_OUT_FAILED for reason in report.reasons)
 
 
@@ -306,19 +313,230 @@ def test_a_left_source_is_covered_without_what_was_left_out(config: Config) -> N
     assert _uncovered_by(source, filed, brought) == "notes.txt"
 
 
-def test_a_source_of_left_out_files_alone_is_not_covered(config: Config, tmp_path: Path) -> None:
+def test_a_source_of_left_out_files_alone_is_not_covered(config: Config) -> None:
     """With no file of the medium to compare, nothing proves the source is filed."""
-    _staged(config, KEPT | {"cover.jpg": b"cover"})
-    source = tmp_path / "left"
-    _write(source, {"cover.jpg": b"cover"})
+    source, folder = _staged(config, KEPT | {"cover.jpg": b"cover"})
+    for name in KEPT:
+        (source / name).unlink()
 
-    assert _uncovered_by(source, tmp_path, BroughtFiles(config.app_db_path)) == "."
+    assert _uncovered_by(source, folder, BroughtFiles(config.app_db_path)) == "."
+
+
+def test_a_left_source_lacking_a_filed_file_is_not_covered(config: Config) -> None:
+    """The files left out never stand for one of the medium: each of the others needs its copy."""
+    source, folder = _staged(config, KEPT | JUNK)
+    _report, filed = _clean(config, folder, RecordingJournal())
+    (filed / "Subs/2_French.idx").unlink()
+
+    assert _uncovered_by(source, filed, BroughtFiles(config.app_db_path)) == "Subs/2_French.idx"
 
 
 def test_a_download_without_a_video_records_nothing(config: Config, tmp_path: Path) -> None:
     """A book or an application is not read whole: nothing of it is ever left out."""
-    _write(tmp_path / "book", {"book.epub": b"book", "cover.jpg": b"cover"})
+    book = tmp_path / "book"
+    _write(book, {"book.epub": b"book", "cover.jpg": b"cover"})
 
-    BroughtFiles(config.app_db_path).note(tmp_path / "book")
+    BroughtFiles(config.app_db_path).note(book)
 
-    assert not BroughtFiles(config.app_db_path).left_out(tmp_path / "book" / "cover.jpg")
+    assert not BroughtFiles(config.app_db_path).landed(book)(book / "cover.jpg")
+
+
+@pytest.mark.parametrize(
+    "stays",
+    [
+        pytest.param({"VIDEO_TS.IFO": b"i", "VTS_01_0.BUP": b"b", "VTS_01_1.VOB": b"v", "a.jpg": b"j"}, id="flat-dvd"),
+        pytest.param({"DISC1/VTS_01_1.vob": b"v", "DISC1/VTS_01_0.ifo": b"i", "DISC1/menu.png": b"m"}, id="dvd-below"),
+        pytest.param({"film.r99": b"a", "film.s00": b"b", "film.s01": b"c", "film.001": b"d"}, id="late-volumes"),
+        pytest.param({"film.mks": b"m", "film.eac3": b"e", "film.thd": b"t"}, id="tracks"),
+        pytest.param({"empty.txt": b"", "empty.jpg": b""}, id="empty"),
+        pytest.param({"tvshow.nfo.former": b"<tvshow/>"}, id="sheet-aside"),
+        pytest.param({"lines.txt": b"{1}{25}Hello\r\n{30}{50}World"}, id="text-subtitle"),
+        pytest.param({"subs.xml": b"<Graphic>0001.PNG</Graphic>", "0001.png": b"p"}, id="named-by-a-kept-file"),
+    ],
+)
+def test_what_may_be_part_of_the_medium_stays(config: Config, stays: dict[str, bytes]) -> None:
+    """A disc's menus, late volumes, tracks, an empty file, what a kept file names: none is left out."""
+    _source, folder = _staged(config, {"film.mkv": b"video"} | stays)
+
+    report, cleaned = _clean(config, folder, RecordingJournal())
+
+    assert _held(cleaned) == {"film.mkv": b"video"} | stays
+    assert not any(reason.code is StepReasonCode.CLEAN_LEFT_OUT for reason in report.reasons)
+
+
+@pytest.mark.parametrize(
+    "sheet",
+    [
+        pytest.param(SHEET.encode() + b"\nhttps://www.themoviedb.org/movie/603", id="address-after-the-sheet"),
+        pytest.param(b"<movie><title>A & B</title><uniqueid type='tmdb'>603</uniqueid></movie>", id="bare-ampersand"),
+        pytest.param(b"<movie><id>tt0133093</id></movie>", id="old-id"),
+        pytest.param(b"IMDb......: https://www.imdb.com/title/tt0133093/", id="address-in-a-text"),
+        pytest.param(
+            '<?xml version="1.0" encoding="shift_jis"?><movie>\u6620<uniqueid>603</uniqueid></movie>'.encode(
+                "shift_jis"
+            ),
+            id="encoding-the-parser-refuses",
+        ),
+        pytest.param(b'<?xml version="1.0" encoding="klingon"?><movie/>', id="unknown-encoding"),
+        pytest.param("General".encode("utf-16"), id="utf-16"),
+        pytest.param(b"<movie><title>Cut", id="truncated"),
+    ],
+)
+def test_a_sheet_that_may_identify_the_medium_stays(config: Config, sheet: bytes) -> None:
+    """Whatever its form, an NFO that names a provider, or that cannot be cleared of it, stays."""
+    _source, folder = _staged(config, {"film.mkv": b"video", "film.nfo": sheet, "cover.jpg": b"cover"})
+
+    _report, cleaned = _clean(config, folder, RecordingJournal())
+
+    assert _held(cleaned) == {"film.mkv": b"video", "film.nfo": sheet}
+
+
+def test_an_unreadable_sheet_stays_with_what_it_may_name(config: Config) -> None:
+    """A sheet that cannot be read may identify the medium and name an image: both stay, and the failure is said."""
+    _source, folder = _staged(config, {"film.mkv": b"video", "a.nfo": b"General", "cover.jpg": b"cover"})
+    (folder / "a.nfo").chmod(0)
+
+    report, cleaned = _clean(config, folder, RecordingJournal())
+    (cleaned / "a.nfo").chmod(0o600)
+
+    assert _held(cleaned) == {"film.mkv": b"video", "a.nfo": b"General", "cover.jpg": b"cover"}
+    assert any(reason.code is StepReasonCode.CLEAN_LEAVE_OUT_FAILED for reason in report.reasons)
+    assert report.error_count == 0
+
+
+@pytest.mark.parametrize("error", [ValueError("odd"), LookupError("encoding"), RecursionError(), OSError("disk")])
+def test_no_exception_stops_the_folder_nor_the_batch(
+    config: Config, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """Whatever judging one file raises, it stays and is said, and the next film is cleaned."""
+    _source, folder = _staged(config, {"film.mkv": b"video", "bad.jpg": b"bad", "cover.jpg": b"cover"})
+    other = folder.parent / "Zeta.2023.1080p.WEB.x264-GROUP"
+    _write(other, {"zeta.mkv": b"video", "cover.jpg": b"other cover"})
+    BroughtFiles(config.app_db_path).note(other)
+    real = brought_files._may_be_left_out
+
+    def judge(path: Path, discs: frozenset[Path]) -> bool:
+        if path.name == "bad.jpg":
+            raise error
+        return real(path, discs)
+
+    monkeypatch.setattr(brought_files, "_may_be_left_out", judge)
+
+    report = run_clean(MagicMock(), config, event_bus=EventBus(), journal=RecordingJournal())
+
+    names = sorted(path.name for path in folder.parent.rglob("*") if path.is_file())
+    assert names == ["bad.jpg", "film.mkv", "zeta.mkv"]
+    failed = [reason.params for reason in report.reasons if reason.code is StepReasonCode.CLEAN_LEAVE_OUT_FAILED]
+    assert failed == [{"path": f"001-MOVIES/{NAME}/bad.jpg", "errorClass": type(error).__name__}]
+
+
+@pytest.mark.parametrize("move", [False, True], ids=["copied", "moved"])
+def test_a_persons_copy_of_the_releases_cover_stays(config: Config, move: bool) -> None:
+    """The proof is the file the release brought, at its place: not its content under a name a person chose."""
+    _source, folder = _staged(config, {"film.mkv": b"video", "cover.jpg": b"cover"})
+    if move:
+        (folder / "cover.jpg").rename(folder / "poster.jpg")
+    else:
+        shutil.copy2(folder / "cover.jpg", folder / "poster.jpg")
+
+    _report, cleaned = _clean(config, folder, RecordingJournal())
+
+    assert _held(cleaned) == {"film.mkv": b"video", "poster.jpg": b"cover"}
+
+
+def test_a_file_put_back_at_the_same_place_stays(config: Config) -> None:
+    """The same content at the same place, but another file: a person put it there."""
+    _source, folder = _staged(config, {"film.mkv": b"video", "cover.jpg": b"cover"})
+    kept = folder.parent.parent / "aside.jpg"
+    shutil.copy(folder / "cover.jpg", kept)
+    (folder / "cover.jpg").unlink()
+    shutil.copy(kept, folder / "cover.jpg")
+
+    _report, cleaned = _clean(config, folder, RecordingJournal())
+
+    assert (cleaned / "cover.jpg").exists()
+
+
+def test_a_shows_release_is_known_inside_its_folder(config: Config) -> None:
+    """The sort puts a show's release inside the show's folder: its files are still the release's."""
+    _source, folder = _staged(config, {"Show.S01E01.mkv": b"video", "Screens/1.png": b"one"})
+    show = config.paths.staging_dir / "002-TVSHOWS" / "Show"
+    show.mkdir(parents=True)
+    folder.rename(show / NAME)
+
+    _clean(config, show, RecordingJournal())
+
+    assert _held(show) == {f"{NAME}/Show.S01E01.mkv": b"video"}
+
+
+@pytest.mark.parametrize(
+    "error", [SqliteSchemaNewerError("newer", db_path="app.db", found=99, known=41), RuntimeError("odd")]
+)
+def test_a_record_that_fails_never_undoes_the_ingest(
+    config: Config, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """The transfer is done: whatever the record raises, the ingest ends, and the files stay with the film."""
+
+    def refuse(_path: Path) -> object:
+        raise error
+
+    with monkeypatch.context() as patched:
+        patched.setattr(brought_files, "connect_for_write", refuse)
+        _source, folder = _staged(config, KEPT | {"cover.jpg": b"cover"})
+
+    _report, cleaned = _clean(config, folder, RecordingJournal())
+
+    assert (cleaned / "cover.jpg").exists()
+
+
+def _declared_extensions() -> set[str]:
+    """Every file extension the code base names in a set, a tuple or a map of kinds.
+
+    Returns:
+        Them, without their dot, in lower case.
+    """
+    root = Path(brought_files.__file__).parent
+    found: set[str] = set()
+    for module in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+                continue
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = [target.id for target in targets if isinstance(target, ast.Name)]
+            if any(word in name for name in names for word in ("EXTENSION", "SUFFIXES", "OTHER_MEDIA", "NO_VIDEO")):
+                values = [one.value for one in ast.walk(node.value) if isinstance(one, ast.Constant)]
+                found |= {one.lstrip(".").lower() for one in values if isinstance(one, str)}
+    return {one for one in found if one.isalnum() and len(one) <= 7}
+
+
+def test_no_kind_a_medium_is_made_of_is_ever_left_out(config: Config) -> None:
+    """Every kind the code base knows stays, but the closed list; so does a release's name taken for a file's."""
+    declared = _declared_extensions()
+    assert {"mkv", "srt", "mks", "eac3", "rar", "ifo", "edl", "iso"} <= declared
+    kinds = declared - LEFT_OUT_EXTENSIONS
+    volumes = {f"{letter}{number:02d}" for letter in "rstuvwxyz" for number in (0, 50, 99)}
+    corpus = Path(__file__).parent.parent / "sorter" / "test_cleaner_keeps_title_words.py"
+    releases = set(re.findall(r'"([^"/\n]+\.[^"/\n ]+)"', corpus.read_text(encoding="utf-8")))
+    assert len(releases) > 10
+    files = {f"film.{kind}": kind.encode() for kind in kinds | volumes | {"xyz", "divx"}}
+    files |= {name: name.encode() for name in releases}
+    folder = config.paths.staging_dir / "001-MOVIES" / NAME
+    _write(folder, files)
+
+    assert sort_out(folder, lambda _path: True).left_out == []
+
+
+def test_the_list_of_what_may_go_is_closed() -> None:
+    """A kind enters the list by a decision: it holds no media, no archive, no disc, and nothing but these."""
+    assert LEFT_OUT_EXTENSIONS == frozenset(
+        "txt url website html htm lnk desktop md5 sfv diz jpg jpeg png gif bmp webp nfo".split()
+    )
+
+
+def test_a_sheet_in_an_encoding_the_parser_refuses_is_incomplete(tmp_path: Path) -> None:
+    """Kept with its film, it is read by the steps that follow: it is no identity, and stops none of them."""
+    sheet = tmp_path / "film.nfo"
+    sheet.write_bytes(b'<?xml version="1.0" encoding="shift_jis"?><movie/>')
+
+    assert is_nfo_complete(sheet) is False
+    assert extract_nfo_metadata(sheet)["tmdb_id"] is None

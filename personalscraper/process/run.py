@@ -249,7 +249,6 @@ def run_clean(
                     folder, app_db=config.app_db_path, staging_dir=staging, journal=journal, dry_run=dry_run
                 )
                 left_out_total += left_report.success_count
-                clean_report.error_count += left_report.error_count
                 clean_report.reasons.extend(left_report.reasons)
 
         # Only run reclean if polluted folders exist
@@ -370,7 +369,7 @@ def clean_item(
     left_report = leave_out_release_files(
         folder, app_db=config.app_db_path, staging_dir=config.paths.staging_dir, journal=journal, dry_run=dry_run
     )
-    report.error_count += strip_report.error_count + left_report.error_count
+    report.error_count += strip_report.error_count
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
     report.reasons.extend(left_report.reasons)

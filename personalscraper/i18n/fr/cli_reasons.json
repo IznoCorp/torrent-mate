@@ -56,7 +56,7 @@
       "left_out_other": "{{name}} : {{count}} fichiers de la release écartés",
       "would_leave_out_one": "{{name}} : {{count}} fichier de la release serait écarté",
       "would_leave_out_other": "{{name}} : {{count}} fichiers de la release seraient écartés",
-      "leave_out_failed": "{{path}} : fichier de la release qui n'a pas pu être écarté ({{errorClass}})",
+      "leave_out_failed": "{{path}} : fichier de la release qui n'a pas pu être écarté, conservé ({{errorClass}})",
       "unknown_kept": "{{path}} : fichier inconnu, conservé et rangé avec le média",
       "renamed": "{{name}} → renommé {{newName}}",
       "would_rename": "{{name}} → serait renommé {{newName}}",

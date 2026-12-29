@@ -325,7 +325,7 @@ def extract_release_archives(
                 landing.mkdir()
                 rf.extractall(path=str(landing))
             if brought is not None:
-                brought.note(landing)
+                brought.note(landing, release_dir.name)
             _place_landed_members(landing, release_dir)
             _clear_landing(landing, journal)
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)

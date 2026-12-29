@@ -72,8 +72,8 @@ class StepReasonCode(StrEnum):
     CLEAN_SAMPLE_DIR_KEPT = "step.clean.sample_dir_kept"  # path: holds a video above the clip size
     CLEAN_LEFT_OUT = "step.clean.left_out"  # name, count: the release's files that are no part of the medium
     CLEAN_WOULD_LEAVE_OUT = "step.clean.would_leave_out"  # name, count
-    CLEAN_LEAVE_OUT_FAILED = "step.clean.leave_out_failed"  # path, errorClass
-    CLEAN_UNKNOWN_KEPT = "step.clean.unknown_kept"  # path: no kept kind, not proved the release's or too big
+    CLEAN_LEAVE_OUT_FAILED = "step.clean.leave_out_failed"  # path, errorClass: it stays
+    CLEAN_UNKNOWN_KEPT = "step.clean.unknown_kept"  # path: of no kind media are made of, filed all the same
     CLEAN_RENAMED = "step.clean.renamed"  # name, newName
     CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
     CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
