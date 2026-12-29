@@ -22,6 +22,8 @@ until it has done with it, taken last, after those of the media folder when the 
 of the place before its lock is read again under it.
 
 * The correction and its next pass: all three (:mod:`personalscraper.app.tunnels.kernels`), until the scrape ends.
+  Giving a folder its former name back, once the correction broke off or at its next pass: the first two, the
+  library's by both the names it may have. It reaches no place.
 * The return: all three (:meth:`~personalscraper.app.tunnels.quarantine.Quarantine.give_back`).
 * The deletion: the item lock of the place, then the place's own; it touches no media folder. An exchange a return left
   half made is ended first, under the return's locks.
