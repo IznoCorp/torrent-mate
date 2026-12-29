@@ -509,7 +509,7 @@ def test_what_falls_due_a_minute_after_the_pass_is_told_by_it(shelf: _Shelf) -> 
     shelf.gone().tell([folder])  # by the deletion, whose hour ends a minute after a pass
 
     began = shelf.now[0] = shelf.now[0] + _HOUR - 60
-    shelf.now[0] += 10 * 60  # the pass had other work first
+    shelf.now[0] += 30  # the pass had other work first
     assert shelf.gone().run(began)["plex_told_again"] == 1
 
     [row] = shelf.store.plex_gone.rows()
