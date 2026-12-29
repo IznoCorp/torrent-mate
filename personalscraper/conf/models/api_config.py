@@ -21,6 +21,7 @@ from personalscraper.conf.models._ranking import (
     RankingCriterion,
     ThresholdEntry,
 )
+from personalscraper.conf.models._refusals import refused_value
 from personalscraper.core.tags import SEED_ONLY, SEED_PURE
 
 __all__ = [
@@ -186,12 +187,12 @@ def _checked_instance_tags(tags: tuple[str, ...]) -> tuple[str, ...]:
         ValueError: No tag, a tag is empty, or a tag is ``seed-pure`` or ``seed-only``.
     """
     if not tags:
-        raise ValueError("instance_tags: an instance tag is required")
+        raise refused_value("tag_required", "instance_tags: an instance tag is required")
     if any(not tag.strip() for tag in tags):
-        raise ValueError("instance_tags: a tag is empty")
+        raise refused_value("name_empty", "instance_tags: a tag is empty")
     for triage_tag in (SEED_PURE, SEED_ONLY):
         if triage_tag in tags:
-            raise ValueError(f"instance_tags: {triage_tag!r} is a triage tag, not an instance tag")
+            raise refused_value("tag_reserved", f"instance_tags: {triage_tag!r} is a triage tag, not an instance tag")
     return tags
 
 
@@ -211,9 +212,9 @@ def _checked_sandbox_categories(categories: tuple[str, ...]) -> tuple[str, ...]:
         ValueError: A category is blank or padded.
     """
     if any(not category.strip() for category in categories):
-        raise ValueError("sandbox_categories: a category is empty")
+        raise refused_value("name_empty", "sandbox_categories: a category is empty")
     if any(category != category.strip() for category in categories):
-        raise ValueError("sandbox_categories: a category has surrounding whitespace")
+        raise refused_value("name_spaces", "sandbox_categories: a category has surrounding whitespace")
     return categories
 
 
@@ -292,7 +293,7 @@ class TorrentScope(_StrictModel):
             ValueError: The category is blank.
         """
         if not v.strip():
-            raise ValueError("category: the category is empty")
+            raise refused_value("name_empty", "category: the category is empty")
         return v
 
     @field_validator("download_root")
@@ -313,7 +314,7 @@ class TorrentScope(_StrictModel):
             ValueError: The download root is relative.
         """
         if not v.is_absolute():
-            raise ValueError(f"download_root: {v} is not an absolute path")
+            raise refused_value("path_relative", f"download_root: {v} is not an absolute path")
         return v
 
     @field_validator("instance_tags")
@@ -445,11 +446,17 @@ class TorrentClientEntry(_StrictModel):
         """
         _checked_sandbox_categories(self.sandbox_categories)
         if self.scope is not None and self.production_scope is not None:
-            raise ValueError("production_scope: a client is a sandbox's (scope) or production's, never both")
+            raise refused_value(
+                "scope_conflict", "production_scope: a client is a sandbox's (scope) or production's, never both"
+            )
         if self.scope is not None and self.sandbox_categories:
-            raise ValueError("sandbox_categories: only an unscoped instance lists the sandboxes' categories")
+            raise refused_value(
+                "scope_conflict", "sandbox_categories: only an unscoped instance lists the sandboxes' categories"
+            )
         if self.production_scope is not None and self.sandbox_categories:
-            raise ValueError("sandbox_categories: production_scope already holds the sandboxes' categories")
+            raise refused_value(
+                "scope_conflict", "sandbox_categories: production_scope already holds the sandboxes' categories"
+            )
         return self
 
 
@@ -599,25 +606,30 @@ class TrackerEconomyConfig(_StrictModel):
         for name in ("target_ratio", "min_ratio"):
             value = getattr(self, name)
             if not math.isfinite(value):
-                raise ValueError(f"{name} must be finite, got {value}")
+                raise refused_value("finite_number", f"{name} must be finite, got {value}")
         # An explicit null is legal (alert off); a value must be finite and non-negative.
         if self.alert_threshold is not None:
             if not math.isfinite(self.alert_threshold):
-                raise ValueError(f"alert_threshold must be finite, got {self.alert_threshold}")
+                raise refused_value("finite_number", f"alert_threshold must be finite, got {self.alert_threshold}")
             if self.alert_threshold < 0:
-                raise ValueError(f"alert_threshold must be >= 0, got {self.alert_threshold}")
+                raise refused_value("negative", f"alert_threshold must be >= 0, got {self.alert_threshold}")
         if self.account_min_ratio is not None:
             if not math.isfinite(self.account_min_ratio) or self.account_min_ratio < 0:
-                raise ValueError(f"account_min_ratio must be finite and >= 0, got {self.account_min_ratio}")
+                raise refused_value(
+                    "negative", f"account_min_ratio must be finite and >= 0, got {self.account_min_ratio}"
+                )
             if self.target_ratio < self.account_min_ratio:
-                raise ValueError(
-                    f"target_ratio ({self.target_ratio}) must be >= account_min_ratio ({self.account_min_ratio})"
+                raise refused_value(
+                    "target_below_minimum",
+                    f"target_ratio ({self.target_ratio}) must be >= account_min_ratio ({self.account_min_ratio})",
                 )
         if self.target_ratio < self.min_ratio:
-            raise ValueError(f"target_ratio ({self.target_ratio}) must be >= min_ratio ({self.min_ratio})")
+            raise refused_value(
+                "target_below_minimum", f"target_ratio ({self.target_ratio}) must be >= min_ratio ({self.min_ratio})"
+            )
         for name in ("target_ratio", "min_ratio", "min_seed_time", "hit_and_run_grace"):
             if getattr(self, name) < 0:
-                raise ValueError(f"{name} must be >= 0, got {getattr(self, name)}")
+                raise refused_value("negative", f"{name} must be >= 0, got {getattr(self, name)}")
         return self
 
 
@@ -691,7 +703,9 @@ class TrackerConfig(_StrictModel):
         for media_type, order in self.priority_by_media_type.items():
             unknown = [name for name in order if name not in known]
             if unknown:
-                raise ValueError(f"priority_by_media_type[{media_type!r}] references unknown trackers: {unknown}")
+                raise refused_value(
+                    "unknown_tracker", f"priority_by_media_type[{media_type!r}] references unknown trackers: {unknown}"
+                )
         return self
 
 

@@ -5,6 +5,7 @@ from typing import Final
 from pydantic import Field, model_validator
 
 from personalscraper.conf.models._base import _StrictModel
+from personalscraper.conf.models._refusals import refused_value
 
 #: The video codecs the media reading names (``scraper/mediainfo.py``): what the settings screen offers. A file
 #: naming another still loads; it matches no video.
@@ -49,7 +50,7 @@ class VideoPrefs(_StrictModel):
         rejected = set(self.rejected_codecs)
         overlap = all_accepted & rejected
         if overlap:
-            raise ValueError(f"Codec sets overlap: {overlap}")
+            raise refused_value("codecs_overlap", f"Codec sets overlap: {overlap}")
         return self
 
 
@@ -108,7 +109,7 @@ class RuleCriteria(_StrictModel):
             ValueError: If all fields are None.
         """
         if all(v is None for v in (self.genre, self.title, self.tmdb_id)):
-            raise ValueError("RuleCriteria must have at least one non-None field")
+            raise refused_value("rule_without_criterion", "RuleCriteria must have at least one non-None field")
         return self
 
 
@@ -139,7 +140,9 @@ class EncodingRule(_StrictModel):
             ValueError: If all target fields are None.
         """
         if self.resolution is None and self.codec is None and self.max_size_gb is None:
-            raise ValueError("EncodingRule must have at least one target (resolution, codec, or max_size_gb)")
+            raise refused_value(
+                "rule_without_target", "EncodingRule must have at least one target (resolution, codec, or max_size_gb)"
+            )
         return self
 
 

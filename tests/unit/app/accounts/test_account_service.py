@@ -21,7 +21,7 @@ from personalscraper.app.accounts.account_repository import AccountRepository
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.credentials import CredentialService, OwnerAlreadySeeded, OwnerPlexIdentity
-from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
+from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause, RosterChanged
 from personalscraper.app.accounts.model import Account, PlexLink, Role, SignInKind
 from personalscraper.app.accounts.passwords import PASSWORD_MINIMUM, verify_password
 from personalscraper.app.accounts.rights import Right
@@ -1338,3 +1338,49 @@ class TestSetOwnLanguage:
             accounts.set_own_language(caller, Language.EN)
 
         assert raised.value.code is RefusalCode.AUTH_REQUIRED
+
+
+class TestRosterChanged:
+    """Every write of an account or a role is said to whoever reads the roster, once it is committed."""
+
+    @staticmethod
+    def _said(bus: EventBus) -> list[RosterChanged]:
+        """Every :class:`RosterChanged` the bus carries from now on.
+
+        Args:
+            bus: The bus.
+
+        Returns:
+            The list the subscriber appends to.
+        """
+        seen: list[RosterChanged] = []
+        bus.subscribe(RosterChanged, seen.append)
+        return seen
+
+    def test_each_write_of_an_account_says_it_once(self, accounts: RosterService, admin: Actor, bus: EventBus) -> None:
+        """A creation, a role given, an access cut and a deletion; a write that moves nothing says nothing."""
+        said = self._said(bus)
+        created = accounts.create_account(
+            admin, name="New", email="new@example.org", role_id="local-guest", password=_PASSWORD
+        )
+        assert len(said) == 1
+        accounts.update_account(admin, created.id, role_id="requester")
+        assert len(said) == 2
+        accounts.update_account(admin, created.id, role_id="requester")
+        assert len(said) == 2
+        accounts.set_account_access(admin, created.id, allowed=False)
+        assert len(said) == 3
+        accounts.delete_account(admin, created.id)
+        assert len(said) == 4
+
+    def test_each_write_of_a_role_says_it_once(self, roles: RoleService, admin: Actor, bus: EventBus) -> None:
+        """A role nobody holds says it too: E8 names its holders, and another manager's page lists the role."""
+        said = self._said(bus)
+        created = roles.create_role(admin, name="Readers", rights=["library.read"])
+        assert len(said) == 1
+        roles.update_role(admin, created.id, name="Visitors")
+        assert len(said) == 2
+        roles.update_role(admin, created.id, name="Visitors")
+        assert len(said) == 2
+        roles.delete_role(admin, created.id)
+        assert len(said) == 3

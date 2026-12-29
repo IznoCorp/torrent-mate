@@ -345,6 +345,11 @@ season once a try. The providers are asked and the video is read without the fol
 itself: when a filing has the folder, the try stops there and goes on at the next pass. The library block of the sheet says
 when each is asked for again.
 
+**A follow's poster** is remembered in the same table (`follow_poster`, `app/acquisition/follow_poster_asks.py`) but is no kind
+of the pass: reading the follows has a missing one asked outside the request, once, and shows the follow meanwhile. The page is told
+by `AcquisitionChanged` when it comes. A failure waits 1, 3, 12 then 24 h, « no poster » 7 days. The creation of a follow waits
+five seconds at most for its providers.
+
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
 writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.
 

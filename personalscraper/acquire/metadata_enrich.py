@@ -151,6 +151,7 @@ def enrich_follow_metadata(
     tvdb_client: object | None,
     existing: FollowMetadata | None = None,
     localize_show: bool = False,
+    unanswered: list[str] | None = None,
 ) -> FollowMetadata:
     """Fill the missing card fields of a follow from the metadata providers.
 
@@ -177,6 +178,8 @@ def enrich_follow_metadata(
             over the provider, except a localized show's title and overview.
         localize_show: Localize a TVDB-keyed show's title and overview (the
             web add-by-search path, whose card is in the original language).
+        unanswered: Told of each provider that failed, in its own words: what is still missing may exist there. One
+            that answers it does not know the medium did answer.
 
     Returns:
         A :class:`FollowMetadata` carrying *existing* plus whatever the
@@ -186,7 +189,7 @@ def enrich_follow_metadata(
     localized = localize_show and kind == "show" and tvdb_client is not None and media_ref.tvdb_id is not None
     if localized:
         assert media_ref.tvdb_id is not None  # checked just above; narrows for mypy
-        details = _fetch_details(tvdb_client, "get_series", media_ref.tvdb_id)
+        details = _fetch_details(tvdb_client, "get_series", media_ref.tvdb_id, unanswered)
         if details is not None:
             resolved = _prefer_localized(resolved, _extract(details))
     if resolved.is_complete:
@@ -195,7 +198,7 @@ def enrich_follow_metadata(
     for client, method_name, provider_id in _sources(media_ref, kind, tmdb_client, tvdb_client):
         if localized and client is tvdb_client:
             continue  # already asked once above — a failed call is not retried here
-        details = _fetch_details(client, method_name, provider_id)
+        details = _fetch_details(client, method_name, provider_id, unanswered)
         if details is None:
             continue
         resolved = resolved.fill_from(_extract(details))
@@ -271,13 +274,16 @@ def _sources(
     return sources
 
 
-def _fetch_details(client: object, method_name: str, provider_id: int) -> Any | None:
+def _fetch_details(
+    client: object, method_name: str, provider_id: int, unanswered: list[str] | None = None
+) -> Any | None:
     """Call one provider by ID, swallowing every failure.
 
     Args:
         client: The provider client object.
         method_name: The by-id details method to call (e.g. ``"get_series"``).
         provider_id: The id belonging to THAT provider.
+        unanswered: Told of a failure; a provider that does not know the id did answer.
 
     Returns:
         The provider's details object, or ``None`` on any failure.
@@ -293,6 +299,8 @@ def _fetch_details(client: object, method_name: str, provider_id: int) -> Any | 
     try:
         return method(provider_id)
     except (ApiError, CircuitOpenError) as exc:
+        if unanswered is not None and getattr(exc, "http_status", None) != 404:
+            unanswered.append(str(exc))
         log.warning(
             "acquire.metadata_enrich.provider_error",
             method=method_name,
@@ -300,6 +308,8 @@ def _fetch_details(client: object, method_name: str, provider_id: int) -> Any | 
             error=str(exc),
         )
     except Exception as exc:  # noqa: BLE001 — fail-soft: a nicety must never block the caller
+        if unanswered is not None:
+            unanswered.append(f"{type(exc).__name__}: {exc}")
         log.warning(
             "acquire.metadata_enrich.unexpected_error",
             method=method_name,

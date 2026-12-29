@@ -136,6 +136,10 @@ function askToKeep(client: QueryClient, medium: SameIdMedium, kept: SameIdFolder
   } else body.push(text(say("confirm.entriesOnly")));
   if (lost.length > 0)
     body.push({ type: "warning", strong: say("confirm.lostStrong"), text: say("confirm.lost", { episodes: episodesNamed(lost) }) });
+  // The kept one is named too: the language only the others are known to have may be the one that goes.
+  const unnamed = [kept, ...going].filter((one) => one.audioUnnamed);
+  if (going.length > 0 && unnamed.length > 0)
+    body.push({ type: "warning", strong: say("confirm.audioUnnamedStrong"), text: say("confirm.audioUnnamed", { folders: unnamed.map((one) => one.folder).join(", ") }) });
   if (others > 0) body.push(text(say("confirm.others", { count: others })));
   if (medium.emptyEntries > 0) body.push(text(say("emptyEntries", { count: medium.emptyEntries })));
   if (staying.length > 0) body.push(text(anotherStays(medium.title, staying.map((one) => one.folder))));

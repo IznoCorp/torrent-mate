@@ -1,4 +1,4 @@
-"""The accounts' domain events: E8, an account's rights moved; a session a Plex sign-in opened."""
+"""The accounts' domain events: E8, an account's rights moved; a session a Plex sign-in opened; the roster moved."""
 
 from __future__ import annotations
 
@@ -49,3 +49,12 @@ class PlexSessionOpened(Event):
 
     account_id: AccountId
     device: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
+class RosterChanged(Event):
+    """The accounts or the roles moved: whoever reads « Comptes » reads them again.
+
+    Published after the write commits, beside E8 when rights moved too: E8 reaches the accounts
+    it concerns alone, never the other managers nor a second tab. It names nobody.
+    """

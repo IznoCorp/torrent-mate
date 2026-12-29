@@ -29,7 +29,9 @@ import { IN_FLIGHT, flightOf, fly } from "../../lib/acts-in-flight";
 
 import { accountQuery, accountsQuery, roleLabel } from "../../lib/account";
 import { RIGHTS, bypassesRights, rightsOf, sameRole, type Right } from "../../lib/rights";
-import { HELD, heldBody, send } from "../../lib/query-client";
+import { sayInTurn } from "../../lib/asked-outcomes";
+import { HELD, heldBody, onReplayed, send } from "../../lib/query-client";
+import { refusalWords } from "../../lib/refusal";
 import { neverHeldWords } from "../../lib/unsent-words";
 import { sayWriteHeld } from "../../lib/say-write-failure";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
@@ -46,6 +48,9 @@ type Role = Schemas["Role"];
 
 // What separates the parts a verb carries: an id never carries it.
 export const PART = "|";
+
+/** The addresses the roster is changed at. */
+const ROSTER_WRITE = /^\/api\/v1\/(accounts|roles)(\/|$)/;
 
 /**
  * Whether the signed-in manager may hand out a set of rights: Admin any, any
@@ -320,8 +325,13 @@ function heldIn(list: "accounts" | "roles"): (id: string, cache: PanelCache) => 
   return (id, cache) => (cache.held<Roster>(accountsQuery.queryKey)?.[list] ?? []).some((one) => one.id === id);
 }
 
-registerProducer("roster", { produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts") });
-registerProducer("role", { produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles") });
+// THEY FOLLOW THE EVENTS (`RosterChanged`): what is typed in them stays, the same subject drawn again keeps its fields.
+registerProducer("roster", {
+  produce: accountPanel, needs: [accountsQuery, accountQuery], holds: heldIn("accounts"), followsEvents: true,
+});
+registerProducer("role", {
+  produce: rolePanel, needs: [accountsQuery, accountQuery], holds: heldIn("roles"), followsEvents: true,
+});
 
 /**
  * Asks for one change, then reads the roster and the signed-in account again.
@@ -349,14 +359,23 @@ async function changed(client: QueryClient, ask: () => Promise<unknown>): Promis
   try {
     // KEPT BY THE OUTBOX ([850]): the change has not left, and « Enregistré. » over it said what was not.
     if ((await ask()) === HELD) return sayWriteHeld();
+    // SAID AT THE ANSWER: a page left while the roster is read again took the sentence with it.
+    toast?.show({ message: i18next.t("screens.accounts.saved") });
     await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     await client.refetchQueries({ queryKey: accountQuery.queryKey });
     panel?.redraw();
-    toast?.show({ message: i18next.t("screens.accounts.saved") });
   } catch (failure) {
     toast?.show({ message: neverHeldWords(failure, "screens.accounts.refused") });
   }
 }
+
+// A CHANGE OF THE ROSTER THAT ITS PAGE DID NOT SEE ANSWERED — loaded again, left, or held for want of a network — is
+// said by the page that is told its answer, never as « Envoyé au serveur » alone.
+onReplayed(({ path, failure }) => {
+  if (!ROSTER_WRITE.test(path)) return false;
+  sayInTurn(() => failure === undefined ? i18next.t("screens.accounts.saved") : refusalWords(failure, "screens.accounts.refused"));
+  return true;
+});
 
 /**
  * Cuts one account's access or gives it back, then reads the roster again
@@ -384,8 +403,8 @@ async function accessSet(client: QueryClient, id: string, allowed: boolean): Pro
     const answer = await send("PUT", `/api/v1/accounts/${encodeURIComponent(id)}/access`, { signInAllowed: allowed });
     // HELD offline: nothing new to show until it departs, and the press is answered by saying so ([850]).
     if (answer === HELD) return sayWriteHeld();
-    await client.refetchQueries({ queryKey: accountsQuery.queryKey });
     toast?.show({ message: i18next.t(allowed ? "screens.accounts.access.restored" : "screens.accounts.access.cutDone", { name }) });
+    await client.refetchQueries({ queryKey: accountsQuery.queryKey });
   } catch (failure) {
     toast?.show({ message: neverHeldWords(failure, "screens.accounts.access.refused") });
   }

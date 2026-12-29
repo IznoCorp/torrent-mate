@@ -315,10 +315,12 @@ page is hidden or left, or by the next start, always under one `Idempotency-Key`
 network did not take is tried again by itself, after 2 s then less and less often up to each minute, whatever the browser
 says of the network; one tab sends at a time (a Web Lock), and what each act came to is said by its feature or the notice. An
 « Annuler » is marked in `localStorage`, the only store a page being left has time to write (`app/kept-marks.ts`). A
-mutation that destroys never waits (`lib/write-holding.ts`), and one leaves under its owner's session or not at all.
+mutation that destroys never waits (`lib/write-holding.ts`), and one leaves under its owner's session or not at all. A
+save whose end is owed even to a page loaded again (`saidAfterReload` in that table: a configuration file, an account, a
+role) is kept there too until it is answered: the next page asks again under the same key and says the first answer.
 *What the device remembers beside it.* The outcomes a person asked for and was not told yet (`lib/asked-outcomes.ts`,
 `localStorage`): a Plex check, a relaunch, a follow's or a season's search, a medium's rescrape, an act that waits its turn,
-a maintenance command, a cross-seed, the service's restart. Said once,
+a maintenance command, a cross-seed, the service's restart, a provisional password (that it was sent, never the password). Said once,
 by one tab however many are open, forgotten at sign-out or after a day. Each feature takes up its own; it is not the queue's.
 *What it never knows.* What a mutation IS. The queue holds opaque envelopes (a key, a request, its owner, the instant
 before which it stays) and replay calls the same mutation function. **L11 kept the intent and moved the writer**: `send()` is

@@ -88,6 +88,9 @@ LOCK_NAME: Final = ".save.lock"
 #: How many earlier versions of one file are kept.
 BACKUPS_KEPT: Final = 10
 
+#: What a validation failure calls the bound its rule holds a value to.
+_BOUND_NAMES: Final = ("ge", "gt", "le", "lt", "min_length", "max_length")
+
 #: The master's key listing the overlays.
 _OVERLAYS_KEY: Final = "overlays"
 
@@ -126,19 +129,23 @@ class _Target:
     declared: bool
 
 
-def _invalid(problems: list[tuple[str, str]]) -> AppValidationError:
+def _invalid(problems: list[tuple[str, str]], limits: Sequence[str] = ()) -> AppValidationError:
     """Refuse a candidate with each key and its code.
 
     Args:
         problems: Each refused key, dotted, empty for the configuration as a whole, and its code.
+        limits: The bound each problem's rule holds the value to, empty where it has none; none at all by default.
 
     Returns:
-        The refusal.
+        The refusal; its ``limits`` are there only when a rule has one.
     """
+    params = {"keys": [key for key, _ in problems], "codes": [code for _, code in problems]}
+    if any(limits):
+        params["limits"] = list(limits)
     return AppValidationError(
         "The configuration would not load with these values.",
         code=RefusalCode.CONFIGURATION_INVALID,
-        params={"keys": [key for key, _ in problems], "codes": [code for _, code in problems]},
+        params=params,
     )
 
 
@@ -149,18 +156,40 @@ def _problems(error: ConfigValidationError) -> list[tuple[str, str]]:
         error: What the loader raised.
 
     Returns:
-        Each key and code; ``isolation`` for a candidate that belongs to another environment.
+        Each key and code; the setting and the kind an isolation refusal carries, which the model as a whole
+        raises and so bears no place of its own.
     """
     cause = error.__cause__
     if not isinstance(cause, pydantic.ValidationError):
         return [("", "unreadable")]
-    return [
-        (
-            ".".join(str(part) for part in entry["loc"]),
-            "isolation" if isinstance(entry.get("ctx", {}).get("error"), EnvironmentIsolationError) else entry["type"],
-        )
+    problems = []
+    for entry in cause.errors():
+        refused = entry.get("ctx", {}).get("error")
+        if isinstance(refused, EnvironmentIsolationError):
+            problems.append((refused.key, refused.kind.value))
+        else:
+            problems.append((".".join(str(part) for part in entry["loc"]), entry["type"]))
+    return problems
+
+
+def _limits(error: ConfigValidationError) -> list[str]:
+    """Read the bound each rule of a validation failure holds its value to: the model's own, never what was asked.
+
+    Args:
+        error: What the loader raised.
+
+    Returns:
+        One per problem of :func:`_problems`, empty for a rule that has no bound.
+    """
+    cause = error.__cause__
+    if not isinstance(cause, pydantic.ValidationError):
+        return [""]
+    found = (
+        next((entry.get("ctx", {})[name] for name in _BOUND_NAMES if name in entry.get("ctx", {})), None)
         for entry in cause.errors()
-    ]
+    )
+    # A whole bound is read as one: « 0 », not « 0.0 ».
+    return ["" if bound is None else str(int(bound) if bound == int(bound) else bound) for bound in found]
 
 
 def _segments(key: str, held: Mapping[str, Any]) -> list[str] | None:
@@ -798,7 +827,7 @@ class ConfigurationSave:
             config, _ = validate_candidate(self._config_dir, {target.path.name: candidate}, extra_overlays=new)
         # ``from None``: the loader's message quotes the values.
         except ConfigValidationError as exc:
-            raise _invalid(_problems(exc)) from None
+            raise _invalid(_problems(exc), _limits(exc)) from None
         except ConfigConflictError:
             raise _invalid([("", "conflict")]) from None
         return config

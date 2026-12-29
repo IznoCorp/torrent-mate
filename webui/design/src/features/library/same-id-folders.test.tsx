@@ -54,7 +54,7 @@ const { installSameIdVerbs, sameIdKey, sameIdQuery } = await import("./same-id-a
 function folder(name: string, episodes: string[], over: Partial<SameIdFolder> = {}): SameIdFolder {
   return {
     id: `Disk1:${name}`, disk: "Disk1", folder: name, videos: episodes.length, sizeBytes: 1024 ** 3, resolutions: ["1080p"],
-    codecs: ["hevc"], audioLanguages: ["fr"], subtitleLanguages: [], episodes, otherFiles: 0, block: null, kept: null,
+    codecs: ["hevc"], audioLanguages: ["fr"], audioUnnamed: false, subtitleLanguages: [], episodes, otherFiles: 0, block: null, kept: null,
     owedUntil: null, tracker: null, ...over,
   };
 }
@@ -102,6 +102,14 @@ describe("an identifier several folders hold", () => {
     expect(html).toContain(only("S01E03"));
     expect(html.match(/data-same-id-keep/g)).toHaveLength(2);
     expect(html).not.toContain('disabled=""');
+  });
+
+  it("says an audio track that names no language, beside those named or alone", () => {
+    const line = (languages: string) => i18next.t("screens.library.sameId.audio", { languages });
+    const unnamed = i18next.t("screens.library.sameId.audioUnnamed");
+    const html = drawn(show({ ...FIRST, audioUnnamed: true }, { ...SECOND, audioLanguages: [], audioUnnamed: true }));
+    expect(html).toContain(line(`FR, ${unnamed}`));
+    expect(html).toContain(line(unnamed));
   });
 
   it("offers no « keep » that would delete a folder still owed, nor any over a folder it cannot read", () => {
@@ -158,6 +166,21 @@ describe("an identifier several folders hold", () => {
     land(landed);
     await vi.waitFor(() => expect(drawn(medium)).not.toContain('disabled=""'));
     expect(sent).toHaveLength(1);
+  });
+
+  it("says before anything goes which copies do not name the language of an audio track, the kept one too", async () => {
+    const warned = (folders: string) => i18next.t("screens.library.sameId.confirm.audioUnnamed", { folders });
+    const unnamed = { ...SECOND, audioUnnamed: true };
+    const going = show(FIRST, unnamed);
+    drawn(going);
+    await tap("same-id-keep", going, FIRST);
+    expect(said()).toContain(warned("tv/Demo Uncut"));
+    await tap("same-id-keep", going, unnamed);
+    expect(said()).toContain(warned("tv/Demo Uncut"));
+    const named = show(FIRST, SECOND);
+    drawn(named);
+    await tap("same-id-keep", named, FIRST);
+    expect(said()).not.toContain(i18next.t("screens.library.sameId.confirm.audioUnnamedStrong"));
   });
 
   it("says why every folder was kept, never that one went", async () => {

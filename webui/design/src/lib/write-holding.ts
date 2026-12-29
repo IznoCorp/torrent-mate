@@ -46,6 +46,11 @@ export type WriteOperation = {
   settles?: string;
   /** Whether a later write of the same address says all an earlier one said: the two are one, the last value kept. */
   replaces?: true;
+  /**
+   * Whether its end is said even when the page that sent it is loaded again or left before the answer: kept on the
+   * device from the tap, it is asked again under the same key by the next page, which is told the first answer.
+   */
+  saidAfterReload?: true;
 };
 
 const FOLLOW = "/acquisition/followed/{followedId}";
@@ -265,6 +270,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   },
   setAccountAccess: {
     method: "PUT", template: "/accounts/{accountId}/access", holding: "held", settles: "/accounts/{accountId}/access", replaces: true,
+    saidAfterReload: true,
     why: "Cuts or restores an account's sign-in: it protects and destroys nothing that cannot be restored by the same operation.",
   },
   updateNotificationPreference: { method: "PUT", template: "/notifications/preferences/{type}", holding: "held", settles: "/notifications/preferences/{type}", replaces: true },
@@ -304,7 +310,7 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   // A SECRET DOES NOT SIT IN BROWSER STORAGE: a held envelope keeps the values (API keys, tokens) in the
   // outbox's IndexedDB until it departs, and a 401 keeps it there across sign-ins. Like the password doors.
   updateSecrets: { method: "PUT", template: "/config/secrets", holding: "never", gesture: secretGesture },
-  updateConfigurationFile: { method: "PUT", template: "/config/files/{name}", holding: "held" },
+  updateConfigurationFile: { method: "PUT", template: "/config/files/{name}", holding: "held", saidAfterReload: true },
   restartWeb: { method: "POST", template: "/config/restart-web", holding: "held" },
   setWatcher: { method: "POST", template: "/pipeline/watcher", holding: "held", settles: "/pipeline/watcher", replaces: true },
   reclassifyStagedMedia: { method: "POST", template: "/staging/media/{mediaId}/reclassify", holding: "held", settles: RECLASSIFY },
@@ -319,9 +325,9 @@ export const WRITE_HOLDING: Readonly<Declared> = {
   reassignRequester: { method: "POST", template: "/acquisition/requesters/reassign", holding: "held" },
   setAcquisitionProfile: { method: "PUT", template: "/acquisition/followed/{followedId}/profile", holding: "held", settles: "/acquisition/followed/{followedId}/profile", replaces: true },
   setAcquisitionPause: { method: "PUT", template: "/acquisition/followed/{followedId}/pause", holding: "held", settles: FOLLOW, replaces: true },
-  updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held", settles: "/accounts/{accountId}", replaces: true },
-  createRole: { method: "POST", template: "/roles", holding: "held" },
-  updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held", settles: "/roles/{roleId}", replaces: true },
+  updateAccount: { method: "PATCH", template: "/accounts/{accountId}", holding: "held", settles: "/accounts/{accountId}", replaces: true, saidAfterReload: true },
+  createRole: { method: "POST", template: "/roles", holding: "held", saidAfterReload: true },
+  updateRole: { method: "PATCH", template: "/roles/{roleId}", holding: "held", settles: "/roles/{roleId}", replaces: true, saidAfterReload: true },
   searchCrossSeed: { method: "POST", template: "/torrents/{infoHash}/cross-seed/search", holding: "held" },
 };
 

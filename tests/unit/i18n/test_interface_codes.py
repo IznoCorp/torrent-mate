@@ -305,10 +305,13 @@ def _described_keys(model: type[BaseModel], prefix: str = "") -> list[str]:
         prefix: The dotted key the model sits under.
 
     Returns:
-        The keys whose field carries a description.
+        The keys whose field carries a description, those the settings screens never offer left out.
     """
     keys: list[str] = []
     for name, field in model.model_fields.items():
+        # NOT OFFERED, never shown: the settings screens' catalogue leaves it out, so nobody reads its note.
+        if isinstance(field.json_schema_extra, dict) and field.json_schema_extra.get("offered") is False:
+            continue
         key = f"{prefix}{name}"
         kind = _unwrapped(field.annotation)
         if isinstance(kind, type) and issubclass(kind, BaseModel):

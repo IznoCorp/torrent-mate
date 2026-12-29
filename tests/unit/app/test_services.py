@@ -17,6 +17,7 @@ from personalscraper.acquire.follow_rules import FollowRule
 from personalscraper.acquire.store import build_acquire_store
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.plex import PlexClient, PlexMatchCandidate
+from personalscraper.app import composition
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.events import AccountRightsChanged, RightsChangeCause
@@ -38,6 +39,7 @@ from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.ownership import IndexerOwnershipChecker
+from tests._doubles.metadata_providers import ProvidersThatKnowNothing
 from tests.acquire.test_follow_rules import PosedCatalogue, film
 from tests.unit.app.library.world import FixtureIndex
 
@@ -83,6 +85,17 @@ def test_the_web_process_never_creates_acquire_db(test_config: Config) -> None:
     assert not config.acquire.db_path.with_name(config.acquire.db_path.name + ".lock").exists()
 
 
+@pytest.fixture
+def _providers_know_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the services metadata providers that answer without being called: a follow asks them for its poster.
+
+    Args:
+        monkeypatch: pytest's.
+    """
+    monkeypatch.setattr(composition, "_build_library_registry", lambda *_args, **_kwargs: ProvidersThatKnowNothing())
+
+
+@pytest.mark.usefixtures("_providers_know_nothing")
 def test_the_built_follows_listen_to_the_rights_on_the_services_bus(test_config: Config) -> None:
     """The composition subscribes the follows: a role losing ``quality.own``, emitted on its bus, re-projects."""
     config = test_config
@@ -136,6 +149,7 @@ def test_the_built_follows_listen_to_the_rights_on_the_services_bus(test_config:
         services.close()
 
 
+@pytest.mark.usefixtures("_providers_know_nothing")
 def test_a_rule_asks_by_itself_as_the_account_it_is_of_while_that_one_may_sign_in(
     test_config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:

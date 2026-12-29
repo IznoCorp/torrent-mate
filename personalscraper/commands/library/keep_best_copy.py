@@ -150,6 +150,7 @@ def _group(group: GroupReport) -> dict[str, Any]:
                         "size_bytes": one.size_bytes,
                         "duration_ms": one.duration_ms,
                         "audio_languages": sorted(one.audio_languages),
+                        "audio_unnamed": one.audio_unnamed,
                         "subtitle_languages": sorted(one.subtitle_languages),
                         "score": one.score,
                     }
@@ -173,7 +174,10 @@ def _file_line(one: FileFacts) -> str:
         format=one.format,
         size=one.size_bytes,
         duration="?" if one.duration_ms is None else str(timedelta(seconds=one.duration_ms // 1000)),
-        audio_languages=", ".join(sorted(one.audio_languages)) or "-",
+        audio_languages=", ".join(
+            [*sorted(one.audio_languages), *([t("cli_library.keep_best_copy.unnamed")] if one.audio_unnamed else [])]
+        )
+        or "-",
         subtitle_languages=", ".join(sorted(one.subtitle_languages)) or "-",
         score="?" if one.score is None else one.score,
     )

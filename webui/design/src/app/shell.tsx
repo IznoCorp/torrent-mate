@@ -82,6 +82,7 @@ import {
 } from "../features/acquisition/queries";
 import { installFeatureVerbs } from "./feature-verbs";
 import { resumeAskedOutcomes } from "../features/acquisition/plex-check-watch";
+import { resumeAskedPasswords } from "../features/account/password-outcome";
 import { resumeAskedRescrapes } from "../features/media/rescrape-outcome";
 import { resumeAskedCommands } from "../features/maintenance/command-end";
 import { resumeAskedRestart } from "../features/settings/restart";
@@ -299,6 +300,7 @@ installLiveUpdates(queryClient);
 // command, a cross-seed, the service's restart): once the events it ends by are heard.
 resumeAskedOutcomes(queryClient);
 resumeAskedRescrapes();
+resumeAskedPasswords();
 resumeAskedCommands();
 resumeAskedCrossSeeds();
 void resumeAskedRestart();

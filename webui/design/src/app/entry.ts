@@ -25,7 +25,7 @@
 // is the one that can move at any time, and moving it is forty lines of copy
 // into `fr.json` for no property this lot owes. WHO IS PROPOSED IT, AND WHEN, is
 // `install-state.ts`'s: once, right after the first sign-in.
-import { emptyForm, forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_UNCONFIRMED } from "./gate";
+import { emptyForm, forgetPlace, installGate, keepPlace, leaveAccount, restGate, sayReason, SIGN_OUT_DONE, SIGN_OUT_UNCONFIRMED } from "./gate";
 import { hideLayers } from "./layers";
 import i18next from "../i18n";
 import { forgetOutbox, keptByOtherTabs } from "./outbox";
@@ -294,6 +294,10 @@ async function followOtherTab(news: TabNews): Promise<void> {
     if (sessionClosing()) sayReason(SIGN_OUT_UNCONFIRMED);
     return;
   }
+  if (news === "confirmed") {
+    if (sessionClosing()) sayReason(SIGN_OUT_DONE);
+    return;
+  }
   // THIS TAB SIGNS OUT TOO, or follows already.
   if (sessionClosing()) return;
   beginSessionClosing();
@@ -446,6 +450,10 @@ export function installEntry(): void {
     hideSignIn();
     coverLoading();
     window.setTimeout(proposeInstall, PROPOSE_AFTER_MS);
+  }, async () => {
+    const confirmed = await endServerSession();
+    if (confirmed) tellOtherTabs("confirmed");
+    return confirmed;
   });
 
   onSessionLost(landOnGate);

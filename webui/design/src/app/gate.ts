@@ -340,6 +340,10 @@ export function setPasswordOpen(open: boolean): void {
 
 /** The reason `signOut` gives when v1 never confirmed the end of the session. */
 export const SIGN_OUT_UNCONFIRMED = "signout.unconfirmed";
+/** The reason said once a sign-out asked again is not confirmed either. */
+const SIGN_OUT_STILL = "signout.still";
+/** The reason said once a sign-out asked again closed the session. */
+export const SIGN_OUT_DONE = "signout.done";
 
 // WHY THE SESSION ENDED, said under the form's subtitle: the closed codes v1 answers a refused session or
 // sign-in with, and where each one's words live in `fr.json` (`screens.gate.<key>`). Any other code — an
@@ -351,7 +355,59 @@ const REASONS: Readonly<Record<string, string>> = {
   "auth.password_reset": "reasonPasswordReset",
   // Not a server code: the interface's own, for a sign-out v1 never confirmed (`entry.ts`).
   [SIGN_OUT_UNCONFIRMED]: "reasonSignOutUnconfirmed",
+  [SIGN_OUT_STILL]: "reasonSignOutStill",
+  [SIGN_OUT_DONE]: "reasonSignOutDone",
 };
+
+/** The reasons that leave the session perhaps open: the sign-out is offered again beside them. */
+const UNCONFIRMED: ReadonlySet<string | undefined> = new Set([SIGN_OUT_UNCONFIRMED, SIGN_OUT_STILL]);
+
+/** Asks the server again to end the session; true once it confirmed. Given by the entry, which owns the sign-out. */
+let endSession: () => Promise<boolean> = async () => false;
+
+/** The sign-out being asked again, or null. A sign-in waits for it: it would end the session just opened. */
+let retrying: Promise<void> | null = null;
+
+/** Draws « Réessayer la déconnexion »: off with its words while it is asked, off while somebody signs in. */
+function drawRetry(): void {
+  const button = node<HTMLButtonElement>('[data-part="login/signout-retry"]');
+  if (!button) return;
+  button.disabled = retrying !== null || signingIn || plexAsked;
+  worded(button, retrying === null ? "retrySignOut" : "retryingSignOut");
+}
+
+/** Asks for the sign-out again, and says what came of it. One at a time. */
+function retrySignOut(): void {
+  if (retrying !== null || signingIn || plexAsked) return;
+  retrying = endSession().then((confirmed) => {
+    retrying = null;
+    sayReason(confirmed ? SIGN_OUT_DONE : SIGN_OUT_STILL);
+  });
+  drawRetry();
+}
+
+/**
+ * Offers the sign-out again under the line that says it was not confirmed, or takes the offer down.
+ *
+ * @param offered Whether the session may still be open.
+ */
+function offerRetry(offered: boolean): void {
+  let button = node<HTMLButtonElement>('[data-part="login/signout-retry"]');
+  if (!button) {
+    const gate = node("#login");
+    const anchor = node('[data-part="login/plex"]') ?? node("#loginform");
+    if (!offered || !gate || !anchor) return;
+    button = document.createElement("button");
+    button.type = "button";
+    // AS WIDE AS THE CARD BELOW IT (`.logincard`), never the page's whole width.
+    button.className = `${actionButton({ kind: "cardFoot" })} ${crossReferenceLink()} max-w-[340px]`;
+    button.dataset.part = "login/signout-retry";
+    button.addEventListener("click", retrySignOut);
+    gate.insertBefore(button, anchor);
+  }
+  button.hidden = !offered;
+  drawRetry();
+}
 
 /**
  * Says why the session ended, or takes the line down.
@@ -367,6 +423,7 @@ export function sayReason(code: string | undefined): void {
   let line = node<HTMLElement>('[data-part="login/reason"]');
   if (key === undefined) {
     if (line) line.hidden = true;
+    offerRetry(false);
     return;
   }
   if (!line) {
@@ -384,6 +441,7 @@ export function sayReason(code: string | undefined): void {
   }
   worded(line, key);
   line.hidden = false;
+  offerRetry(UNCONFIRMED.has(code));
 }
 
 /**
@@ -423,6 +481,7 @@ function drawPlexAsked(asked: boolean): void {
   if (!button) return;
   button.disabled = asked;
   worded(button, asked ? "plexConnecting" : "plex");
+  drawRetry();
 }
 
 /** Shows or hides one part of the Plex block. */
@@ -547,6 +606,8 @@ async function signInWithPlex(): Promise<void> {
   showPart("plex-unreachable", false);
   showPart("plex-refusal", false);
   plexPage = window.open("", "_blank");
+  if (retrying !== null) await retrying;
+  if (generation !== plexGeneration) return;
   const started = await fetch("/api/v1/auth/plex/start", {
     method: "POST",
   }).catch(() => null);
@@ -603,6 +664,7 @@ let signingIn = false;
 
 /** Draws the password door's button: off with its words while the sign-in is asked, as it was otherwise. */
 function drawSubmit(): void {
+  drawRetry();
   const button = node<HTMLButtonElement>('[data-part="login/submit"]');
   if (!button) return;
   button.disabled = signingIn;
@@ -625,6 +687,7 @@ async function signInWithPassword(
   if (signingIn) return;
   signingIn = true;
   drawSubmit();
+  if (retrying !== null) await retrying;
   const answer = await postJson("/api/v1/auth/login", { email, password }).catch(() => null);
   if (answer?.ok) {
     // THE BUTTON STAYS BUSY while the account is read and the frame lands, then is given back under the gate.
@@ -655,9 +718,11 @@ async function signInWithPassword(
  * Installs the gate's two doors.
  *
  * @param end What follows a sign-in: the gate lifted and the wait covered.
+ * @param signOutAgain Asks the server again to end a session whose end it did not confirm; true once it did.
  */
-export function installGate(end: Ending): void {
+export function installGate(end: Ending, signOutAgain = endSession): void {
   ending = end;
+  endSession = signOutAgain;
   document.querySelector("#loginform")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const fields = new FormData(event.currentTarget as HTMLFormElement);

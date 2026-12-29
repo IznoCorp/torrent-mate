@@ -8,8 +8,10 @@ import pytest
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
+from personalscraper.app.acquisition.follow_poster_asks import FOLLOW_POSTER
 from personalscraper.app.jobs.health_check import check_media_owed, found_in_facts
-from personalscraper.app.owed.reads import OwedThing
+from personalscraper.app.owed.kinds import KINDS
+from personalscraper.app.owed.reads import OwedReads, OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
@@ -178,3 +180,33 @@ def test_the_health_check_counts_them_and_pushes_no_number(library: Library) -> 
 
     assert (anomaly.code, anomaly.params) == ("system.service_down.media_owed", {})  # type: ignore[attr-defined]
     assert found_in_facts([anomaly]) == {"count": 1, "media_owed": 2}
+
+
+def test_a_follows_missing_poster_kept_beside_is_neither_tried_nor_said_nor_lost(library: Library) -> None:
+    """The follows remember theirs in the same table, for a medium the library may hold too."""
+    _, folder = library.movie("Film", "1", age=2 * HOUR)
+    follow = OwedRow(
+        "movie:tmdb:1",
+        FOLLOW_POSTER,
+        library.now - 2 * DAY,
+        cause="failed",
+        attempts=2,
+        next_try=library.now - HOUR,
+        failing_since=library.now - 2 * DAY,
+    )
+    library.store.owed.save(follow)
+    reads = OwedReads(
+        store=library.store,
+        index=LibraryIndex(library.index.path),
+        config=library.config,
+        kinds=KINDS,
+        clock=lambda: library.now,
+    )
+
+    assert reads.read(_ADMIN) == ()
+    assert reads.overdue() == 0
+
+    library.work().run()
+
+    assert (folder / "Film-trailer.mp4").exists()
+    assert library.store.owed.rows() == [follow]

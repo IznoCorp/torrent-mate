@@ -5,6 +5,7 @@
 // search says, the edits not yet saved, and the two banners the screen raises
 // itself. The page and the panels READ it and the verbs WRITE it in place; the
 // store's version bump is what makes a component read it again.
+import { writeRefusalWords } from "../../lib/refusal";
 import { scheduleFault, settingInWords, validDuration } from "../../lib/setting-words";
 import i18next from "i18next";
 import type { Setting, SettingsState } from "./types";
@@ -177,4 +178,15 @@ export function refusalOf(setting: Setting, text: string): TextRefusal | null {
  */
 export function refusedText(setting: Setting, text: string): string | null {
   return refusalOf(setting, text)?.key ?? null;
+}
+
+/**
+ * Why the last save did not take a setting.
+ *
+ * @param identifier The setting's `<file>:<key>`.
+ * @returns The sentence, or null when nothing refused it.
+ */
+export function savedRefusal(identifier: string): string | null {
+  const refusal = SETTINGS_STATE.refused.get(identifier);
+  return refusal === undefined ? null : writeRefusalWords(refusal) ?? i18next.t("refusals.internal");
 }

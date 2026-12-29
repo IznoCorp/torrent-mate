@@ -53,6 +53,7 @@ def _nothing_after_a_filing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "personalscraper.dispatch.post_maintenance.maybe_run_post_dispatch_maintenance", lambda *_a, **_k: None
     )
+    monkeypatch.setattr("personalscraper.app.jobs.catalogue.fill_after_dispatch", lambda *_a, **_k: None)
 
 
 @pytest.fixture

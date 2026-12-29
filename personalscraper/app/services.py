@@ -285,6 +285,7 @@ class AppServices:
             self.sign_in_notifier.close()
         if self.push_relay is not None:
             self.push_relay.close()
+        self.acquisition.follows.close()
         self.catalogue_view.close()
         self.app_store.close()
         if self.owned_providers is not None:

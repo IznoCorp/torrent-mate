@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, model_validator
 
+from personalscraper.conf.models._refusals import refused_value
+
 
 class ProvidersConfig(BaseModel):
     """Pydantic root model for config/providers.json5.
@@ -43,5 +45,7 @@ class ProvidersConfig(BaseModel):
         for name, section in self.model_dump().items():
             priorities = list(section.values())
             if len(priorities) != len(set(priorities)):
-                raise ValueError(f"Section {name!r} has duplicate priority values: {priorities}")
+                raise refused_value(
+                    "duplicate_priority", f"Section {name!r} has duplicate priority values: {priorities}"
+                )
         return self

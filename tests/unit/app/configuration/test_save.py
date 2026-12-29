@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import threading
 import time
@@ -38,7 +39,7 @@ from personalscraper.app.trackers.cross_seed import CrossSeedService
 from personalscraper.app.trackers.health import TrackerHealth
 from personalscraper.app.trackers.pairs import PairsRead
 from personalscraper.conf.config_git import commit_config_dir, ensure_config_repo
-from personalscraper.conf.isolation import ENVIRONMENT_MARKER
+from personalscraper.conf.isolation import ENVIRONMENT_MARKER, IsolationKind
 from personalscraper.conf.json5_edit import Json5EditRefused
 from personalscraper.conf.models.acquire import AcquireConfig
 from personalscraper.conf.models.api_config import TrackerConfig, TrackerEconomyConfig, TrackerProviderConfig
@@ -425,6 +426,45 @@ def test_an_invalid_value_is_refused_with_its_key(rig: Rig, writer: Actor) -> No
     assert rig.snapshot() == before
 
 
+@pytest.mark.parametrize(
+    ("name", "edits", "code", "limits"),
+    [
+        ("thresholds", {"thresholds.min_free_space_disk_gb": -1}, "greater_than_equal", ["0"]),
+        ("scraper", {"process_clean.verify_seed_pure": True}, "reserved", None),
+        ("schedules", {"schedules.jobs.search.cron": "never"}, "schedule_unread", None),
+        ("web", {"web.plex_forward_url": "a-bare-host"}, "web_address", None),
+        ("acquire", {"acquire.cadence.cutoff_days": 1}, "cutoff_before_last_tier", None),
+    ],
+)
+def test_a_value_a_rule_refuses_says_which_rule_and_its_bound(
+    rig: Rig, writer: Actor, name: str, edits: dict[str, Any], code: str, limits: list[str] | None
+) -> None:
+    """A rule of the models was answered ``value_error``, whatever it was: the screen could not say why."""
+    before = rig.snapshot()
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, name, edits, rig.digest(name))
+
+    assert refused.value.params["codes"] == [code]
+    assert refused.value.params.get("limits") == limits
+    assert rig.snapshot() == before
+
+
+def test_every_rule_of_the_models_is_worded_in_both_languages() -> None:
+    """A code with no words of its own is said « a value is not accepted », which tells the operator nothing."""
+    root = Path(__file__).resolve().parents[4]
+    codes = {
+        code
+        for model in (root / "personalscraper" / "conf" / "models").glob("*.py")
+        for code in re.findall(r'refused_value\(\s*"([a-z_]+)"', model.read_text(encoding="utf-8"))
+    }
+    assert len(codes) > 20
+    codes |= set(IsolationKind)
+    for language in ("fr", "en"):
+        catalogue = json.loads((root / f"webui/design/src/i18n/{language}.json").read_text(encoding="utf-8"))
+        assert codes <= catalogue["settings"]["invalidReasons"].keys(), language
+
+
 @pytest.mark.parametrize("field", ["path_regex", "title_regex"])
 def test_a_category_rule_pattern_that_does_not_compile_is_refused(rig: Rig, writer: Actor, field: str) -> None:
     """A rule whose regex cannot compile is refused at the save, typed, instead of raising at classification."""
@@ -515,10 +555,14 @@ def test_a_link_out_of_the_directory_is_unknown(rig: Rig, writer: Actor, tmp_pat
     assert outside.read_bytes() == before
 
 
-def test_a_preprod_configuration_pointed_at_prod_s_data_is_refused(
-    rig: Rig, writer: Actor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The isolation rule judges the candidate: preprod's data directory cannot become an unmarked one."""
+def _as_staging(rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the directory a preprod's: a data directory it marked, a stream key of its own, no torrent client on.
+
+    Args:
+        rig: The configuration.
+        tmp_path: The test's directory.
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
     own = tmp_path / "preprod-data"
     own.mkdir()
     (own / ENVIRONMENT_MARKER).write_text("staging\n", encoding="utf-8")
@@ -533,14 +577,35 @@ def test_a_preprod_configuration_pointed_at_prod_s_data_is_refused(
         client["enabled"] = False
     (rig.config_dir / "torrent.json5").write_text(json.dumps(torrent), encoding="utf-8")
     monkeypatch.setenv("PERSONALSCRAPER_ENV", "staging")
+
+
+def test_a_preprod_configuration_pointed_at_prod_s_data_is_refused(
+    rig: Rig, writer: Actor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The isolation rule judges the candidate: preprod's data directory cannot become an unmarked one."""
+    _as_staging(rig, tmp_path, monkeypatch)
     before = rig.snapshot()
 
     with pytest.raises(AppValidationError) as refused:
         rig.save.update(writer, "paths", {"paths.data_dir": str(tmp_path / "prod-data")}, rig.digest("paths"))
 
     assert refused.value.code is RefusalCode.CONFIGURATION_INVALID
-    assert refused.value.params["codes"] == ["isolation"]
+    assert refused.value.params["codes"] == ["isolation_unmarked"]
+    assert refused.value.params["keys"] == ["paths.data_dir"]
     assert rig.snapshot() == before
+
+
+def test_a_client_with_no_scope_of_its_own_is_named_when_it_is_switched_on(
+    rig: Rig, writer: Actor, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal named no setting, and said « another environment » of a client that merely had no scope."""
+    _as_staging(rig, tmp_path, monkeypatch)
+    key = "torrent.clients.transmission.enabled"
+
+    with pytest.raises(AppValidationError) as refused:
+        rig.save.update(writer, "torrent", {key: True}, rig.digest("torrent"))
+
+    assert refused.value.params == {"keys": [key], "codes": ["isolation_no_scope"]}
 
 
 def test_a_failing_tracker_is_not_switched_on_until_its_key_is_replaced(rig: Rig, writer: Actor) -> None:
