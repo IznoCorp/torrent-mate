@@ -203,8 +203,8 @@ One chain for films, shows, seasons and episodes (`scraper/artwork.py`, `scraper
   cannot be judged stays, and one that cannot be read stays where it is. An image put in the library while a merge ran
   comes back from the merge's backup over the one the merge brought; when it cannot, the backup stays. « The last
   arrival is the one kept » is said of the videos. Another medium's folder never comes here: `dispatch/_identity.py`
-  refuses it first, and a folder corrected into another medium lost the former one's images at the scrape
-  (`WrittenFiles.remove_former`).
+  refuses it first. A folder corrected into another medium loses at its scrape the images the application wrote for the
+  former one (`WrittenFiles.remove_former`).
 - `scraper.missing_images.repair_missing_image(folder, part, ...)` tries one image of a filed medium again, and answers
   `None` only when the disk then holds a real one. Its caller holds the folder's lock and decides when.
 
