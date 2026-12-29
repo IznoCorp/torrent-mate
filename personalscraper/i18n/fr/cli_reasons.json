@@ -121,7 +121,7 @@
       "row_replaced": "{{name}} : cette fiche n'existe plus, le média a été réuni à un autre ou identifié à nouveau. Ouvrez sa fiche actuelle et relancez.",
       "row_unknown": "Aucun média de la médiathèque ne porte le numéro {{id}} : sa fiche a été refaite ou retirée. Rouvrez-la depuis la médiathèque et relancez.",
       "identity_mismatch": "{{name}} : laissé tel quel, rien n'a été modifié. L'identifiant enregistré désigne « {{fetched}} », pas ce dossier. Corrigez son identification depuis sa fiche.",
-      "low_confidence": "{{name}} : laissé tel quel, aucune correspondance n'est assez sûre. Choisissez son identité depuis sa fiche."
+      "low_confidence": "{{name}} : laissé tel quel, aucune correspondance n'est assez sûre."
     },
     "cleanup": {
       "removed": "Retiré : {{path}}",
@@ -254,7 +254,7 @@
           "unknown": "l'identifiant enregistré désigne « {{fetched}} », pas ce dossier ; corrigez son identification"
         },
         "low_confidence": {
-          "unknown": "aucune correspondance n'est assez sûre ; choisissez son identité"
+          "unknown": "aucune correspondance n'est assez sûre"
         },
         "unmatched": {
           "unknown": "aucune correspondance chez les fournisseurs"

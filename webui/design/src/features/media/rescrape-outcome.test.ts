@@ -101,7 +101,7 @@ describe("what an accepted rescrape came to", () => {
       "aucune correspondance chez les fournisseurs"],
     ["no sure match", { code: "step.scrape.low_confidence", params: { name: TITLE } },
       // french-ok: the rendered words
-      "aucune correspondance n'est assez sûre ; choisissez son identité"],
+      "aucune correspondance n'est assez sûre"],
   ])("says why the medium was left as it was: %s", async (_label, why, words) => {
     world.runs.push(run("success", { fixed: 0, skipped: 1, errors: 0 }, { reasons: [why] }));
 

@@ -6177,7 +6177,7 @@
         "row_replaced": "{{name}}: this entry no longer exists, the medium was joined to another or identified again. Open its current sheet and run it again.",
         "row_unknown": "No medium of the library bears the number {{id}}: its entry was made again or removed. Open it again from the library and rerun.",
         "identity_mismatch": "{{name}}: left as it was, nothing was changed. Its recorded id names “{{fetched}}”, not this folder. Correct its identification from its sheet.",
-        "low_confidence": "{{name}}: left as it was, no match is sure enough. Choose its identity from its sheet."
+        "low_confidence": "{{name}}: left as it was, no match is sure enough."
       },
       "cleanup": {
         "removed": "Removed: {{path}}",
@@ -6270,7 +6270,7 @@
             "unknown": "its recorded id names “{{fetched}}”, not this folder; correct its identification"
           },
           "low_confidence": {
-            "unknown": "no match is sure enough; choose its identity"
+            "unknown": "no match is sure enough"
           },
           "unmatched": {
             "unknown": "no match at the providers"
