@@ -342,6 +342,20 @@ class TunnelRepository:
         return [tunnel for tunnel in (self._tunnel(row) for row in rows) if tunnel is not None]
 
     @serialised
+    def stranded_corrections(self) -> list[Tunnel]:
+        """Read the corrections closed over a library folder they had renamed (``Tunnel.stranded``).
+
+        Returns:
+            Them, newest first.
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state = ? AND closure_reason = ? AND rung = ? AND filed_path IS NOT NULL"
+            " AND filed_path IS NOT staging_path ORDER BY created_at DESC, rowid DESC",
+            (TunnelState.CLOSED, ClosureReason.FILES_ABSENT, Rung.SCRAPE),
+        ).fetchall()
+        return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+
+    @serialised
     def blocked_by_hand(self) -> list[Tunnel]:
         """Read the tunnels blocked on a judgement, which a person resumes: the lift watch's walk of the vanished.
 

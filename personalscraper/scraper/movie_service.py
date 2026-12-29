@@ -32,7 +32,7 @@ from personalscraper.scraper.decision_triage import (
     settle_tie_by_followed_id,
 )
 from personalscraper.scraper.plexmatch import PLEXMATCH_FILENAME, write_plexmatch
-from personalscraper.scraper.rename_service import _cleanup_stale_files, apply_canonical_dir_rename
+from personalscraper.scraper.rename_service import _cleanup_stale_files, apply_canonical_dir_rename, rename_filed
 from personalscraper.text_utils import canonical_name
 from personalscraper.written_files import WrittenFiles
 
@@ -472,7 +472,7 @@ class MovieServiceMixin:
         year: int | None,
         result: ScrapeResult,
     ) -> ScrapeResult:
-        """Apply a confirmed movie match to the folder; one refused gives a filed film's files their names back.
+        """Apply a confirmed movie match to the folder; one refused gives a filed film its names back.
 
         Args:
             movie_dir: The movie's directory (pre-rename).
@@ -486,7 +486,23 @@ class MovieServiceMixin:
             The populated :class:`ScrapeResult`.
         """
         with NamesGiven() as given:
-            return self._write_movie(movie_dir, match, movie_data, title, year, result, given)
+            written = self._write_movie(movie_dir, match, movie_data, title, year, result, given)
+        if given.folder is not None:
+            written.media_path = given.folder
+        return written
+
+    def _clean_stale(self, movie_dir: Path, former: str, title: str) -> None:
+        """Clean the artwork and the sheet a renamed folder holds under its former title too; it never raises.
+
+        Args:
+            movie_dir: The film's folder.
+            former: The former title.
+            title: The title.
+        """
+        try:
+            _cleanup_stale_files(movie_dir, former, title, written=self._written, journal=self._journal)
+        except OSError as exc:
+            log.warning("stale_cleanup_failed", directory=movie_dir.name, error=str(exc))
 
     def _write_movie(
         self,
@@ -516,7 +532,7 @@ class MovieServiceMixin:
             title: Parsed folder title (year stripped).
             year: Parsed folder year (fallback when the API omits one).
             result: The :class:`ScrapeResult` to populate and return.
-            given: The names a filed film's files are given, kept once the new sheet is written.
+            given: The names a filed film's folder and files are given, kept once the new sheet is written.
 
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
@@ -570,20 +586,20 @@ class MovieServiceMixin:
         )
         if result.error is not None:
             return result
+        staged = self._is_staged(renamed)
+        if renamed != movie_dir and not staged and not self.dry_run:
+            given.note_folder(movie_dir, renamed, partial(rename_filed, filings=self._filings))
+        stale = renamed != movie_dir
         if renamed != movie_dir:
             movie_dir = renamed
             title = resolved_title
             nfo_name = self.patterns.format("movie_nfo", Title=title)
             nfo_path = movie_dir / nfo_name
-            # Non-critical: clean stale artwork/NFO left from before the rename.
-            try:
-                _cleanup_stale_files(movie_dir, old_title, resolved_title, written=self._written, journal=self._journal)
-            except OSError as exc:
-                log.warning("stale_cleanup_failed", directory=movie_dir.name, error=str(exc))
+            if staged:
+                self._clean_stale(movie_dir, old_title, title)
 
         # R-1: a second root video goes only after this pass's proven merge, never a part file; with
         # several left, none is renamed (which one is « the film » is not known).
-        staged = self._is_staged(movie_dir)
         single_root_video = settle_root_videos(
             movie_dir,
             result,
@@ -677,6 +693,10 @@ class MovieServiceMixin:
             result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(e).__name__
             log.error("nfo_generation_failed", title=title, error=str(e), exc_info=True)
             return result
+
+        # A FILED FILM'S FORMER SHEET STAYS UNTIL THERE IS A NEW ONE: a correction refused leaves it its own.
+        if stale and not staged and not self.dry_run:
+            self._clean_stale(movie_dir, old_title, title)
 
         # Plex match-hint: a .plexmatch sidecar carrying the canonical TMDB id
         # makes the Plex agent match this movie exactly. NAME-NEUTRAL — the

@@ -580,10 +580,11 @@ def supervise(ctx: typer.Context) -> None:
         )
 
         def end_what_was_left() -> None:
-            """End what removed follows still ask, and the corrections opened and never answered."""
+            """End what removed follows still ask and the corrections never answered; take up those left stranded."""
             services.acquisition.follows.end_left_asks()
             with suppress(AppForbidden):  # an instance that writes nothing leaves them as they are
                 services.tunnels.decisions.end_left_corrections(services.credentials.system_actor())
+                services.tunnels.tunnels.take_up_stranded_corrections(services.credentials.system_actor())
 
         supervisor.attach_left_asks(end_what_was_left)
         supervisor.attach_owed_index(OwedIndex(config, app_context.event_bus).tell)

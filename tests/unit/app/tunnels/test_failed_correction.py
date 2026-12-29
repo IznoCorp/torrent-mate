@@ -1,0 +1,499 @@
+"""A filed film's correction that does not finish leaves the film whole under one identity, with a way to finish it.
+
+The replay of 2026-12-29: the new sheet could not be written over a directory of its name. The folder kept the new
+film's name over the former one's files and sheet, the index dropped it, « Relancer » looked for the former name and
+closed the journey, and « Corriger » found no journey. The scrape runs for real over real folders and stores.
+"""
+
+from __future__ import annotations
+
+import itertools
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from personalscraper.app.tunnels.closures import VanishedTunnels
+from personalscraper.app.tunnels.decisions import DecisionService
+from personalscraper.app.tunnels.model import (
+    BlockReason,
+    ClosureReason,
+    Rung,
+    Tunnel,
+    TunnelId,
+    TunnelState,
+)
+from personalscraper.app.tunnels.service import TunnelService
+from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.core.event_bus import EventBus
+from personalscraper.io_utils import atomic_write_text
+from tests.dispatch.test_filing_precedence import config, disk
+from tests.unit.app.tunnels.test_corrected_identity import _CHOSEN, _FORMER, _Chain, _ids_said, chain
+from tests.unit.app.tunnels.test_decisions import _SYSTEM
+
+__all__ = ["chain", "config", "disk"]
+
+_B = TunnelId("b")
+_NEW = "Winter Harbour (2021)"
+
+
+class _Correction:
+    """A filed film, and the journey that corrects it into another."""
+
+    def __init__(self, film: _Chain) -> None:
+        """File the film, then choose another for it.
+
+        Args:
+            film: What stages and files it.
+        """
+        self.film = film
+        self.at = _B
+        self._clock = itertools.count(3000).__next__
+        film.identify(_FORMER, "Autumn Quarry", "2018-03-02")
+        assert film.climb() is TunnelRunOutcome.DONE
+        self.former = film.folder
+        (self.former / "Autumn Quarry.fr.srt").write_bytes(b"subtitle")
+        # Heavier than a sheet, as a film is: it is what proves the folder on the disk.
+        (self.former / "Autumn Quarry.mkv").write_bytes(b"\x00" * 100_000)
+        self.renamed = self.former.with_name(_NEW)
+        #: Where the new film's sheet goes: a directory there refuses it.
+        self.obstacle = "Winter Harbour.nfo"
+        (self.former / self.obstacle).mkdir()
+        film.identify_filed(_CHOSEN, "Winter Harbour", "2021-05-04")
+        journey = Tunnel(
+            id=_B, created_at=2000, updated_at=2000, staging_path=str(self.former), filed_path=str(self.former)
+        )
+        journey.media_key = f"tmdb:{_FORMER}"
+        journey.advance(Rung.SCRAPE, 2000)
+        journey.block(BlockReason.IDENTITY_PENDING, {}, 2000)
+        film.store.tunnels.save(journey)
+
+    @property
+    def journey(self) -> Tunnel:
+        """The correction under way, as the store holds it."""
+        journey = self.film.store.tunnels.get(self.at)
+        assert journey is not None
+        return journey
+
+    def run(self) -> TunnelRunOutcome:
+        """« Relancer »: resume the correction and run it.
+
+        Returns:
+            How it ended.
+        """
+        journey = self.journey
+        if journey.state is TunnelState.BLOCKED:
+            journey.resume(self._clock())
+            self.film.store.tunnels.save(journey)
+        context = TunnelRunContext(
+            tunnels=self.film.store.tunnels,
+            kernels={Rung.SCRAPE: self.film.kernels().scrape},
+            data_dir=self.film.config.paths.data_dir,
+            event_bus=EventBus(),
+            clock=self._clock,
+            writer_running=lambda: False,
+        )
+        return run_tunnel(self.at, context)
+
+    def choose_again(self, folder: Path) -> None:
+        """« Corriger » again, for the film it was: a journey of its own takes over.
+
+        Args:
+            folder: The folder the decision is on.
+        """
+        decision = self.film.decisions.upsert(folder, "movie", "x", None, "mid_band", "[]", None)
+        assert decision is not None
+        decisions = DecisionService(
+            db_path=self.film.config.app_db_path,
+            store=self.film.store,
+            tunnels=self.service(),
+            search=lambda *_asked: [],
+            staging_root=self.film.config.paths.staging_dir,
+            bus=EventBus(),
+            clock=lambda: 4000.0,
+            new_id=lambda: TunnelId("c"),
+        )
+        decisions.resolve(_SYSTEM, str(decision), "tmdb", _FORMER, via="search_override")
+        self.at = TunnelId("c")
+
+    def listed(self) -> list[str]:
+        """The folders of the media the library lists.
+
+        Returns:
+            Them.
+        """
+        index = self.film.config.indexer.db_path
+        assert index is not None
+        with closing(sqlite3.connect(index)) as conn:
+            return [
+                row[0]
+                for row in conn.execute(
+                    "SELECT a.value FROM media_item i JOIN item_attribute a ON a.item_id = i.id"
+                    " WHERE a.key = 'dispatch_path'"
+                )
+            ]
+
+    def service(self) -> TunnelService:
+        """The journeys' service over the same store.
+
+        Returns:
+            It.
+        """
+        return TunnelService(store=self.film.store, event_bus=EventBus(), clock=lambda: 4000.0)
+
+
+@pytest.fixture
+def correction(chain: Callable[[str], _Chain]) -> _Correction:
+    """A filed film whose correction cannot write the new sheet.
+
+    Args:
+        chain: What stages a film.
+
+    Returns:
+        It.
+    """
+    return _Correction(chain("movie"))
+
+
+def _names(folder: Path) -> set[str]:
+    """The files of a folder.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Their names.
+    """
+    return {one.name for one in folder.iterdir() if one.is_file()}
+
+
+def test_a_correction_whose_sheet_is_not_written_leaves_the_film_as_it_was(correction: _Correction) -> None:
+    """The folder has its name back with its files: the sheet, the journey, the decision and the disk name one film."""
+    before = _names(correction.former)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert not correction.renamed.exists()
+    assert _names(correction.former) == before
+    assert _ids_said_by_files(correction.former) == {str(_FORMER)}
+    assert correction.listed() == [str(correction.former)]
+    journey = correction.journey
+    assert (journey.block_reason, journey.staging_path, journey.filed_path, journey.folder_mark) == (
+        BlockReason.STEP_ERROR,
+        str(correction.former),
+        str(correction.former),
+        None,
+    )
+
+
+def _ids_said_by_files(folder: Path) -> set[str]:
+    """The ids the sheets of a folder name, a directory of that name left out.
+
+    Args:
+        folder: The folder.
+
+    Returns:
+        Them.
+    """
+    obstacle = folder / "Winter Harbour.nfo"
+    aside = obstacle.rename(folder / "aside") if obstacle.is_dir() else None
+    try:
+        return _ids_said(folder)
+    finally:
+        if aside is not None:
+            aside.rename(obstacle)
+
+
+def test_the_relaunch_finishes_the_correction(correction: _Correction) -> None:
+    """What stopped it gone, « Relancer » makes the film the one chosen, and the library lists it."""
+    correction.run()
+    (correction.former / correction.obstacle).rmdir()
+
+    assert correction.run() is TunnelRunOutcome.DONE
+
+    assert not correction.former.exists()
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+    assert {"Winter Harbour.mkv", "Winter Harbour.fr.srt"} <= _names(correction.renamed)
+    assert (correction.journey.staging_path, correction.journey.filed_path) == (str(correction.renamed),) * 2
+    assert str(correction.renamed) in correction.listed()
+
+
+@pytest.mark.parametrize("sheet", [False, True], ids=["before the sheet", "after the sheet"])
+def test_a_correction_killed_once_the_folder_is_renamed_is_finished_after_the_restart(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch, sheet: bool
+) -> None:
+    """The process dies with the folder under its new name: the relaunch finds it by the disk's own proof."""
+    (correction.former / correction.obstacle).rmdir()
+    _killed_at(correction, monkeypatch, "remove_former_medium" if sheet else "settle_root_videos")
+    assert correction.renamed.is_dir() and not correction.former.exists()
+    assert correction.journey.staging_path == str(correction.former)
+
+    assert correction.run() is TunnelRunOutcome.DONE
+
+    assert not correction.former.exists()
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+    assert correction.journey.filed_path == str(correction.renamed)
+
+
+def test_a_correction_killed_then_chosen_again_finds_its_folder(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The journey « Corriger » opens takes the proof over: it would else close on files said absent."""
+    _killed_at(correction, monkeypatch, "settle_root_videos")
+    journey = correction.journey
+    journey.block(BlockReason.STEP_ERROR, {}, 3500)  # what the supervisor does of a worker that died
+    correction.film.store.tunnels.save(journey)
+
+    correction.choose_again(correction.former)
+    assert correction.run() is TunnelRunOutcome.DONE
+
+    assert correction.former.is_dir() and not correction.renamed.exists()
+    assert _ids_said_by_files(correction.former) == {str(_FORMER)}
+
+
+def test_a_correction_whose_folder_nothing_proves_is_never_said_gone(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Killed, then moved away by hand: the journey waits and says it does not know, and the watch does not close it."""
+    _killed_at(correction, monkeypatch, "settle_root_videos")
+    correction.renamed.rename(tmp_path / "away")
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    blocked = correction.journey
+    assert blocked.block_reason is BlockReason.STEP_ERROR and blocked.folder_mark is not None
+    assert not _watch(correction).folder_gone(blocked)
+
+
+def _killed_at(correction: _Correction, monkeypatch: pytest.MonkeyPatch, step: str) -> None:
+    """Run the correction in a process killed at a step: nothing it would do on its way out is done.
+
+    Args:
+        correction: The correction.
+        monkeypatch: The test's monkeypatch.
+        step: The function of the film's scrape it dies in.
+    """
+
+    def dies(*_heard: object, **_said: object) -> None:
+        """End the process.
+
+        Raises:
+            SystemExit: Always.
+        """
+        raise SystemExit(137)
+
+    with monkeypatch.context() as dying:
+        dying.setattr("personalscraper.scraper._film_subtitles.NamesGiven.give_back", lambda _self: None)
+        dying.setattr(f"personalscraper.scraper.movie_service.{step}", dies)
+        with pytest.raises(SystemExit):
+            correction.run()
+
+
+def _watch(correction: _Correction) -> VanishedTunnels:
+    """The watch that closes the journeys whose folder left.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        It.
+    """
+    return VanishedTunnels(
+        tunnels=correction.film.store.tunnels,
+        event_bus=EventBus(),
+        data_dir=correction.film.config.paths.data_dir,
+        writer_running=lambda: False,
+        clock=lambda: 5000.0,
+        mounted=lambda _volume: True,
+    )
+
+
+def _stranded(correction: _Correction) -> Tunnel:
+    """Leave the correction as an earlier version did: the folder renamed, the journey closed on the former name.
+
+    Args:
+        correction: The correction.
+
+    Returns:
+        The journey.
+    """
+    correction.former.rename(correction.renamed)
+    correction.film.decisions.follow(correction.former, correction.renamed)
+    journey = correction.journey
+    journey.resume(2100)
+    journey.advance(Rung.SCRAPE, 2100)
+    journey.filed_path = str(correction.renamed)
+    journey.block(BlockReason.STEP_ERROR, {"error": "scrape failed: no sheet"}, 2101)
+    journey.resume(2102)
+    journey.close(ClosureReason.FILES_ABSENT, None, 2103)
+    correction.film.store.tunnels.save(journey)
+    return journey
+
+
+def test_a_correction_an_earlier_version_stranded_waits_again(correction: _Correction) -> None:
+    """« Carrie au bal du diable (1976) » on dev: closed over files that are there. It waits, and can be finished."""
+    _stranded(correction)
+
+    assert correction.service().take_up_stranded_corrections(_SYSTEM) == 1
+
+    journey = correction.journey
+    assert (journey.state, journey.block_reason, journey.closure_reason) == (
+        TunnelState.BLOCKED,
+        BlockReason.STEP_ERROR,
+        None,
+    )
+    assert (journey.staging_path, journey.filed_path) == (str(correction.renamed),) * 2
+    assert journey.block_details["error"] == "scrape failed: no sheet"
+    assert correction.service().take_up_stranded_corrections(_SYSTEM) == 0
+    (correction.renamed / correction.obstacle).rmdir()
+    assert correction.run() is TunnelRunOutcome.DONE
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+
+
+def test_a_stranded_correction_is_finished_by_choosing_the_film_it_is(correction: _Correction) -> None:
+    """The obstacle still there, the former film is chosen again: the folder takes its name back and is listed."""
+    _stranded(correction)
+    correction.service().take_up_stranded_corrections(_SYSTEM)
+    correction.choose_again(correction.renamed)
+
+    assert correction.run() is TunnelRunOutcome.DONE
+
+    assert correction.former.is_dir() and not correction.renamed.exists()
+    assert _ids_said_by_files(correction.former) == {str(_FORMER)}
+    assert str(correction.former) in correction.listed()
+
+
+@pytest.mark.parametrize("case", ["folder gone", "former there", "filed again since"])
+def test_a_closed_correction_is_left_closed_where_nothing_was_stranded(correction: _Correction, case: str) -> None:
+    """Only a folder that is there under the new name, and that no later journey took, waits again."""
+    journey = _stranded(correction)
+    if case == "folder gone":
+        correction.renamed.rename(correction.renamed.with_name("elsewhere"))
+    elif case == "former there":
+        correction.former.mkdir()
+    else:
+        later = Tunnel(id=TunnelId("later"), created_at=journey.created_at + 1, updated_at=2200)
+        later.advance(Rung.DISPATCH, 2200)
+        later.filing_complete(str(correction.renamed), 2200)
+        later.done(2201)
+        correction.film.store.tunnels.save(later)
+
+    assert correction.service().take_up_stranded_corrections(_SYSTEM) == 0
+    assert correction.journey.state is TunnelState.CLOSED
+
+
+def test_a_refused_correction_closes_with_its_film(correction: _Correction) -> None:
+    """The film deleted, its card said for ever that the new name is taken."""
+    correction.run()
+    away = correction.former.rename(correction.former.with_name("deleted"))
+
+    assert correction.service().library_folder_deleted(str(correction.former)) == 1
+    assert correction.journey.closure_reason is ClosureReason.FILES_ABSENT
+    assert away.is_dir()
+
+
+def test_the_watch_closes_a_refused_correction_whose_film_left(correction: _Correction) -> None:
+    """Deleted outside the application, the film takes its card with it too; one still there keeps it."""
+    correction.run()
+    watch = _watch(correction)
+    assert not watch.folder_gone(correction.journey)
+
+    correction.former.rename(correction.former.with_name("deleted"))
+
+    assert watch.folder_gone(correction.journey)
+    assert correction.journey.state is TunnelState.CLOSED
+
+
+def test_a_folder_whose_former_name_was_taken_meanwhile_keeps_the_new_one(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is renamed over what took the name; the journey and the decision stand where the film is."""
+    from personalscraper.scraper import movie_service
+
+    real = movie_service.settle_root_videos
+
+    def taken(*heard: Any, **said: Any) -> Any:
+        """Give the former name to another folder while the scrape works.
+
+        Args:
+            *heard: What the scrape gives.
+            **said: Idem.
+
+        Returns:
+            What the scrape is answered.
+        """
+        correction.former.mkdir()
+        (correction.former / "other.mkv").write_bytes(b"other")
+        return real(*heard, **said)
+
+    monkeypatch.setattr(movie_service, "settle_root_videos", taken)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert _names(correction.former) == {"other.mkv"}
+    assert "Autumn Quarry.mkv" in _names(correction.renamed)
+    journey = correction.journey
+    assert (journey.staging_path, journey.filed_path) == (str(correction.renamed),) * 2
+
+
+def test_a_folder_whose_records_cannot_follow_back_keeps_the_new_name(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seeding records name the folder where it is, or it is not renamed: they would lose what it owes."""
+    from personalscraper.acquire.store import ConcreteAcquireStore
+
+    seed = type(correction.film.acquire.seed)
+    assert isinstance(correction.film.acquire, ConcreteAcquireStore)
+    real = seed.moving_filed
+
+    def refused(self: Any, old: Path, new: Path) -> Any:
+        """Refuse the way back only.
+
+        Args:
+            self: The records.
+            old: The folder.
+            new: Its new name.
+
+        Returns:
+            The transaction, for the way in.
+
+        Raises:
+            sqlite3.OperationalError: On the way back.
+        """
+        if new == correction.former:
+            raise sqlite3.OperationalError("database is locked")
+        return real(self, old, new)
+
+    monkeypatch.setattr(seed, "moving_filed", refused)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert correction.renamed.is_dir() and not correction.former.exists()
+    assert (correction.journey.staging_path, correction.journey.filed_path) == (str(correction.renamed),) * 2
+
+
+def test_a_film_no_category_takes_is_not_said_corrected(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing was written for it: the journey says so, over the film as it was."""
+    monkeypatch.setattr("personalscraper.scraper.scraper.Scraper._classify_item", lambda *_heard, **_said: None)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    journey = correction.journey
+    assert (journey.block_reason, journey.media_key) == (BlockReason.STEP_ERROR, f"tmdb:{_FORMER}")
+    assert correction.former.is_dir() and not correction.renamed.exists()
+
+
+def test_a_sheet_that_cannot_be_placed_leaves_nothing_beside_it(tmp_path: Path) -> None:
+    """Its own temporary goes when the target refuses it; what refused stays as it is."""
+    target = tmp_path / "Winter Harbour.nfo"
+    target.mkdir()
+
+    with pytest.raises(OSError):
+        atomic_write_text(target, "<movie/>")
+
+    assert list(tmp_path.iterdir()) == [target]

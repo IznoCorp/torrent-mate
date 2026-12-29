@@ -95,7 +95,7 @@ def mark_before_rename(tunnel: Tunnel, folder: Path, *, journeys: JourneysOnFold
         folder: The folder, still at its name.
         journeys: Where the journey is saved; ``None`` when nothing keeps it.
     """
-    if journeys is None or not tunnel.carries_staged_folder:
+    if journeys is None or not (tunnel.carries_staged_folder or tunnel.corrects_filed):
         return
     tunnel.folder_mark = mark_of(folder)
     try:

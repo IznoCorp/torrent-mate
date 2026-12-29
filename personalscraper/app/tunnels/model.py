@@ -294,6 +294,15 @@ class Tunnel:
         return self.filed_path is not None or self.rung is Rung.PLEX
 
     @property
+    def corrects_filed(self) -> bool:
+        """Whether it is scraping a filed medium's library folder again (« Corriger », ruling O-11 A).
+
+        Returns:
+            Whether it is: filed, on its way and at its scrape, where no other filed tunnel stands.
+        """
+        return self.state in _ON_ITS_RUNGS and self.filed_path is not None and self.rung is Rung.SCRAPE
+
+    @property
     def carries_staged_folder(self) -> bool:
         """Whether it carries the folder at ``staging_path``: on its way, its medium not filed yet.
 
@@ -708,6 +717,42 @@ class Tunnel:
         self.closure_reason = reason
         self.closure_winner = winner
         self.closed_at = now
+        self.updated_at = now
+
+    @property
+    def stranded(self) -> bool:
+        """Whether an earlier version closed it over a library folder it had renamed, and lost by its former name.
+
+        Returns:
+            Whether it did: a correction closed on files said absent, whose folder's two paths differ.
+        """
+        return (
+            self.closure_reason is ClosureReason.FILES_ABSENT
+            and self.rung is Rung.SCRAPE
+            and self.filed_path is not None
+            and self.staging_path != self.filed_path
+        )
+
+    def take_up_stranded(self, now: int) -> None:
+        """Take up again a correction closed over files that are there: back under the failure it had, on its folder.
+
+        Args:
+            now: When.
+
+        Raises:
+            IllegalMove: It is not one (:attr:`stranded`).
+        """
+        if not self.stranded:
+            raise IllegalMove(f"take_up_stranded of tunnel {self.id} refused: it was closed over nothing it holds")
+        failed = next((one for one in reversed(self.blocks) if one.reason is BlockReason.STEP_ERROR), None)
+        self.staging_path = self.filed_path
+        self.state = TunnelState.BLOCKED
+        self.block_reason = BlockReason.STEP_ERROR
+        self.resumes = BlockReason.STEP_ERROR.resumes
+        self.blocked_since = now
+        self.block_details = {} if failed is None else dict(failed.details)
+        self.failed_step = Rung.SCRAPE
+        self.closure_reason = self.closed_at = None
         self.updated_at = now
 
     def folder_left(self, now: int) -> None:

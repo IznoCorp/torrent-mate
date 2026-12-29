@@ -60,7 +60,12 @@ def _atomic_write_bytes(path: Path, payload: bytes, *, mode: int = 0o644) -> Non
     finally:
         os.close(fd)
 
-    os.replace(tmp_path, path)
+    try:
+        os.replace(tmp_path, path)
+    except OSError:
+        # The target refused it (a directory has its name): nothing stays beside it either.
+        tmp_path.unlink(missing_ok=True)
+        raise
 
     # Fsync the parent dir so the rename is durable; ignore on platforms
     # where directory fds are not openable for fsync (rare on POSIX).

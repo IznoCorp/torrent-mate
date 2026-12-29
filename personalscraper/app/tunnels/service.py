@@ -39,6 +39,7 @@ them, and with ``pipeline.tunnels.enabled`` false the supervisor admits none.
 from __future__ import annotations
 
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import replace
@@ -1133,6 +1134,8 @@ class TunnelService:
                 chosen_at=filed.chosen_at,
                 staging_path=filed.filed_path,
                 filed_path=filed.filed_path,
+                # A correction cut short left the folder under a name no record has: its proof goes on with it.
+                folder_mark=filed.folder_mark,
             )
             correction.advance(Rung.SCRAPE, int(now))
             correction.block(BlockReason.IDENTITY_PENDING, {}, int(now))
@@ -1217,6 +1220,51 @@ class TunnelService:
         )
         return correction
 
+    @requires("runPipeline")
+    def take_up_stranded_corrections(self, actor: Actor) -> int:
+        """Take up again the corrections an earlier version closed over a library folder it had renamed.
+
+        The film was out of the library and no act reached it. The journey waits again under the failure it had, on
+        the folder as it is named now: « Relancer » and « Corriger » both finish it. Nothing on the disk moves here.
+
+        Left closed: a folder that is not there, one whose former name is there too (two folders: which is the
+        medium's is not known), and one a later journey was opened on or filed into.
+
+        Args:
+            actor: The system.
+
+        Returns:
+            How many wait again.
+
+        Raises:
+            AppForbidden: ``instance.forbidden_write`` or ``instance.read_only``.
+        """
+        taken: list[Tunnel] = []
+        with self._store.immediate():
+            for tunnel in self._store.tunnels.stranded_corrections():
+                folder, former = tunnel.filed_path or "", tunnel.staging_path
+                if not Path(folder).is_dir() or (former is not None and Path(former).exists()):
+                    continue
+                on_it = [*self._store.tunnels.filed_into(folder), *self._store.tunnels.on_staging_path(folder)]
+                if any(one.id != tunnel.id and one.created_at >= tunnel.created_at for one in on_it):
+                    continue
+                tunnel.take_up_stranded(int(self._clock()))
+                self._store.tunnels.save(tunnel)
+                taken.append(tunnel)
+        for tunnel in taken:
+            log.info(
+                "app.tunnels.stranded_correction_taken_up",
+                tunnel_id=tunnel.id,
+                folder=tunnel.filed_path,
+                account_id=actor.account_id,
+            )
+            self._bus.emit(
+                TunnelBlocked(
+                    **identity_of(tunnel), reason=BlockReason.STEP_ERROR, resumes=BlockReason.STEP_ERROR.resumes
+                )
+            )
+        return len(taken)
+
     def library_folder_deleted(self, folder: str) -> int:
         """Close the tunnels that wait for a person's word on a library folder that was deleted.
 
@@ -1234,12 +1282,16 @@ class TunnelService:
             return 0
         now = self._clock()
         closed: list[Tunnel] = []
+        # The disk may spell an accent apart from its letter where the journey does not.
+        forms = {folder, *(unicodedata.normalize(form, folder) for form in ("NFC", "NFD"))}
         with self._store.immediate():
-            found = {one.id: one for one in self._store.tunnels.filed_into(folder)}
-            found |= {one.id: one for one in self._store.tunnels.on_staging_path(folder)}
+            found: dict[TunnelId, Tunnel] = {}
+            for form in forms:
+                found |= {one.id: one for one in self._store.tunnels.filed_into(form)}
+                found |= {one.id: one for one in self._store.tunnels.on_staging_path(form)}
             for tunnel in found.values():
                 requests = self._store.runs.open_for_tunnel(tunnel.id)
-                if held_folder(tunnel) != folder or runs(tunnel, requests):
+                if held_folder(tunnel) not in forms or runs(tunnel, requests):
                     continue
                 for request in requests:
                     request.abandon(now)

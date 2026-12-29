@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -113,14 +113,17 @@ _YEAR: Final = re.compile(r"(?:19|20)\d{2}")
 
 
 class NamesGiven:
-    """The names a filed film's files were given by a correction: given back unless its new sheet is written.
+    """The names a correction gave a filed film's folder and files: given back unless its new sheet is written.
 
-    Left through an error, or before :meth:`keep`, its block puts each file back under the name it had.
+    Left through an error, or before :meth:`keep`, its block puts each back under the name it had, the folder last.
+    The former sheet, the index, Plex and the journey all name the former film then: one identity, whole.
     """
 
     def __init__(self) -> None:
         """Hold nothing yet."""
-        self._moved: list[tuple[Path, Path]] = []
+        self._moved: list[tuple[Path, Path, Callable[[Path, Path], object] | None]] = []
+        #: The film's folder under its former name, once it was given back.
+        self.folder: Path | None = None
 
     def __enter__(self) -> NamesGiven:
         """Follow the names given in the block.
@@ -146,20 +149,35 @@ class NamesGiven:
             dest: The one it has.
         """
         if source != dest:
-            self._moved.append((source, dest))
+            self._moved.append((source, dest, None))
+
+    def note_folder(self, former: Path, renamed: Path, move: Callable[[Path, Path], object]) -> None:
+        """Remember the film's folder renamed, before any of its files is.
+
+        Args:
+            former: The name it had.
+            renamed: The one it has.
+            move: What renames it with what is recorded of it, from a path to another; it raises ``OSError`` where
+                either cannot follow, and the folder then keeps its name.
+        """
+        self._moved.append((former, renamed, move))
 
     def keep(self) -> None:
         """The film is the new one: its files keep their names."""
         self._moved.clear()
 
     def give_back(self) -> None:
-        """Put each file back under the name it had, the last first, never over another: it never raises."""
+        """Put each back under the name it had, the last first, never over another: it never raises."""
         while self._moved:
-            source, dest = self._moved.pop()
+            source, dest, move = self._moved.pop()
             try:
                 if (source.exists() or source.is_symlink()) and not source.samefile(dest):
                     raise FileExistsError(f"former name taken meanwhile: {source.name}")
-                dest.rename(source)
+                if move is None:
+                    dest.rename(source)
+                else:
+                    move(dest, source)
+                    self.folder = source
             except OSError as exc:
                 log.error("film_file_name_not_given_back", filename=dest.name, former=source.name, error=str(exc))
                 continue

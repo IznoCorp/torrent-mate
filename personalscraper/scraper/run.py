@@ -345,7 +345,7 @@ def _open_provenance_store(config: Config) -> "ConcreteAcquireStore | None":
         return None
 
 
-def _filed_records(config: Config, store: "ConcreteAcquireStore | None") -> FiledRecords | None:
+def filed_records(config: Config, store: "ConcreteAcquireStore | None") -> FiledRecords | None:
     """What is recorded of the library's folders, which a scrape in place moves with the folder it renames.
 
     Args:
@@ -736,7 +736,7 @@ def open_scrape_context(
             followed_ids=_build_followed_ids(config),
             provenance=prov_store.provenance if prov_store is not None else None,
             run_uid=current_run_uid(),
-            filings=_filed_records(config, prov_store),
+            filings=filed_records(config, prov_store),
         )
         yield ScrapeContext(
             scraper=scraper,

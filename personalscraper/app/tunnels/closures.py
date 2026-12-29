@@ -103,7 +103,8 @@ def held_folder(tunnel: Tunnel) -> str | None:
     """The folder a tunnel blocked by hand waits on a person to judge, when its block is about one.
 
     A tunnel waiting on a decision (``identity_pending``) holds the folder it scrapes: its filed one once
-    filed, else its staged one. One blocked at its Plex check holds the folder it filed.
+    filed, else its staged one. One blocked at its Plex check holds the folder it filed, and so does a correction
+    that failed: what stopped it (« this name is taken ») is nothing to answer once the medium is deleted.
 
     Args:
         tunnel: A tunnel.
@@ -116,6 +117,8 @@ def held_folder(tunnel: Tunnel) -> str | None:
     if tunnel.block_reason is BlockReason.IDENTITY_PENDING:
         return tunnel.filed_path if tunnel.filed else tunnel.staging_path
     if tunnel.rung is Rung.PLEX and tunnel.block_reason in _PLEX_JUDGEMENTS:
+        return tunnel.filed_path
+    if tunnel.corrects_filed and tunnel.block_reason is BlockReason.STEP_ERROR:
         return tunnel.filed_path
     return None
 
@@ -311,6 +314,8 @@ class VanishedTunnels:
         folder = held_folder(tunnel)
         if folder is None or not Path(folder).is_absolute() or Path(folder).exists():
             return False  # a relative path names nothing this process can look for
+        if tunnel.filed and tunnel.folder_mark is not None:
+            return False  # its correction was cut short, and may have renamed it: idem
         if not tunnel.filed and interrupted_marks(self._tunnels.on_staging_path(folder)):
             return False  # a step over it was cut short and may have renamed it: the relaunch looks for it
         volume = volume_of(folder)

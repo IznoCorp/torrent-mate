@@ -917,7 +917,7 @@ def _settle_mark(tunnel: Tunnel) -> None:
     """
     if tunnel.folder_mark is None or tunnel.staging_path is None:
         return
-    if not tunnel.carries_staged_folder or Path(tunnel.staging_path).exists():
+    if not (tunnel.carries_staged_folder or tunnel.corrects_filed) or Path(tunnel.staging_path).exists():
         tunnel.folder_mark = None
 
 
