@@ -396,9 +396,9 @@ def test_the_contract_serves_a_decision_s_journey_as_a_card_s() -> None:
 @pytest.mark.parametrize(
     ("scrape_done", "media_key", "expected"),
     [
-        (False, "movie:tmdb:244", {LIBRARY: HeldIdentity("tmdb", 244)}),
+        (False, "tmdb:244", {LIBRARY: HeldIdentity("tmdb", 244)}),
         (False, None, {LIBRARY: None}),
-        (True, "movie:tmdb:244", {}),
+        (True, "tmdb:244", {}),
     ],
     ids=["refused", "refused, identity unknown", "applied"],
 )

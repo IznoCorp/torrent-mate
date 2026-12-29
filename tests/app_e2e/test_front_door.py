@@ -235,6 +235,23 @@ def test_a_former_address_signed_in_links_home(app_server: AppServer, signed_in_
     page.wait_for_url("**/acquisition")
 
 
+def _profile_drawn_whole(page: Page) -> None:
+    """Wait until every block of Profil that arrives after the page is there: each pushes « Sign out » down.
+
+    A tap aimed at the button as one arrived landed beside it. The driver pressed again at the same place at once,
+    which the interface refuses on what has just come under a finger (``tap-guard.ts``): nobody was signed out.
+
+    Args:
+        page: A page opened on Profil.
+    """
+    for block in (
+        '[data-part="profile/push-device"][data-support]',
+        '[data-part="profile/sessions"]:not([data-state="loading"])',
+        '[data-part="profile/notices"]:not([data-state="loading"])',
+    ):
+        page.locator(block).wait_for()
+
+
 @pytest.mark.parametrize("viewport", [(390, 844), (1440, 900)], ids=["phone", "desktop"])
 def test_a_deep_link_signs_in_opens_and_signs_out(
     app_server: AppServer, browser: Browser, viewport: tuple[int, int]
@@ -261,6 +278,7 @@ def test_a_deep_link_signs_in_opens_and_signs_out(
         assert bundle and page.request.get(app_server.origin + bundle).status == 200
 
         page.goto(app_server.origin + "/account")
+        _profile_drawn_whole(page)
         with page.expect_response(lambda response: response.url.endswith("/api/v1/auth/logout")):
             page.click('[data-part="card/foot"][data-signout="1"]')
         page.locator('[data-part="login"]').wait_for()

@@ -52,7 +52,7 @@ if TYPE_CHECKING:
 
 __all__ = ["config", "disk"]
 
-_KEY = "show:tvdb:403245"
+_KEY = "tvdb:403245"
 _RAW_11 = "Drift.S01E11.1080p.WEB-GRP"
 _RAW_58 = "Drift.S01E05E08.1080p.WEB-GRP"
 _SEASON = "Saison 01"

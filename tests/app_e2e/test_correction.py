@@ -20,6 +20,7 @@ import pytest
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.model import TunnelAction, TunnelJob
 from personalscraper.app.tunnels.blocks import RungRefused
+from personalscraper.app.tunnels.kernels import _media_key
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelState
 from personalscraper.app.tunnels.steps import _step_error_details
 from personalscraper.core.run_history_port import RunErrorCode
@@ -36,6 +37,9 @@ pytestmark = pytest.mark.app_e2e
 
 #: The film it is corrected to, as TMDB numbers it.
 _MAGNOLIA = 334
+
+#: The film it is corrected to once the first is refused.
+_FARGO = 275
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,9 @@ def filed(app_server: AppServer, test_config: Config, tmp_path: Path) -> _Filed:
     library = tmp_path / "disk" / "films" / "Heat (1995)"
     library.mkdir(parents=True)
     (library / "Heat (1995).mkv").write_bytes(b"x")
+    (library / "Heat.nfo").write_text(
+        '<movie><title>Heat</title><uniqueid type="tmdb" default="true">949</uniqueid></movie>', encoding="utf-8"
+    )
     writer = DecisionWriter(test_config.app_db_path)
     decision_id = writer.upsert(staged, "movie", "Heat", 1995, "mid_band", "[]", "run-1")
     assert decision_id is not None
@@ -117,7 +124,7 @@ def filed(app_server: AppServer, test_config: Config, tmp_path: Path) -> _Filed:
         created_at=1000,
         updated_at=1000,
         info_hash="b" * 40,
-        media_key="movie:tmdb:949",
+        media_key=_media_key("movie", library),  # as the scrape writes it,
         release_name="Heat.1995.1080p",
         staging_path=str(staged),
     )
@@ -322,6 +329,45 @@ def test_a_correction_refused_for_a_name_taken_says_so_and_stays_on_the_film_it_
     assert page.locator("[data-decision-correct]").count() == 0
 
 
+def test_a_film_whose_correction_was_refused_is_corrected_again_from_its_own_sheet(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """Refused, back to the sheet, « Corriger » again: another choice is taken, on the film's own library folder."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+        page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+    refused, _asked = filed.correction()
+    _refuse_its_scrape(filed)
+
+    page.goto(app_server.origin + "/media/tmdb/949")
+    page.locator('[data-decision-part="not-applied"]').wait_for()
+    page.locator(f'[data-decision-correct="{filed.decision_id}"]').click()
+    candidate = page.locator(f'[data-resolve][data-provider-id="{_FARGO}"]')
+    candidate.wait_for()
+    assert unquote(page.url).endswith(f"/resolution/{filed.library}")
+    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+        candidate.click()
+
+    assert resolved.value.status == 200
+    status, choice, folder = filed.decision()
+    assert (status, choice["provider_id"], folder) == ("resolved", _FARGO, str(filed.library))
+    store = AppStore(filed.config.app_db_path)
+    try:
+        [again] = [
+            one
+            for one in store.tunnels.filed_into(str(filed.library))
+            if one.id not in (TunnelId("filed-heat"), refused.id)
+        ]
+        asked = [request.tunnel_job for request in store.runs.open_for_tunnel(again.id)]
+        first = store.tunnels.get(refused.id)
+    finally:
+        store.close()
+    assert (again.state, again.rung, again.media_key) == (TunnelState.QUEUED, Rung.SCRAPE, "tmdb:949")
+    assert asked == [TunnelJob(TunnelAction.RESUME, again.id)]
+    assert first is not None and first.state is TunnelState.DONE
+
+
 def test_choose_stands_at_the_right_edge_of_a_candidate_with_no_synopsis(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:
@@ -336,5 +382,5 @@ def test_choose_stands_at_the_right_edge_of_a_candidate_with_no_synopsis(
         " - pick.getBoundingClientRect().right)"
     )
 
-    assert len(gaps) == 2
+    assert len(gaps) == 3
     assert all(gap < 24 for gap in gaps), gaps

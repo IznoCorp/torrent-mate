@@ -25,6 +25,7 @@ from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.decisions.search import ProviderSearchError
+from personalscraper.app.decisions.staged_medium import DecisionMedia, HeldIdentity
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor.launcher import PAUSED_EXIT
 from personalscraper.app.supervisor.model import (
@@ -317,7 +318,7 @@ def _filed(
         info_hash=info_hash,
         wanted_id=4,
         followed_id=7,
-        media_key="movie:tmdb:27205",
+        media_key="tmdb:27205",
         release_name="Inception.2010.1080p",
         chosen_at=900,
         staging_path=str(staged),
@@ -553,7 +554,7 @@ class TestCorrectAFiledMedium:
         service.resolve(_SYSTEM, str(decision_id), "tmdb", 27205)
 
         again = _tunnel(store, "opened-2")
-        assert (again.media_key, again.filed_path) == ("movie:tmdb:27205", str(library))
+        assert (again.media_key, again.filed_path) == ("tmdb:27205", str(library))
         assert _tunnel(store, "opened-1").state is TunnelState.DONE
         assert json.loads(str(_row(db_path, decision_id)["resolution_json"]))["provider_id"] == 27205
 
@@ -686,7 +687,7 @@ class TestReopen:
         assert correction.staging_path == str(library)
         assert correction.filed_path == str(library)
         assert correction.filed  # its scrape runs in place: no rung of the staging
-        assert correction.media_key == "movie:tmdb:27205"
+        assert correction.media_key == "tmdb:27205"
         assert correction.wanted_id == 4
         row = _row(db_path, decision_id)
         assert row["status"] == "pending"
@@ -1975,7 +1976,7 @@ class TestADismissKeepsTheAutomaticResult:
         folder = staging / "001-MOVIES" / "Inception 2010"
         decision_id = _pending(db_path, folder)
         identified = _awaiting(store, folder)
-        identified.media_key = "movie:tmdb:27205"  # a scrape passed before: the engine's identity is in the folder
+        identified.media_key = "tmdb:27205"  # a scrape passed before: the engine's identity is in the folder
         store.tunnels.save(identified)
 
         service.dismiss(_SYSTEM, str(decision_id))
@@ -2277,6 +2278,9 @@ def test_each_act_that_moves_a_decision_is_announced_and_a_refused_one_is_not(
 #: The show the engine takes the folder for, and the one a person says it is: their TVDB id and folder.
 _TAKEN_FOR = (371572, "Silo (2023)")
 _CORRECTED = (81189, "Breaking Bad (2008)")
+#: A third show, whose folder name nothing holds.
+_FREE = (269613, "Fargo (2014)")
+_FOLDER_NAMES = dict([_TAKEN_FOR, _CORRECTED, _FREE])
 
 
 class _RunningFolder:
@@ -2315,7 +2319,9 @@ class _RunningFolder:
         monkeypatch.setattr(f"{run}.scrape_item", lambda path, *_: self._scrape(path, *_TAKEN_FOR))
         monkeypatch.setattr(
             f"{run}.scrape_item_forced",
-            lambda path, _kind, _provider, provider_id, _ctx: self._scrape(path, provider_id, _CORRECTED[1]),
+            lambda path, _kind, _provider, provider_id, _ctx: self._scrape(
+                path, provider_id, _FOLDER_NAMES[provider_id]
+            ),
         )
         monkeypatch.setattr("personalscraper.verify.run.verify_one", self._verify)
         tunnels.start(
@@ -2352,6 +2358,10 @@ class _RunningFolder:
             The scrape's result.
         """
         self._act(Rung.SCRAPE)
+        if path.name != name and path.with_name(name).exists():  # as the renaming answers a library folder's name
+            return ScrapeResult(
+                media_path=path, media_type="tvshow", action="error", error=f"{name!r} is taken", folder_taken=name
+            )
         path = path.rename(path.with_name(name))
         (path / "tvshow.nfo").write_text(_SILO_NFO.replace("371572", str(tvdb_id)))
         return ScrapeResult(media_path=path, media_type="tvshow", action="scraped")
@@ -2387,8 +2397,11 @@ class _RunningFolder:
         """Send it back and choose the other show."""
         self._service.resolve(_SYSTEM, str(self.ask()), "tvdb", _CORRECTED[0])
 
-    def run(self) -> list[int]:
-        """Run the tunnel's queued requests through the worker's body, oldest first.
+    def run(self, tunnel_id: str = "tunnel-1") -> list[int]:
+        """Run a tunnel's queued requests through the worker's body, oldest first.
+
+        Args:
+            tunnel_id: The tunnel: the folder's own, or a correction of what it filed.
 
         Returns:
             Their exit codes.
@@ -2417,12 +2430,20 @@ class _RunningFolder:
 
         body = tunnel_body(kernels, lambda _config: nullcontext(EventBus()))
         codes = []
-        for request in self._store.runs.open_for_tunnel(TunnelId("tunnel-1")):
+        for request in self._store.runs.open_for_tunnel(TunnelId(tunnel_id)):
             codes.append(body(self._config, Settings(_env_file=None), request, self._store))  # type: ignore[call-arg]
             if codes[-1] != PAUSED_EXIT:
                 request.abandon(3000.0)
                 self._store.runs.save(request)
         return codes
+
+    def filed_names(self) -> list[str]:
+        """List the library.
+
+        Returns:
+            The name of each show's folder.
+        """
+        return [one.name for one in self.library.iterdir()]
 
     def filed(self) -> dict[str, str]:
         """Read the library.
@@ -2464,6 +2485,34 @@ class TestAnAcceptedCorrectionIsWhatIsFiled:
             It.
         """
         return _RunningFolder(service, tunnels, store, _shows_on_disk(config, tmp_path), monkeypatch)
+
+    def test_a_correction_refused_for_a_name_taken_is_still_of_the_medium_filed_and_a_free_name_lands(
+        self, running: _RunningFolder, service: DecisionService, store: AppStore, config: Config
+    ) -> None:
+        """Every key here is the one the engine's scrape wrote: a form made up in a test hid the medium (2026-12-29)."""
+        decision_id = running.ask()
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", _TAKEN_FOR[0])
+        running.run()
+        library = running.library / _TAKEN_FOR[1]
+        assert library.is_dir()
+        (running.library / _CORRECTED[1]).mkdir()
+
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", _CORRECTED[0])
+        running.run("opened-1")
+
+        refused = _tunnel(store, "opened-1")
+        assert (refused.state, refused.block_reason) == (TunnelState.BLOCKED, BlockReason.STEP_ERROR)
+        assert "library_folder_taken" in str(refused.block_details)
+        media = DecisionMedia(store.tunnels, MagicMock(), staging_root=config.paths.staging_dir)
+        assert media.places([str(library)]).held_as == {str(library): HeldIdentity("tvdb", _TAKEN_FOR[0])}
+
+        service.resolve(_SYSTEM, str(decision_id), "tvdb", _FREE[0])
+        running.run("opened-2")
+
+        assert sorted(running.filed_names()) == sorted([_CORRECTED[1], _FREE[1]])
+        landed = str(running.library / _FREE[1])
+        assert media.places([landed]).held_as == {}
+        assert str(_tunnel(store, "opened-2").media_key) == f"tvdb:{_FREE[0]}"
 
     def test_nothing_corrected_files_what_the_engine_found(self, running: _RunningFolder) -> None:
         """The witness of the cases below."""

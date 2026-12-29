@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 from os import PathLike
 from pathlib import PurePosixPath
 
+from personalscraper.app.acquisition.model import AcquisitionKey
+from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.library.identity import Provider
 from personalscraper.app.tunnels.model import Rung, RungState, Tunnel
 from personalscraper.app.tunnels.read_model import StagedFolderFacts, staged_card_journeys, staging_media_id
 from personalscraper.app.tunnels.repository import TunnelRepository
@@ -169,8 +172,12 @@ def _held_identity(tunnel: Tunnel) -> HeldIdentity | None:
         tunnel: The correction.
 
     Returns:
-        The medium; ``None`` where it carries no key that reads.
+        The medium; ``None`` where it carries no key, or one that is no TMDB nor TVDB number.
     """
-    _kind, _, named = (tunnel.media_key or "").partition(":")
-    provider, _, number = named.partition(":")
-    return HeldIdentity(provider, int(number)) if provider and number.isdecimal() else None
+    if tunnel.media_key is None:
+        return None
+    try:
+        key = AcquisitionKey.parse(tunnel.media_key)
+    except AppBadRequest:
+        return None
+    return HeldIdentity(key.provider.value, int(key.provider_id)) if key.provider is not Provider.IMDB else None

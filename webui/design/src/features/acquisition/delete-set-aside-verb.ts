@@ -95,7 +95,12 @@ async function openDeleteConfirm(title: string, mediaId: string | null, control?
   const sayAlone = (text: string) => nothing([{ type: "paragraph", runs: [{ text }] }]);
   const answer = mediaId === null ? null : await readStagedFolder(mediaId);
   if (mediaId === null || answer === null || "failed" in answer) return sayAlone(say("unread"));
-  if ("refusal" in answer) return sayAlone(absentWords(answer.refusal, title) ?? refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
+  if ("refusal" in answer) {
+    const absent = absentWords(answer.refusal, title);
+    // THE CARD THAT OFFERED IT IS OUT OF DATE: read again, it leaves.
+    if (absent !== undefined) await readAgain();
+    return sayAlone(absent ?? refusalWords(answer.refusal, "verbs.acquisition.deleteStaged.unread"));
+  }
   const { folder } = answer;
   if (folder.holdsOthers) return nothing([heldForOthers()]);
   if (folder.videos === null) return sayAlone(say("unread"));
