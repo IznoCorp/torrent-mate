@@ -59,17 +59,30 @@ class CorrectedMedia:
         """
         if tunnel is None or tunnel.info_hash is None:
             return None
-        # A TORRENT WHOSE FOLDER IS RECORDED NOWHERE (added by hand, its tracker unknown) is found by its release,
-        # which the correction of its own journey carries.
-        correction = self._folders.get(tunnel.info_hash.lower())
-        if correction is None and tunnel.chosen_at is not None:
-            correction = self._of_release.get((tunnel.release_name, tunnel.chosen_at))
-        if correction is None or correction.opened_at < tunnel.created_at:
-            return None
-        key = self._key_held(correction)
+        correction = self.correction_of(tunnel.info_hash, tunnel)
+        key = None if correction is None else self.key_held(correction)
         return key if key != tunnel.media_key else None
 
-    def _key_held(self, correction: LibraryCorrection) -> str | None:
+    def correction_of(self, info_hash: str, tunnel: Tunnel | None) -> LibraryCorrection | None:
+        """Return the last correction of a torrent's folder made after its journey filed it, finished or not.
+
+        Args:
+            info_hash: The torrent, in any letter case.
+            tunnel: Its journey, if any.
+
+        Returns:
+            It; ``None`` for a folder never corrected since.
+        """
+        # A TORRENT WHOSE FOLDER IS RECORDED NOWHERE (added by hand, its tracker unknown) is found by its release,
+        # which the correction of its own journey carries.
+        correction = self._folders.get(info_hash.lower())
+        if correction is None and tunnel is not None and tunnel.chosen_at is not None:
+            correction = self._of_release.get((tunnel.release_name, tunnel.chosen_at))
+        if correction is not None and tunnel is not None and correction.opened_at < tunnel.created_at:
+            return None
+        return correction
+
+    def key_held(self, correction: LibraryCorrection) -> str | None:
         """Return the medium a correction's folder holds, its sheet read once and only while the scrape has not passed.
 
         Args:
@@ -98,24 +111,24 @@ class CorrectedMediaRead:
         self._tunnels = tunnels
         self._held_key = held_key
 
-    def read(self, store: AcquireStore, hashes: Iterable[str]) -> CorrectedMedia:
+    def read(self, store: AcquireStore, hashes: Iterable[str] | None = None) -> CorrectedMedia:
         """Read the corrections of some torrents' folders.
 
         Args:
             store: The open acquire store.
-            hashes: The torrents, in any letter case.
+            hashes: The torrents, in any letter case; ``None`` for every one.
 
         Returns:
-            Them; nothing is read of ``acquire.db`` where nothing was ever corrected.
+            Theirs; nothing is read of ``acquire.db`` where nothing was ever corrected.
         """
         corrections = self._tunnels.library_corrections()
         if not corrections:
             return CorrectedMedia()
         latest = {path_key(one.folder): one for one in corrections}
-        listed = {info_hash.lower() for info_hash in hashes}
+        listed = None if hashes is None else {info_hash.lower() for info_hash in hashes}
         folders: dict[str, LibraryCorrection] = {}
         for info_hash, filed in store.seed.filed_paths():
-            if info_hash in listed:
+            if listed is None or info_hash in listed:
                 place = PurePosixPath(path_key(filed))
                 folder = next((str(one) for one in (place, *place.parents) if str(one) in latest), None)
                 if folder is not None:

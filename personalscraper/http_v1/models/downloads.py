@@ -60,6 +60,8 @@ _PAIR_REASONS: Final = (
 #: The contract's ``UploadIssue``: what TorrentMate itself refuses to send.
 _UPLOAD_ISSUES: Final = (
     "medium_unidentified",
+    "correction_unfinished",
+    "other_medium_named",
     "kind_unsupported",
     "category_unknown",
     "language_unknown",
@@ -107,6 +109,8 @@ class CrossSeedPublicationModel(ContractModel):
         draft_at: When the draft was sent; ``None`` for a publication never drafted.
         draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.
         discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.
+        corrected_since: Whether the medium was corrected after the draft was written, which may describe the
+            former one.
     """
 
     status: Literal["pending", "listed", "unanswered", "draft", "draft_missing"]
@@ -114,6 +118,7 @@ class CrossSeedPublicationModel(ContractModel):
     draft_at: float | None
     draft_url: str | None
     discardable: bool
+    corrected_since: bool
 
 
 class CrossSeedPairModel(ContractModel):

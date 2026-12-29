@@ -161,7 +161,7 @@ export function publishPair(
     publication: {
       status, sentAt: pair.publication?.sentAt ?? at,
       draftAt: pair.publication?.draftAt ?? null, draftUrl: pair.publication?.draftUrl ?? null,
-      discardable: false,
+      discardable: false, correctedSince: false,
     },
     via: "upload",
     candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash, excluded: false, at,
@@ -189,7 +189,7 @@ export function draftPair(
     state: "noMatch", reason: null, trackerReason: null, uploadIssue: null,
     publication: {
       status, sentAt: status === "draft" ? null : at, draftAt,
-      draftUrl: CROSS_SEED.draftUrl.replace("{tracker}", pair.tracker), discardable,
+      draftUrl: CROSS_SEED.draftUrl.replace("{tracker}", pair.tracker), discardable, correctedSince: false,
     },
     via: null, candidate: null, waitReason: null, stoppedAt: null, stopCause: null, entryHash: null, at: draftAt,
     uploading: false,

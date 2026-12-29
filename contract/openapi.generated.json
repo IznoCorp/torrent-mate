@@ -1599,6 +1599,8 @@
               {
                 "enum": [
                   "medium_unidentified",
+                  "correction_unfinished",
+                  "other_medium_named",
                   "kind_unsupported",
                   "category_unknown",
                   "language_unknown",
@@ -1687,8 +1689,12 @@
       },
       "CrossSeedPublicationModel": {
         "additionalProperties": false,
-        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.\n    discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.",
+        "description": "The contract's ``CrossSeedPublication``: a publication that may be online, or its draft.\n\nAttributes:\n    status: Waiting for the tracker, in its list, left without an answer, kept as a draft, or a\n        draft the tracker no longer lists.\n    sent_at: When the request left; ``None`` while a draft.\n    draft_at: When the draft was sent; ``None`` for a publication never drafted.\n    draft_url: The draft's page on the tracker; ``None`` for a publication never drafted.\n    discardable: Whether the draft's identifier is recorded, so that it can be deleted from here.\n    corrected_since: Whether the medium was corrected after the draft was written, which may describe the\n        former one.",
         "properties": {
+          "correctedSince": {
+            "title": "Correctedsince",
+            "type": "boolean"
+          },
           "discardable": {
             "title": "Discardable",
             "type": "boolean"
@@ -1743,7 +1749,8 @@
           "sentAt",
           "draftAt",
           "draftUrl",
-          "discardable"
+          "discardable",
+          "correctedSince"
         ],
         "title": "CrossSeedPublicationModel",
         "type": "object"
@@ -7977,6 +7984,8 @@
             "items": {
               "enum": [
                 "medium_unidentified",
+                "correction_unfinished",
+                "other_medium_named",
                 "kind_unsupported",
                 "category_unknown",
                 "language_unknown",
@@ -8017,6 +8026,8 @@
             "items": {
               "enum": [
                 "medium_unidentified",
+                "correction_unfinished",
+                "other_medium_named",
                 "kind_unsupported",
                 "category_unknown",
                 "language_unknown",

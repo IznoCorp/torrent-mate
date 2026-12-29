@@ -11,7 +11,7 @@ import wave
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from typing import get_args
+from typing import Any, get_args
 
 import pytest
 import responses
@@ -190,6 +190,41 @@ def _sheet(
 def _lines(sheet: PublicationSheet) -> list[str]:
     publication = sheet.publication
     return publication.nfo.decode().splitlines() + publication.description.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("release", "changes", "named"),
+    [
+        ("Casino.1995", {"title": "Heat", "year": 1995, "former_titles": ("Casino",)}, True),
+        ("Heat.1995", {"title": "Heat", "year": 1995, "former_titles": ("Casino",)}, False),
+        ("Heat.1995", {"title": "Coup", "other_titles": ("Heat",), "year": 1995, "former_titles": ("Heat",)}, False),
+        ("Dune.2021", {"title": "Dune : Un", "year": 2021, "former_titles": ("Dune",)}, False),
+        ("Dune.1984", {"title": "Dune : Un", "year": 2021, "former_titles": ("Dune",)}, True),
+        ("Avatar.2009", {"title": "Avatar 5", "year": 2031}, True),
+        ("Some.Release.1995", {"title": "Heat", "year": 1995}, False),
+        ("Casino.S01E02.1995", {"title": "Casino", "year": 1995}, True),
+        ("Great.Film.2024", {"other_taken": True}, True),
+    ],
+)
+def test_a_release_that_names_another_film_is_refused(
+    tmp_path: Path, release: str, changes: dict[str, Any], named: bool
+) -> None:
+    """The name is what the tracker reads: it never leaves beside another film's presentation."""
+    name = f"{release}.FRENCH.1080p.WEB-DL.x264-GRP"
+
+    sheet = _sheet(tmp_path, [f"{name}.mkv"], medium=replace(_medium(), film=True, **changes))
+
+    assert ("other_medium_named" in sheet.issues) is named
+    assert ("other_medium_named" in draft_issues(sheet.issues)) is named
+
+
+@pytest.mark.parametrize("title", ["Great Film", ""])
+def test_a_medium_being_corrected_is_neither_published_nor_drafted(tmp_path: Path, title: str) -> None:
+    """Even one no title is known of."""
+    sheet = _sheet(tmp_path, medium=replace(_medium(title=title), correcting=True))
+
+    assert sheet.issues == ("correction_unfinished",)
+    assert draft_issues(sheet.issues) == ("correction_unfinished",)
 
 
 def test_a_film_with_nothing_wrong_has_no_issue(tmp_path: Path) -> None:

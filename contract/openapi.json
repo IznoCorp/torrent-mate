@@ -17719,6 +17719,8 @@
         "type": "string",
         "enum": [
           "medium_unidentified",
+          "correction_unfinished",
+          "other_medium_named",
           "kind_unsupported",
           "category_unknown",
           "language_unknown",
@@ -17739,7 +17741,7 @@
           "drafts_full",
           "draft_there"
         ],
-        "description": "WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `audio_codec_unknown` (the release's name gives no audio codec, which the tracker asks in it, and its tracks do not say it), `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it"
+        "description": "WHAT TORRENTMATE ITSELF REFUSES TO SEND, a closed list: `medium_unidentified`, `correction_unfinished` (the folder's « Corriger » is not over: which medium it holds is not settled), `other_medium_named` (the release's own name says another medium than the one the library holds), `kind_unsupported`, `category_unknown`, `language_unknown`, `quality_unknown`, `audio_codec_unknown` (the release's name gives no audio codec, which the tracker asks in it, and its tracks do not say it), `archive_files`, `forbidden_source`, `banned_team`, `several_seasons`, `file_too_large` (the `.torrent` or the NFO), `upload_key_missing`, `tracker_unsupported`; and what stopped a queued one before it was sent: `sheet_changed`, `rules_unread`, `already_there` (the same files under another torrent), `conditions_changed` (a gate closed while it waited), `interrupted`. Each has its sentence (NE-DOIT-PAS-4). And what stops a queued DRAFT before it is sent (K7-G18): `drafts_full`, the tracker already holds the maximum number of the account's drafts; `draft_there`, a draft of the same name is already on it"
       },
       "CrossSeedPublication": {
         "type": "object",
@@ -17780,6 +17782,10 @@
           "discardable": {
             "type": "boolean",
             "description": "whether the draft's identifier is recorded, which `discardCrossSeedDraft` deletes by: false for a draft the list found by its title alone, after a worker was killed, which only its person can delete on the site (K7 P14 F1), and false for a publication never drafted"
+          },
+          "correctedSince": {
+            "type": "boolean",
+            "description": "whether the medium was corrected after the draft was written: the draft may describe the former one, and only its person can keep it from being published on the tracker's site; false for a publication never drafted"
           }
         },
         "required": [
@@ -17787,7 +17793,8 @@
           "sentAt",
           "draftAt",
           "draftUrl",
-          "discardable"
+          "discardable",
+          "correctedSince"
         ]
       },
       "PublicationFile": {

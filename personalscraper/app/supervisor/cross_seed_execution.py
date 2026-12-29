@@ -22,8 +22,10 @@ from personalscraper.api.tracker.draupnirr_publish import DraupnirrPublisher
 from personalscraper.api.tracker.v3x_publish import V3xPublisher
 from personalscraper.app.supervisor.launcher import QUOTA_SPENT_EXIT
 from personalscraper.app.supervisor.model import CrossSeedAct
+from personalscraper.app.trackers.corrected import CorrectedMediaRead
 from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
+from personalscraper.app.tunnels.plex import held_key
 from personalscraper.conf.loader import load_config
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.indexer.mediainfo import MediaInfoWrapper
@@ -85,7 +87,15 @@ def open_cross_seed(
         if acquire is None or acquire.store is None or acquire.cross_seed is None:
             raise CrossSeedUnavailable("no torrent client able to inject: the cross-seed engine is not wired")
         engine = acquire.cross_seed
-        engine.use_title_ids(TunnelTitleIds(AcquireTitleIds(acquire.store), store.tunnels))
+        acquired, corrected = acquire.store, CorrectedMediaRead(store.tunnels, held_key)
+        # Read at each question: a correction may come while the act runs.
+        engine.use_title_ids(
+            TunnelTitleIds(
+                AcquireTitleIds(acquired),
+                store.tunnels,
+                lambda info_hash: corrected.read(acquired, [info_hash]),
+            )
+        )
         with streaming(context.event_bus, config):
             yield engine
 
@@ -140,7 +150,9 @@ def publications_of(config: Config, store: AppStore, engine: CrossSeedService) -
     posters = TmdbPosters(providers)
     return engine.publication_service(
         publishers=publishers_of,
-        medium=library_medium_factory(store.tunnels, lambda: index, posters),
+        medium=library_medium_factory(
+            store.tunnels, lambda: index, posters, CorrectedMediaRead(store.tunnels, held_key)
+        ),
         streams=MediaInfoWrapper(min_size_mb=0),
         read_config=load_config,
     )

@@ -1290,12 +1290,25 @@ def _build_tracker_services(
         runs = app_store.runs
         return [request.cross_seed_job for request in (*runs.running(Lane.CROSS_SEED), *runs.queued(Lane.CROSS_SEED))]
 
+    def title_ids(store: AcquireStore) -> TunnelTitleIds:
+        """Name a torrent's title for one gesture.
+
+        Args:
+            store: The gesture's open store.
+
+        Returns:
+            What names it.
+        """
+        return TunnelTitleIds(AcquireTitleIds(store), tunnels, lambda info_hash: corrected.read(store, [info_hash]))
+
     index_db = config.indexer.db_path
     acquire_db = config.acquire.db_path
     assert index_db is not None and acquire_db is not None  # resolved by the config loader
     tunnels = _AppTunnels(app_store)
     corrected = CorrectedMediaRead(tunnels, held_key)
-    pairs = PairsRead(tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)))
+    pairs = PairsRead(
+        tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)), corrected=corrected
+    )
     switches = LiveSwitches(resolve_config_path(), config).read
     roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
     downloads = DownloadService(
@@ -1327,7 +1340,7 @@ def _build_tracker_services(
         session=session,
         open_store=open_store,
         event_bus=event_bus,
-        title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
+        title_ids=title_ids,
         pairs=pairs,
         switches=switches,
         runs=runs,
@@ -1338,12 +1351,12 @@ def _build_tracker_services(
         session=session,
         open_store=open_store,
         event_bus=event_bus,
-        title_ids=lambda store: TunnelTitleIds(AcquireTitleIds(store), tunnels),
+        title_ids=title_ids,
         pairs=pairs,
         switches=switches,
         runs=runs,
         asked=asked_cross_seeds,
-        medium=library_medium_factory(tunnels, lambda: LibraryIndex(index_db), posters),
+        medium=library_medium_factory(tunnels, lambda: LibraryIndex(index_db), posters, corrected),
         streams=lambda: MediaInfoWrapper(min_size_mb=0),
     )
     return TrackerServices(

@@ -21,6 +21,7 @@ from personalscraper.acquire.cross_seed_reach import trackers_for_release
 from personalscraper.acquire.title_ids import AcquireTitleIds
 from personalscraper.api.tracker import DraftKeeper
 from personalscraper.app.supervisor.model import CrossSeedAct
+from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import is_cross_seed
 from personalscraper.app.trackers.entry_tracker import TRACKER_BASE_URLS, EntryTracker
 from personalscraper.app.trackers.title_ids import TunnelTitleIds
@@ -100,6 +101,8 @@ class PublicationView:
         discardable: Whether the draft's identifier is recorded, which ``discardCrossSeedDraft`` deletes by;
             a draft the list found by its title alone has none (K7 DESIGN § 2.13), and ``False`` for a
             publication never drafted.
+        corrected_since: Whether the medium was corrected after the draft was written: it may describe the former
+            one, and only its person can keep it from being published on the site.
     """
 
     status: PublicationStatus
@@ -107,6 +110,7 @@ class PublicationView:
     draft_at: float | None = None
     draft_url: str | None = None
     discardable: bool = False
+    corrected_since: bool = False
 
 
 @dataclass(frozen=True)
@@ -189,6 +193,7 @@ class PairsRead:
         asked: Callable[[], Iterable[CrossSeedJob]],
         *,
         draft_url: Callable[[str, str | None], str | None] = lambda _tracker, _draft_id: None,
+        corrected: CorrectedMediaRead | None = None,
     ) -> None:
         """Wire the read.
 
@@ -197,10 +202,12 @@ class PairsRead:
             asked: The cross-seed requests still queued or running.
             draft_url: The page of a draft on its tracker, given the tracker and the draft's id;
                 ``None`` for a tracker that keeps no draft.
+            corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
         """
         self._tunnels = tunnels
         self._asked = asked
         self._draft_url = draft_url
+        self._corrected = corrected
 
     def origins(self, store: AcquireStore) -> dict[str, str]:
         """Say whose copy each cross-seed entry a pair names is.
@@ -244,7 +251,9 @@ class PairsRead:
         publications = {(row.source_hash, row.tracker): row for row in store.publications.all()}
         scope = config.torrent.active_scope()
         entry_tracker = EntryTracker(config)
-        titles = TunnelTitleIds(AcquireTitleIds(store), self._tunnels)
+        hashes = [item.hash for item in entries]
+        corrected = CorrectedMedia() if self._corrected is None else self._corrected.read(store, hashes)
+        titles = TunnelTitleIds(AcquireTitleIds(store), self._tunnels, lambda _info_hash: corrected)
         spent = store.cross_seed.daily_searches_remaining(config.cross_seed.max_searches_per_day) == 0
 
         found: dict[str, TorrentCrossSeed] = {}
@@ -272,7 +281,7 @@ class PairsRead:
             for name in listed:
                 excluded = store.cross_seed_pairs.is_excluded(info_hash, name, keys)
                 view = _view(name, rows.get(name), takes=name in reached, wait=wait, excluded=excluded, holders=holders)
-                view = replace(view, publication=self._publication(publications.get((info_hash, name))))
+                view = replace(view, publication=self._publication(publications.get((info_hash, name)), corrected))
                 # A request naming no tracker asks those a pass could search.
                 searching = name in by_hand or (
                     None in by_hand
@@ -289,23 +298,31 @@ class PairsRead:
             )
         return found
 
-    def _publication(self, row: CrossSeedPublication | None) -> PublicationView | None:
+    def _publication(self, row: CrossSeedPublication | None, corrected: CorrectedMedia) -> PublicationView | None:
         """Say what a pair's publication reads.
 
         Args:
             row: The stored publication, if any.
+            corrected: The torrents whose folder was corrected since.
 
         Returns:
             Its view; ``None`` when nothing of it may be on the tracker.
         """
         if row is None or (status := _STATUSES.get(row.state)) is None:
             return None
+        # Its tunnel is read for a draft alone: the list is polled.
+        correction = (
+            corrected.correction_of(row.source_hash, self._tunnels.by_hash(row.source_hash))
+            if status in ("draft", "draft_missing")
+            else None
+        )
         return PublicationView(
             status=status,
             sent_at=row.sent_at,
             draft_at=row.draft_at,
             draft_url=None if row.draft_at is None else self._draft_url(row.tracker, row.draft_id),
             discardable=row.draft_at is not None and row.draft_id is not None,
+            corrected_since=correction is not None and correction.opened_at >= int(row.prepared_at),
         )
 
 

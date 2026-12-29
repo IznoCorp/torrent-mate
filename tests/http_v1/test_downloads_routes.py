@@ -419,6 +419,7 @@ class TestReadDownloads:
             "draftAt": None,
             "draftUrl": None,
             "discardable": False,
+            "correctedSince": False,
         }
         assert (origin["provenance"], copy["provenance"]) == ("downloaded", "published")
 
@@ -451,6 +452,7 @@ class TestReadDownloads:
             "draftAt": NOW - 10,
             "draftUrl": "https://tracker.invalid/drafts/d1",
             "discardable": True,
+            "correctedSince": False,
         }
 
     def test_a_hand_search_being_run_still_reads_searching(
