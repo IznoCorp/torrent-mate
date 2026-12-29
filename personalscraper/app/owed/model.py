@@ -25,6 +25,7 @@ __all__ = [
     "Outcome",
     "OwedContext",
     "OwedKind",
+    "OwedKindId",
     "OwedMedium",
     "medium_keys",
 ]

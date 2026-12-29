@@ -13,7 +13,7 @@ from personalscraper.app.owed import kinds
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
-from tests.unit.app.owed.conftest import Library, library  # noqa: F401 — the fixture
+from tests.unit.app.owed.conftest import DAY, Library, library  # noqa: F401 — the fixture
 
 
 def test_a_pass_obtains_what_a_film_misses_and_counts_it(
@@ -22,7 +22,7 @@ def test_a_pass_obtains_what_a_film_misses_and_counts_it(
 ) -> None:
     """The trailer kind is a fake one: no test reaches a provider nor YouTube."""
     monkeypatch.setattr(kinds, "KINDS", (library.kind(),))
-    _item, folder = library.movie("Solaris", "593")
+    _item, folder = library.movie("Solaris", "593", age=30 * DAY)
     bus, row = EventBus(), MagicMock()
 
     result = owed_retry.run(

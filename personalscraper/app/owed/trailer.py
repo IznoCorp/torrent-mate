@@ -7,8 +7,8 @@ from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from personalscraper.api._contracts import MediaType
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium
+from personalscraper.core import MediaType
 from personalscraper.core.completeness import media_completeness
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import glob_nfo_candidates

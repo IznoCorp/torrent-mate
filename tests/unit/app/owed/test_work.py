@@ -130,7 +130,7 @@ def test_an_outage_is_a_wait_and_not_a_try(library: Library) -> None:
 def test_the_old_media_are_caught_up_slowly_behind_the_new_ones(library: Library) -> None:
     """Two old ones a pass, the medium just filed first, a wait between two tries."""
     for number in range(5):
-        library.movie(f"Old{number}", str(number), age=30 * DAY)
+        library.movie(f"Old{number}", str(number + 1), age=30 * DAY)
     library.movie("New", "9")
     library.work().run()
     assert library.asked == ["Old0", "Old1"]

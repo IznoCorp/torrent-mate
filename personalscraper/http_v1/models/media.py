@@ -28,10 +28,9 @@ from personalscraper.app.library.files import MediumFiles, VideoFile
 from personalscraper.app.library.identity import Provider
 from personalscraper.app.library.reads import SeasonFacts, SeasonsFacts
 from personalscraper.app.library.rescrape import RescrapeAccepted
-from personalscraper.app.owed.model import Cause
+from personalscraper.app.owed.model import Cause, OwedKindId
 from personalscraper.app.owed.reads import OwedThing
 from personalscraper.http_v1.contract import V1_PREFIX, ContractModel
-from personalscraper.owed import OwedKindId
 
 #: One provider id: an integer (TVDB, TMDB) or a string (IMDb). The contract's ``ProviderIds``
 #: writes the union as a ``oneOf`` — the two are disjoint — where pydantic writes an ``anyOf``.

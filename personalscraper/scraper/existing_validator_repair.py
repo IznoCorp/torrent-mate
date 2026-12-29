@@ -128,6 +128,10 @@ def _fetch_season_episodes_tvdb(
     return api_episodes
 
 
+#: The public name of the read above: the retry of a show's titles asks the list as the repair does.
+fetch_season_episodes_tvdb = _fetch_season_episodes_tvdb
+
+
 def _root_keeper(candidates: list[Path]) -> tuple[Path, list[Path]] | None:
     """The root copy of one episode the repair files, and the older ones, newest first by mtime.
 

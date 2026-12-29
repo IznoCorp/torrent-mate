@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from personalscraper.api.metadata import EpisodeInfo, SeasonDetails
+from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
 from personalscraper.app.owed import trailer
 from personalscraper.app.owed.episode_titles import EPISODE_TITLES
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Outcome, OwedContext, OwedMedium, medium_keys

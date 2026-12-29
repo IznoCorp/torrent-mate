@@ -134,7 +134,7 @@ another heavy one. A cadence is changed per job under `schedules.jobs`, either k
 | `seed-sweep` | `45 * * * *` | `50 * * * *` | |
 | `seed-purge` | not run | `0 2 * * *` | |
 | `cross-seed-sweep` | `25 * * * *` | `55 * * * *` | |
-| `owed-retry` | `35 * * * *` | `5 * * * *` | |
+| `owed-retry` | `35 * * * *` | `55 * * * *` | |
 
 The table is `app/schedulers/jobs.py`'s; the file wins if they differ. The seed purge deletes torrents and their files, so
 it exists only in the sandboxes and the command is refused in prod. `pipeline.tunnels.enabled` (in `pipeline.json5`) turns

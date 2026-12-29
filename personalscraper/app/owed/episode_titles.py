@@ -9,14 +9,13 @@ from __future__ import annotations
 import unicodedata
 from typing import Final
 
-from personalscraper.api._contracts import CircuitOpenError
 from personalscraper.app.owed.model import Attempt, Outcome, OwedContext, OwedKind, OwedMedium
-from personalscraper.core import ApiError
+from personalscraper.core import ApiError, CircuitOpenError
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
 from personalscraper.naming_patterns import NamingPatterns, season_number_from_dir
 from personalscraper.owed import OwedKindId
 from personalscraper.scraper.episode_manager import episode_file_stem, match_episode_files
-from personalscraper.scraper.existing_validator_repair import _fetch_season_episodes_tvdb
+from personalscraper.scraper.existing_validator_repair import fetch_season_episodes_tvdb
 
 __all__ = ["EPISODE_TITLES"]
 
@@ -55,7 +54,7 @@ def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     failed: list[int] = []
     try:
         client = context.registry.get("tvdb")
-        episodes = _fetch_season_episodes_tvdb(client, int(tvdb_id), sorted(seasons), failed)  # type: ignore[arg-type]
+        episodes = fetch_season_episodes_tvdb(client, int(tvdb_id), sorted(seasons), failed)  # type: ignore[arg-type]
     except (ApiError, CircuitOpenError) as exc:
         return Attempt(Outcome.REFUSED, str(exc))
     if failed or any(episode.get("title_unread") for episode in episodes.values()):
