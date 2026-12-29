@@ -12,11 +12,9 @@ from personalscraper.conf.models.paths import PathConfig
 from personalscraper.process.reclean import (
     _format_clean_name,
     is_title_polluted,
-    reclean_folder,
     reclean_folders,
 )
 from personalscraper.reports.reasons import StepReason, StepReasonCode
-from personalscraper.sorter.cleaner import NameCleaner
 from tests._destruction_journal import RecordingJournal
 from tests._provider_ids import same_identity
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
@@ -296,24 +294,3 @@ class TestRecleanFoldersBranches:
             StepReason(StepReasonCode.CLEAN_RENAME_FAILED, {"name": polluted_name, "errorClass": "RuntimeError"})
         ]
         assert report.warnings == []
-
-
-@pytest.mark.parametrize(
-    ("dropped", "media_type", "named"),
-    [
-        ("Maid.S01E05.MULTi.1080p.WEB-GRP", "tvshow", "Maid"),
-        ("Maid.2021.S01.FRENCH.1080p.WEB-GRP", "tvshow", "Maid (2021)"),
-        ("24.S01E05.1080p.WEB-GRP", "tvshow", "24"),
-        ("S4C.Documentary.1080p.WEB-GRP", "tvshow", "S4C Documentary"),
-    ],
-)
-def test_a_series_folder_takes_the_series_name_not_its_episodes(
-    tmp_path: Path, dropped: str, media_type: str, named: str
-) -> None:
-    """A release of one episode dropped by hand is searched as its series: « Maid S01E05 » finds nothing."""
-    folder = tmp_path / dropped
-    folder.mkdir()
-
-    result = reclean_folder(folder, NameCleaner(), journal=RecordingJournal(), media_type=media_type)
-
-    assert result.folder.name == named

@@ -786,6 +786,7 @@ def test_the_scrape_returns_the_renamed_medium(config: Config, monkeypatch: pyte
     """A scrape that renamed the folder hands the next rungs its new path."""
     medium = _folder(config, "001-MOVIES", "Inception 2010")
     renamed = medium.with_name("Inception (2010)")
+    medium.with_name("Inception (2010)").mkdir()
     _scraped(monkeypatch, ScrapeResult(media_path=renamed, media_type="movie", action="scraped"))
 
     assert _kernels(config).scrape(_tunnel(), medium) == renamed

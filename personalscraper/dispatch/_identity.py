@@ -437,14 +437,26 @@ def read_media_ref(media_type: str, *folders: Path) -> MediaRef | None:
         *folders: Candidate folders, most authoritative first.
 
     Returns:
-        A :class:`MediaRef`, or ``None`` when every folder was read and none names an id.
+        A :class:`MediaRef`, or ``None`` when no folder there names an id: one with no sheet names none.
 
     Raises:
-        OSError: No folder names an id and one of them could not be read: nothing says it names none.
+        OSError: No folder names an id and one of them could not be read, or not one of them is there
+            (``FileNotFoundError``: a disk unmounted, a folder moved): nothing says the medium names none.
     """
     read = _tvshow_nfo_ids if media_type == "tvshow" else _movie_nfo_ids
     unread: OSError | None = None
+    gone: FileNotFoundError | None = None
+    there = False
     for folder in folders:
+        try:
+            folder.stat()  # a show's reader answers « no sheet » of a folder that is not there
+        except FileNotFoundError as exc:
+            gone = gone or exc
+            continue
+        except OSError as exc:
+            unread = unread or exc
+            continue
+        there = True
         try:
             ids = read(folder)
         except OSError as exc:
@@ -458,6 +470,8 @@ def read_media_ref(media_type: str, *folders: Path) -> MediaRef | None:
             return MediaRef(tvdb_id=tvdb, tmdb_id=tmdb, imdb_id=imdb or None)
     if unread is not None:
         raise unread
+    if gone is not None and not there:
+        raise gone
     return None
 
 

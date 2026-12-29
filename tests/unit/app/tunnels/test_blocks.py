@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -694,3 +695,31 @@ def test_a_scraped_medium_whose_sheet_cannot_be_read_goes_no_further(
 
     assert raised.value.code is RunErrorCode.SCRAPE_FAILED
     assert tunnel.media_key is None and read.call_count == 3
+
+
+@pytest.mark.parametrize("mounted", [True, False])
+def test_a_folder_gone_right_after_its_scrape_is_not_a_medium_with_no_identity(
+    config: Config, monkeypatch: pytest.MonkeyPatch, mounted: bool
+) -> None:
+    """Its disk unmounted, the journey waits for it and goes on by itself; the disk there, the step is refused."""
+    medium = _medium(config)
+
+    def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
+        path.rename(path.with_name("away"))
+        return ScrapeResult(media_path=path, media_type="movie", action="scraped")
+
+    monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
+    monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels._SHEET_READ_WAITS_S", (0.0, 0.0))
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.volume_of", lambda _path: "/Volumes/not-mounted-here")
+    tunnel = _tunnel()
+    kernels = replace(_kernels(config, event_bus=EventBus()), mounted=lambda _volume: mounted)
+
+    with pytest.raises(RungRefused) as raised:
+        kernels.scrape(tunnel, medium)
+
+    assert tunnel.media_key is None
+    if mounted:
+        assert raised.value.code is RunErrorCode.SCRAPE_FAILED
+    else:
+        assert isinstance(raised.value, RungBlocked) and raised.value.reason is BlockReason.CONTENT_MISSING

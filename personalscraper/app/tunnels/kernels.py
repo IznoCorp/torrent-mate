@@ -842,9 +842,35 @@ class EngineKernels:
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
-        tunnel.media_key = _media_key(result.media_type, result.media_path)
+        tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _keyed(self, result: ScrapeResult) -> str | None:
+        """Name the medium just scraped by its own sheet.
+
+        Args:
+            result: The scrape's result.
+
+        Returns:
+            Its key, as :func:`_media_key` answers it.
+
+        Raises:
+            RungBlocked: ``content_missing``: its disk left under the scrape. The journey waits for it, and reads
+                the sheet at the remount.
+            RungRefused: The sheet cannot be read, or its folder is gone from a disk that is there.
+        """
+        try:
+            return _media_key(result.media_type, result.media_path)
+        except RungRefused as exc:
+            volume = volume_of(str(result.media_path))
+            if volume is None or self.mounted(volume):
+                raise
+            raise RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"path": str(result.media_path), "volume": volume},
+                f"the medium's volume is not mounted: {volume}",
+            ) from exc
 
     def _refused(
         self, tunnel: Tunnel, folder: Path, result: ScrapeResult, exhausted: list[ProviderExhaustedEvent]
@@ -1722,8 +1748,8 @@ def _media_key(media_type: str, folder: Path) -> str | None:
         The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
 
     Raises:
-        RungRefused: The NFO is there and cannot be read: filed with no key, the medium would be nobody's, and
-            another release of it would not be known for the same one.
+        RungRefused: The NFO cannot be read, or its folder is no longer there: filed with no key, the medium
+            would be nobody's, and another release of it would not be known for the same one.
     """
     from personalscraper.dispatch import read_media_ref  # noqa: PLC0415
 

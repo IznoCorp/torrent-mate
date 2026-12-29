@@ -117,3 +117,15 @@ def test_a_sheet_that_cannot_be_read_is_never_a_medium_with_no_id(
     assert read_media_ref("tvshow", folder, other) == MediaRef(tvdb_id=7)
     assert media_ref_from_nfo("tvshow", folder) is None
     assert any("dispatch.sheet_unread" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize("media_type", ["movie", "tvshow"])
+def test_a_folder_with_no_sheet_names_no_id_and_a_folder_gone_says_nothing(tmp_path: Path, media_type: str) -> None:
+    """No sheet is an answer; a folder that is not there (its disk unmounted) is none."""
+    bare, gone = tmp_path / "bare", tmp_path / "gone"
+    bare.mkdir()
+
+    assert read_media_ref(media_type, bare) is None
+    assert read_media_ref(media_type, bare, gone) is None, "the staging folder has left once its medium is filed"
+    with pytest.raises(FileNotFoundError):
+        read_media_ref(media_type, gone)
