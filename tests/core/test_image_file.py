@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -26,7 +25,7 @@ _NONE = {
     "no-length": b"\xff\xd8" + b"\xff\xe0\x00\x00" * 50,
     "huge-chunk": SAMPLES["poster.png"][:8] + b"\xff\xff\xff\xffIHDR" + b"\x00" * 40,
 }
-_needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="asks ffmpeg to decode real images")
+_needs_ffmpeg = pytest.mark.usefixtures("ffmpeg")
 
 
 def _state(folder: Path, content: bytes, *, decode: bool = False, name: str = "poster.jpg") -> ImageState:
