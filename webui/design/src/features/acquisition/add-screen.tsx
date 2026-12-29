@@ -43,6 +43,7 @@ import { useEffect, useState } from "react";
 import { store, useStoreContent, useUiState, writeUiState } from "../../lib/store-access";
 import { gathered, kindAsked, SEARCH_PAGE, useProviderSearch } from "./search-queries";
 import { actionButton, backAction, emptyNote, resultCount, screen, screenBar, scrollport, searchField, searchInput, section, viewSwitch, viewSwitchButton } from "../../ui/variants";
+import { unreadOf } from "../../lib/unread";
 import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { AddFooter } from "./add-footer";
 import { SearchDegraded } from "./search-degraded";
@@ -118,9 +119,12 @@ export function AddScreen() {
   const { icons } = useEngineDrawing();
   const { t } = useTranslation();
   // A MEDIUM ALREADY FOLLOWED IS SAID ON ITS CARD, by the follows held.
-  const { data: follows } = useFollows();
+  const followsRead = useFollows();
+  const follows = followsRead.data;
   // AND ONE ALREADY ASKED FOR, by the queue (`requested-already.ts` reads it): held here, and drawn again when it moves.
-  useAcquisitionQueue(currentWorld());
+  const queueRead = useAcquisitionQueue(currentWorld());
+  // EITHER UNREAD, a card says neither: it would pass for a medium nobody follows nor asked for.
+  const heldUnread = [unreadOf(followsRead), unreadOf(queueRead)].filter((one) => one !== null);
 
   // Always invoked from INSIDE this screen — search() runs only while
   // AddScreen is mounted, which means the address already reads `/add`.
@@ -318,6 +322,12 @@ export function AddScreen() {
               {" — "}
               {t("screens.add.mostRelevant")}
             </p>
+            {heldUnread.length === 0 ? null : (
+              <div className={emptyNotePlace()}>
+                <SurfaceError subject={t("screens.add.heldSubject")} failure={heldUnread[0].failure}
+                  onRetry={() => heldUnread.forEach((one) => one.retry())} />
+              </div>
+            )}
             <Markup
               className={`${resultList()} ${section()}`}
               data-part="result/list"

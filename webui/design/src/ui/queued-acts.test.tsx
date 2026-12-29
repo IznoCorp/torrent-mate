@@ -11,14 +11,18 @@ const ACT: QueuedAct = {
   mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 };
 
+const answer = { failed: false };
+
 vi.mock("../lib/queued-acts", async (original) => ({
   ...(await original<object>()),
-  useQueuedActs: () => ({ data: { acts: [ACT, { ...ACT, uid: "other", mine: false }] } }),
+  useQueuedActs: () => answer.failed ? { data: undefined, isError: true, error: null, refetch: () => undefined }
+    : { data: { acts: [ACT, { ...ACT, uid: "other", mine: false }] } },
 }));
 
 const { QueuedActs } = await import("./queued-acts");
 
 beforeEach(async () => {
+  answer.failed = false;
   await i18next.changeLanguage("fr");
 });
 
@@ -30,4 +34,12 @@ it("says which act another account asked, on its line and on its « Annuler »",
   expect(other).toContain(said);
   expect(other).toContain('data-queued-act-cancel="other"');
   expect(i18next.t("acts.cancelLabelOther", { title: "Voyage" })).not.toBe(i18next.t("acts.cancelLabel", { title: "Voyage" }));
+});
+
+it("says that the acts could not be read in the section that lists them, never that there are none", () => {
+  answer.failed = true;
+  const html = renderToStaticMarkup(createElement(QueuedActs, { heading: true, guidance: true, ended: "day" }));
+  expect(html).toContain(i18next.t("acts.heading"));
+  expect(html).toContain('data-part="surface-error/retry"');
+  expect(renderToStaticMarkup(createElement(QueuedActs, {}))).toBe("");
 });

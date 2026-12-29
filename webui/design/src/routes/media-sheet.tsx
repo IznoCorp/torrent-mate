@@ -17,6 +17,7 @@ import { MediaScreen } from "../features/media/media-screen";
 import { MediaCrossSeed } from "../features/trackers/media-cross-seed";
 import { useRights } from "../lib/account";
 import { mediaSearch, type MediaKind } from "../lib/held-identity";
+import { unreadOf } from "../lib/unread";
 
 // THE FOLLOWS AND THE CROSS-SEED COMPOSE HERE. The media screen says whether its
 // medium is followed and pauses its follow, and the follows are the acquisition feature's; it shows
@@ -28,11 +29,12 @@ function MediaRouteScreen() {
   const rights = useRights();
   // THE SHEET WATCHES THE FOLLOWS: they are read through a door that tells React nothing, so a follow removed in another
   // tab stayed drawn, with its pause, until something else moved the page.
-  useFollows();
+  const follows = useFollows();
   return (
     <MediaScreen
       kind={kind}
       readFollows={() => followActions?.all() ?? []}
+      followsUnread={unreadOf(follows)}
       followPauses={(follow) => offeredPauses(follow, rights)}
       crossSeed={(provider, id, kind) => <MediaCrossSeed provider={provider} identifier={id} kind={kind} />}
     />

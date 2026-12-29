@@ -16,7 +16,8 @@ import { dayStampOf } from "../../lib/clock";
 import { registerBlock } from "../../ui/panel/contract";
 import { actionButton, factsPanel, keyValueRow, ruleNote, sheetActions, sheetFacts, sectionHeading } from "../../ui/variants";
 import { Icon } from "../../ui/icon";
-import { SkeletonLine } from "../../ui/state-surfaces";
+import { isForbidden, unreadOf } from "../../lib/unread";
+import { SkeletonLine, SurfaceError } from "../../ui/state-surfaces";
 import { useEngineDrawing } from "../../lib/engine-drawing";
 import { useRights } from "../../lib/account";
 import { useDecisions, type Decisions } from "./decision-queries";
@@ -178,17 +179,29 @@ function DecisionAwaited({ act }: { act: boolean }) {
  * A MEDIUM THE LIBRARY HOLDS WITH NO DECISION, filed by an earlier version or put there by hand, is told so and can be
  * corrected all the same: its sheet said to correct it and offered no way to.
  *
- * @returns The block, or null when the medium has no settled decision and is not the library's.
+ * @returns The block, or null when the medium has no settled decision and is not the library's; what could not be read,
+ *     with the way to read it again, when the decisions' read failed.
  */
 export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const { t } = useTranslation();
   const { icons } = useEngineDrawing();
-  const { data, isPending, failureCount } = useDecisions();
+  const read = useDecisions();
+  const { data, isPending, failureCount } = read;
   // « CORRIGER » DECIDES FOR THE PIPELINE: absent, not refused, without the right (§ 17).
   const correctOffered = useRights().holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
   if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
   const medium = correctOffered ? sheetMedium(subject) : null;
+  // NOT READ IS NOT « NONE »: there may be one. Said of what the library may hold, « Corriger » kept, which needs none of
+  // them; and not to an account they are not served to, whose sheet names no identification.
+  const unread = unreadOf(read);
+  if (unread !== null && subject.owned !== false && (medium !== null || !isForbidden(unread.failure))) return (
+    <section data-part="decision/unread">
+      <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
+      <SurfaceError subject={t("surfaces.decision.subject")} failure={unread.failure} onRetry={unread.retry} />
+      {medium === null ? null : <div className={sheetActions()}><CorrectMedium medium={medium} /></div>}
+    </section>
+  );
   if (decision === null) return medium === null ? null : (
     <section data-part="decision/none">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>

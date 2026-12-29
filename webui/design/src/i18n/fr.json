@@ -1089,6 +1089,10 @@
       "trailerUnread": "Bande-annonce non lue.",
       "titleUnread": "Titre non lu",
       "seasonsSubject": "les saisons de cette fiche",
+      "followsSubject": "vos suivis",
+      "requestsSubject": "vos acquisitions en cours",
+      "followsAndRequestsSubject": "vos suivis et vos acquisitions en cours",
+      "askWaitsForRead": "Impossible de savoir si ce média est déjà demandé. Il pourra l'être une fois cela lu.",
       "yearUnread": "année non lue",
       "genresUnread": "Genres non lus",
       "castUnread": "Distribution non lue.",
@@ -1274,6 +1278,7 @@
       "emptyBody": "Vos recherches récentes sont au-dessus. La recherche part dès que vous cessez de taper, ou à la validation.",
       "emptyBodyNoRecent": "La recherche part dès que vous cessez de taper, ou à la validation.",
       "searchSubject": "la recherche",
+      "heldSubject": "ce que vous suivez ou avez déjà demandé",
       "degraded": {
         "key_refused": "{{provider}} refuse notre clé : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. La clé est à remplacer.",
         "unavailable": "{{provider}} ne répond pas : les séries viennent de l'autre fournisseur seul, certaines peuvent manquer. Réessayez dans un instant."
@@ -1389,6 +1394,7 @@
       "subject": "les décisions en attente",
       "correctHint": "Choisissez ce qu'est vraiment ce média.",
       "identitySubject": "ce que contient ce dossier",
+      "cardsSubject": "l'état de ce dossier",
       "former": {
         "heading_one": "{{count}} fichier sera mis de côté",
         "heading_other": "{{count}} fichiers seront mis de côté",
@@ -3435,7 +3441,8 @@
       "media": {
         "heading": "Cross-seed, tracker par tracker",
         "origin": "{{name}} — l'original, sur {{tracker}}",
-        "originAlone": "{{name}} — l'original"
+        "originAlone": "{{name}} — l'original",
+        "subject": "le cross-seed de ce média"
       },
       "issues": {
         "medium_unidentified": "Le film ou la série de ces fichiers n'a pas été reconnu.",
@@ -3644,7 +3651,8 @@
       "state": "Décision",
       "notApplied": "Ce choix n'est pas appliqué : le dossier garde l'identité qu'il avait.",
       "correct": "Corriger",
-      "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main."
+      "none": "Aucune identification n'est enregistrée pour ce média : il a été rangé par une version précédente, ou à la main.",
+      "subject": "l'identification de ce média"
     },
     "card": {
       "subtitlesAccepted": "VOSTFR acceptée",
@@ -5312,6 +5320,7 @@
   },
   "acts": {
     "heading": "Demandes en file",
+    "subject": "les demandes en file",
     "guidance": "Une demande qui ne peut pas se faire tout de suite attend ici, puis se fait seule. Elle est vérifiée de nouveau à son tour : si quelque chose a changé, rien n'est touché.",
     "state": {
       "queued": "En file",

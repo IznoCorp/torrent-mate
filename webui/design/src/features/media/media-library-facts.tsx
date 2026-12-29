@@ -69,6 +69,7 @@ export function MediaLibraryFacts({
   inFlight,
   acquiring = false,
   requestStanding = null,
+  requestUnread = false,
   releaseFreeleech = null,
   followed,
   followTitle,
@@ -123,6 +124,8 @@ export function MediaLibraryFacts({
   acquiring?: boolean;
   /** Where the film's request stands (`acquisitionStanding`): « en cours » is said only of one that moves. */
   requestStanding?: AcquisitionStanding | null;
+  /** Whether what is being acquired could not be read: of a film not held, the row then says so. */
+  requestUnread?: boolean;
   /**
    * What the tracker stated of the release taken for this film, when the download client still holds it: true
    * freeleech, false counted, null when nothing says. The torrent's card and panel say it; the sheet says it too.
@@ -222,11 +225,12 @@ export function MediaLibraryFacts({
             </div>
             {/* « SUIVI » IS NOT PRINTED HERE: « Informations » says it, once for the sheet. What
                 this block owes is what is on its way to the library. */}
-            {acquiring || requestStanding !== null ? (
+            {acquiring || requestStanding !== null || (requestUnread && isFilm === true) ? (
               <div className={keyValueRow()} data-part="key-value" data-line="acquisition">
                 <span>{t("screens.media.acquisition")}</span>
                 <span>
-                  <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />
+                  {requestUnread ? t("screens.media.unreadFeminine")
+                    : <Chip tone={requestStanding?.tone ?? "info"} label={requestStanding?.label ?? t("screens.media.acquisitionInFlight")} wraps />}
                 </span>
               </div>
             ) : null}

@@ -56,6 +56,7 @@ import { plexFoundNothing, plexNoSection, plexUnrecognised } from "./card-markup
 import { REASON_TONE, reasonDetail, reasonLabel } from "./decision-vocabulary";
 import { actionButton, backAction, body, emptyNote, qualityHint, ruleNote, screen, screenBar, scrollport, sectionHeading, sheetActions, type ChipTone } from "../../ui/variants";
 import { Chip } from "../../ui/chip";
+import { unreadOf } from "../../lib/unread";
 import { Reading, SurfaceError } from "../../ui/state-surfaces";
 import { CardMeta } from "../../ui/card";
 import { guidance } from "../../ui/variants/layout";
@@ -108,8 +109,10 @@ export function ResolutionScreen() {
   // cache empty: the exit would then take nothing out.
   const ui = useUiState();
   const scenario = String(ui.scen) === "loaded" ? "loaded" : "";
-  const { data: staging, isPending: stagingOut } = useStaging(scenario);
-  const { data: queue, isPending: queueOut } = useAcquisitionQueue(scenario);
+  const stagingRead = useStaging(scenario);
+  const queueRead = useAcquisitionQueue(scenario);
+  const { data: staging, isPending: stagingOut } = stagingRead;
+  const { data: queue, isPending: queueOut } = queueRead;
   // A PLEX MATCH TO CORRECT opens this screen on the identity held — the one the
   // pipeline and Plex agreed on — never on « no medium identified »: the pick is
   // the correction, and « Chercher manuellement » names another.
@@ -163,7 +166,10 @@ export function ResolutionScreen() {
   // cards count too: a decision is found through the medium they carry.
   // A LIBRARY MEDIUM IS NOT ANSWERED BEFORE ITS FILES ARE SHOWN; a staged one no card names has none to show.
   const identityUnread = target !== null && identity === undefined && !isStaged(identityError);
-  const unread = identityUnread || !held && (decisions === undefined || (!decision && !settledHere && (stagingOut || queueOut)));
+  // AND CARDS THAT COULD NOT BE READ leave its decision unfound: said, never « aucun média identifié ».
+  const cardsUnread = [unreadOf(stagingRead), unreadOf(queueRead)].filter((one) => one !== null);
+  const unknown = !held && !decision && !settledHere;
+  const unread = identityUnread || !held && decisions === undefined || unknown && (stagingOut || queueOut || cardsUnread.length > 0);
   // THE FOLDER'S OWN DECISION IS DRAWN ABOVE, never twice.
   const otherSettled = settledDecisions.filter((one) => one !== settledHere && one !== waiting && one !== former);
   // The legacy screen picked its own subject between `decision.folder` and
@@ -197,6 +203,9 @@ export function ResolutionScreen() {
           ) : identityUnread && identityError ? (
             <SurfaceError subject={t("screens.resolution.identitySubject")} failure={identityError}
               onRetry={() => void readIdentity()} />
+          ) : unknown && !identityUnread && cardsUnread.length > 0 ? (
+            <SurfaceError subject={t("screens.resolution.cardsSubject")} failure={cardsUnread[0].failure}
+              onRetry={() => cardsUnread.forEach((one) => one.retry())} />
           ) : unread ? <Reading /> : null}
           {unread ? null : <p className={qualityHint()}>
             {decision
