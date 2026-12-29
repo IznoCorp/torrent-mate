@@ -29,14 +29,14 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createHeldActions } from "./held-actions";
 import { followSegment } from "./follow-key";
 import i18next from "i18next";
-import { HELD, isRequestFailure, read, send, sharedQueryClient } from "./query-client";
+import { HELD, isRequestFailure, keepWrite, read, send, sharedQueryClient } from "./query-client";
 import { failureWords, refusalWords } from "./refusal";
 import { sayWriteHeld } from "./say-write-failure";
 import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { DECISIONS_KEY, decisionHeldWaits, filedAnswer, NotAssociable, resolutionOf, type Delivered, type Identity, type Resolution, type Subject } from "./decision-resolution";
+import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
 
@@ -685,39 +685,19 @@ export function installQueueActions(queryClient: QueryClient): void {
   // when its window closes, and a refusal puts back what each took, its own way.
   const deliver = async (
     scenario: string,
-    subject: Subject,
-    outcome: string,
     restore: () => void,
-    choice?: string,
-    identity?: Identity,
+    leave: () => Promise<{ aim: Aim; answer: unknown }>,
   ): Promise<Delivered> => {
-    let answer: unknown;
-    let resolution: Resolution | "unread" | undefined;
+    let sent: { aim: Aim; answer: unknown };
     try {
-      // ADDRESSED BY THE STAGED MEDIUM its card served (row 106): a card no staged folder backs
-      // has nothing to continue, and is put back as a refusal is. A FILED MEDIUM'S IS ADDRESSED BY ITS DECISION:
-      // it has no staged folder, and refusing it here sent nothing and blamed the server.
-      if (subject === null || (typeof subject !== "string" && outcome === "resolved" && identity === undefined))
-        throw new Error("no staged medium answers to that card");
-      // A TITLE APPLIES NOTHING: `continue` resumes the tunnel and logs the choice `choice_not_applied`,
-      // so the scrape asked again. Where a decision waits and the tap carried the identity, THE DECISION
-      // IS RESOLVED instead — the choice is written and the tunnel resumed from its scrape, in one verb.
-      resolution = typeof subject !== "string" ? filedAnswer(queryClient, subject, identity)
-        : outcome === "resolved" ? await resolutionOf(queryClient, subject, identity) : undefined;
-      answer =
-        resolution === undefined || resolution === "unread"
-          ? await send("POST", stagedMediaAddress(subject as string, "continue"), {
-              outcome,
-              ...(choice === undefined ? {} : { choice }),
-            })
-          : await send("POST", resolution.address, resolution.body);
+      sent = await leave();
     } catch (refusal) {
       restore();
       void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
       void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
       throw refusal;
     }
-    const applied = resolution === undefined ? "continued" : resolution === "unread" ? "unread" : "resolved";
+    const { aim, answer } = sent;
     // NOT ON THE HELD PATH. `send` answers `HELD` when the network would not
     // take the mutation: the optimistic write is the truth the operator is
     // looking at, and refreshing over it replaces it with server state that
@@ -731,8 +711,15 @@ export function installQueueActions(queryClient: QueryClient): void {
     }
     void queryClient.invalidateQueries({ queryKey: stagingKey(scenario) });
     void queryClient.invalidateQueries({ queryKey: queueKey(scenario) });
-    if (resolution !== undefined) void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
-    return applied;
+    if (aim.applied !== "continued") void queryClient.invalidateQueries({ queryKey: DECISIONS_KEY });
+    return aim.applied;
+  };
+
+  const continueAt = (mediaId: string) => stagedMediaAddress(mediaId, "continue");
+  // SENT AT THE TAP: what an act with no undo window does.
+  const atOnce = async (subject: Subject, act: Parameters<typeof aimOf>[2]) => {
+    const aim = await aimOf(queryClient, subject, act, continueAt);
+    return { aim, answer: await send("POST", aim.path, aim.body) };
   };
 
   // THE CARD'S OWN MEDIUM, or the waiting decision's, when the act carried it; else the one the
@@ -754,25 +741,20 @@ export function installQueueActions(queryClient: QueryClient): void {
     const held = takeOutOfQueue(queryClient, scenario, ofSubject(subject));
     return deliver(
       scenario,
-      subject,
-      outcome,
       () => putBack(queryClient, scenario, held),
-      choice,
-      identity,
+      () => atOnce(subject, { outcome, choice, identity }),
     );
   };
 
   // THE WINDOW STAYS HONEST AGAINST THE CACHE. A FRESH ANSWER of either list is
   // the server's, which still holds a folder whose send waits: each pick is drawn
-  // again over it. A CLEARED list (a reset, a sign-out) ends the pick's world, so
-  // its send is cancelled — the side a reload falls on. A MANUAL write is this
+  // again over it. A LIST THE CACHE LETS GO cancels no send: a pick was said taken. A MANUAL write is this
   // module's own, and redrawing over it would only answer itself.
   const heldActions = createHeldActions(UNDO_WINDOW_MILLISECONDS);
   const addresses = new Set<unknown>([stagingKey("")[0], queueKey("")[0]]);
   queryClient.getQueryCache().subscribe((event) => {
     const [address, scenario] = event.query.queryKey;
     if (!addresses.has(address)) return;
-    if (event.type === "removed") heldActions.cancel(String(scenario));
     if (
       event.type === "updated" &&
       event.action.type === "success" &&
@@ -792,17 +774,29 @@ export function installQueueActions(queryClient: QueryClient): void {
     // once and its send leaves when the undo window closes. Its undo puts back
     // THIS card, never the snapshot, which would bring back a later pick too.
     // WHAT THE SEND CAME TO IS HANDED BACK, seconds after the tap: a refusal put the card back in silence.
+    // KEPT ON THIS DEVICE FROM THE TAP (`keepWrite`), so the choice said taken outlives its page.
     pick: (title, choice, carried, identity, landed) => {
       const scenario = scenarioNow();
       const subject = subjectOf(scenario, title, carried);
       const card = ofSubject(subject);
       const held = takeOutOfQueue(queryClient, scenario, card);
       const restore = () => putOneBack(queryClient, scenario, held, card);
+      const kept = aimOf(queryClient, subject, { outcome: "resolved", choice, identity }, continueAt)
+        .then(async (aim) => ({ aim, write: await keepWrite("POST", aim.path, aim.body, UNDO_WINDOW_MILLISECONDS) }));
+      kept.catch(() => undefined); // said when the pick is sent, not before its undo has passed
+      const leave = async (leaving: boolean) => {
+        const { aim, write } = await kept;
+        return { aim, answer: await write.send(leaving) };
+      };
       return heldActions.hold({
         // THE FOLDER'S OWN ID, which two cards of one title do not share; a card naming none is refused at the send.
         key: subject === null || typeof subject === "string" ? subject ?? "" : subject.decisionId,
         scope: scenario,
-        send: () => void resolveOutcome(deliver(scenario, subject, "resolved", restore, choice, identity)).then((outcome) => landed?.(outcome)),
+        send: async (leaving) => {
+          const outcome = await resolveOutcome(deliver(scenario, restore, () => leave(leaving)));
+          landed?.(outcome);
+        },
+        drop: () => void kept.then(({ write }) => write.drop(), () => undefined),
         putBack: () => {
           restore();
           store.touch();
@@ -834,8 +828,10 @@ export function installQueueActions(queryClient: QueryClient): void {
       const held: Parameters<typeof putBack>[2] = {
         queue: setAsideInQueue(queryClient, queueKey(scenario), ofSubject(subject)),
       };
-      return deliver(scenario, subject, "left", () =>
-        putBack(queryClient, scenario, held),
+      return deliver(
+        scenario,
+        () => putBack(queryClient, scenario, held),
+        () => atOnce(subject, { outcome: "left" }),
       ).then(
         (applied): LeaveOutcome => {
           // THE DECISION IT ANSWERED IS SETTLED: the arbitration reads its list again.
@@ -926,10 +922,10 @@ declare global {
         carried?: Subject,
         identity?: Identity,
       ) => Promise<ResolveOutcome>;
-      /** Picks a candidate at once and sends it when the undo window closes. */
+      /** Picks a candidate at once and sends it when the undo window closes; its undo answers false once it has left. */
       pick: (
         title: string, choice?: string, carried?: Subject, identity?: Identity, landed?: (outcome: ResolveOutcome) => void,
-      ) => () => void;
+      ) => () => boolean;
       /** Sets a folder aside, and answers what came of it; null at once where no list holds the folder. */
       leave: (title: string, carried?: Subject) => Promise<LeaveOutcome> | null;
       /** Takes, and answers what came of it: « taken » is the caller's to say, the two others are said here. */

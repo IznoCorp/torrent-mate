@@ -16,6 +16,7 @@ const world = vi.hoisted(() => ({
     failedStep?: string; plexMatch?: { title: string }; rung?: string; reason?: string } | null,
   sendFails: false,
   queued: false,
+  ladder: [] as { rung: string; state: string }[],
 }));
 
 vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => void) => world.verbs.set(name, run) }));
@@ -25,6 +26,7 @@ vi.mock("../../lib/shell-doors", () => ({
 }));
 vi.mock("../../lib/query-client", () => ({
   HELD: Symbol("held"),
+  read: async () => world.ladder,
   send: async () => {
     if (world.sendFails) throw new Error("refused");
     return { queued: world.queued, runUid: null };
@@ -58,7 +60,9 @@ beforeEach(async () => {
   installJourneyVerbs(client);
 });
 afterEach(async () => {
-  // The watches a case started end by their own two minutes, so none listens in the next.
+  // The watches a case started end once their card is gone, so none listens in the next.
+  world.card = null;
+  world.ladder = [];
   await vi.advanceTimersByTimeAsync(121_000);
   vi.useRealTimers();
 });
@@ -140,6 +144,27 @@ describe("the requeue verb", () => {
     announce({ id: "1-0", type: "TunnelBlocked", data: {} });
     await settle();
     expect(world.toasts).toEqual([i18next.t("verbs.journey.requeueRefused")]);
+  });
+
+  // SILENCE AFTER A RELAUNCH that worked read as one that had not.
+  it("says it went through to the end, however late", async () => {
+    await requeue();
+    await vi.advanceTimersByTimeAsync(20 * 60_000);
+    world.card = null;
+    world.ladder = [{ rung: "verified", state: "done" }];
+    announce({ id: "1-0", type: "TunnelDone", data: {} });
+    await settle();
+    expect(world.toasts.slice(1).map((one) => one.replace(/\u00a0/g, " "))).toEqual([
+      "« Env100.Proof.S04 » est allé jusqu'au bout : rangé, et bien reconnu par Plex."]); // french-ok: rendered
+  });
+
+  it("claims no success for a journey abandoned meanwhile", async () => {
+    await requeue();
+    world.card = null;
+    world.ladder = [{ rung: "verified", state: "pending" }];
+    announce({ id: "1-0", type: "TunnelClosed", data: {} });
+    await settle();
+    expect(world.toasts).toHaveLength(1);
   });
 
   it("says it once for two asks of the same journey", async () => {

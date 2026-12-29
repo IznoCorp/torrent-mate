@@ -42,6 +42,11 @@ export type Envelope = {
    * somebody else's: it leaves under its owner's session or not at all. Absent when the account was not read yet.
    */
   owner?: string;
+  /**
+   * The instant, epoch milliseconds, before which it does not depart: its « Annuler » is still offered. Kept from the
+   * tap, so an application killed meanwhile sends it at its next start.
+   */
+  notBefore?: number;
 };
 
 const DATABASE = "tm-outbox";

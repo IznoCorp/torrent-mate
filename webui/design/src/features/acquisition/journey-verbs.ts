@@ -24,12 +24,13 @@ import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
 import { stoppedAt, stoppedRung } from "./todo-order";
 import { stopSaid } from "./card-markup";
-import { watchPlexCheck } from "./plex-check-watch";
+import { passed, watchPlexCheck } from "./plex-check-watch";
 import { rungName } from "../../lib/current-rung";
 import { shortReasonInWords } from "../../lib/reasons";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
 import { FIRST_FILM_YEAR, filmYearOf, lastFilmYear } from "../../lib/film-year";
+import { whenSeen } from "../../lib/when-seen";
 import { typedFilmYear } from "./panel-film-year";
 
 /** What both journey operations answer, as the contract declares it. */
@@ -118,6 +119,7 @@ async function resumeJourney(
     // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was. WITH ITS
     // CAUSE, where the card re-read serves one: « a échoué de nouveau » alone left nothing to do but relaunch again.
     let stopped: QueueCard | undefined;
+    let title = before?.title ?? subject;
     if (plexCheck) {
       watchPlexCheck(client, journeyId, after, before.title);
       // THE CARD LEAVES « À TRAITER » WITH THE ANSWER, its acts with it, whatever the stream brings and when.
@@ -129,10 +131,18 @@ async function resumeJourney(
         await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         const card = await servedCardOfJourney(journeyId);
         stopped = card;
+        title = card?.title ?? title;
         return card === undefined || card.closure != null ? null : stoppedAt(card);
       },
       said: () => {
-        if (stopped !== undefined) toast?.show({ message: stoppedAgain(before, stopped) });
+        const now = stopped;
+        if (now !== undefined) whenSeen(() => toast?.show({ message: stoppedAgain(before, now) }));
+      },
+      // AND ONE THAT GOES THROUGH TO THE END IS SAID TOO: silence after a relaunch read as a failure.
+      underWay: () => stopped !== undefined && stopped.closure == null,
+      ended: async () => {
+        if (await passed(journeyId))
+          whenSeen(() => toast?.show({ message: i18next.t("verbs.journey.wentThrough", { title }) }));
       },
     });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —

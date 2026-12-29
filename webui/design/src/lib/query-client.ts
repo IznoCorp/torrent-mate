@@ -21,8 +21,8 @@
 import { CancelledError, QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  amend, departAll, departureStoppedBy, holdBack, matching, outboxDepth, queueBehind, rewriteWaiting, setDeparture,
-  subscribeToOutbox, type Rewritten,
+  amend, departAll, departureStoppedBy, endKept, holdBack, keepFromTap, matching, outboxDepth, queueBehind,
+  releaseKept, rewriteWaiting, setDeparture, subscribeToOutbox, type Rewritten,
 } from "../app/outbox";
 import type { Envelope } from "../app/outbox-store";
 import type { components, paths } from "../contract/types";
@@ -185,6 +185,9 @@ export function readAgain(): boolean {
   nobodyReads = false;
   return closed;
 }
+
+/** The methods a mutation goes by. */
+type Method = "POST" | "PUT" | "PATCH" | "DELETE";
 
 /** Every address the maquette's own contract declares, under its base. */
 type ContractPath = `${typeof SERVER_BASE}${keyof paths}`;
@@ -582,6 +585,7 @@ setDeparture(
   (envelope) => holdingOf(envelope.method, envelope.path, envelope.body) === "never"
     ? { gesture: gestureOf(envelope.method, envelope.path, envelope.body) }
     : null,
+  (failure) => isRequestFailure(failure) && failure.code !== undefined && NOT_YET_DECIDED.has(failure.code),
 );
 
 /**
@@ -739,15 +743,30 @@ export async function postJson(path: ContractPath | (string & {}), body: unknown
  * @throws RequestFailure When the layer refuses, carrying its real reason; or what the network threw
  *     when it did not answer a write the table says is never held (`write-holding.ts`).
  */
-export async function send<Result>(
-  method: "POST" | "PUT" | "PATCH" | "DELETE",
+export function send<Result>(
+  method: Method,
   path: ContractPath | (string & {}),
   body?: unknown,
+): Promise<Result | undefined | typeof HELD> {
+  return sendUnder<Result>(newIdempotencyKey(), method, path, body);
+}
+
+/**
+ * Sends one mutation under a key its caller made.
+ *
+ * @param key The key.
+ * @param method The method.
+ * @param path The contract address.
+ * @param body What to send, if anything.
+ * @param leaving Whether the page is being hidden or left: the request outlives it, and nothing is read before it.
+ * @returns What `send` answers.
+ */
+async function sendUnder<Result>(
+  key: string, method: Method, path: string, body: unknown, leaving = false,
 ): Promise<Result | undefined | typeof HELD> {
   // WHETHER THIS WRITE MAY BE KEPT IS THE TABLE'S DECISION, not the caller's: a destroying write
   // leaves now or not at all, and no call site has to remember to say so.
   const neverHeld = holdingOf(method, path, body) === "never";
-  const key = newIdempotencyKey();
   // ONE THING SETTLED, ONE WRITE AHEAD. While a write is held, a later one about the
   // same thing waits with it, whoever makes it: sent now, a file's would be refused as
   // though someone else had written, and any other would be undone by the held one once
@@ -761,12 +780,12 @@ export async function send<Result>(
       (earlier, carried) => met(later, earlier, carried));
   };
   // A write that settles nothing leaves at the tap: the queue is not even read for it.
-  if (settled !== undefined && await joined()) {
+  if (settled !== undefined && (!leaving || outboxDepth() > 0) && await joined()) {
     void departAll();
     return HELD;
   }
   try {
-    return await dispatch<Result>(method, path, body, key);
+    return await dispatch<Result>(method, path, body, key, leaving);
   } catch (refused) {
     // A REFUSAL AND AN OUTAGE ARE NOT THE SAME EVENT, and telling them apart is
     // the whole of this branch. A layer that ANSWERS — 404, 409, 500 — has made
@@ -798,6 +817,59 @@ export async function send<Result>(
   }
 }
 
+/** A write kept on this device from its tap, while its « Annuler » is offered. */
+export type KeptWrite = {
+  /** Sends it, under the key it is kept by; `leaving` when the page is being hidden or left. */
+  send: (leaving: boolean) => Promise<unknown>;
+  /** Forgets it: it was undone, or another act took its place. */
+  drop: () => Promise<void>;
+};
+
+/** How long past its undo window a kept write is left to its own page, before another page or a start sends it. */
+const LEFT_TO_ITS_PAGE_MS = 2_000;
+
+/**
+ * Keeps a write on this device from its tap, before it is sent.
+ *
+ * WHY FROM THE TAP AND NOT WHEN THE PAGE LEAVES. A phone kills an application with no event at all: only what is
+ * already on disk survives it. SENT ONCE: whoever sends it, this page or the next start, does so under one key, which
+ * the server applies once.
+ *
+ * NEVER A WRITE THAT DESTROYS (`write-holding.ts`): a delay nobody saw end must not delete.
+ *
+ * @param method The method.
+ * @param path The contract address.
+ * @param body What it carries.
+ * @param window How long its « Annuler » is offered, in milliseconds.
+ * @returns The write, to send or to drop.
+ * @throws Error When the table says the write is never held.
+ */
+export async function keepWrite(
+  method: Method, path: string, body: unknown, window: number,
+): Promise<KeptWrite> {
+  if (holdingOf(method, path, body) === "never") throw new Error(`${method} ${path} destroys: it never waits`);
+  accepted += 1;
+  const envelope: Envelope = {
+    key: newIdempotencyKey(), method, path, body, accepted: Date.now(), order: accepted, owner: signedInId(),
+    notBefore: Date.now() + window + LEFT_TO_ITS_PAGE_MS,
+  };
+  await keepFromTap(envelope);
+  return {
+    send: async (leaving) => {
+      let waits = false;
+      if (leaving) releaseKept(envelope.key);
+      try {
+        const answer = await sendUnder(envelope.key, method, path, body, leaving);
+        waits = answer === HELD;
+        return answer;
+      } finally {
+        await endKept(envelope.key, waits ? "waits" : "answered");
+      }
+    },
+    drop: () => endKept(envelope.key, "undone"),
+  };
+}
+
 /**
  * Issues one mutation, with the identity a replay will re-use.
  *
@@ -810,6 +882,7 @@ export async function send<Result>(
  * @param path The contract address, parameters already substituted.
  * @param body What to send, if anything.
  * @param key The idempotency key the layer deduplicates on.
+ * @param leaving Whether the request must outlive the page.
  * @returns The parsed answer, or undefined for a status that carries no body.
  * @throws RequestFailure When the layer refuses, carrying its real reason.
  */
@@ -818,9 +891,11 @@ async function dispatch<Result>(
   path: string,
   body: unknown,
   key: string,
+  leaving = false,
 ): Promise<Result | undefined> {
   const answer = await globalThis.fetch(path, {
     method,
+    ...(leaving ? { keepalive: true } : {}),
     // A body is sent as a JSON STRING and nothing else: the mock layer refuses
     // a form, a blob or a stream by name rather than answering 200 over a
     // mutation that never happened, and the real server will read the same.

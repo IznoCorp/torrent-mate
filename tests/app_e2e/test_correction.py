@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,8 @@ from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.app_e2e.conftest import AppServer
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from playwright.sync_api import Page
 
     from personalscraper.conf.models.config import Config
@@ -384,3 +387,107 @@ def test_choose_stands_at_the_right_edge_of_a_candidate_with_no_synopsis(
 
     assert len(gaps) == 3
     assert all(gap < 24 for gap in gaps), gaps
+
+
+#: Within how long a choice whose page is gone, or hidden, is taken: under the seconds its « Undo » stands.
+_TAKEN_WITHIN_S = 5.0
+
+#: Reads what the application's own outbox keeps on the device.
+_KEPT = """() => new Promise((done, failed) => {
+  const opening = indexedDB.open("tm-outbox", 1);
+  opening.onupgradeneeded = () => opening.result.createObjectStore("waiting", { keyPath: "key" });
+  opening.onerror = () => failed(opening.error);
+  opening.onsuccess = () => {
+    const all = opening.result.transaction("waiting").objectStore("waiting").getAll();
+    all.onsuccess = () => { opening.result.close(); done(all.result.length); };
+  };
+})"""
+
+#: How long a control that has just appeared under the finger ignores a tap, and a margin.
+_TAP_HEARD_AFTER_MS = 700
+
+#: Says to the page that it is hidden, as a phone does when another application comes to the front.
+_HIDE = """() => {
+  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}"""
+
+
+def _until(reached: Callable[[], bool], within: float = _TAKEN_WITHIN_S) -> bool:
+    """Wait for the server to come to something.
+
+    Args:
+        reached: Whether it has.
+        within: How long it is given, in seconds.
+
+    Returns:
+        Whether it did in time.
+    """
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        if reached():
+            return True
+        time.sleep(0.1)
+    return reached()
+
+
+def _choose_magnolia(server: AppServer, page: Page, filed: _Filed) -> None:
+    """Correct the film from its sheet, and read the choice said taken, its undo offered.
+
+    Args:
+        server: The server.
+        page: The page.
+        filed: The film.
+    """
+    _correct_from_the_sheet(server, page, filed)
+    page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+    page.locator("#toastundo").wait_for()
+
+
+@pytest.mark.parametrize("way_out", ["reloaded", "elsewhere", "closed", "background", "offline"])
+def test_a_choice_said_taken_reaches_the_server_whatever_becomes_of_the_page(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed, way_out: str
+) -> None:
+    """The choice waits out its « Undo »; the page gone or hidden meanwhile, it is sent all the same, once."""
+    page = signed_in_page
+    context = page.context
+    _choose_magnolia(app_server, page, filed)
+
+    if way_out == "reloaded":
+        page.reload()
+    elif way_out == "elsewhere":
+        page.goto(app_server.origin + "/media")
+    elif way_out == "background":
+        page.evaluate(_HIDE)
+    else:
+        context.set_offline(way_out == "offline")
+        page.close()
+        context.set_offline(False)
+        page = context.new_page()
+        page.goto(app_server.origin + "/acquisition?tab=todo")
+
+    assert _until(lambda: filed.decision()[1]["provider_id"] == _MAGNOLIA)
+    # What a page left behind is asked again by the next one as it starts, and applied once.
+    assert _until(lambda: page.evaluate(_KEPT) == 0)
+    _magnolia_is_asked(filed, "pick")
+
+
+def test_a_choice_undone_is_never_sent_whatever_becomes_of_the_page(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """« Undo » tapped, then the page hidden and loaded again: the choice stays undone, nothing is kept of it."""
+    page = signed_in_page
+    _choose_magnolia(app_server, page, filed)
+    writes: list[str] = []
+    page.context.on("request", lambda request: writes.append(request.url) if "/resolve" in request.url else None)
+
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    page.locator("#toastundo").click()
+    page.get_by_text("Choice undone").wait_for()
+    page.evaluate(_HIDE)
+    page.reload()
+    page.locator('[role="tab"], nav').first.wait_for()
+
+    assert page.evaluate(_KEPT) == 0
+    assert writes == []
+    assert filed.decision()[1]["provider_id"] == 949

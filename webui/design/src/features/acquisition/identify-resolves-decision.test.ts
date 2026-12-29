@@ -25,21 +25,26 @@ vi.mock("i18next", () => ({ default: { t: (key: string) => key, exists: (key: st
 vi.mock("../../lib/verbs", () => ({
   registerVerb: (name: string, act: (value: string, element?: HTMLElement) => void) => void verbs.set(name, act),
 }));
-vi.mock("../../lib/query-client", () => ({
+vi.mock("../../lib/query-client", () => {
+  const send = async (method: string, address: string, body: unknown) => {
+    sent.push({ method, address, body });
+    if (outbox.keeps) return Symbol.for("test-held");
+    if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
+    return { ok: true };
+  };
+  return {
   HELD: Symbol.for("test-held"),
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   read: async () => {
     if (server.fails) throw server.fails === true ? new TypeError("network down") : server.fails;
     return { pending: server.pending, settled: server.settled };
   },
-  send: async (method: string, address: string, body: unknown) => {
-    sent.push({ method, address, body });
-    if (outbox.keeps) return Symbol.for("test-held");
-    if (answer.refuse) throw answer.refuse === true ? new Error("refused") : answer.refuse;
-    return { ok: true };
-  },
+  send,
+  keepWrite: async (method: string, address: string, body: unknown) => (
+    { send: () => send(method, address, body), drop: async () => undefined }),
   onReplayed: (listener: (left: Record<string, unknown>) => unknown) => void outbox.heard.push(listener),
-}));
+  };
+});
 vi.mock("../../lib/follow-key", () => ({ followKeyOfTitle: async () => "tvdb:1", followSegment: encodeURIComponent }));
 vi.mock("../../lib/store-access", () => ({
   store: { read: () => ({ state: state.current }), touch: () => undefined, write: () => undefined },

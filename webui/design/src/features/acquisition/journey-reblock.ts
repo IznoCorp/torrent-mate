@@ -32,6 +32,7 @@ const watching = new Map<string, () => void>();
  *     options.said: What to do when the step blocked again: tell the operator.
  *     options.underWay: Whether the card last re-read shows the step still under way: the watch then outlives its
  *         two minutes, and looks at the card again at the end of each.
+ *     options.lookNow: Whether to look at the card at once: the page has just loaded, and the answer may have come.
  *     options.ended: What to do when the step is under way no more and did not block. Only with `underWay`.
  *
  * Returns:
@@ -43,6 +44,7 @@ export function watchForReblock(options: {
   reread: () => Promise<number | null>;
   said: () => void;
   underWay?: () => boolean;
+  lookNow?: boolean;
   ended?: () => void;
 }): () => void {
   watching.get(options.key)?.();
@@ -79,5 +81,6 @@ export function watchForReblock(options: {
     if (watching.get(options.key) === stop) watching.delete(options.key);
   }
   watching.set(options.key, stop);
+  if (options.lookNow === true) void look().catch(() => undefined); // not read: the next look asks again
   return stop;
 }

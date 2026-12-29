@@ -4688,7 +4688,9 @@
       "failed": "The network did not answer: the action was not done.",
       "refused": "The server refused: the action was not done.",
       "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
-      "choiceUndone": "Choice undone: “{{title}}” still waits for your answer."
+      "choiceUndone": "Choice undone: “{{title}}” still waits for your answer.",
+      "choiceGone": "Too late to undo: your choice for “{{title}}” has already been sent.",
+      "keptIdentified": "Choice recorded: “{{title}}” is the identity kept."
     },
     "media": {
       "seasonResume": {
@@ -4736,6 +4738,7 @@
       "plexStopped": "“{{title}}”: the Plex check stopped. {{why}}",
       "plexPassed": "Plex check finished: Plex recognised “{{title}}”.",
       "stoppedThere": "“{{title}}” stopped at the step “{{step}}”. {{why}}",
+      "wentThrough": "“{{title}}” went through to the end: filed, and recognised by Plex.",
       "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
       "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",

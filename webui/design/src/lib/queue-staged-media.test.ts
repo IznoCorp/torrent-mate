@@ -20,6 +20,9 @@ vi.mock("./query-client", () => ({
     sent.push({ method, address });
     return { ok: true };
   },
+  keepWrite: async (method: string, address: string) => ({
+    send: async () => void sent.push({ method, address }), drop: async () => undefined,
+  }),
   read: async () => [],
 }));
 vi.mock("./follow-key", () => ({

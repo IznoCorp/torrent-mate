@@ -37,8 +37,10 @@ import { onSessionLost, onSessionLostBecause, readAgain, sharedQueryClient } fro
 import { speakAsNobody } from "../lib/account";
 import { forgetDrafts } from "../lib/screen-draft";
 import { fly } from "../lib/acts-in-flight";
+import { sendHeldActs } from "../lib/held-actions";
 import { whileTaken } from "../lib/act-taken";
 import { SIGN_OUT } from "../lib/sign-out-act";
+import { forgetAskedChecks } from "../features/acquisition/asked-checks";
 import { rememberSignedOut, revokeThisDevice } from "../features/account/push-device";
 import {
   alreadyInstalled,
@@ -227,6 +229,8 @@ async function signedOut(): Promise<void> {
   // WHICH DEVICE THIS BROWSER WAS, before the session and the worker go: v1 stops sending to it with
   // the session, and the next sign-in registers it again (`features/account/push-device.ts`).
   rememberSignedOut();
+  // WHAT WAITS OUT ITS « Annuler » LEAVES WITH THE SESSION STILL OPEN: it was said taken.
+  await sendHeldActs();
   // THIS DEVICE'S PUSH GOES BEFORE THE LOGOUT, while the session can still ask for it: a logout that
   // never reaches v1 (row 459: an iPhone standalone PWA sent nothing) would otherwise leave the
   // subscription live for notifications nobody signed in is meant to receive. Best-effort and bounded.
@@ -250,6 +254,7 @@ async function signedOut(): Promise<void> {
   await forgetOutbox();
   // AND WHAT A SCREEN HELD UNSAVED: a sign-out is a leave, and its drafts go with it.
   forgetDrafts();
+  forgetAskedChecks();
   // AND THE ACCOUNT'S LANGUAGE. Nobody is signed in any more, so the sign-in
   // page speaks the browser's (before sign-in, the browser's).
   speakAsNobody();
