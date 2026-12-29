@@ -83,8 +83,12 @@ from typer.testing import CliRunner as _RawCliRunner
 import personalscraper.logger as _logger_mod
 from personalscraper.config import Settings
 from personalscraper.logger import configure_logging
+from tests._stay_home import stay_home_guard
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+
+stay_home_guard.install()
 
 
 def _patch_tenacity_sleep() -> None:
@@ -824,6 +828,62 @@ def mock_settings(tmp_path, monkeypatch):
         A Settings instance with neutral test values.
     """
     return Settings(_env_file=None)  # type: ignore[call-arg]
+
+
+#: The marks of the tests that reach a real service, each run by hand.
+_REACHES_OUTSIDE = ("network", "e2e", "e2e_torrent", "e2e_idempotence", "app_e2e")
+#: How much of the ledger of refused connections the tests before read.
+_refusals_read = 0
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _connections_ledger(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Give this session, and every process its tests start, the ledger of the connections refused.
+
+    Args:
+        tmp_path_factory: Session-scoped factory for temporary directories.
+    """
+    stay_home_guard.open_ledger(tmp_path_factory.mktemp("stay-home"))
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Iterator[None]:
+    """Let the tests that reach a real service, and them alone, connect to it.
+
+    Args:
+        item: The test.
+
+    Yields:
+        To the test, its setup and its teardown.
+    """
+    if not any(item.get_closest_marker(mark) for mark in _REACHES_OUTSIDE):
+        return (yield)
+    os.environ[stay_home_guard.OUTSIDE] = "1"
+    try:
+        return (yield)
+    finally:
+        del os.environ[stay_home_guard.OUTSIDE]
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_teardown() -> Iterator[None]:
+    """Fail a test that tried to reach what it does not serve, though the application caught the refusal.
+
+    Read once every fixture is torn down: a server or a thread of the test may ask until then.
+
+    Yields:
+        To the teardown itself.
+    """
+    global _refusals_read
+    try:
+        result = yield
+    finally:
+        # Read whatever the teardown came to: left there, they would be said of the next test.
+        refused, _refusals_read = stay_home_guard.refused_since(_refusals_read)
+    if refused:
+        said = "\n  ".join(dict.fromkeys(refused))
+        pytest.fail(f"this test tried to reach what it does not serve:\n  {said}", pytrace=False)
+    return result
 
 
 def pytest_configure(config: pytest.Config) -> None:
