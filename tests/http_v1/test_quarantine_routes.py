@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import sqlite3
 import time
@@ -558,3 +559,39 @@ def test_an_entry_deleted_while_the_list_is_read_is_gone_not_unreadable(
 
     assert [one["id"] for one in _entries(client)] == [kept.name]
     assert not any("quarantine.unread" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.parametrize("error", [errno.EIO, errno.EACCES])
+def test_an_entry_its_disk_answers_an_error_for_is_kept_and_said_unreadable(
+    v1_client: Callable[..., TestClient],
+    staging: Config,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    error: int,
+) -> None:
+    """Still there, it neither leaves the list nor is said deleted: it says it could not be read, and it warns."""
+    client = v1_client(rights=_RIGHTS)
+    sick, _ = _set_aside(client, staging, "Sick (2020)")
+    [shown] = _entries(client)
+    lstat, os_lstat = Path.lstat, os.lstat
+
+    def _path_lstat(self: Path) -> os.stat_result:
+        if self == sick:
+            raise OSError(error, os.strerror(error), str(self))
+        return lstat(self)
+
+    def _os_lstat(path: Any, **kwargs: Any) -> os.stat_result:
+        if str(path) == str(sick):
+            raise OSError(error, os.strerror(error), str(path))
+        return os_lstat(path, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", _path_lstat)
+    monkeypatch.setattr(os, "lstat", _os_lstat)  # what ``os.path.lexists`` asks
+
+    [listed] = _entries(client)
+    [end] = _delete(client, shown)
+
+    assert (listed["id"], listed["kept"]) == (sick.name, "unreadable")
+    assert (end["outcome"], end["reason"]) == ("kept", "unreadable")
+    assert any("quarantine.unread" in record.getMessage() for record in caplog.records)
+    assert (sick / "video.mkv").exists()

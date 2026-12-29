@@ -8,6 +8,7 @@ and the OSError guard branches. Safe: ``tmp_path`` only, no network.
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import os
 import shutil
@@ -632,3 +633,25 @@ class TestCaseRenameCutHalfWay:
 
         assert left.is_dir()
         assert any(record.levelname == "ERROR" for record in caplog.records)
+
+    def test_a_disk_answering_errors_is_said_and_the_next_one_is_swept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """One sick disk neither stops the sweep nor hides itself."""
+        sick, healthy = tmp_path / "sick", tmp_path / "healthy"
+        (sick / "films" / "Dune (2021)").mkdir(parents=True)
+        (healthy / "films" / "Flow (2024).case-rename-tmp").mkdir(parents=True)
+        is_dir = Path.is_dir
+
+        def _answers(self: Path, **kwargs: bool) -> bool:
+            if self.is_relative_to(sick):
+                raise OSError(errno.EIO, "Input/output error", str(self))
+            return is_dir(self, **kwargs)
+
+        monkeypatch.setattr(Path, "is_dir", _answers)
+
+        assert sweep_orphans([_media_tree_root(sick), _media_tree_root(healthy)], dry_run=False) == 1
+
+        assert (healthy / "films" / "Flow (2024)").exists()
+        said = [r for r in caplog.records if "orphan_sweep_root_unread" in r.getMessage()]
+        assert [r.levelname for r in said] == ["ERROR"] and str(sick) in said[0].getMessage()

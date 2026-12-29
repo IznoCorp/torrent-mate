@@ -313,7 +313,7 @@ def name_back(folder: Path) -> bool:
     left = [one for one in folder.parent.iterdir() if before_case_rename(one.name) == folder.name and one.is_dir()]
     if len(left) != 1 or os.path.lexists(folder):
         return False
-    left[0].rename(folder)
+    rename_folder(left[0], folder)
     log.warning("case_rename_named_back", folder=str(folder), found=left[0].name)
     return True
 

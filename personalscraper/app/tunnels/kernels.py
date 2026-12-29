@@ -855,19 +855,23 @@ class EngineKernels:
             result: The scrape's result.
 
         Returns:
-            Its key, as :func:`_media_key` answers it.
+            Its key, as :func:`_media_key` answers it; ``None`` too for a folder gone from a disk that is there:
+            nothing is left to name, and the next step closes the journey over its absent files.
 
         Raises:
             RungBlocked: ``content_missing``: its disk left under the scrape. The journey waits for it, and reads
                 the sheet at the remount.
-            RungRefused: The sheet cannot be read, or its folder is gone from a disk that is there.
+            RungRefused: The sheet is there and cannot be read.
         """
         try:
             return _media_key(result.media_type, result.media_path)
-        except RungRefused as exc:
+        except (RungRefused, FileNotFoundError) as exc:
             volume = volume_of(str(result.media_path))
             if volume is None or self.mounted(volume):
-                raise
+                if isinstance(exc, RungRefused):
+                    raise
+                log.warning("tunnel.folder_gone_after_scrape", folder=str(result.media_path))
+                return None
             raise RungBlocked(
                 BlockReason.CONTENT_MISSING,
                 {"path": str(result.media_path), "volume": volume},
@@ -1750,8 +1754,9 @@ def _media_key(media_type: str, folder: Path) -> str | None:
         The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
 
     Raises:
-        RungRefused: The NFO cannot be read, or its folder is no longer there: filed with no key, the medium
-            would be nobody's, and another release of it would not be known for the same one.
+        FileNotFoundError: Its folder is no longer there, which reading it again would not change.
+        RungRefused: The NFO cannot be read: filed with no key, the medium would be nobody's, and another release
+            of it would not be known for the same one.
     """
     from personalscraper.dispatch import read_media_ref  # noqa: PLC0415
 
@@ -1759,6 +1764,8 @@ def _media_key(media_type: str, folder: Path) -> str | None:
         try:
             ref = read_media_ref(media_type, folder)
             break
+        except FileNotFoundError:
+            raise
         except OSError as exc:
             if wait is None:
                 log.error("tunnel.sheet_unread", folder=str(folder), error=str(exc))

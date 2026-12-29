@@ -1065,17 +1065,6 @@ def _scrape_context(*args: object, **kwargs: object) -> Iterator[MagicMock]:
     yield MagicMock()
 
 
-def _rename(path: Path, result: ScrapeResult) -> None:
-    """Rename the folder as the real scrape does before it answers the new path.
-
-    Args:
-        path: The folder scraped.
-        result: What the scrape answers.
-    """
-    if result.media_path != path:
-        path.rename(result.media_path)
-
-
 class _Scrapes:
     """The scrape steps the kernel calls, faked: each records its call and answers *result*.
 
@@ -1096,12 +1085,10 @@ class _Scrapes:
 
         def scrape_item(path: Path, ctx: object) -> ScrapeResult:
             self.automatic.append(path)
-            _rename(path, result)
             return result
 
         def scrape_item_forced(path: Path, kind: str, provider: str, provider_id: int, ctx: object) -> ScrapeResult:
             self.forced.append((path, kind, provider, provider_id))
-            _rename(path, result)
             return result
 
         monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)

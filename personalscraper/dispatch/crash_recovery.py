@@ -255,7 +255,8 @@ def sweep_orphans(
     according to their :class:`Shape`.  Directory artifacts are removed with
     :func:`force_rmtree`; the stale lockout file is unlinked once past
     :data:`LOCKOUT_STALE_AGE_S`.  Every removal is guarded so a single failing
-    entry never aborts the sweep.
+    entry never aborts the sweep, and a root that cannot be read (a disk answering
+    I/O errors) is said and left to the next sweep: the other roots are swept.
 
     Args:
         roots: Roots to sweep, each carrying its walk kind and dry-run policy.
@@ -298,7 +299,12 @@ def sweep_orphans(
                 continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found)
+            try:
+                total += _sweep_media_tree(
+                    root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found
+                )
+            except OSError as exc:  # a disk that answers errors: the others are swept, and it is at the next sweep
+                log.error("orphan_sweep_root_unread", path=str(root.path), error=str(exc))
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run, destruction=destruction)
         elif root.kind is RootKind.LOCKOUT_FILE:

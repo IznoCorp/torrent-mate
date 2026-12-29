@@ -27,6 +27,7 @@ from personalscraper.core.media_types import FileType
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.pipeline_events import ItemProgressed
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper._match_score import MatchResult
 from personalscraper.scraper._shared import ScrapeResult
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.scraper.run import (
@@ -34,6 +35,7 @@ from personalscraper.scraper.run import (
     _has_unscraped_items,
     _needs_repair,
     _write_decisions,
+    record_engine_decision,
     run_scrape,
 )
 from tests._destruction_journal import RecordingJournal
@@ -1206,3 +1208,16 @@ def test_a_question_about_a_series_names_the_series_not_the_episode(monkeypatch:
     _write_decisions([asked], MagicMock(), False, decisions)
 
     assert decisions.upsert.call_args.kwargs["extracted_title"] == "Maid"
+
+
+def test_the_engine_match_kept_for_a_series_carries_its_title_not_the_episode() -> None:
+    """What the correction opens on is « Maid », which a provider can find, not « Maid S01E05 »."""
+    folder = Path("/s/Maid S01E05")
+    decisions = MagicMock()
+    match = MatchResult(api_title="Maid", api_id=1, api_year=2021, confidence=0.99, source="tvdb")
+
+    record_engine_decision(
+        folder, ScrapeResult(media_path=folder, media_type="tvshow", action="scraped", match=match), decisions
+    )
+
+    assert decisions.record_engine_match.call_args.args[:3] == (folder, "tvshow", "Maid")

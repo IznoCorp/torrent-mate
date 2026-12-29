@@ -38,7 +38,6 @@ _OTHERS: dict[str, str] = {
     "scraper/rename_service.py::_merge_dirs": "the merge itself: its callers are the ones within merging_folder",
     "scraper/rename_service.py::_move_into": "the rename itself, handed to rename_folder",
     "scraper/rename_service.py::_rename_dir_case_safe": "the rename itself, handed to rename_folder",
-    "scraper/rename_service.py::name_back": "a folder a crash left between two names, back to the one its records hold",
     "scraper/rename_service.py::rename_filed": "a library folder: its records follow in its own transaction",
     "sorter/sorter.py::_place_item": "an item into its category, whose records the sort moves",
     "sorter/sorter.py::_replace": "idem",

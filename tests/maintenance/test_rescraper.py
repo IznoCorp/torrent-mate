@@ -1,8 +1,10 @@
 """Tests for personalscraper.maintenance.rescraper — targeted API repairs."""
 
+import errno
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
@@ -3185,3 +3187,72 @@ def test_a_folder_a_killed_rescrape_left_between_two_names_is_named_back_first(t
 
     assert left.is_dir() is dry_run
     assert (tmp_path / "films" / "Flow (2024)").is_dir() is not dry_run
+
+
+def test_a_sick_disk_stops_no_rescrape_and_a_folder_named_back_is_journaled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A disk answering EIO is said: the healthy one's folder is named back, on the journal, and its medium read."""
+    from personalscraper.maintenance.rescraper import rescrape_library
+
+    sick, healthy = tmp_path / "sick", tmp_path / "healthy"
+    (sick / "films" / "Dune (2021)").mkdir(parents=True)
+    left = healthy / "films" / "Flow (2024).case-rename-tmp"
+    left.mkdir(parents=True)
+    config = MagicMock()
+    config.disks = [SimpleNamespace(id="disk1", path=sick), SimpleNamespace(id="disk2", path=healthy)]
+    journal = MagicMock()
+    is_dir = Path.is_dir
+
+    def _answers(self: Path, **kwargs: bool) -> bool:
+        if self.is_relative_to(sick):
+            raise OSError(errno.EIO, "Input/output error", str(self))
+        return is_dir(self, **kwargs)
+
+    monkeypatch.setattr(Path, "is_dir", _answers)
+    with (
+        patch("personalscraper.maintenance.rescraper._collect_rescrape_candidates", return_value=[]) as collected,
+        patch("personalscraper.scraper.nfo_generator.NFOGenerator"),
+        patch("personalscraper.scraper.artwork.ArtworkDownloader"),
+    ):
+        rescrape_library(config, dry_run=False, event_bus=EventBus(), registry=MagicMock(), journal=journal)
+
+    collected.assert_called_once()
+    [line] = [call.kwargs for call in journal.record.call_args_list]
+    assert (line["op"], line["path"]) == ("move", left)
+    assert line["detail"] == f"{left} -> {healthy / 'films' / 'Flow (2024)'}"
+    assert any("orphan_sweep_root_unread" in r.getMessage() and str(sick) in r.getMessage() for r in caplog.records)
+
+
+def test_a_medium_whose_disk_answers_errors_is_said_and_the_others_are_rescraped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The batch goes on past a folder it cannot read, and names it."""
+    from personalscraper.maintenance.rescraper import _collect_rescrape_candidates
+
+    sick, healthy = tmp_path / "Dune (2021)", tmp_path / "Flow (2024)"
+    sick.mkdir()
+    healthy.mkdir()
+    item = SimpleNamespace(id=1, category_id="movies", kind="movie", external_ids_json=None)
+    config = MagicMock()
+    config.disks = [SimpleNamespace(id="disk1", path=tmp_path, categories=["movies"])]
+    is_dir = Path.is_dir
+
+    def _answers(self: Path, **kwargs: bool) -> bool:
+        if self == sick:
+            raise OSError(errno.EIO, "Input/output error", str(self))
+        return is_dir(self, **kwargs)
+
+    monkeypatch.setattr(Path, "is_dir", _answers)
+    unread: list[Any] = []
+    with (
+        patch(
+            "personalscraper.indexer.repos.item_repo.find_items_needing_rescrape",
+            return_value=[(item, str(tmp_path), sick.name), (item, str(tmp_path), healthy.name)],
+        ),
+        patch("personalscraper.indexer.repos.item_repo.get_attr", return_value=None),
+    ):
+        candidates = _collect_rescrape_candidates(config, MagicMock(), None, None, unread=unread)
+
+    assert [one[0] for one in candidates] == [healthy]
+    assert [one.entry for one in unread] == [str(sick)]

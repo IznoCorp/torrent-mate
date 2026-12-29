@@ -697,11 +697,20 @@ def test_a_scraped_medium_whose_sheet_cannot_be_read_goes_no_further(
     assert tunnel.media_key is None and read.call_count == 3
 
 
+def _never_waited(seconds: float) -> None:
+    """Refuse any wait: a folder that is gone is not read again.
+
+    Args:
+        seconds: The wait asked.
+    """
+    raise AssertionError(f"waited {seconds} s for a folder that is gone")
+
+
 @pytest.mark.parametrize("mounted", [True, False])
 def test_a_folder_gone_right_after_its_scrape_is_not_a_medium_with_no_identity(
-    config: Config, monkeypatch: pytest.MonkeyPatch, mounted: bool
+    config: Config, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mounted: bool
 ) -> None:
-    """Its disk unmounted, the journey waits for it and goes on by itself; the disk there, the step is refused."""
+    """Its disk unmounted, the journey waits for it; the disk there, its absence is the answer, and it is said."""
     medium = _medium(config)
 
     def _scrape_item(path: Path, ctx: object) -> ScrapeResult:
@@ -710,16 +719,17 @@ def test_a_folder_gone_right_after_its_scrape_is_not_a_medium_with_no_identity(
 
     monkeypatch.setattr("personalscraper.scraper.run.open_scrape_context", _scrape_context)
     monkeypatch.setattr("personalscraper.scraper.run.scrape_item", _scrape_item)
-    monkeypatch.setattr("personalscraper.app.tunnels.kernels._SHEET_READ_WAITS_S", (0.0, 0.0))
     monkeypatch.setattr("personalscraper.app.tunnels.kernels.volume_of", lambda _path: "/Volumes/not-mounted-here")
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.time.sleep", _never_waited)
     tunnel = _tunnel()
     kernels = replace(_kernels(config, event_bus=EventBus()), mounted=lambda _volume: mounted)
 
-    with pytest.raises(RungRefused) as raised:
-        kernels.scrape(tunnel, medium)
+    if mounted:
+        assert kernels.scrape(tunnel, medium) == medium
+        assert any("tunnel.folder_gone_after_scrape" in record.getMessage() for record in caplog.records)
+    else:
+        with pytest.raises(RungBlocked) as raised:
+            kernels.scrape(tunnel, medium)
+        assert raised.value.reason is BlockReason.CONTENT_MISSING
 
     assert tunnel.media_key is None
-    if mounted:
-        assert raised.value.code is RunErrorCode.SCRAPE_FAILED
-    else:
-        assert isinstance(raised.value, RungBlocked) and raised.value.reason is BlockReason.CONTENT_MISSING
