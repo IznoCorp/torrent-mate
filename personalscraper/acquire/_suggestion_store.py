@@ -4,6 +4,9 @@ The deck of titles worth following that ``acquisition-suggestions-refresh`` buil
 providers' recommendations. A refresh replaces the whole deck in one transaction; a read pages
 it by the row's own rising key.
 
+``seed_key`` holds every title that recommends the card, the one it is shown under first, separated by a space
+(no provider's id holds one).
+
 Lives in its own module to keep ``store.py`` from growing — same pattern as
 ``_candidate_store.py``. Reads are lock-free (WAL); writes use ``BEGIN IMMEDIATE`` via the
 shared ``_write_tx`` context manager.
@@ -13,7 +16,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import cast
 
@@ -97,7 +100,7 @@ class _SuggestionSubStore:
                         r.rating,
                         r.poster,
                         r.reason,
-                        r.seed_key,
+                        _seeds_told(r),
                         r.refreshed_at,
                         json.dumps(r.external_ids, sort_keys=True),
                         r.details_at,
@@ -126,6 +129,23 @@ class _SuggestionSubStore:
             self._conn.executemany(
                 "INSERT OR REPLACE INTO suggestion_seed (seed_key, asked_at) VALUES (?, ?)",
                 list(asked_seeds.items()),
+            )
+
+    def withdraw(self, seeds: Collection[str], gone: Collection[int], moved: Sequence[SuggestionRow]) -> None:
+        """Forget seeds nothing holds nor follows any more, with what they alone brought, in one transaction.
+
+        Args:
+            seeds: The ``seed_key`` of each.
+            gone: The keys of the cards no other title recommends: they leave the deck.
+            moved: The cards another title still recommends (``id`` set), under their new seeds and reason; their
+                place in the deck is kept.
+        """
+        with self._write_tx(self._conn):
+            self._conn.executemany("DELETE FROM suggestion_seed WHERE seed_key = ?", [(seed,) for seed in seeds])
+            self._conn.executemany("DELETE FROM suggestion WHERE id = ?", [(row_id,) for row_id in gone])
+            self._conn.executemany(
+                "UPDATE suggestion SET seed_key = ?, reason = ? WHERE id = ?",
+                [(_seeds_told(row), row.reason, row.id) for row in moved],
             )
 
     def seeds_asked_at(self) -> dict[str, int]:
@@ -250,6 +270,18 @@ class _SuggestionSubStore:
         return None if value is None else int(value)
 
 
+def _seeds_told(row: SuggestionRow) -> str:
+    """Write the titles that recommend a card, as ``seed_key`` stores them.
+
+    Args:
+        row: The card.
+
+    Returns:
+        Their keys, the card's own first.
+    """
+    return " ".join((row.seed_key, *row.also_seeds))
+
+
 def _to_row(row: tuple[object, ...]) -> SuggestionRow:
     """Map a ``suggestion`` row, columns in :data:`_COLUMNS` order, to a :class:`SuggestionRow`.
 
@@ -274,6 +306,7 @@ def _to_row(row: tuple[object, ...]) -> SuggestionRow:
         external_ids,
         details_at,
     ) = row
+    own, *others = cast(str, seed_key).split(" ")
     return SuggestionRow(
         id=cast(int, row_id),
         provider=cast(str, provider),
@@ -284,7 +317,8 @@ def _to_row(row: tuple[object, ...]) -> SuggestionRow:
         rating=cast("float | None", rating),
         poster=cast("str | None", poster),
         reason=cast(SuggestionReason, reason),
-        seed_key=cast(str, seed_key),
+        seed_key=own,
+        also_seeds=tuple(others),
         refreshed_at=cast(int, refreshed_at),
         external_ids=cast("dict[str, str]", json.loads(cast(str, external_ids))),
         details_at=cast("int | None", details_at),

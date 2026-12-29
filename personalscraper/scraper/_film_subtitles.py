@@ -1,8 +1,8 @@
-"""The names of a staged film's subtitles: after its video, so that Plex attaches them.
+"""The names of a film's subtitles: after its video, so that Plex attaches them.
 
-Plex reads ``<video>.<language>[.forced][.sdh].<ext>`` beside the video. A release names its subtitle after itself,
-and the scrape renames the video: left as it was, the subtitle is attached to nothing. It follows the video here, its
-language and its marks kept.
+Plex reads ``<video>[.sdh].<language>[.forced].<ext>`` beside the video (:meth:`_Marks.stem`). A release names its
+subtitle after itself, and the scrape renames the video: left as it was, the subtitle is attached to nothing. It
+follows the video here, its language and its marks kept. A filed film's follow too, when its video is renamed.
 
 A NAME THAT DOES NOT SAY IT IS THIS FILM'S IS LEFT: another cut's lines come at the wrong moment, and a sample's or
 another film's are not this one's. Nothing is ever written over, and nothing is removed.
@@ -26,7 +26,7 @@ from personalscraper.scraper._root_videos import PART_RE, root_feature_videos
 if TYPE_CHECKING:
     from personalscraper.scraper._shared import ScrapeResult
 
-__all__ = ["name_film_subtitles"]
+__all__ = ["NamesGiven", "name_film_subtitles"]
 
 log = get_logger("scraper")
 
@@ -68,6 +68,13 @@ _FRENCH_TAGS: Final[frozenset[str]] = frozenset({"vostfr", "subfrench"})
 #: What a subtitle is beside its language. ``hi`` is one only beside a language: alone, it is Hindi's code.
 _FLAGS: Final[frozenset[str]] = frozenset({"forced", "sdh", "cc", "default", "full"})
 _HEARING: Final = "hi"
+#: The marks Plex takes off the end of a name before it reads the language, one of them at most.
+_AFTER_LANGUAGE: Final = ("forced", "default")
+
+#: Words that say which of a film's subtitles this is, and never another film.
+_KINDS: Final[frozenset[str]] = frozenset({"commentary", "signs", "songs"})
+#: Words that stand beside one of them (« Director's Commentary », « Commentary 3 Track »), and mean nothing alone.
+_WITH_KINDS: Final[frozenset[str]] = frozenset({"director", "s", "cast", "crew", "audio", "track", "and", "by", "with"})
 
 #: Words that name another cut of a film, and what is no feature at all.
 _CUTS: Final[frozenset[str]] = frozenset(
@@ -75,9 +82,100 @@ _CUTS: Final[frozenset[str]] = frozenset(
 )
 _NOT_THE_FEATURE: Final[frozenset[str]] = frozenset({"sample", "trailer"})
 
+#: Words a release puts between a film's title and its first technical tag, beside the languages of :data:`_NAMED`.
+_RELEASE_WORDS: Final[frozenset[str]] = frozenset(
+    {
+        "multi",
+        "truefrench",
+        "vfi",
+        "vof",
+        "vf2",
+        "vo",
+        "repack",
+        "proper",
+        "web",
+        "dl",
+        "rip",
+        "blu",
+        "ray",
+        "uhd",
+        "hdr",
+    }
+)
+#: A tag no title holds: the resolution, the codec or the source of a release.
+_TECHNICAL: Final = re.compile(
+    r"\d{3,4}[pi]|4k|bluray|bdrip|brrip|remux|webrip|webdl|hdtv|dvdrip|hdrip|x26[45]|h26[45]|hevc|avc|av1|xvid"
+)
+
 #: A language with its region is one word (``pt-BR``); every other separator splits.
 _WORD: Final = re.compile(r"(?<![^\W_])[a-z]{2}-(?:[A-Z]{2}|Hans|Hant|419)(?![^\W_])|[^\W_]+")
 _YEAR: Final = re.compile(r"(?:19|20)\d{2}")
+
+
+class NamesGiven:
+    """The names a filed film's files were given by a correction: given back unless its new sheet is written.
+
+    Left through an error, or before :meth:`keep`, its block puts each file back under the name it had.
+    """
+
+    def __init__(self) -> None:
+        """Hold nothing yet."""
+        self._moved: list[tuple[Path, Path]] = []
+
+    def __enter__(self) -> NamesGiven:
+        """Follow the names given in the block.
+
+        Returns:
+            Itself.
+        """
+        return self
+
+    def __exit__(self, *_raised: object) -> None:
+        """Give back what was not kept.
+
+        Args:
+            _raised: What the block raised, if anything, which goes on.
+        """
+        self.give_back()
+
+    def note(self, source: Path, dest: Path) -> None:
+        """Remember a file renamed.
+
+        Args:
+            source: The name it had.
+            dest: The one it has.
+        """
+        if source != dest:
+            self._moved.append((source, dest))
+
+    def keep(self) -> None:
+        """The film is the new one: its files keep their names."""
+        self._moved.clear()
+
+    def give_back(self) -> None:
+        """Put each file back under the name it had, the last first, never over another: it never raises."""
+        while self._moved:
+            source, dest = self._moved.pop()
+            try:
+                if (source.exists() or source.is_symlink()) and not source.samefile(dest):
+                    raise FileExistsError(f"former name taken meanwhile: {source.name}")
+                dest.rename(source)
+            except OSError as exc:
+                log.error("film_file_name_not_given_back", filename=dest.name, former=source.name, error=str(exc))
+                continue
+            log.info("film_file_name_given_back", filename=dest.name, former=source.name)
+
+
+def _rank(number: int) -> tuple[str, ...]:
+    """The word that tells apart the subtitles that say the same.
+
+    Args:
+        number: Which of them it is, from 1.
+
+    Returns:
+        It; nothing for the first.
+    """
+    return () if number == 1 else (str(number),)
 
 
 @dataclass(frozen=True)
@@ -97,7 +195,10 @@ class _Marks:
     def stem(self, video: str, number: int) -> str:
         """The subtitle's name after its video, without its extension.
 
-        The language stands after every other word but the marks: it is where Plex reads it.
+        THE LANGUAGE IS LAST, before « forced » or « default » alone. Plex's own reader of local files
+        (``LocalMedia.bundle``, ``subtitlehelpers.py``) takes one of these two off the end, then reads the last word
+        as the language: « .en.sdh » is Southern Kurdish, whose code is ``sdh``. Its server looks for ``sdh`` and
+        ``hi`` between any two dots, so « .sdh.en » says both.
 
         Args:
             video: The video's name, without its extension.
@@ -106,8 +207,23 @@ class _Marks:
         Returns:
             The name.
         """
-        rank = () if number == 1 else (str(number),)
-        return ".".join((video, *self.words, *rank, *self.languages, *self.flags))
+        last = next((one for one in _AFTER_LANGUAGE if one in self.flags), None) if self.languages else None
+        before = tuple(one for one in self.flags if one != last)
+        return ".".join(
+            (video, *self.words, *_rank(number), *before, *self.languages, *(() if last is None else (last,)))
+        )
+
+    def former_stem(self, video: str, number: int) -> str:
+        """The name an earlier version gave (« .en.sdh »), which is kept once given.
+
+        Args:
+            video: The video's name, without its extension.
+            number: Which of the subtitles that say the same it is, from 1.
+
+        Returns:
+            The name.
+        """
+        return ".".join((video, *self.words, *_rank(number), *self.languages, *self.flags))
 
 
 @dataclass(frozen=True)
@@ -204,7 +320,7 @@ def _read_marks(words: list[str]) -> tuple[list[str], _Marks]:
     if not languages and _HEARING in flags:
         flags.remove(_HEARING)
         languages.append(_HEARING)
-    return rest, _Marks(languages=tuple(languages), flags=tuple(dict.fromkeys(flags)))
+    return rest, _Marks(languages=tuple(dict.fromkeys(languages)), flags=tuple(dict.fromkeys(flags)))
 
 
 def _after_title(words: list[str], film: _Film) -> list[str] | None:
@@ -235,6 +351,48 @@ def _cuts(words: Iterable[str]) -> frozenset[str]:
     return frozenset(word for word in folded if word in _CUTS) | parts
 
 
+def _is_release_of(rest: list[str], film: _Film) -> bool:
+    """Whether what follows the title in a name is a release's own words, never the rest of a longer title.
+
+    Args:
+        rest: The words, as written, the marks at the end taken off.
+        film: The film.
+
+    Returns:
+        Whether they open by the film's year, or, saying no year, by a release's tags up to a technical one.
+    """
+    if rest[0] in film.years:
+        return True
+    if any(_YEAR.fullmatch(word) for word in rest):
+        return False
+    for word in map(_fold, rest):
+        if _TECHNICAL.fullmatch(word):
+            return True
+        if word not in _NAMED and word not in _RELEASE_WORDS:
+            return False
+    return False
+
+
+def _kind_at_end(words: list[str]) -> list[str]:
+    """The words ending a name that say which of the film's subtitles it is.
+
+    Args:
+        words: The words, as written, the marks at the end taken off.
+
+    Returns:
+        Them, « Director », « s », « Commentary » together; none when no word of :data:`_KINDS` is among them.
+    """
+    start = len(words)
+    while start and (
+        _fold(words[start - 1]) in _KINDS | _WITH_KINDS or (words[start - 1].isdigit() and len(words[start - 1]) <= 2)
+    ):
+        start -= 1
+    # A number opening them is the release's (« 5.1.Commentary »).
+    while start < len(words) and words[start].isdigit():
+        start += 1
+    return words[start:] if any(_fold(word) in _KINDS for word in words[start:]) else []
+
+
 def _marks_of(stem: str, film: _Film) -> _Marks | None:
     """What a subtitle's name says of it, when it says that it goes with the film's video.
 
@@ -260,19 +418,28 @@ def _marks_of(stem: str, film: _Film) -> _Marks | None:
         rest, marks = _read_marks(named)
         if not rest:
             return marks
-        if rest[0] not in film.years or _cuts(named) != _cuts(release or ()):
+        if (kind := _kind_at_end(rest)) == rest:
+            return _Marks(tuple(kind), marks.languages, marks.flags)
+        if not _is_release_of(rest, film) or _cuts(named) != _cuts(release or ()):
             return None
         if any(_fold(word) in _NOT_THE_FEATURE for word in rest):
             return None
-        if not marks.languages and any(_fold(word) in _FRENCH_TAGS for word in rest):
-            return _Marks(languages=("fr",), flags=marks.flags)
-        return marks
+        # « ….Commentary.en » is never the plain subtitle: what tells it apart is kept, wherever the release says it.
+        if kind:
+            _release, before = _read_marks(rest[: -len(kind)])
+            marks = _Marks((), marks.languages or before.languages, tuple(dict.fromkeys(before.flags + marks.flags)))
+        kind = kind or [word for word in rest if _fold(word) in _KINDS]
+        french = ("fr",) if any(_fold(word) in _FRENCH_TAGS for word in rest) else ()
+        return _Marks(tuple(kind), marks.languages or french, marks.flags)
     rest, marks = _read_marks(words)
     return marks if not rest and (marks.languages or marks.flags) else None
 
 
 def _groups(folder: Path) -> dict[str, list[Path]]:
     """The subtitles of a folder, those of one name together: an ``idx`` is nothing without its ``sub``.
+
+    One name whatever its case, as Plex and the disks here read it. Where the disk holds two files that differ by it
+    alone, the second stays apart: one name cannot hold both.
 
     Args:
         folder: The folder.
@@ -287,8 +454,12 @@ def _groups(folder: Path) -> dict[str, list[Path]]:
     for entry in sorted(folder.iterdir()):
         if entry.name.startswith(".") or entry.suffix.lstrip(".").lower() not in SUBTITLE_EXTENSIONS:
             continue
-        if entry.is_file():
-            groups.setdefault(entry.stem, []).append(entry)
+        if not entry.is_file():
+            continue
+        named = next((one for one in groups if _key(one) == _key(entry.stem)), entry.stem)
+        if entry.suffix.lower() in {one.suffix.lower() for one in groups.get(named, [])}:
+            named = entry.stem
+        groups.setdefault(named, []).append(entry)
     return groups
 
 
@@ -325,7 +496,23 @@ def _is_named(stem: str, video: str) -> bool:
     )
 
 
-def _move_together(files: list[Path], folder: Path, stem: str) -> None:
+def _is_given(stem: str, video: str, marks: _Marks) -> bool:
+    """Whether a subtitle bears a name given here after the video, its words and its number with it.
+
+    Args:
+        stem: Its name, without its extension.
+        video: The video's.
+        marks: What it says.
+
+    Returns:
+        Whether it does, by this version or an earlier one.
+    """
+    return _is_named(stem, video) or any(
+        _key(stem) in (_key(marks.stem(video, rank)), _key(marks.former_stem(video, rank))) for rank in range(1, 100)
+    )
+
+
+def _move_together(files: list[Path], folder: Path, stem: str) -> list[tuple[Path, Path]]:
     """Rename the files of one subtitle, all or none, never over a file already there.
 
     Args:
@@ -333,10 +520,15 @@ def _move_together(files: list[Path], folder: Path, stem: str) -> None:
         folder: The folder they go in.
         stem: Their new name, without the extension.
 
+    Returns:
+        Each file's former path and its new one.
+
     Raises:
         OSError: One could not be renamed, or its place is taken: each is where it was.
     """
     pairs = [(one, folder / f"{stem}{one.suffix.lower()}") for one in files]
+    if len({dest for _source, dest in pairs}) < len(pairs):
+        raise FileExistsError(f"two files would take one subtitle name: {stem}")
     for source, dest in pairs:
         if (dest.exists() or dest.is_symlink()) and not dest.samefile(source):
             raise FileExistsError(f"subtitle name already taken: {dest.name}")
@@ -349,6 +541,31 @@ def _move_together(files: list[Path], folder: Path, stem: str) -> None:
         for source, dest in reversed(moved):
             dest.rename(source)
         raise
+    return moved
+
+
+def _name_after(stem: str, video: str, marks: _Marks, film: _Film, taken: set[str], *, to_the_letter: bool) -> str:
+    """The free name a subtitle takes after its video.
+
+    Args:
+        stem: Its name, without its extension.
+        video: The video's.
+        marks: What it says.
+        film: The film, by the video's former name.
+        taken: The names held already, by their key.
+        to_the_letter: Keep what follows the video's former name as it is written, when it was given here.
+
+    Returns:
+        It.
+    """
+    if to_the_letter and _is_given(stem, film.former, marks):
+        kept = video + unicodedata.normalize("NFC", stem)[len(film.former) :]
+        if _key(kept) not in taken:
+            return kept
+    number = 1
+    while _key(marks.stem(video, number)) in taken:
+        number += 1
+    return marks.stem(video, number)
 
 
 def name_film_subtitles(
@@ -360,12 +577,16 @@ def name_film_subtitles(
     titles: Iterable[str | None],
     years: Iterable[int | None],
     dry_run: bool,
+    filed: NamesGiven | None = None,
 ) -> bool:
-    """Name the subtitles found beside a staged film's video after it.
+    """Name the subtitles found beside a film's video after it.
 
-    Asked for a folder of the staging alone, and nothing is done where the video had another beside it: whose a
-    subtitle is would be a guess. Several that say the same are told apart by a number; one named after the video
-    already keeps its name.
+    Nothing is done where the video had another beside it: whose a subtitle is would be a guess. Several that say
+    the same are told apart by a number; one named after the video already keeps its name.
+
+    A FILED FILM'S are named only when its video is renamed, and before it is: were the process to die between the
+    two, the next correction would still know them by the video's former name. What follows that name is kept to the
+    letter, so that correcting back gives each the name it had.
 
     Args:
         movie_dir: The film's folder.
@@ -375,6 +596,7 @@ def name_film_subtitles(
         titles: The titles the film is, or was, known by.
         years: Its years, those known.
         dry_run: Rename nothing; log what would be.
+        filed: Where the names given to a filed film's are kept; ``None`` for a staged film.
 
     Returns:
         Whether a subtitle was renamed.
@@ -405,19 +627,16 @@ def name_film_subtitles(
         if marks is None:
             log.info("film_subtitle_left", filename=files[0].name, directory=folder.name)
             continue
-        # A NAME GIVEN HERE IS KEPT, its words and its number with it: counted again, it is taken by itself.
-        if folder == movie_dir and any(_key(marks.stem(video.stem, rank)) == _key(stem) for rank in range(1, 100)):
+        # A NAME GIVEN HERE IS KEPT: counted again, it is taken by itself.
+        if folder == movie_dir and _is_given(stem, video.stem, marks):
             continue
-        number = 1
-        while _key(marks.stem(video.stem, number)) in taken:
-            number += 1
-        name = marks.stem(video.stem, number)
+        name = _name_after(stem, video.stem, marks, film, taken, to_the_letter=filed is not None)
         taken.add(_key(name))
         if dry_run:
             log.info("film_subtitle_would_rename", source=stem, dest=name)
             continue
         try:
-            _move_together(files, movie_dir, name)
+            moved = _move_together(files, movie_dir, name)
         except OSError as exc:
             log.warning("film_subtitle_rename_failed", source=stem, dest=name, error=str(exc))
             # The words of this reason name the file, whatever it is: « … not renamed ».
@@ -428,6 +647,9 @@ def name_film_subtitles(
                 )
             )
             continue
+        if filed is not None:
+            for source, dest in moved:
+                filed.note(source, dest)
         renamed = True
         log.info("film_subtitle_renamed", source=stem, dest=name)
     return renamed

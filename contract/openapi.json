@@ -12601,7 +12601,7 @@
                 "type": "null"
               }
             ],
-            "description": "why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions"
+            "description": "why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, or nothing is held nor followed, so no refresh will add a card. The interface says so instead of promising suggestions"
           },
           "source": {
             "type": [
@@ -12646,16 +12646,17 @@
           "reason": {
             "type": "string",
             "enum": [
-              "no_source"
+              "no_source",
+              "no_seed"
             ],
-            "description": "`no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`"
+            "description": "`no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`; `no_seed`: the deck is empty, the library holds no title and nothing is followed, so there is nothing for a suggestion to resemble"
           },
           "sources": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/MissingSource"
             },
-            "description": "each recommender and why it is no source"
+            "description": "each recommender and why it is no source; empty for `no_seed`"
           }
         },
         "required": [

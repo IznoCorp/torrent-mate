@@ -13441,10 +13441,13 @@
       },
       "SuggestionsUnavailableModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run.\n    sources: The recommenders, each with why it is no source.",
+        "description": "The contract's ``SuggestionsUnavailable``: why the deck cannot be refilled.\n\nAttributes:\n    reason: ``no_source``: no provider that recommends is able to run; ``no_seed``: nothing is held nor followed.\n    sources: The recommenders, each with why it is no source; empty for ``no_seed``.",
         "properties": {
           "reason": {
-            "const": "no_source",
+            "enum": [
+              "no_source",
+              "no_seed"
+            ],
             "title": "Reason",
             "type": "string"
           },

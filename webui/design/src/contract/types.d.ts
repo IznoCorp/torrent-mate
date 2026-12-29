@@ -3006,7 +3006,7 @@ export interface components {
             suggestions: components["schemas"]["Suggestion"][];
             /** @description the `cursor` the next page is asked with, opaque; null once the server knows the deck has no more (a cursor may still lead to an empty page) */
             nextCursor: string | null;
-            /** @description why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, so no refresh will ever add a card. The interface says so instead of promising suggestions */
+            /** @description why the deck cannot be refilled, told on the deck's first page only and absent otherwise: no provider that recommends is able to run, or nothing is held nor followed, so no refresh will add a card. The interface says so instead of promising suggestions */
             unavailable?: components["schemas"]["SuggestionsUnavailable"] | null;
             /** @description the provider the deck was fed by — the first source, in priority order, that answered with a title (`trakt`, `tmdb`); null when the deck holds no card. The interface names it over the deck */
             source: string | null;
@@ -3018,11 +3018,11 @@ export interface components {
         /** @description why a suggestions deck cannot be refilled */
         SuggestionsUnavailable: {
             /**
-             * @description `no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`
+             * @description `no_source`: no provider that recommends (Trakt) is listed under `RecommendationProvider`; `no_seed`: the deck is empty, the library holds no title and nothing is followed, so there is nothing for a suggestion to resemble
              * @enum {string}
              */
-            reason: "no_source";
-            /** @description each recommender and why it is no source */
+            reason: "no_source" | "no_seed";
+            /** @description each recommender and why it is no source; empty for `no_seed` */
             sources: components["schemas"]["MissingSource"][];
         };
         /** @description a provider that could recommend and does not */

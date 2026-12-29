@@ -911,6 +911,19 @@ class TestReadSuggestions:
         assert "unavailable" not in second
         assert "present" not in str(first)
 
+    def test_an_empty_deck_with_nothing_held_nor_followed_says_so(
+        self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``no_seed``, with no source named: what lacks is a title to resemble."""
+        monkeypatch.setattr(
+            "personalscraper.app.acquisition.recommendation_sources.recommendation_sources_missing", lambda config: ()
+        )
+        monkeypatch.setattr("personalscraper.app.acquisition.held_titles.held_titles", lambda index: [])
+
+        body = v1_client(rights=_REQUEST).get("/acquisition/suggestions").json()
+
+        assert body["unavailable"] == {"reason": "no_seed", "sources": []}
+
     def test_a_well_formed_cursor_the_server_never_issued_is_request_invalid(
         self, v1_client: Callable[..., TestClient], acquire: ConcreteAcquireStore
     ) -> None:

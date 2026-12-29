@@ -926,6 +926,8 @@ class SuggestionRow:
         poster: The poster's address, ``None`` when the recommendation carried none.
         reason: Why it is suggested, as a code.
         seed_key: The title whose recommendation this is (``"tmdb:603"``, ``"imdb:tt0133093"``).
+        also_seeds: The other titles that recommend it too: it stays while one of them, or ``seed_key``, is held
+            or followed.
         refreshed_at: Unix epoch seconds of the refresh that wrote the row.
         id: The row's rising key (the deck's order and its cursor); ``None`` until persisted.
         external_ids: The other ids the provider gave the title beside ``provider_id``
@@ -949,6 +951,7 @@ class SuggestionRow:
     id: int | None = None
     external_ids: dict[str, str] = field(default_factory=dict)
     details_at: int | None = None
+    also_seeds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
