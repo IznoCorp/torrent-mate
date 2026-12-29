@@ -5,18 +5,20 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 `git log -- IMPLEMENTATION.md` (the page of the previous method, with its lots K0–K9 and its dispatch
 rows, is this file at `b085e2bb0`).
 
-Written on 2026-12-25 by the session that took the work over that day, and brought to `218756f92` on
-2026-12-29. What it says of the code was read in the code or in the pull request that brought it; what it
+What it says of the code was read in the code or in the pull request that brought it; what it
 says of the application is marked « played » only when a journey was run on the real application since
 2026-12-25.
 
 ## 1. Environments
 
-| Environment | Branch | Runs | State on 2026-12-29 |
+| Environment | Branch | Runs | State |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
-| preprod (`tm-staging`) | `staging` at `218756f92` | v1 | `main` and `develop` at the same commit, served since 2026-12-29 at 02:11 (Paris); emptied on the operator's order on 2026-12-28, he fills it by his own requests |
-| dev (`tm-design`) | `develop` at `218756f92` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+| preprod (`tm-staging`) | `staging` | v1 | takes `develop` at each delivery; emptied on the operator's order on 2026-12-28, he fills it by his own requests |
+| dev (`tm-design`) | `develop` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
+
+The commit v1 serves is read on the environment itself, `buildCommit` of `/api/v1/health`; what waits for the next
+delivery is `git log origin/staging..origin/develop`.
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
@@ -54,7 +56,10 @@ operations and the server serves the 155. This is what a person can do on `devel
 - Have the episodes that verified filed while the others stay in the staging with their own card, an
   episode nothing knows included, whether a torrent brought them or a folder dropped by hand.
 - Identify a show by hand beside a staged folder of the same show: the two are joined, no file replaced.
-- Be told that Plex has not recognised a film, rather than that it matched another one.
+- Be told that Plex has not recognised a film, rather than that it matched another one, and check again,
+  confirm or correct from the card. A check under way says since when, and when its answer comes at the latest.
+- Leave the page after a choice, a check or a relaunch: a choice said taken is sent all the same, and the
+  outcome is said on return.
 - See, before a staged show is deleted or set aside, every video its folder holds. An account that may not see
   the others' acquisitions is told that some are theirs, and is refused the act.
 
@@ -62,7 +67,7 @@ operations and the server serves the 155. This is what a person can do on `devel
 
 - Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
 - Correct a film or a show wherever it stands, staged, under way or filed. Only the choice changes anything;
-  a refused correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
+  a refused or failed correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
   index and Plex then name one medium, and a file a person put there stays.
 - Read the quality of a medium as soon as it is filed, so that « Remplacer… » compares with it.
 - Settle the ids several folders hold.
@@ -158,7 +163,7 @@ moves to v1 on his word, once these are delivered:
 
 ### What is left before the switchover
 
-What the session still finishes before it proposes the switchover to him, on 2026-12-29. His own
+What the session still finishes before it proposes the switchover to him. His own
 conditions are the four above; items 1 to 5 are of the groups he ordered after the switchover (below),
 built ahead of it.
 

@@ -20,9 +20,9 @@ stream's newest entry (`0-0` when empty), which a client holding no cursor adopt
 reconnection before any event still reads the gap. Every demand below is something the
 interface needs and that protocol does not offer.
 
-**Its address is the first of them.** The interface opens the stream at `/api/v1/events`,
-beside the operations, under the contract's `servers` URL (`design/src/lib/server-base.ts`);
-the backend serves it at `/ws/events`.
+**Its address was the first of them, and it is met.** The interface opens the stream at
+`/api/v1/events`, beside the operations, under the contract's `servers` URL
+(`design/src/lib/server-base.ts`), and v1 serves it there (`http_v1/routes/events.py`).
 
 ---
 

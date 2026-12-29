@@ -12,7 +12,7 @@ Checks (all fail-soft — a check that itself errors is reported, never crashes)
    with a real OS pid (a pyenv-shim / crash-loop leaves it ``online`` with
    ``pid=None`` — the exact failure fixed in #216).
 2. **Recent log errors** — ``logs/personalscraper.json`` scanned for ``level ==
-   "error"`` within the lookback window, minus known-benign events.
+   "error"`` within the lookback window.
 3. **Stuck pipeline** — a writer of the staging and the library held for longer than a run should take
    (a run whose process lives on without finishing).
 4. **Full disk** — a disk under its free-space threshold is signalled as

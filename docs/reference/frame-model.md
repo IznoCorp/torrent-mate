@@ -296,7 +296,7 @@ the day a `domain/` bucket has two members and a reason. L16's design takes it u
 
 ### Part 13 — Offline and the worker (BUILT by L11; this is the model it was built from)
 
-*What it is.* The service worker, the offline shell, the queue of mutations issued offline, the
+*What it is.* The service worker, the offline shell, the queue of mutations that have not left yet, the
 platform entry points (share target, link handling).
 *Where it lives.* `app/` for registration, update discipline and the queue; the worker source
 beside `index.html`; the manifest and the worker route in `serve.py` until switchover.
@@ -309,11 +309,19 @@ replaces the page's network call and answers only the contract, so a poll there 
 the reload follows `controllerchange` rather than the poll, because `registration.update()` resolves
 when a worker begins INSTALLING and reading `waiting` straight after it swaps nothing. The queue's
 exactly-once departure.
-*What it never knows.* What a mutation IS. The queue holds `{ key, request }` opaque envelopes and
-replay calls the same mutation function. **L11 kept the intent and moved the writer**: `send()` is
-the one seam all six mutation call sites already pass through, so enqueuing there is the same
-behaviour with one writer instead of six — a rule re-applied at every call site is a rule that will
-be missing from the seventh.
+*What waits in the queue* (`app/outbox.ts`, IndexedDB). A mutation the network did not take, and a choice still
+offering « Annuler », kept from its tap (`keepWrite`, `lib/query-client.ts`): sent when the offer ends, at once when the
+page is hidden or left, or by the next start, always under one `Idempotency-Key`, which the server applies once. An
+« Annuler » is marked in `localStorage`, the only store a page being left has time to write (`app/kept-marks.ts`). A
+mutation that destroys never waits (`lib/write-holding.ts`), and one leaves under its owner's session or not at all.
+*What the device remembers beside it.* The outcomes a person asked for and was not told yet, a Plex check or a relaunch
+(`features/acquisition/asked-outcomes.ts`, `localStorage`): said once on arrival, forgotten at sign-out or after a day.
+It is the feature's, not the queue's.
+*What it never knows.* What a mutation IS. The queue holds opaque envelopes (a key, a request, its owner, the instant
+before which it stays) and replay calls the same mutation function. **L11 kept the intent and moved the writer**: `send()` is
+the one seam every mutation call site already passes through, so enqueuing there is the same
+behaviour with one writer — a rule re-applied at every call site is a rule that will be missing from
+the next.
 *Today → target.* **Done by L11.** The sentence this cell used to carry — « the design host's
 worker caches nothing, deliberately » — was amended in the README by the wave that overturned it:
 a navigation goes to the NETWORK first and falls back to the cache, so the failure that decision
