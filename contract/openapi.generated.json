@@ -11659,7 +11659,7 @@
       },
       "SameIdFolderModel": {
         "additionalProperties": false,
-        "description": "One folder of a medium several library folders hold, with what tells it from the others.\n\nAttributes:\n    id: What names it in an act.\n    disk: Its disk.\n    folder: ``<category>/<media folder>``.\n    videos: Its video files.\n    size_bytes: What they weigh together.\n    resolutions: The resolutions among them, the most files first.\n    codecs: The video codecs among them, likewise.\n    audio_languages: The languages of their audio tracks.\n    subtitle_languages: The languages their subtitles name.\n    episodes: The episodes they hold, in order; none for a film.\n    other_files: The files beside its videos that a deletion would lose for good.\n    block: Why it cannot be acted on, ``None`` when it can.\n    kept: Why a deletion would keep it now, ``None`` when it would go.\n    owed_until: On a seeding owed, when it is met, epoch seconds.\n    tracker: On seeding rules that are not written, the tracker.",
+        "description": "One folder of a medium several library folders hold, with what tells it from the others.\n\nAttributes:\n    id: What names it in an act.\n    disk: Its disk.\n    folder: ``<category>/<media folder>``.\n    videos: Its video files.\n    size_bytes: What they weigh together.\n    resolutions: The resolutions among them, the most files first.\n    codecs: The video codecs among them, likewise.\n    audio_languages: The languages their audio tracks name.\n    audio_unnamed: Whether an audio track of theirs names no language.\n    subtitle_languages: The languages their subtitles name.\n    episodes: The episodes they hold, in order; none for a film.\n    other_files: The files beside its videos that a deletion would lose for good.\n    block: Why it cannot be acted on, ``None`` when it can.\n    kept: Why a deletion would keep it now, ``None`` when it would go.\n    owed_until: On a seeding owed, when it is met, epoch seconds.\n    tracker: On seeding rules that are not written, the tracker.",
         "properties": {
           "audioLanguages": {
             "items": {
@@ -11667,6 +11667,10 @@
             },
             "title": "Audiolanguages",
             "type": "array"
+          },
+          "audioUnnamed": {
+            "title": "Audiounnamed",
+            "type": "boolean"
           },
           "block": {
             "enum": [
@@ -11782,6 +11786,7 @@
           "resolutions",
           "codecs",
           "audioLanguages",
+          "audioUnnamed",
           "subtitleLanguages",
           "episodes",
           "otherFiles",

@@ -5275,6 +5275,8 @@ export interface components {
             codecs: string[];
             /** @description language codes */
             audioLanguages: string[];
+            /** @description whether an audio track names no language: it may be any, French included */
+            audioUnnamed: boolean;
             subtitleLanguages: string[];
             /** @description the episodes it holds, `S01E02`, in order; none for a film. What one folder holds and another does not is read from the two lists */
             episodes: string[];
