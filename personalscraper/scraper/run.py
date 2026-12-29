@@ -933,6 +933,7 @@ def _build_scrape_report(results: list[ScrapeResult]) -> StepReport:
             errors += 1
             payload.failed.append((name, QUESTION_UNWRITTEN))
             reasons.append(StepReason(StepReasonCode.SCRAPE_FAILED, {"name": name, "cause": QUESTION_UNWRITTEN}))
+            unmatched_paths.append(name)  # no match was applied: the cleaning's rename is undone, as for a queued one
         elif r.action == "scraped":
             success += 1
             payload.scraped.append(name)

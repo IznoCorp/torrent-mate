@@ -1256,4 +1256,5 @@ def test_a_batch_says_a_question_that_could_not_be_written_and_never_that_it_wai
 
     assert report.reasons == [StepReason(StepReasonCode.SCRAPE_FAILED, {"name": "Heat", "cause": "question_unwritten"})]
     assert (report.error_count, report.skip_count, report.counts) == (1, 0, {})
+    assert report.unmatched_paths == ["Heat"], "the cleaning would keep the name it gave a folder nobody identified"
     assert [event.status for event in events] == ["started", "failed"]
