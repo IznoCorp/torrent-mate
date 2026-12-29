@@ -29,12 +29,12 @@ from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelI
 from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import LibraryJournal
-from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.app.tunnels.steps import RungKernel, TunnelRunContext, TunnelRunOutcome, run_tunnel
 from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
-from personalscraper.indexer.destructive_journal import list_recent
+from personalscraper.indexer.destructive_journal import list_recent, read_page
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.lock import library_folder_lock
 from tests._destruction_journal import RecordingJournal
@@ -205,11 +205,12 @@ class _Unrecorded:
         opened = [one for one in self.medium.store.tunnels.listed() if str(one.id).startswith("opened-")]
         return max(opened, key=lambda one: int(str(one.id).split("-")[1]))
 
-    def run(self, *, writing: bool = False) -> TunnelRunOutcome:
+    def run(self, *, writing: bool = False, plex: RungKernel | None = None) -> TunnelRunOutcome:
         """Run the latest correction's scrape, relaunched when it is blocked.
 
         Args:
             writing: Whether a run writes the library meanwhile.
+            plex: What stands for the check that Plex shows the medium; the journey ends at its scrape when ``None``.
 
         Returns:
             How it ended.
@@ -220,7 +221,7 @@ class _Unrecorded:
             self.medium.store.tunnels.save(journey)
         context = TunnelRunContext(
             tunnels=self.medium.store.tunnels,
-            kernels={Rung.SCRAPE: self.medium.kernels().scrape},
+            kernels={Rung.SCRAPE: self.medium.kernels().scrape} | ({} if plex is None else {Rung.PLEX: plex}),
             data_dir=self.config.paths.data_dir,
             event_bus=EventBus(),
             clock=lambda: float(self._clock()),
@@ -694,6 +695,34 @@ class TestTheWayBack:
         medium.give_back()
 
         assert b"chosen since" in medium.kept().values()
+
+    def test_the_journal_names_the_medium_and_what_became_of_each_file(
+        self, filed: Callable[[str], _Unrecorded]
+    ) -> None:
+        """Kept apart, given back, exchanged, deleted: the replay of 2026-12-29 read « .replaced » and a key.
+
+        Args:
+            filed: What files a medium.
+        """
+        medium = filed("movie")
+        medium.correct()
+        medium.run()
+        (medium.now / "Winter Harbour-poster.jpg").write_bytes(b"chosen since")
+        medium.give_back()
+        [entry] = medium.quarantine.read(_SYSTEM)
+        medium.quarantine.delete(_SYSTEM, entry.id, seen=entry.state)
+
+        _total, lines = read_page(medium.config.app_db_path, limit=100, offset=0)
+
+        said = {(line.kept, line.op, Path(line.path).name) for line in lines if line.kept}
+        assert {
+            ("kept-apart", "move", "Autumn Quarry.nfo"),
+            ("given-back", "move", "Autumn Quarry-poster.jpg"),
+            ("exchanged", "delete", "Winter Harbour-landscape.jpg"),
+            ("exchanged", "move", "Winter Harbour-poster.jpg"),
+        } <= {(kept and kept[0], op, name) for kept, op, name in said}
+        assert ("discarded", "delete") in {(kept and kept[0], op) for kept, op, _name in said}
+        assert {kept and kept[1] for kept, _op, _name in said} == {medium.folder.name}
 
     @pytest.mark.parametrize("step", [1, 2, 3])
     def test_an_exchange_cut_short_loses_neither_file(

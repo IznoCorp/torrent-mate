@@ -34,7 +34,7 @@ def read_queued_acts(
     signed_in: Annotated[Actor, Depends(actor)],
     app_services: Annotated[AppServices, Depends(services)],
 ) -> QueuedActs:
-    """The acts asked by hand that wait, run, or ended in the last day.
+    """The acts asked by hand that wait, run, or ended in the last day, and the corrections that wait or run.
 
     An account reads its own; ``system.view`` reads them all.
 
@@ -45,7 +45,9 @@ def read_queued_acts(
     Returns:
         The acts.
     """
-    return QueuedActs(acts=[QueuedActModel.from_view(one) for one in app_services.acts.read(signed_in)])
+    acts = [QueuedActModel.from_view(one) for one in app_services.acts.read(signed_in)]
+    corrections = [QueuedActModel.from_correction(one) for one in app_services.acts.corrections(signed_in)]
+    return QueuedActs.of([*acts, *corrections])
 
 
 @router.delete(

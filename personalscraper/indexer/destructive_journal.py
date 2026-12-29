@@ -37,6 +37,7 @@ from typing import Final, Literal
 
 from personalscraper.core.app_store import connect_for_write, write_refused
 from personalscraper.core.carried import CarriedAnswer
+from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import SUBTITLE_EXTENSIONS, VIDEO_EXTENSIONS
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.core.sqlite._pragmas import apply_pragmas
@@ -172,6 +173,66 @@ def renamed_to(op: str, path: str, detail: str | None) -> str | None:
         if f", {place}, " not in f", {left}, ":
             return None
     return new if found and new and new != name else None
+
+
+#: What a correction's line did to a file of the folder corrected: kept apart as the folder became another medium's,
+#: put back as the correction did not end, given back by a person, exchanged for one given back, or deleted for good.
+KeptAct = Literal["kept-apart", "put-back", "given-back", "exchanged", "discarded"]
+
+#: What opens the detail of each of those moves, before where the file went.
+KEPT_DETAIL: Final = "kept apart, the folder being corrected into another medium -> "
+PUT_BACK_DETAIL: Final = "put back -> "
+GIVEN_BACK_DETAIL: Final = "given back to its folder -> "
+EXCHANGED_DETAIL: Final = "kept apart, a file given back took its place -> "
+
+_KEPT_ACTS: Final[tuple[tuple[str, KeptAct], ...]] = (
+    (KEPT_DETAIL, "kept-apart"),
+    (PUT_BACK_DETAIL, "put-back"),
+    (GIVEN_BACK_DETAIL, "given-back"),
+    (EXCHANGED_DETAIL, "exchanged"),
+)
+
+#: What a kept place's name begins with, before the medium's: its order's key.
+_KEPT_KEY: Final = re.compile(r"^[0-9a-f]{12}-")
+
+
+def kept_of(op: str, path: str, detail: str | None) -> tuple[KeptAct, str | None] | None:
+    """Read what a correction did to a file of the folder it corrected, from its row.
+
+    Args:
+        op: The row's operation.
+        path: What it was done to.
+        detail: Its stored sentence.
+
+    Returns:
+        The act and the medium the file is of, as its folder was named, ``None`` where no place names it; ``None``
+        for a row that is none of them.
+    """
+    said = (detail or "").removeprefix(INTENT_PREFIX).removeprefix(UNKNOWN_PREFIX)
+    if op == OP_MOVE:
+        for opening, act in _KEPT_ACTS:
+            if said.startswith(opening):
+                return act, _kept_medium(path) or _kept_medium(said.removeprefix(opening))
+        return None
+    medium = _kept_medium(path) if op == OP_DELETE else None
+    if medium is None:
+        return None
+    # THE PLACE ITSELF GONE is what was kept deleted; a file inside it, one a file given back took the place of.
+    return ("discarded" if PurePath(path).parent.name == KEPT_DIR else "exchanged"), medium
+
+
+def _kept_medium(path: str) -> str | None:
+    """Name the medium a kept place is of.
+
+    Args:
+        path: A path in the place, or its own.
+
+    Returns:
+        The name its folder had; ``None`` for a path in no kept place.
+    """
+    parts = PurePath(path).parts
+    at = parts.index(KEPT_DIR) + 1 if KEPT_DIR in parts else len(parts)
+    return _KEPT_KEY.sub("", parts[at]) if at < len(parts) else None
 
 
 #: What a deletion's line removed, when the row says it by itself: a download with its torrent, the index's record
@@ -519,6 +580,7 @@ class JournalEntry:
         unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
             or its process stopped in the middle of it), or its call raised after it was made.
         renamed_to: The name a move gave (:func:`renamed_to`).
+        kept: What a correction did to a file of its folder, and the medium it is of (:func:`kept_of`).
     """
 
     ts: float
@@ -531,6 +593,7 @@ class JournalEntry:
     partial: bool = False
     unconfirmed: bool = False
     renamed_to: str | None = None
+    kept: tuple[KeptAct, str | None] | None = None
 
 
 #: The rows :func:`read_page` serves: neither the closing row of an act that destroyed nothing (failed,
@@ -605,6 +668,7 @@ def read_page(db_path: Path, *, limit: int, offset: int) -> tuple[int, tuple[Jou
             (detail or "").startswith(PARTIAL_PREFIX),
             (detail or "").startswith((INTENT_PREFIX, UNKNOWN_PREFIX)),
             renamed_to(op, path, detail),
+            kept_of(op, path, detail),
         )
         for ts, op, path, actor, run_uid, detail in rows
     )

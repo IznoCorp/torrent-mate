@@ -61,6 +61,7 @@ describe("the punctuation of both catalogues", () => {
 // to its French is a French value copied into the English catalogue — an English reader would meet
 // it as French. A leaf that has since been translated must leave the list.
 const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
+  "acts.what.correct_identity",
   // The French feminine of « inactif » is spelled as the English word.
   "states.inactive_feminine",
   // A count of phases and a pull request's number read the same in both languages.

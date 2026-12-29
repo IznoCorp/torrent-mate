@@ -223,7 +223,7 @@ A deploy that fails a check says `Deployed (prod): <sha> — but ...` and exits 
    restart counter not climbing).
 2. The supervisor holds its lease: the interface's system page lists the components, and the deploy itself fails unless
    the new supervisor holds the lease. A supervisor that stopped on exit 78 is the one to read first.
-3. **Schema changes.** The three stores migrate at boot to their baseline (`library.db` 019, `acquire.db` 037 and 038,
+3. **Schema changes.** The three stores migrate at boot to their baseline (`library.db` 019 and 020, `acquire.db` 037 and 038,
    `app.db` 028) and a store newer than the code is refused, never half-written; after a release that migrates, run
    `personalscraper library-doctor` and expect exit 0. A migration that must also move data names its command in the
    release notes.

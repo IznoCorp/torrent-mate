@@ -30,6 +30,7 @@ from xml.etree import ElementTree as ET
 
 from personalscraper._fs_utils import is_apple_double, name_key
 from personalscraper.conf.ids import AUDIOBOOKS, NON_VIDEO_CATEGORY_IDS, TV_CATEGORY_IDS
+from personalscraper.core.dispatch_marks import is_dispatch_mark
 from personalscraper.core.media_types import VIDEO_EXTENSIONS as _VIDEO_EXTENSIONS
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.indexer.own_folder import (
@@ -39,7 +40,7 @@ from personalscraper.indexer.own_folder import (
     same_medium,
 )
 from personalscraper.indexer.release_linker import parse_episode_span
-from personalscraper.indexer.repos import disk_repo, item_repo, tv_repo
+from personalscraper.indexer.repos import disk_repo, item_repo, tv_repo, unidentified_repo
 from personalscraper.indexer.scanner._modes._canonical import derive_canonical_provider
 from personalscraper.indexer.scanner._modes._item_stage_types import (
     ISSUE_ACTORS_DIR,
@@ -976,6 +977,27 @@ def _legacy_movie_meta(candidates: list[Path]) -> dict[str, Any]:
     return {f"{provider}_id": next(iter(values)) for provider, values in ids.items()}
 
 
+def note_unidentified(
+    conn: sqlite3.Connection, media_dir: Path, disk: str, kind: MediaItemKind, reason: str, now_s: int
+) -> None:
+    """Keep a library folder the index refused for holding no provider id, for a person to say what it is.
+
+    A folder already listed for that reason is no news: only what is new is a warning.
+
+    Args:
+        conn: Open SQLite connection.
+        media_dir: The folder.
+        disk: The configured id of its disk.
+        kind: ``"movie"`` or ``"show"``.
+        reason: Why it has none (:func:`idless_reason`).
+        now_s: When it was seen (epoch seconds).
+    """
+    title = parse_title_year(media_dir.name)[0]
+    row = unidentified_repo.UnidentifiedFolderRow(str(media_dir), disk, kind, title, reason)
+    say = log.warning if unidentified_repo.record(conn, row, now_s) else log.debug
+    say("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
+
+
 def scan_and_stage_dir(
     conn: sqlite3.Connection,
     media_dir: Path,
@@ -999,8 +1021,9 @@ def scan_and_stage_dir(
        with scanner.py lines 699-708).
     4. A NFO-less directory that an item already owns (or matches by title and
        year) updates it and is flagged (``nfo_missing`` / ``nfo_incomplete``).
-       One that would **create** an item holding no provider id is skipped,
-       logged with its reason, and listed by ``library-idless``.
+       One that would **create** an item holding no provider id is skipped and
+       kept in ``unidentified_folder`` (:func:`note_unidentified`), which it leaves
+       once a later pass stages it.
     5. For shows, scan + upsert seasons and episode stubs.
 
     :func:`_ensure_disk_row` is called first so FK-bearing writes have a disk row.
@@ -1081,10 +1104,11 @@ def scan_and_stage_dir(
         item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp, disks=disks)
     except item_repo.MissingProviderIdError:
         reason = idless_reason(nfo_status, meta["legacy_ids_conflict"], meta["nfo_unreadable"])
-        log.warning("indexer.item.skipped_no_provider_id", media_dir=str(media_dir), reason=reason)
+        note_unidentified(conn, media_dir, disk_cfg.id, kind, reason, stamp)
         if skipped is not None:
             skipped[reason] = skipped.get(reason, 0) + 1
         return None
+    unidentified_repo.forget(conn, str(media_dir))
 
     if is_tvshow:
         seasons = _scan_seasons(media_dir)
@@ -1165,6 +1189,23 @@ def _category_dirs_on_disk(config: Config, disk_cfg: DiskConfig) -> list[tuple[s
     return found
 
 
+def media_dirs_in(category_dir: Path) -> list[Path]:
+    """List the media folders of a category folder.
+
+    Args:
+        category_dir: The category folder.
+
+    Returns:
+        Them, by name: neither a hidden folder nor what the application itself leaves there
+        (:func:`~personalscraper.core.dispatch_marks.is_dispatch_mark`), which is no medium.
+    """
+    return [
+        one
+        for one in sorted(category_dir.iterdir())
+        if one.is_dir() and not one.name.startswith(".") and not is_dispatch_mark(one.name)
+    ]
+
+
 def stage_library_items(
     conn: sqlite3.Connection,
     config: Config,
@@ -1177,8 +1218,9 @@ def stage_library_items(
     dirs and delegates each directory to :func:`scan_and_stage_dir`. Every video category folder present on a disk is
     walked, not only the disk's configured ``categories``
     (:func:`_category_dirs_on_disk`). Every mounted disk gets a guaranteed ``disk`` row
-    (:func:`_ensure_disk_row`) before its directories are iterated. Dotfile
-    directories are skipped.
+    (:func:`_ensure_disk_row`) before its directories are iterated. Hidden folders and the application's own
+    are skipped (:func:`media_dirs_in`). A folder kept as unidentified that the walk did not meet leaves the list,
+    unless its disk is away.
 
     Args:
         conn: Open SQLite connection.
@@ -1202,18 +1244,17 @@ def stage_library_items(
     # EVERY MEDIUM'S OWN FOLDER IS READ BEFORE ITS SECOND ONES, whatever their names and disks.
     own = own_folder_keys(conn)
     found: list[tuple[DiskConfig, str, MediaItemKind, Path]] = []
+    away: set[str] = set()
     for disk_cfg in config.disks:
         if not is_mounted(disk_cfg.path):
             log.warning("item_stage_disk_not_mounted", disk=disk_cfg.id, path=str(disk_cfg.path))
+            away.add(disk_cfg.id)
             continue
         _ensure_disk_row(conn, disk_cfg, now_s)
         for category_id, category_dir in _category_dirs_on_disk(config, disk_cfg):
             kind: MediaItemKind = "show" if category_id in TV_CATEGORY_IDS else "movie"
-            found.extend(
-                (disk_cfg, category_id, kind, media_dir)
-                for media_dir in sorted(category_dir.iterdir())
-                if media_dir.is_dir() and not media_dir.name.startswith(".")
-            )
+            found.extend((disk_cfg, category_id, kind, media_dir) for media_dir in media_dirs_in(category_dir))
+    unidentified_repo.keep_seen(conn, [str(one[3]) for one in found], away)
     found.sort(key=lambda one: item_repo.dispatch_path_key(str(one[3])) not in own)
     staged = 0
     for disk_cfg, category_id, kind, media_dir in found:
