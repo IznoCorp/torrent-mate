@@ -29,6 +29,10 @@ accepts. Nothing in the code knows a disk's name, its size or its brand.
   changes in two steps.
 - `personalscraper info` prints each disk with its mount state and free space.
 
+**On the machine that serves TorrentMate** the media disks are HFS+ and the backup disks exFAT. No NTFS
+disk is left since 2026-11-02, and macFUSE is uninstalled. What this page says of NTFS is what the code does on a
+machine that has such a disk, and for a filesystem it does not recognise.
+
 ## Move Rules (dispatch)
 
 - **Movies** (category ids `movies`, `movies_animation`, `movies_documentary`, `standup`, `theater`): when a folder
@@ -127,7 +131,8 @@ detected.
 
 ### NTFS via macFUSE
 
-A disk that probes as `ntfs_macfuse` has these constraints, each already handled by the table above:
+No disk of that machine is concerned any more. A disk that probes as `ntfs_macfuse` has these constraints, each
+already handled by the table above:
 
 - **No Unix permissions.** `chmod`, `chown` and `chgrp` are no-ops or fail with `EPERM`; every file reads
   `rwxrwxrwx`. `rsync -a` would fail on times and permissions, hence `--no-perms --no-owner --no-group`.
@@ -234,5 +239,5 @@ seed obligation and answers ALLOW to every deleter again: that gesture is then t
 A scan reads many file headers. Reads bypass the file cache where they can (`F_NOCACHE` on the oshash and xxh3-partial
 paths in `fingerprint.py`, no prefetch hint in `mediainfo.py`), yet some growth under « Cached Files » in Activity Monitor
 is normal and reclaimable. Distinguish it from a leak with `vm_stat`, `memory_pressure` and `top -l 1 -o mem`: growth
-under « Wired », or against the macFUSE process itself, means the driver leaks and a remount is needed. The settings that
-bound the pressure are `max_workers_total` and `read_rate_mb_per_sec` above.
+under « Wired » is the kernel's own, which only a restart gives back. The settings that bound the pressure are
+`max_workers_total` and `read_rate_mb_per_sec` above.

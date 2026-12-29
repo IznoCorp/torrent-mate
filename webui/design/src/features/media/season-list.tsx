@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { NoInfo } from "./no-info";
 import { Disclosure } from "../../ui/disclosure";
 import { today } from "../../lib/clock";
-import { SkeletonLine } from "../../ui/state-surfaces";
+import { AwaitedRoom, SkeletonLine } from "../../ui/state-surfaces";
 import { actionButton, chip, factsPanel } from "../../ui/variants";
 import { seasonGrabSpacing, seasonGrabTaken, upcomingMark, episodeCell, episodeSet, missingList, noInfo, noInfoPlace, seasonFraction, seasonListPlace } from "./variants";
 import { EpisodeLegend } from "./episode-legend";
@@ -48,6 +48,7 @@ export function SeasonList({
   title,
   servedStates,
   servedPending = false,
+  seasonsInFlight = false,
 }: {
   /**
    * Whether the medium is followed. With ownership, it is what the season act
@@ -67,6 +68,8 @@ export function SeasonList({
    * claim of a search nobody ran yet: until the server answers, an episode not held is « non vérifié ».
    */
   servedPending?: boolean;
+  /** Whether the seasons read is still out: the rows it brings keep their room, one per season the catalogue lists. */
+  seasonsInFlight?: boolean;
   /**
    * The title the season act ADDRESSES: the follow's own when the show is
    * followed — found by the base title `followed` matches on — and the sheet's
@@ -161,6 +164,22 @@ export function SeasonList({
         own: 0,
         air: season.airDate,
       }));
+  /* THE ROOM OF THE ROWS STILL BEING READ: « Suivre » and « Supprimer » stand under them, and rows landing as a
+   * finger came down took the button away from it. The sheet's catalogue says how many there are; each is kept
+   * folded, since what is missing — which opens a row — is not known yet.
+   */
+  if (!rows.length && seasonsInFlight && catalog.length > 0) {
+    return (
+      <div className={seasonListPlace()} data-part="season/awaited">
+        <AwaitedRoom>
+          <EpisodeLegend present={new Set(["in_library"])} />
+          {catalog.map((season) => (
+            <Disclosure kind="season" key={season.number} summary={<>{t("common.season")} {season.number}</>}>{null}</Disclosure>
+          ))}
+        </AwaitedRoom>
+      </div>
+    );
+  }
   if (!rows.length) return null;
   // THE STATES THE LIST DRAWS, gathered as it is built, so the legend above it
   // names those and no other.

@@ -121,3 +121,37 @@ describe("the device's line on a granted permission", () => {
     expect(html).not.toContain('data-part="profile/push-enable"');
   });
 });
+
+describe("the section while the switches are being read", () => {
+  afterEach(() => poseDevice(null));
+
+  /**
+   * The section's markup for an account whose switches are not read yet.
+   *
+   * @param rights The rights its role carries.
+   * @returns The rendered markup.
+   */
+  function awaiting(rights: string[]): string {
+    const client = new QueryClient();
+    client.setQueryData(["/api/v1/auth/me"], { id: "account-1", role: { id: "one", kind: "ordinary", rights }, forbiddenWrites: [] });
+    return render(client);
+  }
+
+  it("keeps the room of each type the account's rights receive, as placeholders and never as switches", () => {
+    const html = awaiting(["system.view"]);
+    expect(html).toContain('data-state="loading"');
+    // THE FOUR OF « Système », and the account's own sign-ins.
+    expect(html.match(/data-part="profile\/notification-awaited"/g)).toHaveLength(5);
+    expect(html).not.toContain('data-part="switch"');
+    const read = html.replace(/<div class="invisible">.*?<\/div>(?=<\/div>)/gs, "");
+    expect(read).not.toContain(i18next.t("notifications.types.account.sign_in.label"));
+  });
+
+  it("keeps one row where the role receives nothing but its own sign-ins", () => {
+    expect(awaiting([]).match(/data-part="profile\/notification-awaited"/g)).toHaveLength(1);
+  });
+
+  it("draws no placeholder once the switches are read", () => {
+    expect(render(signedIn())).not.toContain('data-part="profile/notification-awaited"');
+  });
+});
