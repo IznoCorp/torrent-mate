@@ -76,6 +76,6 @@ def media_in(index: LibraryIndex, folders: Iterable[str]) -> dict[str, IndexItem
     """
     try:
         with open_reader(index) as reader:
-            return reader.media_of_paths(folders)
+            return reader.items_of_paths(folders)
     except AppUnavailable:
         return {}

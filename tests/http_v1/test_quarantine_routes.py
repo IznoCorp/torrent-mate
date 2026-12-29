@@ -332,6 +332,8 @@ def test_behind_a_run_the_deletion_waits_then_is_judged_again(
         "Heat (1995)": "delete_quarantined",
         "Dune (2021)": "delete_quarantined",
     }
+    # EACH NAMES ITS ENTRY: the end of one goes with it (dev, 2026-12-29).
+    assert {act["title"]: act["entry"] for act in _acts(client)} == {entry["title"]: entry["id"] for entry in shown}
     assert one.is_dir() and other.is_dir()
     assert [entry["deletionQueued"] for entry in _entries(client)] == [True, True]
     batch.settle(acts_module.Settlement.SUCCESS, time.time())

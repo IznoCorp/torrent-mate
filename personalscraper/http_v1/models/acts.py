@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Final, Literal, get_args
 
 from pydantic import Field, WithJsonSchema
 
+from personalscraper.app.acts.corrections import CorrectionView
 from personalscraper.app.acts.service import ActView, QueuedAct
 from personalscraper.app.errors import RefusalCode
 from personalscraper.app.supervisor.act_end import ActEnd, ActResult
@@ -25,6 +26,12 @@ _OutcomeOrNone = Annotated[
 _WaitReasonOrNone = Annotated[
     WaitReason | None,
     WithJsonSchema({"type": ["string", "null"], "enum": [*(reason.value for reason in WaitReason), None]}),
+]
+#: What a line of the list was asked: an act, or a filed medium's correction, which its journey does.
+_CORRECTION: Final = "correct_identity"
+_Verb = Annotated[
+    ActVerb | Literal["correct_identity"],
+    WithJsonSchema({"type": "string", "enum": [*(verb.value for verb in ActVerb), _CORRECTION]}),
 ]
 
 
@@ -55,7 +62,8 @@ class QueuedActModel(ContractModel):
 
     Attributes:
         uid: What names it.
-        verb: What was asked.
+        verb: What was asked; ``correct_identity`` is « Corriger » or « Identifier » on a library folder, which leaves
+            the list once done: its journey says how it ended.
         title: The medium.
         state: ``queued`` while it waits, ``running``, then ``settled``.
         asked_at: When it was asked.
@@ -74,6 +82,8 @@ class QueuedActModel(ContractModel):
         folders_partly_deleted: On ``kept``, how many of its folders are still there with part of their files gone.
         plex_follows: Whether folders went that Plex is told of apart, after the act ended.
         ref: The library medium it acts on; ``None`` for any other act.
+        folder: The library folder a ``correct_identity`` writes in; ``None`` for any other act.
+        entry: The entry of the quarantine it deletes or gives back; ``None`` for any other act.
         media_id: The staged medium it acts on, as it was when asked; ``None`` for any other act.
         journey_id: The journey it ends, or that carries its staged medium; ``None`` when none does.
         decision_id: The decision an ``enqueue_staged`` filed.
@@ -82,7 +92,7 @@ class QueuedActModel(ContractModel):
     """
 
     uid: str
-    verb: ActVerb
+    verb: _Verb
     title: str
     state: RequestState
     asked_at: _Epoch
@@ -97,6 +107,8 @@ class QueuedActModel(ContractModel):
     folders_partly_deleted: int
     plex_follows: bool
     ref: MediaRefModel | None
+    folder: str | None
+    entry: str | None
     media_id: str | None
     journey_id: str | None
     decision_id: str | None
@@ -142,10 +154,48 @@ class QueuedActModel(ContractModel):
             folders_partly_deleted=params.get("foldersPartlyDeleted", 0),
             plex_follows=params.get("plexFollows", False),
             ref=ref,
+            folder=None,
+            entry=said.get("entry"),
             media_id=said.get("media_id"),
             journey_id=act.tunnel_id,
             decision_id=params.get("decisionId"),
             cancellable=view.cancellable,
+            mine=view.mine,
+        )
+
+    @classmethod
+    def from_correction(cls, view: CorrectionView) -> QueuedActModel:
+        """Map one correction of a filed medium that waits or runs.
+
+        Args:
+            view: The service's view.
+
+        Returns:
+            The body: it is taken back from its medium's page, never from the list.
+        """
+        return cls(
+            uid=view.uid,
+            verb=_CORRECTION,
+            title=view.title,
+            state=RequestState.RUNNING if view.running else RequestState.QUEUED,
+            asked_at=view.asked_at,
+            settled_at=None,
+            wait_reason=view.wait_reason,
+            outcome=None,
+            reason=None,
+            correction_block=None,
+            owed_until=None,
+            tracker=None,
+            folders_deleted=0,
+            folders_partly_deleted=0,
+            plex_follows=False,
+            ref=None if view.ref is None else MediaRefModel(provider=view.ref[0], provider_id=view.ref[1]),
+            folder=view.folder,
+            entry=None,
+            media_id=None,
+            journey_id=None,
+            decision_id=None,
+            cancellable=False,
             mine=view.mine,
         )
 
@@ -174,3 +224,17 @@ class QueuedActs(ContractModel):
     """
 
     acts: list[QueuedActModel]
+
+    @classmethod
+    def of(cls, acts: list[QueuedActModel]) -> QueuedActs:
+        """List them in the order they are read.
+
+        Args:
+            acts: The acts, those ended already in their order.
+
+        Returns:
+            The body.
+        """
+        still = [one for one in acts if one.state is not RequestState.SETTLED]
+        ended = [one for one in acts if one.state is RequestState.SETTLED]
+        return cls(acts=[*sorted(still, key=lambda one: one.asked_at), *ended])

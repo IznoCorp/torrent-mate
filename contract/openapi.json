@@ -5297,10 +5297,15 @@
                   "properties": {
                     "state": {
                       "$ref": "#/components/schemas/DecisionState"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether something keeps the scrape the choice asks from starting now: it runs in its turn"
                     }
                   },
                   "required": [
-                    "state"
+                    "state",
+                    "queued"
                   ]
                 }
               }
@@ -10686,11 +10691,16 @@
                     "folders": {
                       "type": "integer",
                       "description": "of how many shown: fewer, and something began to work on one meanwhile, which is as it was"
+                    },
+                    "queued": {
+                      "type": "boolean",
+                      "description": "whether something keeps one of them from being written in now: it is in its turn, and `readQueuedActs` lists it meanwhile"
                     }
                   },
                   "required": [
                     "corrected",
-                    "folders"
+                    "folders",
+                    "queued"
                   ]
                 }
               }
@@ -12425,7 +12435,7 @@
       },
       "UnidentifiedFolder": {
         "type": "object",
-        "description": "a library folder the index holds with no provider id: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is",
+        "description": "a library folder no provider id names, whether the index holds a row for it or a scan saw it and could not index it: it has no sheet, the library lists it apart with its path, and `correctFolderIdentity` says what it is",
         "properties": {
           "title": {
             "type": "string"
@@ -12443,9 +12453,22 @@
               "null"
             ],
             "description": "its media folder as the index holds it, or null when none is recorded"
+          },
+          "disk": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the disk it is on, as the settings name it, or null when none is recorded"
+          },
+          "diskAway": {
+            "type": "boolean",
+            "description": "whether that disk is not there: the folder is said as the last scan that read it saw it, and nothing is asked of it until the disk is back"
           }
         },
         "required": [
+          "disk",
+          "diskAway",
           "kind",
           "path",
           "title"
@@ -13811,6 +13834,21 @@
               "null"
             ],
             "description": "the name a `move` gave; null for another operation, or when the row does not say"
+          },
+          "kept": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "kept-apart",
+              "put-back",
+              "given-back",
+              "exchanged",
+              "discarded",
+              null
+            ],
+            "description": "what a correction did to a file of the folder it corrected: kept apart as the folder became another medium's, put back as the correction did not end, given back by a person, exchanged for one given back (a `delete` where the application had written it, a `move` where it is kept apart in its turn), or deleted for good; null for another act. The row's title is then the medium the file was of"
           }
         },
         "required": [
@@ -19698,9 +19736,10 @@
               "undo_correction",
               "close_correction",
               "delete_quarantined",
-              "return_quarantined"
+              "return_quarantined",
+              "correct_identity"
             ],
-            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`"
+            "description": "what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`. `correct_identity` is `correctFolderIdentity` on one folder, while it waits or runs: it leaves the list once done, its journey saying how it ended"
           },
           "title": {
             "type": "string",
@@ -19802,6 +19841,20 @@
             ],
             "description": "the library medium it acts on; null for any other act"
           },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the library folder a `correct_identity` writes in; null for any other act"
+          },
+          "entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "the entry of the quarantine the act deletes or gives back; null for any other act"
+          },
           "mediaId": {
             "type": [
               "string",
@@ -19876,6 +19929,8 @@
           "foldersPartlyDeleted",
           "plexFollows",
           "ref",
+          "folder",
+          "entry",
           "mediaId",
           "journeyId",
           "decisionId",

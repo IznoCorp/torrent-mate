@@ -25,8 +25,9 @@ import { takeWaiting } from "./take-waiting";
 import { whileTaken } from "../../lib/act-taken";
 import { onReplayed, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
-import { subjectName } from "../../lib/decision-resolution";
-import { IDENTITY_ADDRESS, partlyCorrected } from "../../lib/library-identity";
+import { subjectName, type LibraryMedium } from "../../lib/decision-resolution";
+import { sayWaiting } from "../../lib/queued-acts";
+import { IDENTITY_ADDRESS, partlyCorrected, shownIdentity, waitsItsTurn } from "../../lib/library-identity";
 import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
@@ -38,7 +39,7 @@ import { whenSeen } from "../../lib/when-seen";
 import { answerMatch, heldMatch, journeyOfMatch } from "./plex-verbs";
 import { chosenNamed } from "./chosen-name";
 import { decisionOf, DECISIONS_QUERY, filedDecisionOf, filedFolderOf, pendingMediumOf } from "./decision-queries";
-import { correctedOf } from "./pending-decision";
+import { addressedFolder, correctedOf } from "./pending-decision";
 
 /**
  * Takes the medium a `data-take` value names.
@@ -128,6 +129,8 @@ export function sayResolved(
   if (outcome === "refused") return void say("identifyRefused");
   // KEPT BY THE OUTBOX: the queue's own act has said so ([850]), and nothing is identified yet.
   if (outcome === "held") return;
+  // A RUN AT WORK: nothing resumes yet, and the queue shows it.
+  if (outcome === "queued") return void sayWaiting("correct_identity", baseTitle(folderTitle(target)));
   say(outcome === "continued" ? "continuedNotIdentified" : outcome === "unread" ? "decisionsUnread" : "identified");
 }
 
@@ -150,13 +153,14 @@ onReplayed(({ path, body, answer }) => {
     whenSeen(() => toast?.show({ message: partly }));
     return true;
   }
+  const waits = waitsItsTurn(answer);
   // THE WRITE CARRIES NO YEAR: the decision it answered says it, read if this page has not yet. Not waited for here,
   // the outbox's next write is.
   const read = sharedQueryClient?.ensureQueryData(DECISIONS_QUERY).catch(() => undefined);
   void Promise.resolve(read).then(() => {
     const decision = decisionOf({ decisionId: decodeURIComponent(decisionId), journeyId: null });
     const medium = chosenNamed({ title, provider, providerId }, decision);
-    whenSeen(() => toast?.show({ message: i18next.t("verbs.acquisition.keptIdentified", { medium }) }));
+    whenSeen(() => toast?.show({ message: i18next.t(`verbs.acquisition.${waits ? "keptWaits" : "keptIdentified"}`, { medium }) }));
   });
   return true;
 });
@@ -196,8 +200,19 @@ function heldCards() {
 export function resolveSubject(): Subject | undefined {
   const { resolveTarget, resolveMedium: carried, resolveCorrection } = store.read().state;
   const waiting = filedDecisionOf(String(resolveTarget), carried as string | null | undefined, heldCards());
-  const corrected = typeof carried === "string" ? null : correctedOf(String(resolveTarget), resolveCorrection);
+  const corrected = typeof carried === "string" ? null : correctedOf(String(resolveTarget), resolveCorrection) ?? shownByAddress();
   return waiting ?? (corrected === null ? resolveMedium() : { identity: corrected });
+}
+
+/**
+ * The library folder the screen was opened on by its address alone, once what it holds was shown there.
+ *
+ * @returns It; null where nothing of the library was shown under that address.
+ */
+function shownByAddress(): LibraryMedium["identity"] | null {
+  const folder = addressedFolder(String(store.read().state.resolveTarget).normalize("NFC"));
+  if (folder === null || !sharedQueryClient) return null;
+  return typeof shownIdentity(sharedQueryClient, folder) === "object" ? folder : null;
 }
 
 /**

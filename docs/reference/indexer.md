@@ -13,9 +13,9 @@ The database lives at `paths.data_dir / "library.db"` by default (`library-stagi
 other environments; configurable via `indexer.db_path` in `config/indexer.json5`; WAL mode). It must reside on a
 WAL-safe filesystem, that is not NTFS-via-macFUSE and not an `unknown`-typed volume; an APFS volume mounted under
 `/Volumes/` qualifies, and the `db_path` validator rejects only WAL-unsafe filesystem types, not a bare `/Volumes/`
-prefix. The schema is the single baseline `personalscraper/indexer/migrations/019_baseline.sql` (`PRAGMA user_version`
-19): a database written by a newer release than the code is refused (`refuse_newer_schema`). The table list gives the
-role of each table.
+prefix. The schema is the baseline `personalscraper/indexer/migrations/019_baseline.sql` and the migrations after it
+(`PRAGMA user_version` 20): a database written by a newer release than the code is refused (`refuse_newer_schema`). The
+table list gives the role of each table.
 
 | Table | Role |
 | --- | --- |
@@ -35,6 +35,7 @@ role of each table.
 | `scan_run` | Audit log of every scan invocation: mode, generation, `stats_json`. |
 | `scan_event` | High-frequency per-file and per-item events within a scan run. |
 | `deleted_item` | Soft-delete tombstone for items, files or releases that were removed. |
+| `unidentified_folder` | The media folders a scan saw and could not index, holding no provider id to be indexed by (no sheet, a sheet with no id): the library's « Sans identité » list, beside the rows with no id. A folder leaves it once it is indexed, is gone, or is no longer seen by a scan of its disk; a disk away keeps its own. The warning `indexer.item.skipped_no_provider_id` is said of a folder once, not at each scan. |
 | `schema_version` | Singleton; mirrors `PRAGMA user_version`. |
 
 The run history (`pipeline_run`), the decision queue (`scrape_decision`) and the destructive-operation journal

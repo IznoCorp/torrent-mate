@@ -1979,6 +1979,7 @@
       "unidentifiedHeading_other": "No identity · {{count}} folders",
       "unidentifiedNote": "These folders are in the library with no provider identifier: they have no sheet. Say what they are, and they will have one. Their path finds them on the disk.",
       "unidentifiedNoPath": "path not recorded",
+      "unidentifiedAway": "The disk {{disk}} is not connected. This folder can be identified once it is back.",
       "incompleteTitle": "Incomplete series",
       "incompleteEpisodes": "{{owned}}/{{all}} episodes",
       "incompleteSubOne": "{{year}} · {{count}} episode missing",
@@ -2749,6 +2750,14 @@
         "metadata-refresh": "companion files rewritten (the journal did not yet note which)",
         "move": "renamed or moved",
         "correction-closed": "episode correction closed, no file touched"
+      },
+      "kept": {
+        "kept-apart": "“{{file}}” set aside: its folder became another medium's",
+        "put-back": "“{{file}}” put back in its place: the correction did not go through",
+        "given-back": "“{{file}}” given back to its folder",
+        "exchanged": "“{{file}}” set aside: the file given back to the folder took its place",
+        "exchanged-deleted": "“{{file}}” deleted: the file given back to the folder took its place",
+        "discarded": "files set aside by a correction, deleted for good"
       },
       "renamed": "renamed: “{{before}}” becomes “{{after}}”",
       "rewritten": {
@@ -4951,7 +4960,8 @@
       "reclassifyUndone": "“{{title}}” is back in the acquisitions.",
       "choiceUndone": "Choice undone: “{{title}}” still waits for your answer.",
       "choiceGone": "Too late to undo: your choice for “{{title}}” has already been sent.",
-      "keptIdentified": "Choice recorded: {{medium}} is the identity kept."
+      "keptIdentified": "Choice recorded: {{medium}} is the identity kept.",
+      "keptWaits": "Choice recorded: {{medium}}. It applies by itself, once the work under way is over."
     },
     "media": {
       "seasonResume": {
@@ -5346,7 +5356,8 @@
       "undo_correction": "undoing of a correction",
       "close_correction": "closing of a correction",
       "delete_quarantined": "deletion from the quarantine",
-      "return_quarantined": "return to the folder"
+      "return_quarantined": "return to the folder",
+      "correct_identity": "identification"
     },
     "wait": {
       "behind_run": "waits for the current run to end",
