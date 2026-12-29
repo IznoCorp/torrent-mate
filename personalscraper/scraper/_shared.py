@@ -85,7 +85,7 @@ class ScrapeResult:
     folder_taken: str | None = None
 
 
-#: Why a sheet's file could not be written, by the error the system gave; another is the disk's.
+#: Why a file of a medium could not be written or removed, by the error the system gave; another is the disk's.
 _UNWRITTEN_CAUSES: Final = {
     errno.EACCES: "denied",
     errno.EPERM: "denied",
@@ -106,6 +106,20 @@ def refuse_unwritten_sheet(result: ScrapeResult, exc: Exception) -> None:
     """
     result.code, result.error_class = StepReasonCode.SCRAPE_NFO_FAILED, type(exc).__name__
     cause = _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk") if isinstance(exc, OSError) else "content"
+    result.refusal = StepReason(
+        result.code, {"name": result.media_path.name, "errorClass": result.error_class, "cause": cause}
+    )
+
+
+def refuse_former_left(result: ScrapeResult, exc: OSError) -> None:
+    """Say on a scrape's result that a file of the medium its folder was first taken for is still there, and why.
+
+    Args:
+        result: The result, given its code, its error's class and its refusal.
+        exc: What the removal raised; one with no error of the system is not about the disk.
+    """
+    result.code, result.error_class = StepReasonCode.SCRAPE_FORMER_LEFT, type(exc).__name__
+    cause = "unknown" if exc.errno is None else _UNWRITTEN_CAUSES.get(exc.errno, "disk")
     result.refusal = StepReason(
         result.code, {"name": result.media_path.name, "errorClass": result.error_class, "cause": cause}
     )

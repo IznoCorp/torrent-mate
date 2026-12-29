@@ -17,6 +17,7 @@ const world = vi.hoisted(() => ({
   sendFails: false,
   queued: false,
   ladder: [] as { rung: string; state: string }[],
+  settled: [] as object[],
 }));
 
 vi.mock("../../lib/verbs", () => ({ registerVerb: (name: string, run: (subject: string, element?: HTMLElement) => void) => world.verbs.set(name, run) }));
@@ -42,11 +43,11 @@ vi.mock("./todo-order", () => ({
 }));
 
 import { announce, resetCursor } from "../../lib/relay-events";
-import { forgetAskedOutcomes } from "./asked-outcomes";
+import { askedOutcomes, forgetAskedOutcomes } from "./asked-outcomes";
 import { installJourneyVerbs } from "./journey-verbs";
 import { resumeAskedOutcomes } from "./plex-check-watch";
 
-const client = { refetchQueries: async () => undefined } as never;
+const client = { refetchQueries: async () => undefined, fetchQuery: async () => ({ settled: world.settled }) } as never;
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const again = () => i18next.t("verbs.journey.blockedAgain", { title: "Env100.Proof.S04" });
 
@@ -56,6 +57,7 @@ beforeEach(async () => {
   resetCursor();
   forgetAskedOutcomes();
   world.toasts.length = 0;
+  world.settled = [];
   world.sendFails = false;
   world.queued = false;
   world.card = { title: "Env100.Proof.S04", closure: null, blockedSince: 1_000 };
@@ -208,6 +210,20 @@ describe("a page loaded again after a relaunch", () => {
     expect(plain()).toEqual(["« Env100.Proof.S04 » est allé jusqu'au bout : rangé, et bien reconnu par Plex."]); // french-ok: rendered
     await reload();
     expect(plain()).toEqual([]);
+  });
+
+  // Dev, 2026-12-29: « « The Virtues » est allé jusqu'au bout… » of a show that had become « Maid ».
+  it.each([
+    ["the medium it was identified as", { title: "Maid", provider: "tvdb", id: 394082 }, "Maid"],
+    ["it was, when the new one's title was never kept", { title: "TVDB 394082", provider: "tvdb", id: 394082 }, "Env100.Proof.S04"],
+  ])("names it at the end as %s", async (_as, choice, title) => {
+    await requeue();
+    world.card = null;
+    world.ladder = [{ rung: "verified", state: "done" }];
+    const [journeyId] = Object.keys(askedOutcomes());
+    world.settled = [{ journeyId: "another", choice: { title: "Other", provider: "tvdb", id: 1 } }, { journeyId, choice }];
+    await reload();
+    expect(plain()).toEqual([`« ${title} » est allé jusqu'au bout : rangé, et bien reconnu par Plex.`]); // french-ok: rendered
   });
 
   it("waits for an outcome that has not come, and tells the same stop from another", async () => {

@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, cast
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import extract_nfo_metadata
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from personalscraper.scraper._shared import refuse_former_left
 from personalscraper.written_files import sheets_aside
 
 if TYPE_CHECKING:
@@ -107,7 +108,7 @@ def remove_former_medium(written: WrittenFiles, folder: Path, journal: Destructi
         written.remove_former(folder, journal)
     except OSError as exc:
         result.error = f"The former medium's files could not be removed: {exc}"
-        result.code, result.error_class = StepReasonCode.SCRAPE_FAILED, type(exc).__name__
+        refuse_former_left(result, exc)
         result.action = "error"
         log.error("former_medium_not_removed", folder=str(folder), error=str(exc))
         return False

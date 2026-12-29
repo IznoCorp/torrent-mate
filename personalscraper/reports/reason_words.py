@@ -24,6 +24,7 @@ _CATEGORY_PARAMS = frozenset({"category"})
 _CAUSE_GROUPS = {
     StepReasonCode.DISPATCH_IDENTITY_UNVERIFIED: "identityCause",
     StepReasonCode.SCRAPE_NFO_FAILED: "sheetCause",
+    StepReasonCode.SCRAPE_FORMER_LEFT: "sheetCause",
 }
 
 #: Check names are the ids ``--check`` takes, so the command line says them as they come.

@@ -19512,6 +19512,7 @@
           "step.scrape.providers_unavailable",
           "step.scrape.rename_failed",
           "step.scrape.nfo_failed",
+          "step.scrape.former_left",
           "step.scrape.failed",
           "step.scrape.merge_incomplete",
           "step.scrape.video_rename_failed",

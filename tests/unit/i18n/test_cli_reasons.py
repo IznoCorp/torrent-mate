@@ -191,6 +191,11 @@ def test_a_name_with_brackets_is_printed_as_it_is() -> None:
             "X: its sheet could not be written in its folder. Check its disk in System, then run the step again.",
         ),
         (
+            StepReason(StepReasonCode.SCRAPE_FORMER_LEFT, {"name": "X", "errorClass": "OSError", "cause": "gone"}),
+            "X: the files of the former title could not be removed from its folder. The folder cannot be found there: "
+            "check that its disk is plugged in, then run the step again.",
+        ),
+        (
             StepReason(StepReasonCode.DISPATCH_NO_DISK_WITH_ROOM, {"name": "X", "category": "tv_shows"}),
             "X: no disk has room (TV shows)",
         ),

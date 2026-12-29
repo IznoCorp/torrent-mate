@@ -150,6 +150,17 @@ export function keepFromTap(envelope: Envelope): Promise<boolean> {
 }
 
 /**
+ * Whether another page keeps a write from its tap, its « Annuler » still offered there.
+ *
+ * @returns True while one does: not one undone, nor one whose time has passed.
+ */
+export async function keptByOtherTabs(): Promise<boolean> {
+  const marks = keptMarks();
+  return (await waiting()).some(({ key, notBefore = 0 }) =>
+    !keptHere.has(key) && marks[key] !== "undone" && notBefore > Date.now());
+}
+
+/**
  * Lets any page send a write kept from its tap: this one may not live to read its answer.
  *
  * @param key The write's key.
