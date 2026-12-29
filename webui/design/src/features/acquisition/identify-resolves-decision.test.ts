@@ -18,6 +18,8 @@ const server = vi.hoisted(() => ({ pending: [] as unknown[], settled: [] as unkn
 const said = vi.hoisted(() => [] as string[]);
 // Whether the network takes no write: the outbox keeps it. And who hears what it kept leave.
 const outbox = vi.hoisted(() => ({ keeps: false, heard: [] as ((left: Record<string, unknown>) => unknown)[] }));
+// What became of the screens: the panel closed, the search left. And where the reader is.
+const moves = vi.hoisted(() => ({ made: [] as string[], at: "/add" }));
 const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 // THE SENTENCE IS ITS KEY: what is asserted is which sentence is said, not how fr.json words it.
@@ -53,6 +55,7 @@ vi.mock("../../lib/navigation-entry", async (original) => ({
   ...(await original<typeof import("../../lib/navigation-entry")>()),
   entriesAbovePage: () => 0,
 }));
+vi.mock("../../lib/navigate", () => ({ currentPathname: () => moves.at }));
 vi.mock("./plex-verbs", () => ({ heldMatch: () => null, answerMatch: async () => undefined }));
 vi.mock("./add-visit", () => ({ identifying: () => true, markAdded: () => undefined }));
 vi.mock("./follow-verbs", () => ({ followVerbs: {} }));
@@ -65,8 +68,8 @@ const doors = await import("../../lib/shell-doors");
 doors.fillToastDoor({ show: ({ message }: { message: string }) => void said.push(message) } as unknown as Parameters<
   typeof doors.fillToastDoor
 >[0]);
-doors.fillPanelDoor({ close: () => undefined } as unknown as Parameters<typeof doors.fillPanelDoor>[0]);
-doors.fillBridgeDoor({ back: () => undefined, rewind: () => undefined } as unknown as Parameters<
+doors.fillPanelDoor({ close: () => void moves.made.push("panel closed") } as unknown as Parameters<typeof doors.fillPanelDoor>[0]);
+doors.fillBridgeDoor({ back: () => undefined, rewind: () => void moves.made.push("search left") } as unknown as Parameters<
   typeof doors.fillBridgeDoor
 >[0]);
 const { installQueueActions, queueKey, stagingKey } = await import("../../lib/queue");
@@ -141,6 +144,7 @@ beforeEach(() => {
   outbox.keeps = false;
   sent.length = 0;
   said.length = 0;
+  Object.assign(moves, { made: [], at: "/add" });
   answer.refuse = false;
   server.settled = [];
   state.current = { resolveTarget: FOLDER, resolveMedium: MEDIUM, page: "add" };
@@ -173,6 +177,31 @@ describe("an identification from the add screen", () => {
     expect(said.some((message) => message.endsWith("acquisition.identified"))).toBe(false);
     expect(said.some((message) => message.endsWith("acquisition.identifyRefused"))).toBe(true);
     expect(client.getQueryData<{ stuck: unknown[] }>(stagingKey(""))?.stuck).toEqual([CARD]);
+  });
+
+  // A refused correction left its search for the library's list, to start again from the sheet (dev, 2026-12-29).
+  it("leaves the search once it is taken, never at the tap", async () => {
+    arrange("cached");
+    verbs.get("add")?.("0");
+    expect(moves.made).toEqual([]);
+    await settled();
+    expect(moves.made).toEqual(["panel closed", "search left"]);
+  });
+
+  it("stays on the search where the layer refuses", async () => {
+    arrange("cached");
+    answer.refuse = true;
+    verbs.get("add")?.("0");
+    await settled();
+    expect(moves.made).toEqual(["panel closed"]);
+  });
+
+  it("moves nobody who left the search while the layer answered", async () => {
+    arrange("cached");
+    verbs.get("add")?.("0");
+    moves.at = "/media";
+    await settled();
+    expect(moves.made).toEqual([]);
   });
 
   it("only continues the folder where no decision waits on it", async () => {

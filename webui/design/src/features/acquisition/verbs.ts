@@ -25,7 +25,7 @@ import { idOn } from "../../lib/act-ids";
 import { keepAsked } from "../../lib/asked-outcomes";
 import { refusalWords } from "../../lib/refusal";
 import { sendVerb } from "./verb-outcome";
-import { followSearch } from "./search-outcome";
+import { followSearch } from "../../lib/search-outcome";
 import { sharedQueryClient } from "../../lib/query-client";
 import { queueActions } from "../../lib/queue";
 import { fillLandingDoor, followLink, panel, replaceAddress, toast, redraw } from "../../lib/shell-doors";

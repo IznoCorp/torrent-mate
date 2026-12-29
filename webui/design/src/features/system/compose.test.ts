@@ -482,6 +482,11 @@ describe("what the review asked of the system page's lines", () => {
     const keys = systemLiveRules.filter((rule) => rule.types.includes("RunSettled")).flatMap((rule) => rule.keys.map(String));
     expect(keys).toContain("/api/v1/system/errors");
   });
+
+  it("reads the schedules again when a setting is saved", () => {
+    const keys = systemLiveRules.filter((rule) => rule.types.includes("ConfigurationChanged")).flatMap((rule) => rule.keys.map(String));
+    expect(keys).toContain("/api/v1/maintenance/schedulers");
+  });
 });
 
 describe("the lines drawn again, as every re-read draws them", () => {

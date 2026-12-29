@@ -12,7 +12,7 @@ import { stopSaid } from "./card-markup";
 import { passed } from "./journey-passed";
 import { watchForReblock } from "./journey-reblock";
 import { followRelaunch } from "./relaunch-watch";
-import { followSearch } from "./search-outcome";
+import { followSearch } from "../../lib/search-outcome";
 import { stoppedAt, stoppedRung } from "./todo-order";
 
 /** The queue the card is served from. */

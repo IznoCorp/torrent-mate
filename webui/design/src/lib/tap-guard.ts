@@ -9,8 +9,12 @@
 // TWO FACTS DECIDE, and neither names a surface, so every panel, dialog, list and message is held without its
 // caller doing anything:
 //
-//   A LAYER IS MOVING. From the moment a panel, a dialog or the drawer opens, closes or gives its place to another
-//   and for as long as its own slide lasts, no tap is taken anywhere: what is seen is not yet what is there.
+//   A LAYER ARRIVES. From the moment a panel, a dialog or the drawer opens or gives its place to another and for as
+//   long as its own slide lasts, no tap is taken anywhere: what is seen is not yet what is there.
+//
+//   A LAYER LEAVES. The page under it is there and still: a tap on it is meant, and is taken at once. Two are not: one
+//   that lands on the layer itself, still on its way out, and one that lands where the last did — the second of a double
+//   tap, falling through. Every tap was refused for the whole slide, without a word (dev, 2026-12-29).
 //
 //   THE CONTROL UNDER THE LAST TAP HAS JUST CHANGED. The place of a tap is looked at again after it; a tap at that
 //   same place is taken only once the control now there has been there `SETTLE_MILLISECONDS`. The SAME control may
@@ -19,8 +23,7 @@
 // WHY 450 ms. It is `--duration-4`, the panel's own slide and the longest movement of the interface: a person cannot
 // have read a control and decided to press it sooner than it has arrived. A refused tap counts as another change
 // of the place, so a burst — five taps, 180 ms or 400 ms apart — is one gesture to its end. A tap ANYWHERE ELSE
-// waits for the layer only (300 ms for a dialog or the drawer, 450 ms for a panel), and nothing at all when no
-// layer moved. What a layer's own slide brings under the finger counts from the slide's start: a panel's button is
+// waits for a layer that arrives only (300 ms for a dialog or the drawer, 450 ms for a panel). What a layer's own slide brings under the finger counts from the slide's start: a panel's button is
 // taken once the panel is still, and what a dialog uncovered 450 ms after it closed, not at its 300 ms.
 //
 // A THIRD FACT, FOR THE BURST SLOWER THAN A SLIDE. Taps 500 ms to a second apart each wait long enough for what the
@@ -34,6 +37,10 @@
 // tapped twice 500 ms apart marked two cards, the second one risen where the first had been; « Pas intéressé » tapped
 // three times undid itself, the toast's « Annuler » risen where the button had been (2026-12-26). The same control is
 // tapped as often as wanted, and what only shows something (a card, a tab, the way back) is no act.
+//
+// AN ACT THAT CLOSED ITS LAYER UNCOVERS WHAT NOBODY AIMED AT, act or not: « Retirer le suivi » tapped again 800 ms
+// later opened the Médiathèque, whose tab was under the panel (dev, 2026-12-29). At that same place, and there alone,
+// nothing is taken for `CHAIN_MILLISECONDS` from the closing — not from the last tap: a person who insists is heard.
 //
 // A MESSAGE THAT HAS JUST APPEARED IS A NEWCOMER WHEREVER THE FINGER WAS: it rises over the page like a layer, and a
 // tap meant for what it covered is refused on it for `SETTLE_MILLISECONDS`.
@@ -74,13 +81,13 @@ const LOOK_MILLISECONDS = 50;
 const WATCH_MILLISECONDS = 6000;
 
 /** A layer that covers the page: the store's word that it is open, what it shows, and how long its slide lasts. */
-type LayerSlide = { readonly open: string; readonly shows?: string; readonly milliseconds: number };
+type LayerSlide = { readonly open: string; readonly root: string; readonly shows?: string; readonly milliseconds: number };
 
 /** The layers, with the slides `ui/variants/layout.ts` and `ui/variants/frame.ts` draw. */
 const LAYER_SLIDES: readonly LayerSlide[] = [
-  { open: "panelOpen", shows: "panelDescriptor", milliseconds: 450 },
-  { open: "dialogOpen", milliseconds: 300 },
-  { open: "drawerOpen", milliseconds: 300 },
+  { open: "panelOpen", root: "#sheet", shows: "panelDescriptor", milliseconds: 450 },
+  { open: "dialogOpen", root: '[data-part="dialog"]', milliseconds: 300 },
+  { open: "drawerOpen", root: "#drawer", milliseconds: 300 },
 ];
 
 /** A place on the page, in client coordinates. */
@@ -96,6 +103,8 @@ export type Control = {
   readonly acts?: boolean;
   /** Whether it belongs to the message laid over the page. */
   readonly inMessage?: boolean;
+  /** The layer it stands in, by the store's word for it, if any. */
+  readonly layer?: string;
 };
 
 /** What the guard asks of the page. */
@@ -114,8 +123,8 @@ export type TapGuard = {
   readonly landed: (point: Point) => boolean;
   /** The last tap's place is looked at again; false once there is nothing left to watch. */
   readonly look: () => boolean;
-  /** A layer began to move, for so long: it opens (or shows something else), or it closes. */
-  readonly layerMoves: (milliseconds: number, opens: boolean) => void;
+  /** A layer began to move, for so long: it opens (or shows something else), or it closes; which one, when it closes. */
+  readonly layerMoves: (milliseconds: number, opens: boolean, layer?: string) => void;
   /** A message appeared over the page, or another took its place. */
   readonly messageAppears: () => void;
   /** The history went back: the page shown now is one that was left, not one a tap opened. */
@@ -139,6 +148,8 @@ type LastTap = {
 type Chain = {
   readonly aimed: Control | null; readonly page: string;
   readonly layerOpened: boolean; readonly left: boolean; readonly acted: boolean;
+  /** When a layer closed since that tap, or minus infinity. */
+  readonly uncoveredAt: number;
 };
 
 /**
@@ -182,6 +193,9 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
   let last: LastTap | null = null;
   let layerMovedAt = Number.NEGATIVE_INFINITY;
   let layerStillAt = Number.NEGATIVE_INFINITY;
+  let arrivedStillAt = Number.NEGATIVE_INFINITY;
+  /** When each layer on its way out has gone, by its name. */
+  const leaving = new Map<string, number>();
   let messageAt = Number.NEGATIVE_INFINITY;
 
   /**
@@ -230,12 +244,14 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
    *   one had acted, or it would act on what took the place of what the last one acted on.
    */
   function goOn(chain: Chain | null, control: Control | null): Chain | null {
-    const next = { aimed: control, page: page.pageShown(), layerOpened: false, left: false };
+    const next = { aimed: control, page: page.pageShown(), layerOpened: false, left: false, uncoveredAt: Number.NEGATIVE_INFINITY };
     if (chain === null) return { ...next, acted: false };
     if (sameControl(chain.aimed, control)) return { ...next, acted: chain.acted };
     // GOING BACK OPENS NOTHING, though the page's name changes with it: a panel that closes gives its address back,
     // and an act made on a page of its own returns to the list.
     const opened = chain.layerOpened || (next.page !== chain.page && !chain.left);
+    const uncovered = page.now() - chain.uncoveredAt < CHAIN_MILLISECONDS;
+    if (!opened && uncovered && chain.aimed?.acts === true && control !== null) return null;
     if (!opened) return actsOnAnother(chain.aimed, control) ? null : { ...next, acted: true };
     return chain.acted ? null : { ...next, acted: false };
   }
@@ -249,18 +265,23 @@ export function createTapGuard(page: TapGuardPage): TapGuard {
       const chain = running(point, now);
       const after = goOn(chain, control);
       const onNewMessage = control?.inMessage === true && now - messageAt < SETTLE_MILLISECONDS;
-      const taken = now >= layerStillAt && !onNewMessage && !onNewcomer(point, now) && after !== null;
+      const onLeavingLayer = [...leaving].some(([layer, goneAt]) => now < goneAt && (control?.layer === layer || atLastPlace(point)));
+      const taken = now >= arrivedStillAt && !onLeavingLayer && !onNewMessage && !onNewcomer(point, now) && after !== null;
       // A REFUSED TAP IS PART OF THE GESTURE: the place is as new after it as it was before, and the chain goes on
       // from the last tap that was taken.
       last = { point, control, changedAt: taken ? Number.NEGATIVE_INFINITY : now, since: now, chain: taken ? after : chain };
       return taken;
     },
-    layerMoves: (milliseconds, opens) => {
+    layerMoves: (milliseconds, opens, layer = "") => {
       if (last !== null && last.chain !== null) {
-        const { layerOpened, left } = last.chain;
-        last = { ...last, chain: { ...last.chain, layerOpened: layerOpened || opens, left: left || !opens } };
+        const { layerOpened, left, uncoveredAt } = last.chain;
+        last = { ...last, chain: {
+          ...last.chain, layerOpened: layerOpened || opens, left: left || !opens, uncoveredAt: opens ? uncoveredAt : page.now(),
+        } };
       }
       layerMovedAt = page.now();
+      if (opens) arrivedStillAt = Math.max(arrivedStillAt, layerMovedAt + milliseconds);
+      else leaving.set(layer, layerMovedAt + milliseconds);
       layerStillAt = Math.max(layerStillAt, layerMovedAt + milliseconds);
     },
     messageAppears: () => {
@@ -339,6 +360,7 @@ function controlOf(target: Element | null): Control | null {
     owner: title ?? "",
     acts: doesSomething(element),
     inMessage: element.closest(MESSAGE) !== null,
+    layer: LAYER_SLIDES.find((slide) => element.closest(slide.root) !== null)?.open,
   };
 }
 
@@ -409,7 +431,7 @@ export function installTapGuard(
     const before = readings;
     readings = LAYER_SLIDES.map((slide) => layerReading(readState(), slide));
     LAYER_SLIDES.forEach((slide, at) => {
-      if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds, readings[at] !== null);
+      if (readings[at] !== before[at]) guard.layerMoves(slide.milliseconds, readings[at] !== null, slide.open);
     });
   });
 

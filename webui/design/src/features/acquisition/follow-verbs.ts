@@ -41,6 +41,8 @@ import { followKeyOf } from "../../lib/follow-key";
 import { idOn } from "../../lib/act-ids";
 import { addKept, addLeft, isAddKept, isAddOut } from "../../lib/adds-out";
 import { onceHeldSent, onReplayed } from "../../lib/query-client";
+import { sayInTurn } from "../../lib/asked-outcomes";
+import { FOLLOWED, landKeptAdd, type AddBody } from "./kept-adds";
 
 /** What a person chose of the quality profile while adding a medium. */
 type ChosenProfile = Schemas["ChosenProfile"];
@@ -93,9 +95,6 @@ function profileOn(element: HTMLElement): ChosenProfile | undefined {
 function forgetAddDraft(ids: Follow["ids"] | null | undefined): void {
   for (const [provider, id] of Object.entries(ids ?? {})) forgetDraft(`/quality/${provider}:${id}`);
 }
-
-/** Where a medium is followed. */
-const FOLLOWED = "/api/v1/acquisition/followed";
 
 /** How long a dismissed row takes to collapse, in milliseconds. */
 const COLLAPSE = 320;
@@ -152,13 +151,33 @@ function profileKept(title: string, sent: ChosenProfile | undefined, now: Partia
     : i18next.t("verbs.follows.profileKept", { title, changes });
 }
 
-// AN ADD MADE OFFLINE IS ANSWERED ONCE THE NETWORK IS BACK: a title others follow keeps its profile then too, and the
-// choices sent with the add are lost. Said from the write itself, which outlives the page that made it.
-onReplayed(({ path, body, answer }) => {
-  if (path !== FOLLOWED || answer === undefined) return;
-  const { title, profile } = body as { title: string; profile?: ChosenProfile };
-  const message = profileKept(title, profile, answer as Partial<Follow>);
-  if (message !== undefined) toast?.show({ message });
+/**
+ * What is said of an add the server took.
+ *
+ * @param title The medium.
+ * @param film Whether it is a film: it is added, a series is followed.
+ * @param profile What the add chose of its quality profile, if anything.
+ * @param now The follow the server answered.
+ * @returns The sentence.
+ */
+function addedWords(title: string, film: boolean, profile: ChosenProfile | undefined, now: Partial<Follow> | undefined): string {
+  return profileKept(title, profile, now) ?? i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed", { title });
+}
+
+// AN ADD MADE OFFLINE IS ANSWERED ONCE THE NETWORK IS BACK, the page loaded again meanwhile or not: that it was taken,
+// or refused and why, is said from the write itself, which outlives the page that made it. So is a profile another
+// account keeps, the choices sent with the add being lost.
+onReplayed((replayed) => {
+  if (replayed.path !== FOLLOWED) return false;
+  const { title, kind, profile } = replayed.body as AddBody & { profile?: ChosenProfile };
+  const { answer, failure } = replayed;
+  if (failure !== undefined) {
+    sayInTurn(() => i18next.t("verbs.follows.refused", { title }));
+    return true;
+  }
+  landKeptAdd(replayed, async (follow) => followActions?.adopt(follow));
+  sayInTurn(() => addedWords(title, isFilmKind(kind), profile, answer as Partial<Follow> | undefined));
+  return true;
 });
 
 /**
@@ -202,12 +221,16 @@ async function follow(title: string, kind: string,
     toast?.show({ message: i18next.t("verbs.follows.underWay", { title }) });
     return "already";
   }
-  // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands. ONE THE OUTBOX KEEPS is not followed
-  // yet: the message says that it waits.
+  // ONE THE OUTBOX KEEPS is not followed yet, and is not sent a second time: the message says that it waits.
+  if (isAddKept(medium)) {
+    forgetAddDraft(ids);
+    sayWriteHeld();
+    return "already";
+  }
+  // ALREADY FOLLOWED IS NOT A REFUSAL: what the caller drew for the act stands.
   if (followedAlready(followActions?.all() ?? [], medium)) {
     forgetAddDraft(ids);
-    if (isAddKept(medium)) sayWriteHeld();
-    else sayFollowed(title);
+    sayFollowed(title);
     return "already";
   }
   // THE MESSAGE FOLLOWS THE LAYER'S ANSWER, and this is the whole of the
@@ -266,10 +289,7 @@ async function follow(title: string, kind: string,
     return "held";
   }
   store.touch();
-  toast?.show({
-    message: profileKept(title, profile, answeredFollow)
-      ?? i18next.t(film ? "verbs.follows.added" : "verbs.follows.followed", { title }),
-  });
+  toast?.show({ message: addedWords(title, film, profile, answeredFollow) });
   return "added";
 }
 

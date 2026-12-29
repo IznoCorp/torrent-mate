@@ -71,6 +71,8 @@ const IDENTICAL_IN_BOTH_LANGUAGES: ReadonlySet<string> = new Set([
   "screens.acquisition.verdictSentence",
   // The state of an act that waits, then its own line: two placeholders and a full stop.
   "panels.journey.queuedAct",
+  // A tracker's name then the state of the pair on it, itself translated: two placeholders, a comma and a full stop.
+  "verbs.crossSeed.endPair",
   // Two sentences of the cost limits, one after the other: the template is two placeholders and a comma.
   // The date range's arrows and the estimate's mark are symbols, not words.
   "screens.devLots.dates", "screens.devLots.datesFrom", "screens.devLots.datesUntil",

@@ -11,6 +11,7 @@ from rich.markup import escape
 from personalscraper import cli_helpers
 from personalscraper.app.supervisor.execution import RunOptions, execute_run
 from personalscraper.app.tunnels.film_ending import FilmJourneys
+from personalscraper.app.tunnels.plex import ConfirmedMatches
 from personalscraper.cli_app import command_with_telemetry
 from personalscraper.cli_helpers import (
     CommandContext,
@@ -444,7 +445,7 @@ def dispatch(
     from personalscraper.dispatch.run import run_dispatch
     from personalscraper.pipeline_steps import resolve_dispatch_authority
     from personalscraper.subscribers.dispatch_reconcile import build_post_dispatch_reconcile_subscriber
-    from personalscraper.subscribers.plex import build_plex_subscriber
+    from personalscraper.subscribers.plex import build_plex_subscriber, print_left_matches
 
     config = ctx.obj.config
     console = state["console"]
@@ -465,7 +466,8 @@ def dispatch(
     # this command is a dispatch composition root too, and a dispatch that
     # happens here must land in Plex exactly like one from ``run`` (the
     # Margin Call bug reproduces verbatim on this path otherwise).
-    plex_subscriber = build_plex_subscriber(app_context.event_bus, library_settings(config, bundle.settings))
+    confirmed = ConfirmedMatches(config.app_db_path)
+    plex_subscriber = build_plex_subscriber(app_context.event_bus, library_settings(config, bundle.settings), confirmed)
     try:
         with owing_filings(config, no_post_maintenance=no_post_maintenance):
             # F2 parity: resolve the SAME permit/recorder the full-run
@@ -505,6 +507,7 @@ def dispatch(
             reconcile_sub.close()
         if plex_subscriber is not None:
             plex_subscriber.close()
+            print_left_matches(plex_subscriber, console)
 
     console.print(_summary_line(_step_label(StepCode.DISPATCH), _counts(report)))
     if state["verbose"]:

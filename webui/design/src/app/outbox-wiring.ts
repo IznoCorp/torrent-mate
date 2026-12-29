@@ -19,11 +19,13 @@ import { readCondition, subscribeToCondition } from "../lib/relay-condition";
 import { askWhoIsSignedIn } from "../lib/query-client";
 import { ADDRESSES_THAT_MOVE_TOGETHER, REPLAY_REFRESHES } from "../lib/queue";
 import type { QueryClient } from "@tanstack/react-query";
+import { sayLeftByItself } from "./connection-notice";
 import {
   departOnReconnection,
   installOutbox,
   setHolder,
   setRefresh,
+  setSayLeft,
 } from "./outbox";
 
 /**
@@ -73,6 +75,7 @@ export function installOutboxWiring(queryClient: QueryClient): void {
     });
   });
   setHolder(askWhoIsSignedIn);
+  setSayLeft(sayLeftByItself);
   installOutbox();
   departOnReconnection(subscribeToCondition, readCondition);
 }

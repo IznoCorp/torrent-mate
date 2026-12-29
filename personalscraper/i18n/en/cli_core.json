@@ -164,6 +164,7 @@
     "process_failed": "Process failed: {{error_class}}: {{error}}",
     "trigger_reason_invalid": "Must be one of: {{allowed}} (got '{{value}}')",
     "another_instance": "Another instance is running. Exiting.",
+    "plex_match_left": "Plex takes “{{folder}}” for another medium, “{{title}}”: its match was not changed. If it is wrong, correct it in Plex.",
     "aborted": "ABORTED: {{reason}}",
     "opt": {
       "dry_run_moving": "Preview without moving",
