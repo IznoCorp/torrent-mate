@@ -258,8 +258,6 @@ class TestBddRestore:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Partial copy is rolled back when artwork copy fails mid-way."""
-        import shutil
-
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         nfo_file = dispatch_dir / "Mikado (2024).nfo"
@@ -276,17 +274,11 @@ class TestBddRestore:
         _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
 
-        # Fail only on the 2nd copy2 call (1st = NFO succeeds, 2nd = poster fails)
-        real_copy2 = shutil.copy2
-        call_count = [0]
+        def failing(*_: object, **__: object) -> None:
+            """Refuse the first image, the NFO being copied."""
+            raise OSError("Simulated disk full")
 
-        def failing_copy2(src: str, dst: str) -> str:
-            call_count[0] += 1
-            if call_count[0] == 2:
-                raise OSError("Simulated disk full")
-            return real_copy2(src, dst)
-
-        monkeypatch.setattr(shutil, "copy2", failing_copy2)
+        monkeypatch.setattr(_db_restore, "place_image", failing)
 
         config = _make_config(db_path)
 
