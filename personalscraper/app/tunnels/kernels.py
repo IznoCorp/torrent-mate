@@ -28,7 +28,7 @@ a port.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cache, partial
@@ -369,9 +369,9 @@ class EngineKernels:
     def _cut_short(self, tunnel: Tunnel, folder: Path, mark: str) -> Path:
         """Find a library folder a correction had renamed when the process was killed, and name it as its sheet does.
 
-        The library lists a film by the sheet bearing its folder's name. While the former film's sheet is there, the
-        folder takes its former name back, with its seeding records, and the correction starts again as if it had
-        never begun. Once only the new film's is left, the folder keeps its name and the records follow it.
+        The library lists a film by the sheet bearing its folder's name. While the folder's own sheet is not the new
+        medium's, the folder takes its former name back, with its seeding records, and the correction starts again as
+        if it had never begun. Once it is, the folder keeps its name and the records follow it.
 
         Args:
             tunnel: The correction.
@@ -385,25 +385,45 @@ class EngineKernels:
             RungFolderLost: No folder beside that name is proved to be it: nothing is renamed.
             OSError: The rename failed, or what is recorded of the folder could not follow: it keeps its name.
         """
-        from personalscraper.nfo_utils import glob_nfo_candidates, is_own_sheet  # noqa: PLC0415 — with the scrape
-        from personalscraper.scraper.rename_service import rename_filed  # noqa: PLC0415 — idem
+        from personalscraper.scraper.rename_service import rename_filed  # noqa: PLC0415 — with the scrape
         from personalscraper.scraper.run import filed_records  # noqa: PLC0415 — idem
+        from personalscraper.written_files import media_named_by  # noqa: PLC0415 — idem
 
         found = find_marked(folder, [mark])
         if found is None or not bears(found, mark):
             raise RungFolderLost(folder)
-        sheets = [sheet.name for sheet in glob_nfo_candidates(found) if sheet.is_file()]
-        corrected = any(is_own_sheet(found, name) for name in sheets)
-        if corrected and not any(is_own_sheet(folder, name) for name in sheets):
-            # Only a film's sheet bears its folder's name; it is written once the seeding records have followed.
+        named = media_named_by(found)
+        if self._is_corrected(tunnel, folder, named):
+            # The new sheet is written once the seeding records have followed the folder.
+            media_type = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
             self._follow(folder, found)
             tunnel.staging_path = tunnel.filed_path = str(found)
-            refresh_corrected(self.config, folder, found, "movie", event_bus=self.event_bus)
+            refresh_corrected(self.config, folder, found, media_type, event_bus=self.event_bus)
             log.info("tunnel.corrected_folder_followed", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
             return found
         rename_filed(found, folder, filed_records(self.config, getattr(self.acquire, "store", None)))
         log.info("tunnel.corrected_folder_named_back", tunnel_id=tunnel.id, folder=str(folder), found=str(found))
         return folder
+
+    def _is_corrected(self, tunnel: Tunnel, folder: Path, named: Collection[str]) -> bool:
+        """Whether a folder's own sheet names the medium a correction chose, no longer the one it had.
+
+        THE IDENTITY SAYS IT, never the sheet's name: two films of one title and two years have a sheet of one name.
+
+        Args:
+            tunnel: The correction, which carries the medium the folder was filed as.
+            folder: The folder by the name it had, which its decision is on.
+            named: What the sheet names (``written_files.media_named_by``); empty without a sheet of its own.
+
+        Returns:
+            Whether it does.
+        """
+        ids = dict(one.split(":", 2)[1:] for one in named)
+        provider, _, held = (tunnel.media_key or "").partition(":")
+        if held and provider in ids:
+            return ids[provider] != held
+        chosen, _left = self._answer(folder)
+        return chosen is not None and ids.get(chosen.provider) == str(chosen.provider_id)
 
     def _marks(self, tunnel: Tunnel, folder: Path) -> list[str]:
         """What would prove a folder that left its name when a step was cut short, whichever of its journeys ran it.

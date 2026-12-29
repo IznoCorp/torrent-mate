@@ -105,6 +105,22 @@ def _volume_mounted(path: Path) -> bool:
     return True
 
 
+def seen_gone(path: Path) -> bool:
+    """Whether a folder is seen not to be there; one the disk refuses to say anything of is not.
+
+    Args:
+        path: The folder.
+
+    Returns:
+        Whether it is.
+    """
+    try:
+        return not path.exists()
+    except OSError as exc:
+        log.warning("decision_writer.folder_unread", folder=str(path), error=str(exc))
+        return False
+
+
 @dataclass(frozen=True, slots=True)
 class SettledRow:
     """A settled decision's columns that :meth:`DecisionWriter.reopen` changes, as they stood before it.
@@ -321,7 +337,7 @@ class DecisionWriter:
             superseded_ids: list[int] = []
             for row_id, path_str in rows:
                 path = Path(path_str)
-                if not path.exists() and _volume_mounted(path):
+                if seen_gone(path) and _volume_mounted(path):
                     superseded_ids.append(row_id)
             if superseded_ids:
                 placeholders = ",".join("?" for _ in superseded_ids)

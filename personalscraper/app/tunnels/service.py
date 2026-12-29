@@ -1234,23 +1234,23 @@ class TunnelService:
             actor: The system.
 
         Returns:
-            How many wait again.
+            How many wait again; none when the store does not answer, which is logged: the next look tries again.
 
         Raises:
             AppForbidden: ``instance.forbidden_write`` or ``instance.read_only``.
         """
         taken: list[Tunnel] = []
-        with self._store.immediate():
-            for tunnel in self._store.tunnels.stranded_corrections():
-                folder, former = tunnel.filed_path or "", tunnel.staging_path
-                if not Path(folder).is_dir() or (former is not None and Path(former).exists()):
-                    continue
-                on_it = [*self._store.tunnels.filed_into(folder), *self._store.tunnels.on_staging_path(folder)]
-                if any(one.id != tunnel.id and one.created_at >= tunnel.created_at for one in on_it):
-                    continue
-                tunnel.take_up_stranded(int(self._clock()))
-                self._store.tunnels.save(tunnel)
-                taken.append(tunnel)
+        try:
+            with self._store.immediate():
+                for tunnel in self._store.tunnels.stranded_corrections():
+                    if not self._is_stranded(tunnel):
+                        continue
+                    tunnel.take_up_stranded(int(self._clock()))
+                    self._store.tunnels.save(tunnel)
+                    taken.append(tunnel)
+        except Exception:  # a housekeeping look never stops the supervisor's loop
+            log.exception("app.tunnels.stranded_corrections_failed")
+            return 0
         for tunnel in taken:
             log.info(
                 "app.tunnels.stranded_correction_taken_up",
@@ -1264,6 +1264,25 @@ class TunnelService:
                 )
             )
         return len(taken)
+
+    def _is_stranded(self, tunnel: Tunnel) -> bool:
+        """Whether a correction closed as lost has its folder, and nothing since took it.
+
+        Args:
+            tunnel: The correction (``Tunnel.stranded``).
+
+        Returns:
+            Whether it does; ``False`` where the disk does not say, which is logged: the next look asks again.
+        """
+        folder, former = tunnel.filed_path or "", tunnel.staging_path
+        try:
+            if not Path(folder).is_dir() or (former is not None and Path(former).exists()):
+                return False
+        except OSError as exc:
+            log.warning("app.tunnels.stranded_folder_unread", tunnel_id=tunnel.id, folder=folder, error=str(exc))
+            return False
+        on_it = [*self._store.tunnels.filed_into(folder), *self._store.tunnels.on_staging_path(folder)]
+        return not any(one.id != tunnel.id and one.created_at >= tunnel.created_at for one in on_it)
 
     def library_folder_deleted(self, folder: str) -> int:
         """Close the tunnels that wait for a person's word on a library folder that was deleted.

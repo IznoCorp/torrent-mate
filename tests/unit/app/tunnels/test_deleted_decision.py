@@ -241,3 +241,41 @@ def test_a_deletion_before_the_correction_frees_nothing(
     service.release_deleted_folders()
 
     assert _row(db_path, library.former)["staging_path"] == str(folder)
+
+
+def test_one_unreadable_folder_keeps_no_other_decision_from_being_followed(
+    library: _Library, staging: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deletion answers, and what is seen gone is closed, whatever one folder refuses to say."""
+    unreadable = staging / "001-MOVIES" / "Unreadable (2000)"
+    kept, gone = (
+        _pending(library.db_path, unreadable),
+        _pending(library.db_path, staging / "001-MOVIES" / "Gone (2001)"),
+    )
+    library.delete()
+    real = Path.exists
+
+    def exists(path: Path, **options: bool) -> bool:
+        """Refuse to say of the unreadable folder.
+
+        Args:
+            path: The folder.
+            **options: What the caller asks.
+
+        Returns:
+            Whether it is there.
+
+        Raises:
+            PermissionError: For the unreadable one.
+        """
+        if path.name == unreadable.name:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **options)
+
+    monkeypatch.setattr(Path, "exists", exists)
+
+    library.service.library_folders_deleted([str(unreadable), str(library.folder)])
+    DecisionWriter(library.db_path).mark_superseded_orphans()
+
+    assert _row(library.db_path, library.former)["staging_path"] != str(library.folder)
+    assert [_row(library.db_path, one)["status"] for one in (kept, gone)] == ["pending", "superseded"]

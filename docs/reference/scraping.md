@@ -68,6 +68,8 @@ name: under its former name it stays listed as the film its sheet names, and « 
 whole film. The former sheet goes only once there is a new one. The folder keeps the new name when the former one was
 taken meanwhile, when its seeding records cannot follow it back, or when the failure came after the new sheet; the
 journey and its decision then stand on that name.
+A video whose rename is refused keeps its name and gives the subtitles theirs back, and the correction goes on: the
+folder keeps the new one.
 A process killed in between is caught up at the next run: the journey keeps the folder's mark (`folder_mark.py`) before
 it scrapes, and a folder proved by it is named as its sheet says (`EngineKernels._cut_short`). One not found blocks the
 journey, which is never closed on files said absent. A correction an earlier version closed that way waits again at the

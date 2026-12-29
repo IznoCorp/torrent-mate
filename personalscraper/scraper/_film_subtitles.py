@@ -166,6 +166,17 @@ class NamesGiven:
         """The film is the new one: its files keep their names."""
         self._moved.clear()
 
+    def give_files_back(self) -> None:
+        """Put the files back, and leave the folder its new name: the correction goes on, its video kept its own name.
+
+        THE FOLDER STAYS NOTED: refused later, the correction still gives it back. Given back here, the sheet and the
+        images would be written into a second folder, with no film in it.
+        """
+        folders = [one for one in self._moved if one[2] is not None]
+        self._moved = [one for one in self._moved if one[2] is None]
+        self.give_back()
+        self._moved = folders
+
     def give_back(self) -> None:
         """Put each back under the name it had, the last first, never over another: it never raises."""
         while self._moved:

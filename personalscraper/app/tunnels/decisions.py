@@ -53,7 +53,13 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.sqlite import connect_read_only
 from personalscraper.logger import get_logger
 from personalscraper.scraper.decision_candidate import DecisionCandidate
-from personalscraper.scraper.decision_writer import MANUAL_TRIGGER, DecisionWriteError, DecisionWriter, SettledRow
+from personalscraper.scraper.decision_writer import (
+    MANUAL_TRIGGER,
+    DecisionWriteError,
+    DecisionWriter,
+    SettledRow,
+    seen_gone,
+)
 from personalscraper.scraper.decision_writer import (
     DecisionFolderTaken as FolderTakenWrite,
 )
@@ -1272,12 +1278,13 @@ class DecisionService:
         Args:
             folders: The folders deleted, as the index spells them.
         """
-        gone = {unicodedata.normalize("NFC", folder) for folder in folders if not Path(folder).exists()}
+        left = [folder for folder in folders if seen_gone(Path(folder))]
+        gone = {unicodedata.normalize("NFC", folder) for folder in left}
         if not gone:
             return
         try:
             waiting = [row for row in self._records_read(lambda records: records.listed()) if row.status == "pending"]
-            for folder in folders:
+            for folder in left:
                 self._tunnels.library_folder_deleted(folder)
             settled = [row.id for row in waiting if unicodedata.normalize("NFC", row.staging_path) in gone]
             if settled and self._db_path is not None:

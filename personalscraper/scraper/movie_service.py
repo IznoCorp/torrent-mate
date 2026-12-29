@@ -637,7 +637,7 @@ class MovieServiceMixin:
             elif renames:
                 found, video_file = video_file, rename_video(video_file, new_video, result)
                 if video_file == found:
-                    given.give_back()
+                    given.give_files_back()
                 elif not staged:
                     given.note(found, video_file)
             if single_root_video and staged:

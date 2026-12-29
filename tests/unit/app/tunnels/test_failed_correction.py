@@ -18,6 +18,7 @@ import pytest
 
 from personalscraper.app.tunnels.closures import VanishedTunnels
 from personalscraper.app.tunnels.decisions import DecisionService
+from personalscraper.app.tunnels.folder_mark import mark_of
 from personalscraper.app.tunnels.model import (
     BlockReason,
     ClosureReason,
@@ -539,3 +540,111 @@ def test_a_correction_killed_past_its_sheet_stands_on_the_new_name_even_if_the_r
     journey = correction.journey
     assert (journey.staging_path, journey.filed_path) == (str(correction.renamed),) * 2
     assert correction.listed() == [str(correction.renamed)]
+
+
+def test_a_correction_whose_video_keeps_its_name_ends_on_one_folder(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The video's rename refused, the film is the one chosen all the same: no folder without a film is left beside."""
+    (correction.former / correction.obstacle).rmdir()
+    monkeypatch.setattr("personalscraper.scraper.movie_service.rename_video", lambda video, _new, _result: video)
+
+    assert correction.run() is TunnelRunOutcome.DONE
+
+    assert [one.name for one in correction.former.parent.iterdir()] == [_NEW]
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+    assert {"Autumn Quarry.mkv", "Autumn Quarry.fr.srt"} <= _names(correction.renamed)
+    assert (correction.journey.staging_path, correction.journey.filed_path) == (str(correction.renamed),) * 2
+    assert correction.listed() == [str(correction.renamed)]
+
+
+def test_a_correction_whose_video_keeps_its_name_and_whose_sheet_fails_goes_back_whole(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The subtitles given back first, the folder still goes back when the sheet is refused after."""
+    before = _names(correction.former)
+    monkeypatch.setattr("personalscraper.scraper.movie_service.rename_video", lambda video, _new, _result: video)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert [one.name for one in correction.former.parent.iterdir()] == [correction.former.name]
+    assert _names(correction.former) == before
+
+
+@pytest.mark.parametrize("said", [_FORMER, _CHOSEN], ids=["the former sheet", "the new sheet"])
+@pytest.mark.parametrize("sheet", ["Autumn Quarry.nfo", "tvshow.nfo"], ids=["film", "show"])
+def test_a_folder_found_after_a_kill_is_named_by_the_medium_its_sheet_says(
+    correction: _Correction, sheet: str, said: int
+) -> None:
+    """Two media of one title and two years: the sheet's name is the same, only its identity tells them apart."""
+    remake = correction.former.with_name("Autumn Quarry (1950)")
+    journey = correction.journey
+    journey.folder_mark = mark_of(correction.former)
+    for one in correction.former.glob("*.nfo"):
+        if one.is_file():
+            one.unlink()
+    root = "tvshow" if sheet == "tvshow.nfo" else "movie"
+    (correction.former / sheet).write_text(
+        f'<{root}><title>Autumn Quarry</title><uniqueid type="tmdb" default="true">{said}</uniqueid></{root}>'
+    )
+    correction.former.rename(remake)
+
+    found = correction.film.kernels()._staged(journey, correction.former)
+
+    expected = correction.former if said == _FORMER else remake
+    assert found == expected
+    assert [one.name for one in correction.former.parent.iterdir()] == [expected.name]
+    assert (journey.staging_path, journey.filed_path) == (str(expected),) * 2
+
+
+def test_one_unreadable_folder_does_not_keep_the_others_stranded(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is left for a later look, and the supervisor's loop goes on."""
+    journey = _stranded(correction)
+    unreadable = Tunnel(id=TunnelId("u"), created_at=2500, updated_at=2500, staging_path="/x/Old (1999)")
+    unreadable.filed_path = "/x/Unreadable (2000)"
+    unreadable.advance(Rung.SCRAPE, 2500)
+    unreadable.close(ClosureReason.FILES_ABSENT, None, 2501)
+    correction.film.store.tunnels.save(unreadable)
+    real = Path.is_dir
+
+    def is_dir(path: Path, **options: Any) -> bool:
+        """Refuse to say of the unreadable folder.
+
+        Args:
+            path: The folder.
+            **options: What the caller asks.
+
+        Returns:
+            Whether it is one.
+
+        Raises:
+            PermissionError: For the unreadable one.
+        """
+        if path.name == "Unreadable (2000)":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **options)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+
+    assert correction.service().take_up_stranded_corrections(_SYSTEM) == 1
+    assert correction.journey.id == journey.id and correction.journey.state is TunnelState.BLOCKED
+
+
+def test_a_store_that_does_not_answer_never_stops_the_supervisors_look(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The look is made again at the next cycle; raised, thirty in a row would stop the supervisor."""
+
+    def locked(_self: object) -> list[Tunnel]:
+        """Answer nothing.
+
+        Raises:
+            sqlite3.OperationalError: Always.
+        """
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(type(correction.film.store.tunnels), "stranded_corrections", locked)
+
+    assert correction.service().take_up_stranded_corrections(_SYSTEM) == 0

@@ -375,10 +375,14 @@ def test_a_refused_correction_gives_a_library_films_names_back(
     scrape: Scrape, tmp_path: Path, refusal: dict[str, Any]
 ) -> None:
     """The video and its subtitles bear the names they had, as long as no sheet says the new film."""
-    folder, _result = scrape(_FILED, folder="Wrong Film (1987)", root=tmp_path / "library", **refusal)
+    folder, result = scrape(_FILED, folder="Wrong Film (1987)", root=tmp_path / "library", **refusal)
 
-    if "fail" not in refusal:
-        assert (folder / "Wrong Film.mkv").is_file()
+    # One folder, whatever the end: the film's, by its former name unless the correction went on without the video's.
+    went_on = "fail" in refusal
+    assert result.action == ("scraped" if went_on else "skipped_no_category" if "category" in refusal else "error")
+    assert [one.name for one in folder.parent.iterdir()] == [f"{_NAME} (1950)" if went_on else "Wrong Film (1987)"]
+    assert result.media_path == folder
+    assert (folder / "Wrong Film.mkv").is_file()
     assert _subtitles(folder) == {name: name for name in _FILED[1:]}
 
 
