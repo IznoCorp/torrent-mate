@@ -53,6 +53,7 @@ import {
 import { usePreferences, usePushConfiguration } from "./push-queries";
 import { useAccount } from "./queries";
 import { actionRow } from "./variants";
+import { onceAGesture } from "../../lib/one-gesture";
 
 /**
  * The words key of one type, under `notifications.types`.
@@ -187,12 +188,12 @@ function DeviceLine({ onKnown }: { onKnown: () => void }): ReactElement {
     };
   }, [web, account, moves]);
 
-  function enable(served: ServedPushConfiguration, holder: string): void {
+  function enable(served: ServedPushConfiguration, holder: string): Promise<void> {
     pressing.current = true;
     setPending(true);
     setFailed(false);
     // CALLED FROM THE PRESS, before any await: iOS grants the permission only inside the gesture.
-    enablePush(served, holder)
+    return enablePush(served, holder)
       .then((outcome) => {
         setDevice(outcome);
         setConfirmed(outcome === "granted");
@@ -220,7 +221,7 @@ function DeviceLine({ onKnown }: { onKnown: () => void }): ReactElement {
       ) : null}
       {offered && web && account !== undefined ? (
         <button className={actionButton({ kind: "panelAction" })} data-part="profile/push-enable" disabled={pending}
-          onClick={() => enable(web, account)}>
+          onClick={() => void onceAGesture("push-enable", () => enable(web, account))}>
           {t(pending ? `${words}.enabling` : `${words}.enable`)}
         </button>
       ) : null}

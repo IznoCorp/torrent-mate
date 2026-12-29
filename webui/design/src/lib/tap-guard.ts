@@ -308,7 +308,7 @@ const STATE_DATA = new Set(["part", "tone", "active", "open", "shown", "state", 
  * @param element The element.
  * @returns Its data without its state, one `name=value` each.
  */
-function subjectData(element: HTMLElement): string[] {
+export function subjectData(element: HTMLElement): string[] {
   return Object.entries(element.dataset ?? {}).filter(([name]) => !STATE_DATA.has(name)).map(([name, value]) => `${name}=${value}`);
 }
 

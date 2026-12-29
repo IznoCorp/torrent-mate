@@ -51,7 +51,7 @@ registerVerb("dropsug", (id) => {
 // brings nothing at all: saying « 30 de plus » there would be the engine's own
 // defect wearing a working implementation.
 registerVerb("sugmore", () => {
-  void loadMoreSuggestions().then(
+  return loadMoreSuggestions().then(
     (arrived) => {
       const total = (suggestions?.() ?? []).length;
       store.touch();

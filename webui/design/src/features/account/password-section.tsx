@@ -21,6 +21,7 @@ import { neverHeldWords } from "../../lib/unsent-words";
 import { actionButton, guidance, sectionHeading, surfaceError } from "../../ui/variants";
 import { sendNow } from "./send-now";
 import { accountField, accountForm } from "./variants";
+import { onceAGesture } from "../../lib/one-gesture";
 
 /** Where the form stands: at rest, asking, changed, or refused with its words. */
 type Outcome = { kind: "rest" } | { kind: "sending" } | { kind: "changed" } | { kind: "refused"; words: string };
@@ -30,7 +31,6 @@ export function PasswordSection(): ReactElement {
   const [outcome, setOutcome] = useState<Outcome>({ kind: "rest" });
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
     const current = String(fields.get("currentPassword") ?? "");
@@ -53,7 +53,11 @@ export function PasswordSection(): ReactElement {
   }
 
   return (
-    <form className={accountForm()} data-part="profile/password" onSubmit={(event) => void submit(event)} noValidate>
+    <form className={accountForm()} data-part="profile/password" onSubmit={(event) => {
+      event.preventDefault();
+      // A SECOND TAP ON A FORM JUST EMPTIED read « changed » as fields missing.
+      void onceAGesture("own-password", () => submit(event));
+    }} noValidate>
       <h2 className={sectionHeading()} data-part="heading">{t("screens.accountPage.password.heading")}</h2>
       <label>
         {t("screens.accountPage.password.current")}

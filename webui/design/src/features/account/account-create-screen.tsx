@@ -176,7 +176,7 @@ function AccountForm(): ReactElement {
   const required = t("screens.accounts.required");
 
   return (
-    <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
+    <CreationForm onSubmit={create} valid={valid} sending={sending}
       act={t("screens.accounts.create")} sendingAct={t("screens.accounts.creating")}>
       <Field name="name" label={t("screens.accounts.name")} required requiredWords={required} error={errorOf("name")}>
         <input {...control("name", true)} autoComplete="off" onChange={(event) => type("name", event.currentTarget.value)} />

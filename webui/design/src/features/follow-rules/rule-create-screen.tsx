@@ -201,7 +201,7 @@ function RuleForm(): ReactElement {
     : draft.weekly === null ? t("screens.rules.create.asksNothing")
       : t("screens.rules.create.asksLater", { count: draft.weekly });
   return (
-    <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
+    <CreationForm onSubmit={create} valid={valid} sending={sending}
       act={t("screens.rules.create.go")} sendingAct={t("screens.rules.create.going")}>
       <Field name="criterion" label={t("screens.rules.create.criterion")} required requiredWords={required} error={null}
         hint={t(`screens.rules.create.hints.${draft.criterion}`)}>

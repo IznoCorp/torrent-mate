@@ -26,8 +26,9 @@
 
 import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
-import { holdGesture, takeGesture, TURNS } from "./one-gesture";
+import { holdGesture, isHeld, takeGesture, TURNS } from "./one-gesture";
 import { panel, toast } from "./shell-doors";
+import { subjectData } from "./tap-guard";
 
 /** What answers a tap on one verb. */
 // AN ACT THAT IS STILL OUT WHEN IT RETURNS hands its promise back: the registry holds the control tapped until
@@ -81,15 +82,20 @@ const actions = new Map<string, { act: VerbAction; turns?: Turns }>();
 /**
  * Runs the verb tapped, unless the tap belongs to the gesture that has just turned the same thing.
  *
+ * AN ACT THAT GOES OUT IS HELD WITHOUT ASKING FOR IT, by what its control says it acts on: drawn anew, or given back by
+ * an answer that came in the middle of a double tap, the same control asks nothing more for a moment. An act that ends
+ * at the tap (a panel opened, a step of a counter) hands back no promise, and is run at every tap.
+ *
  * @param verb The verb, as it was registered.
  * @param value The value its attribute carries.
  * @param element The control tapped.
  */
 function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, element: HTMLElement): void {
-  const subject = verb.turns?.(value, element) ?? null;
-  if (subject !== null && !takeGesture(subject)) return;
+  const turned = verb.turns?.(value, element) ?? null;
+  const subject = turned ?? `act:${subjectData(element).join("\n")}`;
+  if (turned === null ? isHeld(subject) : !takeGesture(subject)) return;
   const out = runVerb(verb.act, value, element);
-  if (subject !== null && out !== undefined) holdGesture(subject, out);
+  if (out !== undefined) holdGesture(subject, out);
 }
 
 /**

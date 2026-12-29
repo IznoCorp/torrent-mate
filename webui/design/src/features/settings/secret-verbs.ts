@@ -138,7 +138,7 @@ registerVerb("replacesecret", (key) => {
     toast?.show({ message: i18next.t("verbs.secret.replaceEmpty") });
     return;
   }
-  void writeTheKey("replace", key, typed);
+  return writeTheKey("replace", key, typed);
 });
 
 registerVerb("removesecret", (key) => {

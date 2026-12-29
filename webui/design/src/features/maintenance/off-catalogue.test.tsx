@@ -10,6 +10,7 @@ import i18next from "../../lib/unit-words";
 import type { DialogDescriptor } from "../../ui/dialog/contract";
 import type { Message } from "../../ui/toast";
 import type { CorrectionPreview, EpisodeCorrection, OffCatalogueFile, OffCatalogueShow, UnplacedShow } from "./off-catalogue-acts";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const opened: DialogDescriptor[] = [];
 const toasts: Message[] = [];
@@ -151,6 +152,8 @@ describe("the episodes the catalogue does not know", () => {
     ];
     for (const failure of [new TypeError("Failed to fetch"), Object.assign(new Error("breakdown"), { status: 500, code: "internal" })]) {
       for (const act of acts) {
+        // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+        forgetGestures();
         toasts.length = 0;
         answer = failure;
         const read = vi.spyOn(client, "invalidateQueries");
@@ -386,6 +389,8 @@ describe("the correction of an episode", () => {
     expect(toasts.at(-1)?.message).toBe(queued("correct_episode"));
     await undo(client, CORRECTION);
     expect(toasts.at(-1)?.message).toBe(queued("undo_correction"));
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     dismiss(client, CORRECTION);
     opened[0].actions[0].run?.();
     await vi.waitFor(() => expect(toasts.at(-1)?.message).toBe(queued("close_correction")));

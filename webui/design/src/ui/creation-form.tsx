@@ -19,6 +19,7 @@ import {
   actionButton, backAction, body, creationForm, factName, fieldError, fieldHint, formField, guidance, requiredMark, screen,
   screenBar, scrollport,
 } from "./variants";
+import { onceAGesture } from "../lib/one-gesture";
 
 /**
  * A creation's page: a screen over the page it belongs to, its way back, its heading.
@@ -105,7 +106,7 @@ export function Field({ name, label, required, requiredWords, error, hint, child
  * @returns The form.
  */
 export function CreationForm({ onSubmit, valid, sending, act, sendingAct, children }: {
-  onSubmit: () => void;
+  onSubmit: () => Promise<void>;
   valid: boolean;
   sending: boolean;
   act: string;
@@ -116,7 +117,7 @@ export function CreationForm({ onSubmit, valid, sending, act, sendingAct, childr
     <form className={creationForm()} data-part="creation/form" noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid && !sending) onSubmit();
+        if (valid && !sending) void onceAGesture(`create:${act}`, onSubmit);
       }}>
       {children}
       <button className={actionButton({ kind: "cardFoot", tone: "solid" })} type="submit" data-part="creation/submit"

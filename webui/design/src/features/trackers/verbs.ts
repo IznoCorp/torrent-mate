@@ -141,7 +141,7 @@ registerVerb("obligation-seen", (value, element) => {
   const [tracker, infoHash] = value.split(":");
   if (!tracker || !infoHash) return;
   // TAKEN AT THE TAP: « Vu » turns busy and is said in progress; a second tap writes nothing more.
-  void whileTaken(`obligation-seen:${value}`, i18next.t("verbs.trackers.remove.seenGoing"), element, () => send(
+  return whileTaken(`obligation-seen:${value}`, i18next.t("verbs.trackers.remove.seenGoing"), element, () => send(
     "POST",
     `/api/v1/trackers/${encodeURIComponent(tracker)}/broken-obligations/${encodeURIComponent(infoHash)}/seen`,
   ).then(async (answer) => {

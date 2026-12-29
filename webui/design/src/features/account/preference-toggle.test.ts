@@ -5,6 +5,7 @@
 // the server kept.
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const net = vi.hoisted(() => ({
   sent: [] as { address: string; body: unknown }[],
@@ -73,6 +74,8 @@ describe("a notification's switch, while its write is out", () => {
     await settled();
     expect(net.up).toBe("refused");
 
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     void togglePreference(client, TYPE as never, false, SAID);
     expect(net.up).toBeNull();
     net.open[1].resolve(undefined);
