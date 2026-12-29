@@ -63,9 +63,14 @@ the folders no id names. `readFolderIdentity` names the files whose name is one 
 proves it wrote (`personalscraper/former_files.py`); `correctFolderIdentity` gives back the state it showed (`seen`) and
 is refused when a file changed since. Those files are neither deleted nor left to pass for the new medium's: once the
 new identity is read whole from its provider, and right before the first file is written, each is renamed on its own disk
-into `<disk>/.torrentmate-kept/<key>-<folder>/`, journaled first. A sheet that cannot be written gives them back; a
-process killed midway leaves the rest to the next pass of the scrape, by the same key. A person's other files, the
-videos and the subtitles are never candidates. The ways back: `maintenance.md`, « What a correction set aside ».
+into `<disk>/.torrentmate-kept/<key>-<folder>/`, journaled first. A sheet that cannot be written gives them back, the
+place first said not whole, so that a return cut short is taken up by the next pass; a process killed midway leaves the
+rest to that pass too, by the same key. A sheet a person put there since the files were shown is kept apart as well: the
+new one bears its name. A person's other files, the videos and the subtitles are never candidates; a film's are renamed
+after its new title. A season the provider says it does not have (404) stops nothing; one it does not answer for does.
+While something else works on the library the choice is taken and its scrape waits its turn. The one order of the locks of
+every act on a kept place is `former_files.py`'s docstring. The ways back: `maintenance.md`, « What a correction set
+aside ».
 
 A film's subtitles are named after its video (`scraper/_film_subtitles.py`): the stem, the SDH mark, the language, then
 « forced » (`Film.sdh.en.srt`, `Film.fr.forced.srt`), an idx/sub pair together, two of one language kept apart. The

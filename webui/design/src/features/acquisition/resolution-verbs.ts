@@ -26,7 +26,7 @@ import { whileTaken } from "../../lib/act-taken";
 import { onReplayed, sharedQueryClient } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { subjectName } from "../../lib/decision-resolution";
-import { IDENTITY_ADDRESS } from "../../lib/library-identity";
+import { IDENTITY_ADDRESS, partlyCorrected } from "../../lib/library-identity";
 import { queueNow, queueActions, stagedMediumOf, type Identity, type ResolveOutcome, type Subject } from "../../lib/queue";
 import { isSetAside } from "../../lib/set-aside";
 import { idOn } from "../../lib/act-ids";
@@ -145,6 +145,11 @@ onReplayed(({ path, body, answer }) => {
   const { title, provider, providerId } = (body ?? {}) as { title?: string; provider?: string; providerId?: number };
   const decisionId = path === IDENTITY_ADDRESS ? "" : /\/decisions\/([^/]+)\/resolve$/.exec(path)?.[1];
   if (answer === undefined || title === undefined || decisionId === undefined) return false;
+  const partly = path === IDENTITY_ADDRESS ? partlyCorrected(answer) : null;
+  if (partly !== null) {
+    whenSeen(() => toast?.show({ message: partly }));
+    return true;
+  }
   // THE WRITE CARRIES NO YEAR: the decision it answered says it, read if this page has not yet. Not waited for here,
   // the outbox's next write is.
   const read = sharedQueryClient?.ensureQueryData(DECISIONS_QUERY).catch(() => undefined);

@@ -1694,14 +1694,14 @@ export interface paths {
         };
         /**
          * What is kept apart: the staging's quarantine, and the files of corrected folders
-         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`).
+         * @description The media « Abandonner » set aside, the heaviest first, each with its size and where it came from. An entry a torrent still needs says so (`kept`): the ingest copies a torrent that seeds, so none should be there, and it is proved again at each read. Beside them, what each library disk keeps of the folders whose identity was corrected (`former`). A disk that is away is named (`disksAway`): what it keeps is not in the list, which is then never the whole of it.
          */
         get: operations["readQuarantine"];
         put?: never;
         post?: never;
         /**
          * Delete chosen entries of the staging's quarantine for good
-         * @description Each entry is judged again under its lock: only a direct child of the staging's quarantine, in the state it was shown, that no torrent of the client has its files in and none of whose files is kept elsewhere under another name. The answer says what became of each; one something holds is queued (product-intent § 6). 503 `library.unavailable` when the deletion journal does not answer; 403 `instance.forbidden_write` for a quarantine outside a sandbox's roots; nothing is deleted.
+         * @description Each entry is judged again under its lock: only what `readQuarantine` lists, in the state it was shown, that no torrent of the client has its files in and none of whose files is kept elsewhere under another name. ITS FILES GO ONE BY ONE: one that came or changed since stays, and the entry with it (`failed`). What a correction moved out of a library folder (`former`) is the library's: its deletion asks `library.delete` too, 403 `right.missing` before any entry of the request goes. The answer says what became of each; one something holds is queued (product-intent § 6). 503 `library.unavailable` when the deletion journal does not answer; 403 `instance.forbidden_write` for a quarantine outside a sandbox's roots; nothing is deleted.
          */
         delete: operations["deleteQuarantined"];
         options?: never;
@@ -1720,7 +1720,7 @@ export interface paths {
         put?: never;
         /**
          * Give a library folder back the files its correction moved out of it
-         * @description Each file goes under the name its medium bears today. A NAME TAKEN IS EXCHANGED: what bears it is removed when the application wrote it, else kept in its stead. A sheet goes back only to the medium it was of: corrected into another, the folder keeps its new one, and the former stays kept. Refused 404 `media.not_found` when nothing of that name is kept, 409 `quarantine.not_returnable` for an entry no correction put there, `quarantine.folder_gone`, `library.folders_changed` when the entry is not what was shown, `library.locked` while the folder is held, `library.folder_unreadable` when a file could not go back; 503 `staging.quarantine_unreadable` while a disk is not there. Nothing is lost by a refusal.
+         * @description Each file goes under the name its medium bears today. A NAME TAKEN IS EXCHANGED: what bears it is removed when the application wrote it, else kept in its stead. A sheet goes back only to the medium it was of: corrected into another, the folder keeps its new one, and the former stays kept. Refused 404 `media.not_found` when nothing of that name is kept, 409 `quarantine.not_returnable` for an entry no correction put there, `quarantine.folder_gone`, `library.folders_changed` when the entry is not what was shown, `library.folder_unreadable` when what is kept cannot be listed; 503 `staging.quarantine_unreadable` while a disk is not there. Nothing moved on a refusal. A file that could not move stays kept, and the answer says so beside those that are back. While a run or another work holds the folder, the act waits its turn (`act`), and is judged again then (product-intent § 6).
          */
         post: operations["returnQuarantined"];
         delete?: never;
@@ -2451,7 +2451,7 @@ export interface paths {
         put?: never;
         /**
          * Say what a filed medium is
-         * @description The decision of each folder is opened and settled in one go, and its scrape asked: nothing waits for the person after it. The scrape reads the new medium whole from its provider, renames the folder, moves the files shown out of it to a place of the same disk (« Maintenance », `readQuarantine`, given back by `returnQuarantined`), then writes the new sheet and images. A failure on the way puts them back, or is finished by the relaunch. REFUSED BEFORE ANYTHING MOVES: 409 `library.locked` while a run writes or a folder is held, `decision.started` while a journey works on it, `library.folders_changed` when the files are not those shown (`seen`), `library.folder_unreadable`, `library.id_elsewhere` when another folder holds the medium chosen (`params.folder`, `params.title`), `decision.medium_gone`; 503 `library.disk_away` (`params.disk`). A name another folder bears is known once the provider is read: the scrape is refused `library_folder_taken`, the folder as it was.
+         * @description The decision of each folder is opened and settled in one go, and its scrape asked: nothing waits for the person after it. The scrape reads the new medium whole from its provider, renames the folder, moves the files shown out of it to a place of the same disk (« Maintenance », `readQuarantine`, given back by `returnQuarantined`), then writes the new sheet and images. A failure on the way puts them back, or is finished by the relaunch. While a run, a filing or a deletion holds the library or a folder, the choice is taken all the same, and its scrape waits its turn. REFUSED BEFORE ANYTHING MOVES: 409 `decision.started` while a journey works on it, `library.folders_changed` when the files are not those shown (`seen`), `library.folder_unreadable`, `library.id_elsewhere` when another folder holds the medium chosen (`params.folder`, `params.title`), `decision.medium_gone`; 503 `library.disk_away` (`params.disk`). A name another folder bears is known once the provider is read: the scrape is refused `library_folder_taken`, the folder as it was.
          */
         post: operations["correctFolderIdentity"];
         delete?: never;
@@ -5082,15 +5082,15 @@ export interface components {
             /** @description the act, as `readQueuedActs` lists it and `cancelQueuedAct` takes it back */
             act: string;
         };
-        /** @description One act asked by hand that waited its turn: a library deletion, the correction of an episode, its undo or its closing, an act on a staged medium, the abandon of a journey, the deletion of an entry of the quarantine. Several asks of one act on one medium by one account are one. */
+        /** @description One act asked by hand that waited its turn: a library deletion, the correction of an episode, its undo or its closing, an act on a staged medium, the abandon of a journey, the deletion of an entry of the quarantine, the return of a corrected folder's files. Several asks of one act on one medium by one account are one. */
         QueuedAct: {
             /** @description what names it */
             uid: string;
             /**
-             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry
+             * @description what was asked: `deleteLibraryItems` for one medium, `keepLibraryFolder`, `discardStagedMedia`, `deleteStagedMedia`, `enqueueForResolution`, `abandonJourney`, `correctEpisode`, `undoEpisodeCorrection`, `dismissEpisodeCorrection`, `deleteQuarantined` for one entry, `returnQuarantined`
              * @enum {string}
              */
-            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined";
+            verb: "delete_library" | "keep_folder" | "discard_staged" | "delete_staged" | "enqueue_staged" | "abandon_journey" | "correct_episode" | "undo_correction" | "close_correction" | "delete_quarantined" | "return_quarantined";
             /** @description the medium */
             title: string;
             /**
@@ -5108,11 +5108,11 @@ export interface components {
              */
             waitReason: "behind_run" | "items_held" | "paused" | "worker_start_failed" | "quota_spent" | "supervisor_absent" | null;
             /**
-             * @description what became of it: `done`; `kept`, the medium was not deleted (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, or it failed on the way with part of it maybe done, and it is never run again; null before it ended
+             * @description what became of it: `done`; `kept`, the medium was not deleted, or files asked back are still kept (`reason`); `refused`, it was no longer what was confirmed, or it may not be done any more, and nothing was touched; `interrupted`, it began and its end is not known, or it failed on the way with part of it maybe done, and it is never run again; null before it ended
              * @enum {string|null}
              */
             outcome: "done" | "kept" | "refused" | "interrupted" | null;
-            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`; on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
+            /** @description on `kept`, a `LibraryDeletion` reason, or for `delete_quarantined` a `QuarantineKept`, or for `return_quarantined` why some of the files are still kept, the others being back (`not_moved`, else `names_another`); on `refused`, a refusal code; on `interrupted`, `internal` when it failed on the way; on `done`, `media.not_found` or `journey.ended` when there was nothing left to do; null otherwise */
             reason: string | null;
             /** @description on `seed_owed`: when the seeding owed is met, Unix-epoch seconds */
             owedUntil: number | null;
@@ -5436,7 +5436,9 @@ export interface components {
             kept: "torrent_held" | "linked_elsewhere" | "client_unreadable" | "unreadable" | "changed" | "failed" | null;
             /** @description whether its deletion is asked already and waits its turn, or runs: asked again, it would only join that act */
             deletionQueued: boolean;
-            /** @description whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back */
+            /** @description whether its return to its folder is asked already and waits its turn, or runs */
+            returnQueued: boolean;
+            /** @description whether it is what a correction moved out of a library folder: `returnQuarantined` gives it back when `origin` says which, and its deletion asks `library.delete` */
             former: boolean;
         };
         /** @description What became of one entry whose deletion was asked. */
@@ -9417,6 +9419,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         entries: components["schemas"]["QuarantinedEntry"][];
+                        /** @description the library disks that could not be read, by id: what they keep is not known */
+                        disksAway: string[];
                     };
                 };
             };
@@ -9503,11 +9507,13 @@ export interface operations {
                         kept: {
                             name: string;
                             /**
-                             * @description `names_another`: it names a medium the folder is not
+                             * @description `names_another`: it names a medium the folder is not; `not_moved`: the disk refused its move, or the journal its line
                              * @enum {string}
                              */
-                            reason: "names_another";
+                            reason: "names_another" | "not_moved";
                         }[];
+                        /** @description the act that waits its turn, as `readQueuedActs` lists it, nothing having moved yet; null when it was done */
+                        act: string | null;
                     };
                 };
             };

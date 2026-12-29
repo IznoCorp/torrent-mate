@@ -298,6 +298,15 @@ describe("« Corriger » on an identification the engine made alone", () => {
     expect(drawn).not.toContain("data-manual");
   });
 
+  // A film's video and its subtitles take the new title: the screen said that they « ne bougent pas ».
+  it("says that the files are renamed too where none is set aside", async () => {
+    held.identity = identity({ folders: [{ path: FOLDER, disk: "Disk1", files: [], standing: null }] });
+    await correct(settledDecision("engine", null));
+    const drawn = drawnScreen();
+    expect(drawn).toContain("renomme le dossier et les fichiers"); // french-ok: the words of the catalogue
+    expect(drawn).not.toContain("ne bougent pas"); // french-ok: the words this one replaces
+  });
+
   it("folds the files of a show beyond the first ones, and names them all", async () => {
     const files = Array.from({ length: 9 }, (_, episode) => ({ name: `Saison 01/S01E0${episode + 1}.nfo`, part: "episode_sheet" }));
     held.settled = [settledDecision("engine", null)];
@@ -362,10 +371,17 @@ describe("« Corriger » on a medium no decision was ever recorded for", () => {
     expect(block()).not.toContain("data-decision-correct");
   });
 
-  it("is not offered on what the library does not hold, nor while its question waits", () => {
+  it("is not offered on what the library does not hold", () => {
     expect(block({ owned: false })).toBe("");
+  });
+
+  // A remake, or the film of a show, waits under the same title: the sheet of the one filed lost its button, and what
+  // had been decided of it.
+  it("stays offered while a question of the same title waits, with the decision its ids name", () => {
     held.pending = [pendingDecision(null)];
-    expect(block()).toBe("");
+    expect(block()).toContain('data-library-correct="show:tvdb:81189"');
+    held.settled = [{ ...settledDecision("operator", null), choice: { provider: "tvdb", id: 81189, title: "Furious", via: "pick", poster: null } }];
+    expect(block()).toContain('data-part="decision"');
   });
 });
 

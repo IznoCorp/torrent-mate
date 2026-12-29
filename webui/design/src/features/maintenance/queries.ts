@@ -33,7 +33,7 @@ export function useMaintenanceActions() {
 /** What the staging's quarantine holds, as a query DEFINITION: the act reads it again. */
 export const quarantineQuery = {
   queryKey: ["/api/v1/staging/quarantine"],
-  queryFn: async () => read<{ entries: Schemas["QuarantinedEntry"][] }>("/api/v1/staging/quarantine"),
+  queryFn: async () => read<{ entries: Schemas["QuarantinedEntry"][]; disksAway: string[] }>("/api/v1/staging/quarantine"),
 };
 
 /** What the staging's quarantine holds. */

@@ -160,13 +160,18 @@ async function giveBack(entry: QuarantinedEntry, control?: Element | null): Prom
   const { id, state, title } = entry;
   await whileTaken(`${RETURNING}:${id}`, say("givingBack", { title }), control, async () => {
     try {
-      const answer = await send<{ back: string[]; kept: { name: string }[] }>(
+      const answer = await send<{ back: string[]; kept: { name: string; reason: string }[]; act: string | null }>(
         "POST", "/api/v1/staging/quarantine/return", { id, state });
       if (answer === HELD || answer === undefined) return;
-      const { back, kept } = answer;
+      if (answer.act !== null) return sayQueued("return_quarantined", title, answer.act);
+      const { back } = answer;
+      // TWO REASONS, TWO SENTENCES: a file its disk refused is not one the correction holds back.
+      const stuck = answer.kept.filter(({ reason }) => reason === "not_moved").length;
+      const naming = answer.kept.length - stuck;
       toast?.show({ message: [
         back.length === 0 ? say("returnedNone", { title }) : say("returned", { count: back.length, title }),
-        ...(kept.length === 0 ? [] : [say("stillKept", { count: kept.length })]),
+        ...(stuck === 0 ? [] : [say("notMoved", { count: stuck })]),
+        ...(naming === 0 ? [] : [say("stillKept", { count: naming })]),
       ].join(" ") });
     } catch (failure) {
       // A REQUEST WITH NO ANSWER MAY HAVE BEEN DONE: only a refusal says that nothing moved.

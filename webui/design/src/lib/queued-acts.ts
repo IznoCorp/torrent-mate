@@ -153,6 +153,10 @@ export function endWords(act: QueuedAct): string {
     return `${say(reason === null ? `end.${verb}` : left, { title })}${act.plexFollows ? say("end.plexFollows") : ""}`;
   }
   if (state === "kept" && verb === "delete_quarantined") return say("end.kept", { title, reason: quarantineKeptWords(reason) });
+  // BACK IN PART: what went back is no failure, and what stays says why.
+  if (state === "kept" && verb === "return_quarantined") {
+    return say(`end.returnKept.${reason === "names_another" ? "names_another" : "not_moved"}`, { title });
+  }
   if (state === "kept") {
     const kept = keptReason({
       reason: reason as Schemas["LibraryDeletion"]["reason"], owedUntil: act.owedUntil, tracker: act.tracker,
@@ -251,7 +255,7 @@ async function cancel(client: QueryClient, uid: string, control: Element): Promi
     toast?.show({ message: neverHeldWords(failure, "acts.cancelRefused") });
   } finally {
     // ITS SUBJECT CAN BE CHOSEN AGAIN: the quarantine marks an entry whose deletion waits.
-    if (act.verb === "delete_quarantined") void client.invalidateQueries({ queryKey: ["/api/v1/staging/quarantine"] });
+    if (act.verb === "delete_quarantined" || act.verb === "return_quarantined") void client.invalidateQueries({ queryKey: ["/api/v1/staging/quarantine"] });
     await client.invalidateQueries({ queryKey: queuedActsQuery.queryKey });
     end();
   }

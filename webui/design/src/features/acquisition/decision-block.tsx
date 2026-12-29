@@ -85,8 +85,9 @@ const namesOf = (subject: DecisionSubject) =>
  */
 export function settledDecisionOf(decisions: Decisions | undefined, subject: DecisionSubject): SettledDecision | null {
   if (decisions === undefined) return null;
-  if (decisions.pending.some((pending) => pending.title === subject.title)) return null;
   const known = namesOf(subject);
+  // BY ITS TITLE ONLY WHERE NOTHING ELSE NAMES IT: a question on another medium of that title hid this one's decision.
+  if (known.length === 0 && decisions.pending.some((pending) => pending.title === subject.title)) return null;
   const byId = (decision: SettledDecision) => {
     const named = decision.heldAs === undefined ? decision.choice : decision.heldAs;
     return named != null && decision.kind === subject.kind &&
@@ -104,13 +105,14 @@ const PROVIDERS = ["tvdb", "tmdb", "imdb"];
 /**
  * What names a medium the library holds, for the correction of its folders, whatever was decided of it.
  *
- * @param decisions The decisions read: one that waits on the medium is answered from its card.
+ * A QUESTION THAT WAITS HIDES NOTHING: told by its title alone, it may be another medium's (a remake, a film and a
+ * show), and one asked of this very folder is answered by the choice made here.
+ *
  * @param subject The medium.
  * @returns `kind:provider:id`; null for a medium the library does not hold, or that its number does not name.
  */
-export function sheetMedium(decisions: Decisions | undefined, subject: DecisionSubject): string | null {
+export function sheetMedium(subject: DecisionSubject): string | null {
   if (subject.owned !== true || (subject.kind !== "movie" && subject.kind !== "show")) return null;
-  if (decisions?.pending.some((pending) => pending.title === subject.title)) return null;
   const known = new Map(namesOf(subject));
   const provider = PROVIDERS.find((one) => known.has(one));
   return provider === undefined ? null : `${subject.kind}:${provider}:${known.get(provider)}`;
@@ -177,7 +179,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
   const correctOffered = useRights().holds("pipeline.control");
   const decision = settledDecisionOf(data, subject);
   if (isPending && failureCount === 0 && subject.owned === true) return <DecisionAwaited act={correctOffered} />;
-  const medium = correctOffered ? sheetMedium(data, subject) : null;
+  const medium = correctOffered ? sheetMedium(subject) : null;
   if (decision === null) return medium === null ? null : (
     <section data-part="decision/none">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>

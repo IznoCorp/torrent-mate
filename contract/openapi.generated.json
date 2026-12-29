@@ -351,7 +351,8 @@
           "correct_episode",
           "undo_correction",
           "close_correction",
-          "delete_quarantined"
+          "delete_quarantined",
+          "return_quarantined"
         ],
         "title": "ActVerb",
         "type": "string"
@@ -5354,7 +5355,8 @@
       "LeftKept": {
         "description": "Why a kept file is not given back.",
         "enum": [
-          "names_another"
+          "names_another",
+          "not_moved"
         ],
         "title": "LeftKept",
         "type": "string"
@@ -8829,8 +8831,15 @@
       },
       "QuarantineModel": {
         "additionalProperties": false,
-        "description": "``readQuarantine``'s answer.\n\nAttributes:\n    entries: What the quarantine holds, the heaviest first.",
+        "description": "``readQuarantine``'s answer.\n\nAttributes:\n    entries: What the quarantine holds, the heaviest first.\n    disks_away: The library disks that could not be read: what they keep is not in the list.",
         "properties": {
+          "disksAway": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Disksaway",
+            "type": "array"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/QuarantinedModel"
@@ -8840,7 +8849,8 @@
           }
         },
         "required": [
-          "entries"
+          "entries",
+          "disksAway"
         ],
         "title": "QuarantineModel",
         "type": "object"
@@ -8978,6 +8988,10 @@
             ],
             "title": "Origin"
           },
+          "returnQueued": {
+            "title": "Returnqueued",
+            "type": "boolean"
+          },
           "setAsideAt": {
             "anyOf": [
               {
@@ -9013,6 +9027,7 @@
           "state",
           "kept",
           "deletionQueued",
+          "returnQueued",
           "former"
         ],
         "title": "QuarantinedModel",
@@ -11006,8 +11021,19 @@
       },
       "ReturnQuarantinedResult": {
         "additionalProperties": false,
-        "description": "``returnQuarantined``'s answer.\n\nAttributes:\n    back: The files in their folder again, by the name they have there now.\n    kept: Those still kept.",
+        "description": "``returnQuarantined``'s answer.\n\nAttributes:\n    back: The files in their folder again, by the name they have there now.\n    kept: Those still kept.\n    act: The act that waits its turn, nothing having moved yet; ``None`` when it was done.",
         "properties": {
+          "act": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Act"
+          },
           "back": {
             "items": {
               "type": "string"
@@ -11025,7 +11051,8 @@
         },
         "required": [
           "back",
-          "kept"
+          "kept",
+          "act"
         ],
         "title": "ReturnQuarantinedResult",
         "type": "object"
@@ -31459,7 +31486,7 @@
     },
     "/staging/quarantine": {
       "delete": {
-        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.",
+        "description": "Delete entries of the staging's quarantine for good, journaled.\n\nArgs:\n    ask: The entries chosen, each as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each: deleted, gone already, kept and why, waiting its turn while a writer holds the staging,\n    or not tried once something stopped the request after its first entry.\n\nRaises:\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.\n    AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots; ``right.missing`` when\n        one is a library folder's, without ``library.delete``.",
         "operationId": "deleteQuarantined",
         "parameters": [
           {
@@ -31569,7 +31596,7 @@
         "summary": "Delete Quarantined"
       },
       "get": {
-        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, why it would be kept if anything needs it, and whether its deletion\n    already waits its turn.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
+        "description": "What the staging's quarantine holds.\n\nArgs:\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    Each entry, its size, where it came from, why it would be kept if anything needs it, and whether an act on it\n    already waits its turn; and the disks that could not be read.\n\nRaises:\n    AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.",
         "operationId": "readQuarantine",
         "responses": {
           "200": {
@@ -31648,7 +31675,7 @@
     },
     "/staging/quarantine/return": {
       "post": {
-        "description": "Give a library folder back the files its correction moved out of it.\n\nArgs:\n    ask: The entry, as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each file.\n\nRaises:\n    AppNotFound: ``media.not_found`` when nothing of that name is kept.\n    AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``,\n        ``library.locked`` or ``library.folder_unreadable``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what is kept is not known.",
+        "description": "Give a library folder back the files its correction moved out of it.\n\nArgs:\n    ask: The entry, as it was shown.\n    signed_in: The signed-in actor.\n    app_services: The application services.\n\nReturns:\n    What became of each file, or the act that waits while something holds the folder.\n\nRaises:\n    AppNotFound: ``media.not_found`` when nothing of that name is kept.\n    AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``\n        or ``library.folder_unreadable``.\n    AppUnavailable: ``library.unavailable`` when the journal does not answer, or\n        ``staging.quarantine_unreadable`` when what is kept is not known.",
         "operationId": "returnQuarantined",
         "parameters": [
           {

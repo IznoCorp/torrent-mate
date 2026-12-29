@@ -36,7 +36,7 @@ import { toast } from "./shell-doors";
 import type { QueueCard } from "./engine-queue";
 import type { Schemas } from "./contract-schemas";
 import { store } from "./store-access";
-import { IDENTITY_ADDRESS } from "./library-identity";
+import { IDENTITY_ADDRESS, partlyCorrected } from "./library-identity";
 import { aimOf, DECISIONS_KEY, decisionHeldWaits, NotAssociable, subjectName, type Aim, type Delivered, type Identity, type Subject } from "./decision-resolution";
 import { isSetAside, setAsideInQueue } from "./set-aside";
 import { acquisitionKey } from "./arrival-slots";
@@ -717,9 +717,8 @@ export function installQueueActions(queryClient: QueryClient): void {
     // WHAT WAS SHOWN OF A LIBRARY MEDIUM IS NO LONGER WHAT IS THERE: opened again, it is read again.
     if (aim.path === IDENTITY_ADDRESS) {
       queryClient.removeQueries({ queryKey: [IDENTITY_ADDRESS] });
-      // ONE OF ITS FOLDERS WAS TAKEN BY SOMETHING ELSE MEANWHILE and is as it was: « identifié » would hide it.
-      const { corrected, folders } = answer as { corrected: number; folders: number };
-      if (corrected < folders) return { partly: i18next.t("verbs.decision.partlyCorrected", { count: corrected, folders }) };
+      const partly = partlyCorrected(answer);
+      if (partly !== null) return { partly };
     }
     return aim.applied;
   };

@@ -1393,7 +1393,7 @@
         "heading_one": "{{count}} file will be set aside",
         "heading_other": "{{count}} files will be set aside",
         "note": "They bear names the application gives itself, and nothing says whether they come from it or from you. Your choice takes them out of the folder and deletes none: the Maintenance page gives them back.",
-        "none": "The choice writes the sheet and the images again, and renames the folder. Your videos and subtitles do not move.",
+        "none": "The choice writes the sheet and the images again, and renames the folder and its files after the new title. No video and no subtitle is deleted.",
         "several_one": "This medium is in {{count}} folder.",
         "several_other": "This medium is in {{count}} folders: your choice corrects them all.",
         "others_one": "See {{count}} other file",
@@ -2662,7 +2662,7 @@
           "client_unreadable": "The torrent client does not answer: whether a torrent needs it is not known. Try again once it answers.",
           "unreadable": "Its content could not be read whole: it is left alone.",
           "changed": "Its content has changed since it was shown: read it again, then decide.",
-          "failed": "Its deletion failed on the way: some of its files may be gone."
+          "failed": "Its deletion stopped on the way: some of its files may be gone, and those that came meanwhile stay."
         },
         "confirm": {
           "heading_one": "Delete “{{title}}” from the quarantine?",
@@ -2691,7 +2691,14 @@
           "act": "Give the files back",
           "cancel": "Cancel"
         },
-        "returnUnknown": "No answer came: the list says what is still kept."
+        "returnUnknown": "No answer came: the list says what is still kept.",
+        "away_one": "The disk {{disks}} is not plugged in: what it keeps aside is not in this list.",
+        "away_other": "The disks {{disks}} are not plugged in: what they keep aside is not in this list.",
+        "emptyElsewhere": "Nothing else was set aside.",
+        "returnWaiting": "Its return to its folder is queued: it will be done at its turn.",
+        "formerRight": "These files are those of a library folder: your account may give them back, not delete them.",
+        "notMoved_one": "{{count}} file could not be moved: it is still kept. Check its disk, then give it back again.",
+        "notMoved_other": "{{count}} files could not be moved: they are still kept. Check their disk, then give them back again."
       },
       "journal": "Library change log",
       "loadErrorLead": "Unable to load more.",
@@ -5306,7 +5313,8 @@
       "correct_episode": "renaming of an episode",
       "undo_correction": "undoing of a correction",
       "close_correction": "closing of a correction",
-      "delete_quarantined": "deletion from the quarantine"
+      "delete_quarantined": "deletion from the quarantine",
+      "return_quarantined": "return to the folder"
     },
     "wait": {
       "behind_run": "waits for the current run to end",
@@ -5339,7 +5347,12 @@
       "refusedSaid": "“{{title}}”: request refused. {{reason}}",
       "refusedPlain": "The server refused it when its turn came.",
       "changed": "Its content is no longer what you confirmed: read it again, then decide.",
-      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again."
+      "interrupted": "“{{title}}”: request interrupted part-way, with no known end. Look at this medium before trying again.",
+      "return_quarantined": "The files of “{{title}}” are back in their folder.",
+      "returnKept": {
+        "names_another": "“{{title}}”: the files that name the former medium are still kept. All the rest is back in the folder.",
+        "not_moved": "“{{title}}”: not every file could be moved. The quarantine shows those it still keeps; check their disk, then give them back again."
+      }
     },
     "cancel": "Cancel",
     "cancelLabel": "Cancel the request on “{{title}}”",

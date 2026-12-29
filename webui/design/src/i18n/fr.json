@@ -1393,7 +1393,7 @@
         "heading_one": "{{count}} fichier sera mis de côté",
         "heading_other": "{{count}} fichiers seront mis de côté",
         "note": "Ils portent des noms que l'application donne elle-même, et rien ne dit s'ils viennent d'elle ou de vous. Votre choix les sort du dossier sans en supprimer aucun : la page Maintenance permet de les rendre.",
-        "none": "Le choix refait la fiche et les images, et renomme le dossier. Vos vidéos et vos sous-titres ne bougent pas.",
+        "none": "Le choix refait la fiche et les images, et renomme le dossier et les fichiers d'après le nouveau titre. Aucune vidéo ni aucun sous-titre n'est supprimé.",
         "several_one": "Ce média est dans {{count}} dossier.",
         "several_other": "Ce média est dans {{count}} dossiers : votre choix les corrige tous.",
         "others_one": "Voir {{count}} autre fichier",
@@ -2662,7 +2662,7 @@
           "client_unreadable": "Le client torrent ne répond pas : on ne sait pas si un torrent en a besoin. Réessayez quand il répondra.",
           "unreadable": "Son contenu n'a pas pu être lu en entier : il n'est pas touché.",
           "changed": "Son contenu a changé depuis l'affichage : relisez-le, puis décidez.",
-          "failed": "Sa suppression a échoué en cours de route : une partie de ses fichiers a pu partir."
+          "failed": "Sa suppression s'est arrêtée en route : une partie de ses fichiers a pu partir, et ceux arrivés entre-temps restent."
         },
         "confirm": {
           "heading_one": "Supprimer « {{title}} » de la quarantaine ?",
@@ -2691,7 +2691,14 @@
           "act": "Rendre les fichiers",
           "cancel": "Annuler"
         },
-        "returnUnknown": "Aucune réponse n'est arrivée : la liste dit ce qui est encore gardé."
+        "returnUnknown": "Aucune réponse n'est arrivée : la liste dit ce qui est encore gardé.",
+        "away_one": "Le disque {{disks}} n'est pas branché : ce qu'il garde de côté n'est pas dans cette liste.",
+        "away_other": "Les disques {{disks}} ne sont pas branchés : ce qu'ils gardent de côté n'est pas dans cette liste.",
+        "emptyElsewhere": "Rien d'autre n'a été mis de côté.",
+        "returnWaiting": "Sa remise au dossier est en file : elle se fera à son tour.",
+        "formerRight": "Ces fichiers sont ceux d'un dossier de la médiathèque : votre compte peut les rendre, pas les supprimer.",
+        "notMoved_one": "{{count}} fichier n'a pas pu être déplacé : il est toujours gardé. Vérifiez son disque, puis rendez-le à nouveau.",
+        "notMoved_other": "{{count}} fichiers n'ont pas pu être déplacés : ils sont toujours gardés. Vérifiez leur disque, puis rendez-les à nouveau."
       },
       "journal": "Journal des modifications",
       "loadErrorLead": "Impossible de charger la suite.",
@@ -5306,7 +5313,8 @@
       "correct_episode": "renommage d'un épisode",
       "undo_correction": "annulation d'une correction",
       "close_correction": "fermeture d'une correction",
-      "delete_quarantined": "suppression de la quarantaine"
+      "delete_quarantined": "suppression de la quarantaine",
+      "return_quarantined": "remise au dossier"
     },
     "wait": {
       "behind_run": "attend la fin de l'exécution en cours",
@@ -5339,7 +5347,12 @@
       "refusedSaid": "« {{title}} » : demande refusée. {{reason}}",
       "refusedPlain": "Le serveur l'a refusée à son tour.",
       "changed": "Son contenu n'est plus celui que vous aviez confirmé : relisez-le, puis décidez.",
-      "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer."
+      "interrupted": "« {{title}} » : demande interrompue en cours de route, sans fin connue. Regardez ce média avant de recommencer.",
+      "return_quarantined": "Les fichiers de « {{title}} » sont de retour dans leur dossier.",
+      "returnKept": {
+        "names_another": "« {{title}} » : les fichiers qui nomment l'ancien média restent gardés. Tout le reste est de retour dans le dossier.",
+        "not_moved": "« {{title}} » : tous les fichiers n'ont pas pu être déplacés. La quarantaine montre ceux qu'elle garde encore ; vérifiez leur disque, puis rendez-les à nouveau."
+      }
     },
     "cancel": "Annuler",
     "cancelLabel": "Annuler la demande sur « {{title}} »",

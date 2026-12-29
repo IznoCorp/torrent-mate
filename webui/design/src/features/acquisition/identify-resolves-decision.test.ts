@@ -37,6 +37,7 @@ vi.mock("../../lib/query-client", () => {
   };
   return {
   HELD: Symbol.for("test-held"),
+  sharedQueryClient: undefined,
   isRequestFailure: (failure: unknown) => typeof failure === "object" && failure !== null && "status" in failure,
   read: async () => {
     if (server.fails) throw server.fails === true ? new TypeError("network down") : server.fails;
@@ -507,6 +508,20 @@ describe("the correction of a filed medium, which no staged medium names", () =>
     await settled();
 
     expect(said).toEqual(["verbs.decision.partlyCorrected"]);
+  });
+
+  // Sent offline, or once its page was left, the same answer said « identifié » of the folder left as it was.
+  it.each([
+    [{ corrected: 1, folders: 2 }, "verbs.decision.partlyCorrected"],
+    [{ corrected: 2, folders: 2 }, "verbs.acquisition.keptIdentified"],
+  ])("says what a choice kept by the outbox came to: %o", async (reached, sentence) => {
+    const left = {
+      path: "/api/v1/library/identity", answer: reached,
+      body: { provider: "tvdb", providerId: 360893, via: "search_override", title: "Chernobyl", seen: "state-shown" },
+    };
+    outbox.heard.forEach((hear) => hear(left));
+    await settled();
+    expect(said).toEqual([sentence]);
   });
 
   it("puts the card back when the server refuses", async () => {

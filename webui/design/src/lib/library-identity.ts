@@ -4,6 +4,7 @@
 // sheet told the reader to correct an identification it offered no way to. The read names the folders and the files
 // that would leave them; what the choice sends back is the state it showed (`seen`), so nothing moves unshown.
 import type { QueryClient } from "@tanstack/react-query";
+import i18next from "i18next";
 import type { Schemas } from "./contract-schemas";
 import { read } from "./query-client";
 import { refusalCode } from "./refusal";
@@ -77,4 +78,17 @@ export function shownIdentity(queryClient: QueryClient, target: IdentityTarget):
  */
 export function isStaged(failure: unknown): boolean {
   return failure != null && refusalCode(failure) === NOT_FILED;
+}
+
+/**
+ * What a correction that reached some of the folders only says, whichever way its answer came: at the tap, or for a
+ * choice sent once its page was left. « Identifié » would hide the folder that is as it was.
+ *
+ * @param answer What the server answered.
+ * @returns The sentence; null when every folder shown is being corrected.
+ */
+export function partlyCorrected(answer: unknown): string | null {
+  const { corrected, folders } = (answer ?? {}) as { corrected?: number; folders?: number };
+  if (corrected === undefined || folders === undefined || corrected >= folders) return null;
+  return i18next.t("verbs.decision.partlyCorrected", { count: corrected, folders });
 }
