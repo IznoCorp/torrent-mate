@@ -26,7 +26,14 @@ from personalscraper.api.torrent import TorrentErrorCode
 from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
-from personalscraper.app.trackers.media import follow_title, ids_of, taken_instead, wanted_by_hash
+from personalscraper.app.trackers.media import (
+    follow_title,
+    held_instead,
+    ids_of,
+    library_title,
+    taken_instead,
+    wanted_by_hash,
+)
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -195,8 +202,8 @@ class Download:
         ratio_cost: What taking it added to the account's counted download, fixed at the grab; its factor is
             ``None``, the cost unknown, when the tracker did not say or the grab precedes the recording
             (migration 054). ``None`` when no grab of this instance took this entry, a cross-seed's included.
-        asked_for: The film it was grabbed for, when it holds another one (``title`` names what it holds);
-            ``None`` when its name contradicts nothing.
+        asked_for: What it was grabbed for, when it holds another medium (``title`` names what it holds);
+            ``None`` when nothing contradicts it.
     """
 
     info_hash: str
@@ -289,7 +296,7 @@ class _Medium:
         poster: The follow card's poster, if any.
         folder: The staging folder held for it, if any.
         held_poster: What the library holds to draw it with, read when the follow card has no poster.
-        asked_for: The film it was grabbed for, when it holds another one.
+        asked_for: What it was grabbed for, when it holds another medium.
     """
 
     title: str
@@ -614,7 +621,8 @@ class DownloadsRead:
             What is known of it.
         """
         tunnel = self._tunnels.by_hash(item.hash.lower())
-        if (other := taken_instead(store, wanted)) is not None:
+        since = corrected.key_of(item.hash, tunnel)
+        if since is None and (other := taken_instead(store, wanted)) is not None:
             # NAMED BY WHAT IT HOLDS, with neither the ids nor the poster of the film it was asked for.
             return _Medium(
                 title=other,
@@ -627,28 +635,31 @@ class DownloadsRead:
                 asked_for=follow_title(store, wanted.followed_id if wanted is not None else None),
             )
         # ITS FOLDER CORRECTED SINCE, it is what the library holds there, no longer what its journey filed.
-        since = corrected.key_of(tunnel) if wanted is None else None
-        filed_for = tunnel.followed_id if tunnel is not None and since is None else None
-        followed_id = wanted.followed_id if wanted is not None else filed_for
-        title = follow_title(store, followed_id) or item.name
+        since = held_instead(store, wanted, since)
+        asked_id = wanted.followed_id if wanted is not None else tunnel.followed_id if tunnel is not None else None
+        followed_id = asked_id if since is None else None
         card = store.follow.card(followed_id) if followed_id is not None else None
         kind: DownloadKind
         season: int | None
         episode: int | None
         ids: MediaRef | None
         if wanted is not None:
-            kind, season, episode, ids = wanted.kind, wanted.season, wanted.episode, wanted.media_ref
+            kind, season, episode = wanted.kind, wanted.season, wanted.episode
+            ids = wanted.media_ref if since is None else ids_of(since)
         elif tunnel is not None and tunnel.kind is not None:
             kind, season, episode = tunnel.kind.value, tunnel.season, tunnel.episode
             ids = ids_of(since or tunnel.media_key)
         else:
             kind, season, episode = _kind_of_name(item.name)
             ids = ids_of(since or tunnel.media_key) if tunnel is not None else None
+        medium_kind: Literal["movie", "show"] = "movie" if kind == "movie" else "show"
+        title = (follow_title(store, followed_id) if since is None else library_title(since, medium_kind)) or item.name
+        asked = follow_title(store, wanted.followed_id) if wanted is not None and since is not None else None
         poster = None if card is None else card.poster_url
         # NO POSTER ON ITS FOLLOW: the card draws what the library's tile of the same medium draws, so one
         # film is never drawn with a poster on one screen and none, or another, on the other.
         held = (
-            self._held_poster(ids, "movie" if kind == "movie" else "show")
+            self._held_poster(ids, medium_kind)
             if poster is None and ids is not None and self._held_poster is not None
             else None
         )
@@ -660,6 +671,7 @@ class DownloadsRead:
             ids=ids,
             poster=poster,
             folder=_folder_of(store, item.hash.lower(), tunnel),
+            asked_for=asked if asked != title else None,
             held_poster=held,
         )
 

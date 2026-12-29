@@ -1034,6 +1034,7 @@ def _build_tunnel_services(
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.lost_seeds import AcquireLostSeeds  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.arrivals import StagingTree  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
@@ -1124,7 +1125,9 @@ def _build_tunnel_services(
             # says so.
             ingested=lambda info_hash: IngestTracker(tracker_file(config.paths.data_dir)).is_ingested(info_hash),
             parked=StagingTree(config).parked_folders,
-            lost=AcquireLostSeeds(lambda: build_acquire_store(config.acquire)),
+            lost=AcquireLostSeeds(
+                lambda: build_acquire_store(config.acquire), CorrectedMediaRead(app_store.tunnels, held_key)
+            ),
             videos=lambda folder: None if (held := videos_in(folder)) is None else [one.name for one in held],
             held_title=held_title,
             held_key=held_key,
@@ -1310,7 +1313,7 @@ def _build_tracker_services(
         tunnels, asked_cross_seeds, draft_url=draft_pages(lambda: publishers_of(event_bus)), corrected=corrected
     )
     switches = LiveSwitches(resolve_config_path(), config).read
-    roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches)
+    roster = TrackerRoster(config, open_store, session, pairs=pairs, switches=switches, corrected=corrected)
     downloads = DownloadService(
         DownloadsRead(
             config,
@@ -1327,6 +1330,7 @@ def _build_tracker_services(
             economies=tracker_economies(config.tracker.providers),
             torrent=config.torrent,
             session=session,
+            corrected=corrected,
         ),
         MediaCrossSeedRead(config, open_store, tunnels, session, pairs=pairs, switches=switches, corrected=corrected),
         config=config,

@@ -22,6 +22,10 @@ __all__ = ["CorrectedMedia", "CorrectedMediaRead"]
 class _Corrections(Protocol):
     """The slice of the tunnel repository the read needs."""
 
+    def by_hash(self, info_hash: str) -> Tunnel | None:
+        """Return a torrent's tunnel, or ``None``."""
+        ...
+
     def library_corrections(self) -> list[LibraryCorrection]:
         """Return the corrections of library folders, oldest first."""
         ...
@@ -48,20 +52,24 @@ class CorrectedMedia:
         self._held_key = held_key
         self._sheets: dict[str, str | None] = {}
 
-    def key_of(self, tunnel: Tunnel | None) -> str | None:
-        """Return the medium a torrent's folder became after its journey filed it.
+    @property
+    def empty(self) -> bool:
+        """Whether no library folder was ever corrected."""
+        return not self._folders and not self._of_release
+
+    def key_of(self, info_hash: str, tunnel: Tunnel | None) -> str | None:
+        """Return the medium a torrent's folder became after its journey filed it: what every screen names it by.
 
         Args:
-            tunnel: The torrent's journey, if any.
+            info_hash: The torrent, in any letter case.
+            tunnel: Its journey, if any.
 
         Returns:
-            Its key; ``None`` where the journey's own still says it.
+            Its key; ``None`` where the journey, or the acquisition that grabbed it, still says it.
         """
-        if tunnel is None or tunnel.info_hash is None:
-            return None
-        correction = self.correction_of(tunnel.info_hash, tunnel)
+        correction = self.correction_of(info_hash, tunnel)
         key = None if correction is None else self.key_held(correction)
-        return key if key != tunnel.media_key else None
+        return key if tunnel is None or key != tunnel.media_key else None
 
     def correction_of(self, info_hash: str, tunnel: Tunnel | None) -> LibraryCorrection | None:
         """Return the last correction of a torrent's folder made after its journey filed it, finished or not.
@@ -134,3 +142,21 @@ class CorrectedMediaRead:
                 if folder is not None:
                     folders[info_hash] = latest[folder]
         return CorrectedMedia(corrections, folders, self._held_key)
+
+    def keys(self, store: AcquireStore, hashes: Iterable[str]) -> dict[str, str]:
+        """Read the medium each torrent of a list is since a correction, for a read that holds no journey.
+
+        Args:
+            store: The open acquire store.
+            hashes: The torrents, in any letter case.
+
+        Returns:
+            Lower-case hash → its key, for those a correction made another medium; no journey is read where nothing
+            was ever corrected.
+        """
+        listed = {info_hash.lower() for info_hash in hashes}
+        corrected = self.read(store, listed)
+        if corrected.empty:
+            return {}
+        found = {one: corrected.key_of(one, self._tunnels.by_hash(one)) for one in listed}
+        return {info_hash: key for info_hash, key in found.items() if key is not None}

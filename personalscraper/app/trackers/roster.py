@@ -39,6 +39,7 @@ from personalscraper.conf.models.api_config import alert_threshold_of
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import ObligationRecord
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.app.trackers.pairs import CrossSeedPairView, PairsRead
     from personalscraper.conf.models.api_config import TrackerProviderConfig
     from personalscraper.conf.models.config import Config
@@ -57,6 +58,7 @@ class TrackerRoster:
         *,
         pairs: PairsRead,
         switches: Callable[[], Config],
+        corrected: CorrectedMediaRead | None = None,
     ) -> None:
         """Wire the read.
 
@@ -66,7 +68,9 @@ class TrackerRoster:
             session: Borrows the download client for one listing.
             pairs: Reads the origins' cross-seed.
             switches: The configuration with its cross-seed and upload switches as they are now.
+            corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
         """
+        self._corrected = corrected
         self._config = config
         self._open_store = open_store
         self._session = session
@@ -130,7 +134,7 @@ class TrackerRoster:
                 store.seed.mark_breach_seen(written, tracker, seen_at)
                 for written in {record.obligation.info_hash for record in rows}
             )
-            (broken,) = _broken_obligations(store, rows)
+            (broken,) = _broken_obligations(store, rows, self._corrected)
         return replace(broken, seen=True), marked > 0
 
     def _tracker(
@@ -189,7 +193,7 @@ class TrackerRoster:
             trend=trend,
             alert_threshold=alert_threshold_of(provider),
             release_ratio=_release_ratio(provider),
-            broken_obligations=_broken_obligations(store, broken),
+            broken_obligations=_broken_obligations(store, broken, self._corrected),
             enabled=provider.enabled,
             disabled=disabled,
             cross_seed=CrossSeedSummary(
@@ -321,7 +325,9 @@ def _release_ratio(provider: TrackerProviderConfig) -> float | None:
     return round(provider.economy.min_ratio + DEFAULT_SEED_RULE.ratio_margin, 9)
 
 
-def _broken_obligations(store: AcquireStore, records: Sequence[ObligationRecord]) -> tuple[BrokenObligation, ...]:
+def _broken_obligations(
+    store: AcquireStore, records: Sequence[ObligationRecord], corrected: CorrectedMediaRead | None
+) -> tuple[BrokenObligation, ...]:
     """Compose a tracker's broken obligations, one per torrent.
 
     Several rows of one torrent are one broken obligation: dated by the latest breach, seen only
@@ -330,6 +336,7 @@ def _broken_obligations(store: AcquireStore, records: Sequence[ObligationRecord]
     Args:
         store: The open store.
         records: The tracker's broken rows.
+        corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
 
     Returns:
         The broken obligations, in the rows' order.
@@ -338,13 +345,14 @@ def _broken_obligations(store: AcquireStore, records: Sequence[ObligationRecord]
     for record in records:
         by_hash.setdefault(record.obligation.info_hash.lower(), []).append(record)
     wanted = wanted_by_hash(store, by_hash)
+    since = {} if corrected is None else corrected.keys(store, wanted)
     result = []
     for info_hash, rows in by_hash.items():
         path = next((row.obligation.dispatched_path for row in rows if row.obligation.dispatched_path), None)
         result.append(
             BrokenObligation(
                 info_hash=info_hash,
-                title=composed_title(store, wanted.get(info_hash), path) or info_hash,
+                title=composed_title(store, wanted.get(info_hash), path, since.get(info_hash)) or info_hash,
                 broken_at=max(row.obligation.breached_at or 0 for row in rows),
                 seen=all(row.breach_seen_at is not None for row in rows),
             )

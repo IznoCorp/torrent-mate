@@ -3982,7 +3982,7 @@ export interface components {
             freeleech?: boolean | null;
             /** @description what taking it added to the account's counted download, fixed at the grab; its cost null, unknown, when the tracker did not say or the grab precedes the recording; the field null when no grab of this instance took this entry (a cross-seed's own entry, a torrent added by hand) */
             ratioCost?: components["schemas"]["RatioCost"] | null;
-            /** @description the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing */
+            /** @description the film or the show this torrent was grabbed for, when it holds another one, by its release's name or since its folder was corrected: `title` then says what it holds. Null when nothing contradicts it */
             askedFor?: string | null;
         };
         /** @description A DEAD DOWNLOAD WHOSE REPLACEMENT IS HELD BACK (row 954): the reswitch judged it dead and a pass switched nothing. The server derives it once; the interface words the cause and says the dates */

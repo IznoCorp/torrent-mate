@@ -15782,7 +15782,7 @@
               "string",
               "null"
             ],
-            "description": "the film this torrent was grabbed for, when its release names another one: `title` then says what it holds. Null when its name contradicts nothing"
+            "description": "the film or the show this torrent was grabbed for, when it holds another one, by its release's name or since its folder was corrected: `title` then says what it holds. Null when nothing contradicts it"
           }
         },
         "required": [

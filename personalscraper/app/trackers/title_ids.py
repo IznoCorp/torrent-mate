@@ -60,7 +60,7 @@ class TunnelTitleIds:
         tunnel = self._tunnels.by_hash(info_hash.lower())
         if tunnel is None or tunnel.kind is None:
             return keys
-        since = self._corrected(info_hash).key_of(tunnel)
+        since = self._corrected(info_hash).key_of(info_hash, tunnel)
         # A season's or an episode's torrent is its show's.
         kind: FollowKind = "movie" if tunnel.kind.value == "movie" else "show"
         if since is not None:

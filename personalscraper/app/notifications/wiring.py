@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from personalscraper.api.notify.fcm import PushMessage
     from personalscraper.api.torrent._contracts import TorrentLister
     from personalscraper.app.store.store import AppStore
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
     from personalscraper.config import Settings
     from personalscraper.core.event_bus import EventBus
@@ -96,6 +97,21 @@ def push_channel_of(store: AppStore, service_account_file: str) -> PushChannel:
     return _LazyPush(store, service_account_file)
 
 
+def _corrected_of(store: AppStore) -> CorrectedMediaRead:
+    """Give the read of the torrents whose folder was corrected since; ``app.db`` is opened here, at a push.
+
+    Args:
+        store: The environment's ``app.db``.
+
+    Returns:
+        The read.
+    """
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — loaded at a push
+    from personalscraper.app.tunnels.plex import held_key  # noqa: PLC0415 — idem: every command imports this module
+
+    return CorrectedMediaRead(store.tunnels, held_key)
+
+
 def build_push_relay(
     config: Config, store: AppStore, channel: PushChannel, *, torrent_client: TorrentLister | None = None
 ) -> PushRelay:
@@ -115,7 +131,12 @@ def build_push_relay(
         AppStoreAccounts(store),
         AppStoreSwitches(store),
         channel,
-        title_of=partial(medium_title, lambda: build_acquire_store(config.acquire), torrent_client=torrent_client),
+        title_of=partial(
+            medium_title,
+            lambda: build_acquire_store(config.acquire),
+            torrent_client=torrent_client,
+            corrected=partial(_corrected_of, store),
+        ),
         memory=push_memory_of(config),
         disk_name_of=partial(disk_name, config),
         notices=AppStoreNotices(store),

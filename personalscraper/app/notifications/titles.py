@@ -1,10 +1,11 @@
 """What a push names: an obligation's medium (``PushCode``: « ``title`` as the engine composes it ») and a disk.
 
 The events of an obligation carry its torrent's hash, never a title. :func:`medium_title` reads it from
-``acquire.db``, most telling first: the follow the grab served (with its season and episode), the release
-that was grabbed, then the folder or file the media went to. A torrent ``acquire.db`` says nothing of is
-named as the process's torrent client knows it. Nothing is invented and a hash is never a title: with no
-source it answers ``None``, and the relay words a neutral label in the recipient's language.
+``acquire.db``, most telling first: the folder a correction renamed since, the follow the grab served (each
+with its season and episode), the release that was grabbed, then the folder or file the media went to.
+A torrent ``acquire.db`` says nothing of is named as the process's torrent client knows it.
+Nothing is invented and a hash is never a title: with no source it answers ``None``, and the relay words a
+neutral label in the recipient's language.
 
 :func:`path_title` names a filed medium by its folder, as an arrival's push names it (row 820).
 
@@ -25,6 +26,7 @@ from personalscraper.logger import get_logger
 if TYPE_CHECKING:
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.torrent._contracts import TorrentLister
+    from personalscraper.app.trackers.corrected import CorrectedMediaRead
     from personalscraper.conf.models.config import Config
 
 __all__ = ["disk_name", "medium_title", "path_title"]
@@ -52,26 +54,37 @@ def path_title(path: str | None) -> str | None:
     return name or None
 
 
-def _stored_title(store: ConcreteAcquireStore, info_hash: str, dispatched_path: str | None) -> str | None:
+def _stored_title(
+    store: ConcreteAcquireStore,
+    info_hash: str,
+    dispatched_path: str | None,
+    corrected: Callable[[], CorrectedMediaRead] | None,
+) -> str | None:
     """Read the title from ``acquire.db``.
 
     Args:
         store: The acquire store.
         info_hash: The torrent's hash.
         dispatched_path: Where the event says the files went, if it says.
+        corrected: Gives the read of the torrents whose folder was corrected since; ``None`` knows of none.
 
     Returns:
         The title, ``None`` when nothing names the torrent.
     """
     row = store.provenance.by_hash(info_hash)
-    if row is not None and row.followed_id is not None:
+    title = None
+    if corrected is not None and info_hash in corrected().keys(store, [info_hash]):
+        # The follow and the release name the former medium; its folder was renamed after the one it holds.
+        title = path_title(store.seed.latest_dispatched_path(info_hash))
+    if title is None and row is not None and row.followed_id is not None:
         followed = store.follow.get(row.followed_id)
-        if followed is not None:
-            if row.season is not None and row.episode is not None:
-                return f"{followed.title} S{row.season:02d}E{row.episode:02d}"
-            if row.season is not None:
-                return f"{followed.title} S{row.season:02d}"
-            return followed.title
+        title = None if followed is None else followed.title
+    if title is not None:
+        if row is not None and row.season is not None and row.episode is not None:
+            return f"{title} S{row.season:02d}E{row.episode:02d}"
+        if row is not None and row.season is not None:
+            return f"{title} S{row.season:02d}"
+        return title
     if row is not None and row.release_name:
         return row.release_name
     named = path_title(dispatched_path) or (path_title(row.dispatch_path) if row is not None else None)
@@ -103,6 +116,7 @@ def medium_title(
     dispatched_path: str | None,
     *,
     torrent_client: TorrentLister | None = None,
+    corrected: Callable[[], CorrectedMediaRead] | None = None,
 ) -> str | None:
     """Name the medium of a torrent, fail-soft.
 
@@ -112,6 +126,7 @@ def medium_title(
         info_hash: The torrent's hash, in any letter case.
         dispatched_path: Where the event says the files went, if it says.
         torrent_client: The process's torrent client, asked only when ``acquire.db`` names nothing.
+        corrected: Gives the read of the torrents whose folder was corrected since; ``None`` knows of none.
 
     Returns:
         The title, ``None`` when nothing names the torrent. When ``acquire.db`` cannot be read, the
@@ -121,7 +136,7 @@ def medium_title(
     try:
         store = open_store()
         try:
-            title = _stored_title(store, lower, dispatched_path)
+            title = _stored_title(store, lower, dispatched_path, corrected)
         finally:
             store.close()
     except Exception:  # an unreadable store must not cost the push its send
