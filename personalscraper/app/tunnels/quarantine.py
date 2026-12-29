@@ -475,6 +475,7 @@ class Quarantine:
             raise QuarantineUnreadable("a disk is not there")
         return found
 
+    @requires("deleteQuarantined")
     def refuse_deletion(self, actor: Actor, entry_ids: Sequence[str]) -> None:
         """Refuse the deletion of the library's files to an account that may not delete them.
 
