@@ -98,6 +98,9 @@ def test_a_folder_that_cannot_be_read_says_nothing(library: Library) -> None:
         (_still("failed", StepReasonCode.SCRAPE_IMAGE_STAND_IN), Outcome.FAILED),
         (_still("full"), Outcome.UNANSWERED),
         (_still("unasked"), Outcome.FAILED),
+        (_still("unjudged"), Outcome.UNANSWERED),
+        (_still("denied"), Outcome.UNANSWERED),
+        (_still("disk"), Outcome.UNANSWERED),
         (_still("untraced"), Outcome.UNANSWERED),
         (_still("gone"), Outcome.OBTAINED),
     ],
@@ -132,6 +135,33 @@ def test_one_try_asks_for_every_image_of_the_part(library: Library, monkeypatch:
     ]
 
 
+def test_an_image_nothing_can_judge_is_neither_missing_nor_come(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person's image of another format: it is asked of nobody, and what is recorded of it stays."""
+    asked: list[Path] = []
+    monkeypatch.setattr(images, "repair_missing_image", lambda folder, *_args, **_kwargs: asked.append(folder))
+    item, folder = library.movie("Solaris", "593")
+    medium = _medium(library, item, folder)
+    (folder / "poster.jpg").write_bytes(b"GIF89a" + b"\0" * 100)
+
+    assert _lacks(library, medium, OwedKindId.POSTER) is None
+    assert _kind(OwedKindId.POSTER).obtain(_context(library), medium).outcome is Outcome.UNANSWERED
+    assert asked == []
+
+
+def test_the_repair_is_handed_the_journal_of_the_retry(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without one it writes over nothing: a stand-in would never give way to a real image."""
+    handed: list[Any] = []
+    monkeypatch.setattr(images, "repair_missing_image", lambda *_args, journal, **_kwargs: handed.append(journal))
+    item, folder = library.movie("Solaris", "593")
+    context = _context(library)
+
+    _kind(OwedKindId.POSTER).obtain(context, _medium(library, item, folder))
+
+    assert handed == [context.journal]
+
+
 def test_a_missing_sheet_asks_the_shows_rescrape_and_a_specials_does_not(library: Library) -> None:
     """The rescrape writes no special's sheet: owed, it would be asked for in vain."""
     item, medium = _show(library)
@@ -150,23 +180,23 @@ def test_a_pass_reads_a_folder_once_for_every_kind_and_puts_the_poster_in_place(
 ) -> None:
     """The reading decodes images: five kinds over a whole library would read each one five times."""
     reads: list[str] = []
-    real = images.folder_lacks
+    real = images.lacks_of_folder
 
-    def counted(mounted: Any, *rest: Any) -> Any:
-        reads.append(mounted[0][1])
-        return real(mounted, *rest)
+    def counted(folder: Path, **asked: Any) -> Any:
+        reads.append(folder.name)
+        return real(folder, **asked)
 
     def repair(folder: Path, part: MissingPart, **_kwargs: Any) -> None:
         (folder / f"{part.value}.jpg").write_bytes(jpeg(size=(60, 90) if part is MissingPart.POSTER else (160, 90)))
 
-    monkeypatch.setattr(images, "folder_lacks", counted)
+    monkeypatch.setattr(images, "lacks_of_folder", counted)
     monkeypatch.setattr(images, "repair_missing_image", repair)
     _item, folder = library.movie("Solaris", "593", age=30 * DAY)
     work = library.work(*images.IMAGES)
 
     work._look(images.IMAGES[0], *_opened(library))
     work._look(images.IMAGES[1], *_opened(library))
-    assert reads == ["films/Solaris"]
+    assert reads == ["Solaris"]
     work.run()
 
     assert (folder / "poster.jpg").exists() and (folder / "landscape.jpg").exists()

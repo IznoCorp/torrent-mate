@@ -32,7 +32,7 @@ const DETAILS_FAILED = "step.scrape.details_failed";
 const UNWRITTEN: readonly string[] = ["step.scrape.nfo_failed", "step.scrape.former_left"];
 
 /** The codes of one image not in place, or taken from the video: its `part` and its `cause` are worded. */
-const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in"];
+const IMAGES: readonly string[] = ["step.scrape.image_missing", "step.scrape.image_stand_in", "step.scrape.image_unread"];
 
 /** The code whose `cause` words the end of its sentence. */
 const IDENTITY_UNVERIFIED = "step.dispatch.identity_unverified";

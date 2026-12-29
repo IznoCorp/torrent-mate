@@ -11,12 +11,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from personalscraper.app.library.lacks import folder_lacks
+from personalscraper.app.library.lacks import lacks_of_folder
 from personalscraper.app.owed.image_marks import ImageMarks
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Attempt, Outcome, OwedContext, OwedKind, OwedMedium, owed_part
-from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH
 from personalscraper.owed import OwedKindId
-from personalscraper.reports.reasons import MissingPart, StepReason
+from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
 from personalscraper.scraper.missing_images import repair_missing_image
 
 if TYPE_CHECKING:
@@ -57,12 +56,8 @@ def _missing(config: Config, medium: OwedMedium) -> tuple[StepReason, ...]:
     Raises:
         OSError: The folder cannot be read, which is not a folder that lacks nothing.
     """
-    folder = medium.folder
-    next(folder.iterdir(), None)
-    # As the index names it: the disk, then the category and the medium's own folder.
-    disk = folder.parents[MEDIA_FOLDER_DEPTH - 1]
     marks = _marks_of(config.app_db_path)
-    lacks = folder_lacks([(str(disk), str(folder.relative_to(disk)))], medium.item.kind, marks.state)
+    lacks = lacks_of_folder(medium.folder, show=medium.item.kind == "show", judge=marks.state)
     marks.keep()
     return lacks
 
@@ -78,6 +73,19 @@ def _of_part(reasons: tuple[StepReason, ...], part: MissingPart) -> list[StepRea
         Them; not the specials' sheets, which no rescrape writes.
     """
     return [one for one in reasons if owed_part(one) == part.value]
+
+
+def _unjudged(reasons: tuple[StepReason, ...], part: MissingPart) -> bool:
+    """Whether an image of a part is there that nothing could judge.
+
+    Args:
+        reasons: What a folder lacks.
+        part: The part.
+
+    Returns:
+        Whether one is.
+    """
+    return any(one.code is StepReasonCode.SCRAPE_IMAGE_UNREAD and one.params.get("part") == part for one in reasons)
 
 
 def _number(reason: StepReason, name: str) -> int | None:
@@ -136,14 +144,18 @@ def _image(kind: OwedKindId, part: MissingPart) -> OwedKind:
             except OSError:
                 return None
             _read[medium.folder] = read
-        return bool(_of_part(read[1], part))
+        if _of_part(read[1], part):
+            return True
+        # An image nothing could judge is not one that is missing, nor one that came.
+        return None if _unjudged(read[1], part) else False
 
     def obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
         # Read anew: another kind, or a person, may have filled the folder since.
-        missing = _of_part(_missing(context.config, medium), part)
+        reasons = _missing(context.config, medium)
+        missing = _of_part(reasons, part)
         _read.pop(medium.folder, None)
         if not missing:
-            return Attempt(Outcome.OBTAINED)
+            return Attempt(Outcome.UNANSWERED if _unjudged(reasons, part) else Outcome.OBTAINED)
         if part is MissingPart.EPISODE_NFO:
             context.ask_rescrape(medium.item.item_id)
             return Attempt(Outcome.ASKED, f"{len(missing)} episode sheets")
@@ -156,6 +168,7 @@ def _image(kind: OwedKindId, part: MissingPart) -> OwedKind:
                     part,
                     config=context.config,
                     registry=context.registry,
+                    journal=context.journal,
                     season=_number(one, "season"),
                     episode=_number(one, "episode"),
                 )

@@ -16,12 +16,22 @@ export type Lacks = {
   missing: string | null;
   /** What an image of the video stands in for, or null when none does. */
   standIn: string | null;
+  /** What is there and could not be checked, or null when all could. */
+  unread: string | null;
+  /** Whether the folder itself could not be read: nothing is then known of what it lacks. */
+  folderUnread: boolean;
   /** The reasons that name no part, each in its own sentence. */
   others: string[];
 };
 
 /** The code of an image taken from the video, no provider having given one. */
 const STAND_IN = "step.scrape.image_stand_in";
+
+/** The code of an image that is there and that nothing could check. */
+const UNREAD = "step.scrape.image_unread";
+
+/** The code of a folder that could not be read. */
+const FOLDER_UNREAD = "step.scrape.folder_unreadable";
 
 /** The parts, in the order they are said. */
 const PARTS = ["poster", "landscape", "season_poster", "episode_image", "episode_nfo"] as const;
@@ -62,8 +72,10 @@ export function lacksOf(lacks: readonly StepReason[] | undefined): Lacks {
   const all = lacks ?? [];
   const named = all.filter((one) => PARTS.some((part) => part === one.params.part));
   return {
-    missing: partsSaid(named.filter((one) => one.code !== STAND_IN)),
+    missing: partsSaid(named.filter((one) => one.code !== STAND_IN && one.code !== UNREAD)),
     standIn: partsSaid(named.filter((one) => one.code === STAND_IN)),
+    unread: partsSaid(named.filter((one) => one.code === UNREAD)),
+    folderUnread: all.some((one) => one.code === FOLDER_UNREAD),
     others: all.filter((one) => !named.includes(one)).flatMap((one) => knownReasonInWords(one) ?? []),
   };
 }
@@ -76,11 +88,12 @@ export function lacksOf(lacks: readonly StepReason[] | undefined): Lacks {
  * @returns The sentences, none when nothing lacks.
  */
 export function lacksSentences(lacks: readonly StepReason[] | undefined, filed: boolean): string[] {
-  const { missing, standIn, others } = lacksOf(lacks);
+  const { missing, standIn, unread, others } = lacksOf(lacks);
   return [
     ...(missing === null ? []
       : [i18next.t(filed ? "surfaces.card.lacks.filedMissing" : "surfaces.card.lacks.missing", { what: missing })]),
     ...(standIn === null ? [] : [i18next.t("surfaces.card.lacks.standIn", { what: standIn })]),
+    ...(unread === null ? [] : [i18next.t("surfaces.card.lacks.unread", { what: unread })]),
     ...others,
   ];
 }

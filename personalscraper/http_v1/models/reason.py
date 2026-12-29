@@ -6,8 +6,8 @@ from typing import Annotated
 
 from pydantic import WithJsonSchema
 
+from personalscraper.app.history.reads import ReasonParam, StepReasonCode
 from personalscraper.http_v1.contract import ContractModel
-from personalscraper.reports.reasons import ReasonParam, StepReasonCode
 
 #: A reason's fact. The contract's ``number`` covers an integer, which the union keeps as one on the wire.
 ReasonFact = Annotated[

@@ -13248,6 +13248,7 @@
           "step.scrape.artwork_recovery_failed",
           "step.scrape.image_missing",
           "step.scrape.image_stand_in",
+          "step.scrape.image_unread",
           "step.scrape.episode_nfo_failed",
           "step.scrape.episode_nfo_unreadable",
           "step.scrape.episode_exists",

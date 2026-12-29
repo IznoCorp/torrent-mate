@@ -19,12 +19,14 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata._base import EpisodeInfo
     from personalscraper.api.metadata.registry import ProviderRegistry
 
-__all__ = ["Artwork", "MediumImages", "ids_of", "order_images", "told_of", "whole_still"]
+__all__ = ["UNREAD_DETAILS", "Artwork", "MediumImages", "ids_of", "order_images", "told_of", "whole_still"]
 
 log = get_logger("scraper.image_sources")
 
 #: An image as the providers' payloads spell it: ``file_path``, ``iso_639_1``, ``vote_average``.
 Artwork = dict[str, Any]
+#: The key of details made of a sheet alone, no provider having given them.
+UNREAD_DETAILS: Final = "unread_details"
 #: What an image shows, as the providers sort them.
 ImageType = Literal["poster", "backdrop"]
 
@@ -142,6 +144,7 @@ class MediumImages:
         ids: Its ids, by provider (:func:`ids_of`).
         carried: The images its details carried, by type.
         languages: The rank of each language of the settings.
+        answered: Whether a provider said what images it has: only then can « none has one » be said.
         unanswered: The classes of what kept a provider from answering: nothing then says it has no image.
     """
 
@@ -150,6 +153,7 @@ class MediumImages:
     ids: Mapping[str, str]
     carried: Mapping[ImageType, list[Artwork]]
     languages: Mapping[str | None, int]
+    answered: bool = True
     unanswered: list[str] = field(default_factory=list)
     _asked: dict[str, dict[ImageType, list[Artwork]]] = field(default_factory=dict)
 
@@ -208,7 +212,9 @@ class MediumImages:
         self._asked[name] = found
         try:
             medium = self.ids.get(name) or self._found_there(provider)
-            for item in provider.get_artwork_urls(medium, self.media_type) if medium else []:
+            items = provider.get_artwork_urls(medium, self.media_type) if medium else []
+            self.answered = self.answered or bool(medium)
+            for item in items:
                 if item.type in found:
                     found[item.type].append(
                         {"file_path": item.url, "iso_639_1": item.language, "vote_average": item.vote_average}
@@ -231,4 +237,5 @@ class MediumImages:
         if self.media_type != MediaType.MOVIE or find is None or not self.ids:
             return None
         found = find(self.ids)
+        self.answered = True
         return str(found) if found else None

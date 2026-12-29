@@ -17,6 +17,7 @@ from personalscraper.conf.models.paths import PathConfig
 from personalscraper.conf.models.scraper import ScraperConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.reports.reasons import StepReason, StepReasonCode
+from tests._images import jpeg
 from tests.fixtures.config import CANONICAL_STAGING_DIRS
 
 
@@ -67,7 +68,7 @@ class TestDetectNeeds:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(movie, "movie", None)
         assert needs_nfo is False
@@ -190,7 +191,7 @@ class TestRescrapeItem:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">1</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
 
         result = _rescrape_item(
             media_dir=movie,
@@ -507,7 +508,7 @@ class TestDetectNeedsAdditional:
         season.mkdir()
         (season / "Show S01E01 - Pilot.mkv").write_bytes(b"\x00" * 100)
         (show / "tvshow.nfo").write_text('<tvshow><uniqueid type="tmdb">10</uniqueid></tvshow>')
-        (show / "poster.jpg").write_bytes(b"\x00" * 10)
+        (show / "poster.jpg").write_bytes(jpeg())
 
         needs_nfo, needs_artwork, needs_episodes = _detect_needs(show, "tvshow", None)
         assert needs_nfo is False
@@ -2217,7 +2218,7 @@ class TestRescrapeLibraryItemIdThreading:
         movie.mkdir()
         (movie / "Movie.mkv").write_bytes(b"\x00" * 1000)
         (movie / "Movie.nfo").write_text('<movie><uniqueid type="tmdb">42</uniqueid></movie>')
-        (movie / "Movie-poster.jpg").write_bytes(b"\x00" * 100)
+        (movie / "Movie-poster.jpg").write_bytes(jpeg())
         return movie
 
     def _run_item(
@@ -2523,7 +2524,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         # A file with no episode marker: the rescrape renames the season's episodes.
         (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
         (show / "tvshow.nfo").write_text("<tvshow/>")
-        (show / "poster.jpg").write_bytes(b"jpg")
+        (show / "poster.jpg").write_bytes(jpeg())
 
         nfo_gen = MagicMock()
         nfo_gen.generate_episode_nfo.return_value = "<episodedetails><title>Pilot</title></episodedetails>"
@@ -2585,7 +2586,7 @@ class TestRescrapeKeepsTheEpisodeNfoItWrites:
         (season / "Show.S01E01.1080p-thumb.jpg").write_bytes(b"still")
         (season / "Show.Bonus.mkv").write_bytes(b"\x00" * 500)
         (show / "tvshow.nfo").write_text("<tvshow/>")
-        (show / "poster.jpg").write_bytes(b"jpg")
+        (show / "poster.jpg").write_bytes(jpeg())
         journal = RecordingJournal()
 
         with (

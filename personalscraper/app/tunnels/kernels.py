@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Protocol, cast, runtime_check
 
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.app.library.lacks import still_lacking
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
@@ -1447,6 +1448,8 @@ class EngineKernels:
                 # so that a folder the runner could not save then is saved before what follows.
                 announce_filing_complete(result.destination)
                 tunnel.filed_path = str(result.destination)  # without a runner to save it at the signal
+                # The library may hold what the scrape did not find: its folder says what is lacking now.
+                tunnel.lacks = still_lacking(tunnel.lacks, result.destination)
             # Filed (and recorded, under the disk lock): the rung has passed. What runs after is logged
             # when it raises, never a block. No kill interrupts it either: the moves announce it at their
             # commit, and this says it again for whatever filed without one of them.

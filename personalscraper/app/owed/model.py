@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 
 from personalscraper.owed import OwedKindId
-from personalscraper.reports.reasons import StepReason
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -195,9 +195,12 @@ def owed_part(reason: StepReason) -> str | None:
         reason: The reason.
 
     Returns:
-        Its part, which names the kind; ``None`` for a special's sheet, which no rescrape writes.
+        Its part, which names the kind; ``None`` for a special's sheet, which no rescrape writes, and for an image
+        nothing could judge, which may be a real one.
     """
     part = reason.params.get("part")
+    if reason.code is StepReasonCode.SCRAPE_IMAGE_UNREAD:
+        return None
     if part == OwedKindId.EPISODE_NFO and reason.params.get("season") == 0:
         return None
     return str(part) if part is not None else None

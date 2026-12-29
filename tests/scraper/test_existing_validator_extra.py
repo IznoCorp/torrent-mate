@@ -44,6 +44,7 @@ from personalscraper.scraper.existing_validator import (
     _fetch_season_episodes_tvdb,
     verify_tvshow_scrape_drift,
 )
+from personalscraper.scraper.image_sources import UNREAD_DETAILS
 from tests._destruction_journal import RecordingJournal
 from tests._images import jpeg
 from tests._written_files import AllOurs
@@ -517,7 +518,7 @@ class TestCheckMissingArtwork:
         validator = _make_validator()
         movie_dir = tmp_path / "Inception (2010)"
         movie_dir.mkdir()
-        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-300])
+        (movie_dir / "Inception-poster.jpg").write_bytes(jpeg()[:-30])
         (movie_dir / "Inception-landscape.jpg").write_bytes(jpeg())
 
         assert validator._check_missing_movie_artwork(movie_dir, "Inception") == ["Inception-poster.jpg"]
@@ -607,17 +608,20 @@ class TestExtractTmdbIdFromNfo:
 class TestRecoverArtwork:
     """Cover happy path + exception branches of the recovery helpers."""
 
-    def test_recover_movie_no_tmdb_id_returns_silently(self, tmp_path: Path) -> None:
-        """No TMDB id → early return without API calls (line 740)."""
+    def test_recover_movie_no_id_still_asks_for_its_images(self, tmp_path: Path) -> None:
+        """No id at all: nobody is asked for its details, and its images are looked for with what its sheet says."""
         validator = _make_validator()
         nfo = tmp_path / "Movie.nfo"
         nfo.write_text("<movie/>")  # no uniqueid
         movie_dir = tmp_path / "Movie"
         movie_dir.mkdir()
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
+        validator._artwork.download_movie_artwork.return_value = []
         _recover(validator, nfo, movie_dir, result, kind="movie")
         assert result.action != "artwork_recovered"
         validator._tmdb.get_movie.assert_not_called()
+        asked = validator._artwork.download_movie_artwork.call_args
+        assert asked.args[0][UNREAD_DETAILS] and asked.kwargs["reasons"] is result.reasons
 
     def test_recover_movie_success_sets_action(self, tmp_path: Path) -> None:
         """A successful download sets ``artwork_recovered`` + lists artwork."""
@@ -645,16 +649,18 @@ class TestRecoverArtwork:
         _recover(validator, nfo, movie_dir, result, kind="movie")
         assert any("Artwork recovery failed" in w for w in result.warnings)
 
-    def test_recover_tvshow_no_tmdb_id_returns_silently(self, tmp_path: Path) -> None:
-        """Same early-return semantics for TV recovery."""
+    def test_recover_tvshow_no_id_still_asks_for_its_images(self, tmp_path: Path) -> None:
+        """A show with no id is treated the same."""
         validator = _make_validator()
         nfo = tmp_path / "tvshow.nfo"
         nfo.write_text("<tvshow/>")
         show = tmp_path / "Show"
         show.mkdir()
         result = ScrapeResult(media_path=show, media_type="tvshow")
+        validator._artwork.download_tvshow_artwork.return_value = []
         _recover(validator, nfo, show, result, kind="tvshow")
         assert result.action != "artwork_recovered"
+        assert validator._artwork.download_tvshow_artwork.call_args.kwargs["reasons"] is result.reasons
 
     def test_recover_tvshow_success_sets_action(self, tmp_path: Path) -> None:
         """Successful download sets ``artwork_recovered`` for TV shows."""
@@ -681,21 +687,14 @@ class TestRecoverArtwork:
         _recover(validator, nfo, show, result, kind="tvshow")
         assert any("Artwork recovery failed" in w for w in result.warnings)
 
-    def test_recover_movie_artwork_skipped_when_tmdb_not_configured(
+    def test_recover_movie_artwork_when_tmdb_not_configured(
         self,
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """Regression for I4 (PR review cycle 4): silent skip when tmdb missing.
+        """TMDB is not configured: no misleading « recovery failed », and the images are still looked for.
 
-        ``_recover_movie_artwork`` must NOT raise nor append a warning when
-        ``registry.get("tmdb")`` raises :class:`UnknownProviderError` — it
-        must short-circuit and emit a structured debug log
-        (``artwork_recovery_skipped_no_provider`` with ``family=tmdb``).
-        Without the I4 pre-check the
-        broad ``except Exception`` swallowed the exception and surfaced it
-        as a misleading "Artwork recovery failed: Unknown provider 'tmdb'"
-        warning, hiding the true (config) cause from the operator.
+        The reasons of the chain say what the medium lacks; the log keeps the family nobody could ask.
         """
         from personalscraper.api.metadata.registry._errors import UnknownProviderError
 
@@ -708,16 +707,16 @@ class TestRecoverArtwork:
         movie_dir.mkdir()
         result = ScrapeResult(media_path=movie_dir, media_type="movie")
 
+        validator._artwork.download_movie_artwork.return_value = []
         with caplog.at_level("DEBUG", logger="scraper"):
             _recover(validator, nfo, movie_dir, result, kind="movie")
 
+        validator._artwork.download_movie_artwork.assert_called_once()
         # No exception escaped, action unchanged, no warning surfaced.
         assert result.action != "artwork_recovered"
         assert result.warnings == []
         # Forensic anchor present (static event name + family kwarg).
-        assert any(
-            "artwork_recovery_skipped_no_provider" in rec.message and "tmdb" in rec.message for rec in caplog.records
-        )
+        assert any("details_not_asked" in rec.message and "tmdb" in rec.message for rec in caplog.records)
 
 
 # ---------------------------------------------------------------------------

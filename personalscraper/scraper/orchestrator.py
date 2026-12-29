@@ -187,6 +187,7 @@ class Scraper(
             db_path=_db_path,
             written=self._written,
             registry=registry,
+            journal=journal,
         )
 
         # Classification helpers — only set up when config is provided.

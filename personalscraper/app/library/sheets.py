@@ -52,6 +52,7 @@ from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.logger import get_logger
 from personalscraper.owed import OwedKindId
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 if TYPE_CHECKING:
     from personalscraper.app.owed.reads import OwedThing
@@ -225,6 +226,26 @@ def _sheet_ids(
     return ids
 
 
+def _lacks(held: IndexItem | None, mounted: Sequence[tuple[str, str]], kind: MediaKind) -> tuple[StepReason, ...]:
+    """Say what a held medium's folder lacks, or that it could not be read.
+
+    Args:
+        held: The live row holding the medium, or ``None``: nothing then lacks.
+        mounted: Its media folders on mounted disks.
+        kind: What it is.
+
+    Returns:
+        The reasons.
+    """
+    if held is None:
+        return ()
+    lacks = folder_lacks(mounted, kind)
+    if lacks is None:
+        # UNREAD IS NOT COMPLETE: its disk is away, or its folder is not where the index says.
+        return (StepReason(StepReasonCode.SCRAPE_FOLDER_UNREADABLE, {"name": held.title}),)
+    return lacks
+
+
 def _synopsis(held: IndexItem | None, details: MediaDetails, synopses: SynopsesReader) -> str | None:
     """Choose the synopsis a sheet shows: the configured language's first.
 
@@ -360,11 +381,11 @@ class MediaSheets:
         refreshed = held.date_provider_read if held is not None else None
         tmdb_tv = ids.get("tmdb") if is_show else None
         trailer_key = trailer_key_of(details)
-        lacks = folder_lacks(mounted, answer.kind)
+        lacks = _lacks(held, mounted, answer.kind)
         owed: tuple[OwedThing, ...] = ()
         if held is not None:
             lacking: set[str] | None = None
-            if any(resolve_media_folder(*one) is not None for one in mounted):
+            if all(one.code is not StepReasonCode.SCRAPE_FOLDER_UNREADABLE for one in lacks):
                 lacking = {part for one in lacks if (part := owed_part(one)) is not None}
                 if not _folder_trailer(mounted, answer.kind):
                     lacking.add(OwedKindId.TRAILER.value)
