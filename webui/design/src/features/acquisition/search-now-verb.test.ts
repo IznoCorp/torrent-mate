@@ -5,6 +5,7 @@
 // rejection, a held search worded as queued would announce a search nothing sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const said: string[] = [];
 const stale: unknown[] = [];
@@ -136,11 +137,15 @@ describe("« chercher maintenant »", () => {
     expect(said).toHaveLength(1);
   });
 
-  it("asks one search for two taps, and another once the first was answered", async () => {
+  it("asks one search for two taps, even just after the answer, and another a moment later", async () => {
     answer = { queued: true, runUid: "run-1" };
     verbs.get("sheetprim")?.("Lucky|followed", { dataset: { followKey: "tvdb:1" } });
     await search();
     expect(sent).toHaveLength(1);
+    await search();
+    expect(sent).toHaveLength(1);
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     await search();
     expect(sent).toHaveLength(2);
   });

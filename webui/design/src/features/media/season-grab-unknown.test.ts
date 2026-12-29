@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import i18next from "../../lib/unit-words";
+import { forgetGestures } from "../../lib/one-gesture";
 
 const shown: string[] = [];
 let refusal: unknown;
@@ -91,6 +92,8 @@ describe("the season's row after askForSeason", () => {
     const client = new QueryClient();
     await askForSeason(client, "Silo", 5, "tvdb:1");
 
+    // A MOMENT LATER: a tap just after the answer belongs to the gesture before it.
+    forgetGestures();
     refusal = { status: 409, title: "no", detail: "no", code: "follow.ambiguous" };
     await askForSeason(client, "Silo", 5, "tvdb:1");
 

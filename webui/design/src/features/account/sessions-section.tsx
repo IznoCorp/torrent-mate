@@ -41,6 +41,7 @@ import { forgetEndings, SESSIONS_KEY, useEndings, WORDS, type Ending } from "./s
 import { shownAndFolded } from "./sessions-shown";
 import { actionRow, noticeRow, noticesSection, sessionRow, sessionsSection } from "./variants";
 import type { components } from "../../contract/types";
+import { onceAGesture } from "../../lib/one-gesture";
 
 type OwnSession = components["schemas"]["OwnSession"];
 type Notice = components["schemas"]["Notice"];
@@ -309,7 +310,7 @@ export function NoticesList({ landed }: { landed: boolean }): ReactElement {
         <AwaitedRoom><div className={actionButton({ kind: "cardFoot" })}>{t(`${WORDS}.notices.markAll`)}</div></AwaitedRoom>
       ) : unread.length > 0 ? (
         <button type="button" className={actionButton({ kind: "cardFoot" })} data-part="profile/notices-mark"
-          disabled={state === "marking" || state === "held"} onClick={() => void markAll()}>
+          disabled={state === "marking" || state === "held"} onClick={() => void onceAGesture("notices-read", markAll)}>
           {t(state === "marking" ? `${WORDS}.notices.marking` : `${WORDS}.notices.markAll`)}
         </button>
       ) : null}

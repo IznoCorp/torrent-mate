@@ -622,6 +622,24 @@ class TestOpenEngineSurroundings:
         assert isinstance(handed["reconcile_before_run"][1]["vanished"], VanishedTunnels)
 
 
+class TestAPassRefusedBeforeItRan:
+    """An obstacle the engine knows is named in the run's row, and is no crash in the log."""
+
+    def test_a_library_that_cannot_be_read_is_named_and_leaves_no_trace_of_a_crash(
+        self, store: AppStore, test_config: Config, logged_events: LoggedEvents
+    ) -> None:
+        """It was recorded « engine_error », under a traceback: a disk to plug in read as a breakdown."""
+        job = AcquisitionJob(JobKind.SEARCH)
+        request = _running(store, job)
+        blind = ReconcileSummary(unknown=1, unknown_reason="never_scanned")
+        with logged_events() as events, _opened(test_config, job, [], reconciled=blind) as engine:
+            code = _run_worker(store, test_config, request.uid, engine)
+
+        assert (code, _row(test_config, request.uid)["error_code"]) == (worker.FAILED_EXIT, "library_unread")
+        named = {event["event"] for event in events if event["log_level"] == "error"}
+        assert named == {"worker.acquisition_pass_blind", "worker.refused"}
+
+
 class TestAFollowLeftWhileItsRequestWaited:
     """A follow paused or removed before its pass ran leaves nothing to do; one that never existed is an error.
 

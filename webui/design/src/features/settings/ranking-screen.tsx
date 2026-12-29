@@ -36,6 +36,7 @@ import { configurationStatusQuery, writeConfigurationFile } from "./queries";
 import { rankingCriterion, readAgainAction, weightField, weightInput } from "./variants";
 import { RankingPreview, type RankingFileBlock } from "./ranking-preview";
 import { SETTINGS_STATE } from "./state";
+import { onceAGesture } from "../../lib/one-gesture";
 
 type Criterion = Schemas["RankingCriterion"];
 
@@ -248,7 +249,7 @@ export function RankingScreen(): ReactElement {
           </ol>
           {criteria.length > 0 ? (
             <button className={actionButton({ kind: "panelAction", tone: "primary" })} data-part="ranking/save"
-              disabled={!saveOpen} onClick={() => void save()}>
+              disabled={!saveOpen} onClick={() => void onceAGesture(`save:${ADDRESS}`, save)}>
               {saving ? t("screens.ranking.saving") : t("screens.ranking.save")}
             </button>
           ) : null}

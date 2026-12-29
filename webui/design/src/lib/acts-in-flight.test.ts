@@ -34,4 +34,14 @@ describe("an act in flight", () => {
     await expect(fly("lever", "pause", async () => { throw new Error("refused"); })).rejects.toThrow("refused");
     expect(flightOf("lever")).toBeUndefined();
   });
+
+  it("asks nothing for the second tap of a gesture whose answer came between the two, and lets another act go", async () => {
+    let runs = 0;
+    const run = async () => { runs += 1; };
+    await fly("lever", "pause", run);
+    expect(await fly("lever", "pause", run)).toBe(IN_FLIGHT);
+    expect(runs).toBe(1);
+    await fly("lever", "resume", run);
+    expect(runs).toBe(2);
+  });
 });

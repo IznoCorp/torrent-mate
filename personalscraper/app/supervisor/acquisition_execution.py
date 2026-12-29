@@ -14,7 +14,7 @@ records too.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from datetime import date
@@ -211,6 +211,50 @@ def _told_nobody(uid: RunUid) -> None:
 
 class AcquisitionUnavailable(RuntimeError):
     """The engine cannot run the pass asked: a service it needs is not wired (no store, no torrent client)."""
+
+
+class PassRefused(AcquisitionUnavailable):
+    """A pass that did not run, for a reason the engine knows and a person can act on: no breakdown.
+
+    Attributes:
+        code: The obstacle, as the code the interface words.
+        params: The facts that code's words name.
+    """
+
+    def __init__(self, message: str, code: RunErrorCode, params: Mapping[str, str | int] | None = None) -> None:
+        """Keep the obstacle's code beside its text.
+
+        Args:
+            message: The technical text, recorded in the row's ``error``.
+            code: The code.
+            params: Its facts.
+        """
+        super().__init__(message)
+        self.code = code
+        self.params = dict(params or {})
+
+
+#: The code a refusal of the torrent scope is recorded under, by its reason (``RunSummary.refused``).
+_REFUSED_CODES = {
+    "category_missing": RunErrorCode.TORRENT_CATEGORY_MISSING,
+    "category_save_path": RunErrorCode.TORRENT_CATEGORY_MISPLACED,
+    "category_check_failed": RunErrorCode.TORRENT_CLIENT_UNREAD,
+}
+
+
+def _refusal(reason: str, category: str | None) -> PassRefused:
+    """What a grab pass refused by the torrent scope ends its job with.
+
+    Args:
+        reason: The refusal's code (``RunSummary.refused``).
+        category: The category it is about.
+
+    Returns:
+        The refusal, its obstacle named, and the category where the person has to mend it.
+    """
+    code = _REFUSED_CODES[reason]
+    about = {} if code is RunErrorCode.TORRENT_CLIENT_UNREAD else {"category": category or ""}
+    return PassRefused(refused_error(reason), code, about)
 
 
 class DetectPass(Protocol):
@@ -457,11 +501,11 @@ def _run_grab(
         The pass's exit code.
 
     Raises:
-        AcquisitionUnavailable: If a grab has no grab service, or the pass was refused.
+        PassRefused: If a grab has no grab service, or the pass was refused.
     """
     if engine.grab is None:
         if job.kind is not JobKind.PRIME:
-            raise AcquisitionUnavailable("the engine has no grab service")
+            raise PassRefused("no torrent client: the engine has no grab service", RunErrorCode.NO_TORRENT_CLIENT)
         log.warning("worker.acquisition_grab_skipped", uid=run_uid, followed_id=job.followed_id, reason="no_client")
         on_failure(RunErrorCode.NO_TORRENT_CLIENT)
         return 1
@@ -479,7 +523,7 @@ def _run_grab(
     if grabbed.refused is not None:
         # No pass ran: zero counts are no « nothing to grab ». The row closes ``error`` and names why.
         log.error("worker.acquisition_pass_refused", uid=run_uid, followed_id=job.followed_id, reason=grabbed.refused)
-        raise AcquisitionUnavailable(refused_error(grabbed.refused))
+        raise _refusal(grabbed.refused, grabbed.refused_category)
     if not_taken:
         # What a person chose was not taken, and no other release stands in for it (DESIGN O-14).
         event = "worker.acquisition_release_gone" if grabbed.release_gone else "worker.acquisition_release_not_taken"
@@ -558,7 +602,7 @@ def _check(
     engine.progressed(run_uid)
     if grabbed.refused is not None:
         log.error("worker.acquisition_pass_refused", uid=run_uid, followed_id=None, reason=grabbed.refused)
-        raise AcquisitionUnavailable(refused_error(grabbed.refused))
+        raise _refusal(grabbed.refused, grabbed.refused_category)
     return 0
 
 
@@ -574,7 +618,7 @@ def _reconciled_or_blind(before: Callable[[], ReconcileSummary], pass_name: str,
         What the sweep did.
 
     Raises:
-        AcquisitionUnavailable: If the sweep failed or the library could not be read
+        PassRefused: If the sweep failed or the library could not be read
             (``ownership_unknown``): the pass opens and grabs nothing and the row closes ``error``.
     """
     reconciled = before()
@@ -586,8 +630,9 @@ def _reconciled_or_blind(before: Callable[[], ReconcileSummary], pass_name: str,
             reason=OWNERSHIP_UNKNOWN,
             detail=reconciled.blind_reason,
         )
-        raise AcquisitionUnavailable(
-            f"{OWNERSHIP_UNKNOWN} ({reconciled.blind_reason}): the {pass_name} pass opens and grabs nothing"
+        raise PassRefused(
+            f"{OWNERSHIP_UNKNOWN} ({reconciled.blind_reason}): the {pass_name} pass opens and grabs nothing",
+            RunErrorCode.LIBRARY_UNREAD,
         )
     return reconciled
 

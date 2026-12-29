@@ -1668,6 +1668,10 @@
         "follow_not_active": "the follow is no longer active",
         "release_gone": "the release chosen is no longer offered",
         "release_not_taken": "the release chosen was not taken",
+        "torrent_category_missing": "the torrent client has no category for the downloads",
+        "torrent_category_misplaced": "the downloads' category files in the wrong place",
+        "torrent_client_unread": "the torrent client did not answer",
+        "library_unread": "the library could not be read",
         "no_torrent_client": "no torrent client is configured",
         "provider_key_refused": "a metadata provider refuses its key"
       },
@@ -1897,7 +1901,11 @@
         "search_inconclusive": "The search could conclude nothing: no tracker gave an answer that could be verified. An outage is not an absence; run the search again later.",
         "follow_not_active": "This follow no longer exists or is no longer active: nothing was searched for it.",
         "release_gone": "The release chosen is no longer offered by its tracker: nothing was added, and no other was taken in its place.",
-        "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place."
+        "release_not_taken": "The release chosen was not taken: nothing was added, and no other was taken in its place.",
+        "torrent_category_missing": "The category “{{category}}” does not exist in the torrent client: nothing was downloaded. Create it in the client, then run this again.",
+        "torrent_category_misplaced": "The category “{{category}}” files its downloads outside this environment's folder: nothing was downloaded. Correct its location in the torrent client, then run this again.",
+        "torrent_client_unread": "The torrent client did not answer: nothing was downloaded. Run this again once it answers.",
+        "library_unread": "The library could not be read: nothing was searched nor downloaded, so that what it already holds is not taken again. Run this again once its disks are reachable."
       },
       "health": {
         "found_one": "The health check found {{count}} anomaly.",

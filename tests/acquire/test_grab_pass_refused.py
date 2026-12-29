@@ -146,3 +146,23 @@ def test_the_reason_of_a_refusal_does_not_outlive_the_next_check() -> None:
 
     assert orchestrator.scope_allows_grab() is True
     assert orchestrator.scope_refusal is None
+
+
+@pytest.mark.parametrize(
+    ("categories", "code", "params"),
+    [
+        ({}, "torrent_category_missing", {"category": "tm-preprod"}),
+        ({"tm-preprod": "/elsewhere"}, "torrent_category_misplaced", {"category": "tm-preprod"}),
+        (None, "torrent_client_unread", {}),
+    ],
+)
+def test_a_refused_pass_names_its_obstacle_for_the_interface(
+    store: ConcreteAcquireStore, categories: dict[str, str] | None, code: str, params: dict[str, str]
+) -> None:
+    """A run of the preprod read « le moteur a rencontré une erreur inattendue » for a category to create (12-29)."""
+    client = _Unreadable({}) if categories is None else _CategoryClient(categories)
+
+    with pytest.raises(AcquisitionUnavailable) as refused:
+        run_acquisition_job(AcquisitionJob(JobKind.GRAB), _engine(store, client), run_uid="uid")  # type: ignore[arg-type]
+
+    assert (refused.value.code, refused.value.params) == (code, params)  # type: ignore[attr-defined]

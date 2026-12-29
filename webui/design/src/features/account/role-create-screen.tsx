@@ -135,7 +135,7 @@ function RoleForm(): ReactElement {
   }
 
   return (
-    <CreationForm onSubmit={() => void create()} valid={valid} sending={sending}
+    <CreationForm onSubmit={create} valid={valid} sending={sending}
       act={t("screens.accounts.roleCreate.act")} sendingAct={t("screens.accounts.creating")}>
       <Field name="name" label={t("screens.accounts.roleName")} required requiredWords={t("screens.accounts.required")}
         error={nameError}>
