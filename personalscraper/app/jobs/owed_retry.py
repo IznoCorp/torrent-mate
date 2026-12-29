@@ -51,9 +51,11 @@ def run(
     from personalscraper.app.composition import build_app_services  # noqa: PLC0415 — idem
     from personalscraper.app.owed.kinds import KINDS  # noqa: PLC0415 — idem
     from personalscraper.app.owed.model import OwedContext  # noqa: PLC0415 — idem
+    from personalscraper.app.owed.trailer import say_trailers_came  # noqa: PLC0415 — idem
     from personalscraper.app.owed.work import OwedWork  # noqa: PLC0415 — idem
     from personalscraper.conf.plex_scope import library_settings  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
+    from personalscraper.owed import OwedKindId  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
     if index_db is None or not index_db.exists():
@@ -67,6 +69,7 @@ def run(
             step_boundary, config, settings, event_bus=event_bus, build_torrent_client=False
         ) as app_context:
             writer = hold.reader(services.app_store)
+            started = clock()
             counts = OwedWork(
                 owed=services.app_store.owed,
                 index=LibraryIndex(index_db),
@@ -84,6 +87,9 @@ def run(
                 clock=clock,
                 sleep=sleep,
             ).run()
+            looked = services.app_store.owed.looked_at(OwedKindId.TRAILER)
+            if counts["obtained"] or (looked is not None and looked >= started):
+                say_trailers_came(services.app_store.tunnels)
     finally:
         services.close()
     if row is not None:

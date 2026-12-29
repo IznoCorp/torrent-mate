@@ -423,6 +423,50 @@ class TunnelRepository:
         return [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
 
     @serialised
+    def ended_without_trailer(self) -> list[Tunnel]:
+        """Read the ended tunnels that filed their medium without its trailer.
+
+        Returns:
+            Them, the oldest first (:attr:`Tunnel.without_trailer`).
+        """
+        rows = self._conn.execute(
+            f"{_SELECT} WHERE state IN (?, ?) AND filed_path IS NOT NULL AND EXISTS (SELECT 1 FROM tunnel_rung"  # noqa: S608 — fixed names
+            " WHERE tunnel_rung.tunnel_id = tunnel.id AND tunnel_rung.rung = ? AND tunnel_rung.state = ?"
+            " AND left_at IS NOT NULL) ORDER BY created_at, rowid",
+            (TunnelState.DONE, TunnelState.CLOSED, Rung.TRAILERS, RungState.RUNNING),
+        ).fetchall()
+        tunnels = [tunnel for tunnel in map(self._tunnel, rows) if tunnel is not None]
+        return [tunnel for tunnel in tunnels if tunnel.without_trailer]
+
+    @serialised
+    def trailer_came(self, tunnel_id: TunnelId) -> None:
+        """Record that an ended tunnel's medium holds its trailer now: its last stay on that rung is done.
+
+        That stay alone is written, and only while the tunnel is ended: one a person opened again keeps its own.
+
+        Args:
+            tunnel_id: The tunnel.
+        """
+        with self._writer():
+            self._conn.execute(
+                "UPDATE tunnel_rung SET state = ? WHERE tunnel_id = ? AND rung = ? AND state = ?"
+                " AND left_at IS NOT NULL"
+                " AND entered_at = (SELECT max(entered_at) FROM tunnel_rung WHERE tunnel_id = ? AND rung = ?)"
+                " AND EXISTS (SELECT 1 FROM tunnel WHERE id = ? AND state IN (?, ?))",
+                (
+                    RungState.DONE,
+                    tunnel_id,
+                    Rung.TRAILERS,
+                    RungState.RUNNING,
+                    tunnel_id,
+                    Rung.TRAILERS,
+                    tunnel_id,
+                    TunnelState.DONE,
+                    TunnelState.CLOSED,
+                ),
+            )
+
+    @serialised
     def blocked_by_hand(self) -> list[Tunnel]:
         """Read the tunnels blocked on a judgement, which a person resumes: the lift watch's walk of the vanished.
 
