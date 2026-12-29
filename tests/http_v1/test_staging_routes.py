@@ -149,6 +149,27 @@ def _tunnel_on(client: TestClient, folder: Path, state: TunnelState) -> Tunnel:
     return tunnel
 
 
+def _set_aside_on(client: TestClient, folder: Path) -> Tunnel:
+    """Store the tunnel of a folder a person left as it is (« Laisser tel quel »).
+
+    Args:
+        client: The client whose ``app.db`` holds it.
+        folder: Its staging folder.
+
+    Returns:
+        The tunnel.
+    """
+    tunnel = Tunnel(
+        id=TunnelId("tunnel-1"), created_at=1000, updated_at=1000, info_hash=_HASH, staging_path=str(folder)
+    )
+    tunnel.advance(Rung.SCRAPE, 1100)
+    tunnel.block(BlockReason.IDENTITY_PENDING, {}, 1200)
+    tunnel.done(1300)
+    assert tunnel.holds_set_aside
+    _services(client).app_store.tunnels.save(tunnel)
+    return tunnel
+
+
 def _client_holding(hashes: set[str]) -> Callable[[Any], AbstractContextManager[Any]]:
     """A stand-in for the process's shared torrent client: it holds the torrents of *hashes*.
 
@@ -763,6 +784,42 @@ class TestDiscardAndDelete:
         assert _problem(response) == (404, "staging.folder_gone")
         kept = _services(client).app_store.tunnels.get(tunnel.id)
         assert kept is not None and kept.state is TunnelState.DONE
+
+    @pytest.mark.parametrize("seen", [False, True], ids=["not seen yet", "seen gone by the supervisor"])
+    def test_a_folder_a_person_left_as_it_is_and_gone_since_is_said_gone(
+        self, v1_client: Callable[..., TestClient], test_config: Config, seen: bool
+    ) -> None:
+        """Its journey ended when it was left: gone is said all the same, never « renamed or filed since »."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = _set_aside_on(client, folder)
+        shutil.rmtree(folder)
+        store = _services(client).app_store
+        if seen:
+            tunnel.folder_left(1400)
+            store.tunnels.save(tunnel)
+
+        assert _problem(client.get(f"/staging/media/{media_id}/copies")) == (404, "staging.folder_gone")
+        response = client.request("DELETE", f"/staging/media/{media_id}", json=_WHOLE)
+
+        assert _problem(response) == (404, "staging.folder_gone")
+        kept = store.tunnels.get(tunnel.id)
+        assert kept is not None and (kept.state, kept.holds_set_aside) == (TunnelState.DONE, False)
+
+    def test_a_folder_a_person_left_as_it_is_and_filed_elsewhere_since_is_not_said_gone(
+        self, v1_client: Callable[..., TestClient], test_config: Config
+    ) -> None:
+        """Reclassified by another page: it is on the disk, under another directory."""
+        client = v1_client(rights=_CONTROL)
+        folder, media_id = _folder(test_config, _dir(test_config, "movie"), "Dune (2021)")
+        tunnel = _set_aside_on(client, folder)
+        tunnel.folder_taken("medium", 1400)
+        _services(client).app_store.tunnels.save(tunnel)
+        folder.rename(folder.with_name("elsewhere"))
+
+        response = client.request("DELETE", f"/staging/media/{media_id}", json=_WHOLE)
+
+        assert _problem(response) == (404, "media.not_found")
 
     @pytest.mark.parametrize("why", ["runs", "cut short", "back", "of another"])
     def test_a_journey_that_may_have_its_folder_still_is_left(

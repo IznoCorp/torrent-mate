@@ -17,8 +17,8 @@ from personalscraper.app.tunnels.model import FiledRelease, FilingPrecedence, Fi
 from personalscraper.app.tunnels.repository import TunnelRepository
 from personalscraper.core.sqlite import apply_migrations, open_db
 
-_EPISODE = FilingUnit("show:tvdb:2", season=1, episode=3)
-_FILM = FilingUnit("movie:tmdb:1")
+_EPISODE = FilingUnit("tvdb:2", season=1, episode=3)
+_FILM = FilingUnit("tmdb:1")
 
 
 @pytest.fixture
@@ -75,16 +75,16 @@ def test_equal_choice_dates_file_the_incoming(repository: TunnelRepository) -> N
 def test_a_unit_with_no_record_is_filed(repository: TunnelRepository) -> None:
     """Absent = older than anything: another episode, another film, a season with no episode."""
     precedence = FilingPrecedence(repository)
-    assert precedence.files(FilingUnit("show:tvdb:2", season=1, episode=4), incoming_chosen_at=0) is True
-    assert precedence.files(FilingUnit("movie:tmdb:9"), incoming_chosen_at=0) is True
-    assert precedence.files(FilingUnit("show:tvdb:2", season=1), incoming_chosen_at=0) is True
+    assert precedence.files(FilingUnit("tvdb:2", season=1, episode=4), incoming_chosen_at=0) is True
+    assert precedence.files(FilingUnit("tmdb:9"), incoming_chosen_at=0) is True
+    assert precedence.files(FilingUnit("tvdb:2", season=1), incoming_chosen_at=0) is True
 
 
 def test_a_release_bound_rule_names_the_newer_release_holding_a_unit(repository: TunnelRepository) -> None:
     """Bound to one incoming release, the rule names the release line a later choice holds a unit with, else none."""
-    older = FilingPrecedence(repository).for_release("show:tvdb:2", chosen_at=99)
-    newer = FilingPrecedence(repository).for_release("show:tvdb:2", chosen_at=100)
-    film = FilingPrecedence(repository).for_release("movie:tmdb:1", chosen_at=99)
+    older = FilingPrecedence(repository).for_release("tvdb:2", chosen_at=99)
+    newer = FilingPrecedence(repository).for_release("tvdb:2", chosen_at=100)
+    film = FilingPrecedence(repository).for_release("tmdb:1", chosen_at=99)
 
     assert older.held_by(1, 3) == "In place"
     assert older.held_by(1, 4) is None
