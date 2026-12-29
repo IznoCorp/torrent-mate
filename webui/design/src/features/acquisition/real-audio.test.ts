@@ -20,6 +20,7 @@ const world = vi.hoisted(() => ({
   dialogs: [] as Dialog[],
   card: undefined as unknown,
   watched: 0,
+  closed: 0,
   rights: true,
   refusal: null as unknown,
   held: false,
@@ -28,7 +29,7 @@ const world = vi.hoisted(() => ({
 vi.mock("../../lib/shell-doors", () => ({
   icons: new Proxy({}, { get: (_, name) => String(name) }),
   bridge: { back: () => undefined },
-  panel: { redraw: () => undefined }, screens: undefined, redraw: () => undefined,
+  panel: { redraw: () => undefined, close: () => void (world.closed += 1) }, screens: undefined, redraw: () => undefined,
   dialog: { open: (asked: Dialog) => world.dialogs.push(asked) },
   toast: { show: ({ message }: { message: string }) => world.toasts.push(message) },
 }));
@@ -63,6 +64,7 @@ const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 const { primaryAction } = await import("./follow-actions");
 const { installJourneyVerbs } = await import("./journey-verbs");
+const { panelOpened } = await import("../../lib/panel-opening");
 const { mediumCardMarkup } = await import("./card-markup");
 
 const TITLE = "An Invented Show";
@@ -106,7 +108,7 @@ const drawn = (more: object) => mediumCardMarkup({ ...CARD, failedStep: undefine
   .replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'");
 
 beforeEach(async () => {
-  Object.assign(world, { rights: true, refusal: null, held: false, watched: 0, card: CARD });
+  Object.assign(world, { rights: true, refusal: null, held: false, watched: 0, closed: 0, card: CARD });
   for (const list of [world.toasts, world.sent, world.dialogs]) list.length = 0;
   await i18next.changeLanguage("fr");
   installJourneyVerbs({ refetchQueries: async () => undefined } as never);
@@ -162,6 +164,7 @@ describe("the answer", () => {
 
   it("sends nothing before the other release is confirmed, and says which files go and when it is searched", async () => {
     world.card = { ...CARD, failedReason: asked({ episodes: ["S01E02"] }) };
+    panelOpened();
     await tap("audio-replace");
     expect(world.sent).toEqual([]);
     const [open] = world.dialogs;
@@ -173,6 +176,8 @@ describe("the answer", () => {
     expect(world.toasts).toEqual([i18next.t("verbs.journey.replaceAsked")]);
     // Nothing of it will be filed: « went through, filed » is never watched for.
     expect(world.watched).toBe(0);
+    // The sheet offered two choices that are answered: it closes, and offers none again.
+    expect(world.closed).toBe(1);
   });
 
   it("asks nothing where the question was answered since the panel opened", async () => {
@@ -215,6 +220,13 @@ describe("what a card says of its files", () => {
   it("says a resolution lower than announced", () => {
     const lower = { ...READ, audio: "present", announcedResolution: "2160p", realResolution: "1080p" };
     expect(drawn({ tracksRead: lower })).toContain(say("lower", { announced: "2160p", real: "1080p" }));
+  });
+
+  it("closes the reason's sentence before its own", () => {
+    const lower = { ...READ, audio: "present", announcedResolution: "1080p", realResolution: "720p" };
+    const short = i18next.t("reasons.short.step.verify.audio_missing.unknown");
+    expect(drawn({ failedStep: "verify", failedReason: asked(), tracksRead: lower }))
+      .toContain(`${short}. ${say("lower", { announced: "1080p", real: "720p" })}`);
   });
 
   it("does not say the audio twice on a card that asks about it", () => {

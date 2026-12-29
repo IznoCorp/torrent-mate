@@ -676,6 +676,8 @@ function afterNotAsked(medium: MediumCard, reason: string | undefined): string |
   const notAsked = notAskedSaid(medium.k ?? medium.kind, medium.askedFor);
   // WHAT ITS FILES REALLY HOLD follows the reason: a language nothing says, a frame smaller than announced.
   const tracks = tracksSaid(medium.tracksRead, asksAudio(medium.failedReason));
+  // A SHORT REASON ENDS WITHOUT A STOP: one is put where a sentence follows it.
+  if (tracks !== null && reason !== undefined && !/[.?!]$/.test(reason.replace(/<[^>]*>/g, ""))) reason += ".";
   const said = [notAsked === null ? "" : escapeMarkup(notAsked), reason, tracks === null ? "" : escapeMarkup(tracks)];
   return said.filter(Boolean).join(" ") || undefined;
 }

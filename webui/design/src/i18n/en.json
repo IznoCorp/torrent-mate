@@ -4780,7 +4780,7 @@
       "replaceFiles": "The files received go to the staging area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceEpisodes": "The files of {{episodes}} go to the staging area's quarantine. Nothing is deleted, and the torrent keeps seeding.",
       "replaceNext": "The request starts again, without the version “{{release}}”. Another will be looked for at the next automatic search, or as soon as you tap “Search now”.",
-      "replaceConfirm": "Set aside and search",
+      "replaceConfirm": "Set this version aside",
       "replaceCancel": "Cancel",
       "blockedAgain": "“{{title}}” failed again at the same step: running it again did not unblock it.",
       "blockedAgainFor": "“{{title}}” failed again at the same step: {{reason}}.",

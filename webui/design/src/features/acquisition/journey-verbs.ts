@@ -18,6 +18,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { dialog, panel, toast } from "../../lib/shell-doors";
+import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
 import { stoppedAt } from "./todo-order";
@@ -65,6 +66,7 @@ const AUDIO_ANSWERS: readonly Verb[] = ["keep", "replace"];
  *         (K4b-G1), read off the card, never composed and never found by the
  *         subject's title.
  *     body: What the verb sends besides, for the ones that send something.
+ *     tappedIn: The panel to close once the ask is taken, for a verb that leaves nothing to offer there.
  */
 async function resumeJourney(
   client: QueryClient,
@@ -72,6 +74,7 @@ async function resumeJourney(
   subject: string,
   journeyId: string | null,
   body?: { year: number } | { answer: "keep" | "replace" },
+  tappedIn: number | null = null,
 ): Promise<void> {
   const say = (key: string) => i18next.t(`verbs.journey.${key}`);
   try {
@@ -101,6 +104,8 @@ async function resumeJourney(
     } else if (verb === "replace") {
       // ITS FILES ARE SET ASIDE AND NOTHING OF IT IS FILED: no end of the journey is watched for, its card leaves.
       await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
+      // THE SHEET IT WAS TAPPED IN GOES WITH IT: its choices are answered, and none is left to offer.
+      return closePanelOf(tappedIn);
     } else watchRelaunch(client, journeyId, after, before?.title ?? subject, before);
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a
@@ -162,6 +167,7 @@ async function sendYear(client: QueryClient, subject: string, journeyId: string 
  * @param journeyId The journey's key the tapped act carried.
  */
 async function confirmReplace(client: QueryClient, subject: string, journeyId: string | null): Promise<void> {
+  const tappedIn = currentPanel();
   const reason = journeyId === null ? undefined : (await servedCardOfJourney(journeyId))?.failedReason;
   // ANSWERED ELSEWHERE SINCE THE PANEL OPENED: there is nothing left to choose, and the refusal's own words say it.
   if (!asksAudio(reason)) return void toast?.show({ message: i18next.t("refusals.journey.audio_not_awaited") });
@@ -176,7 +182,7 @@ async function confirmReplace(client: QueryClient, subject: string, journeyId: s
     ],
     actions: [
       { text: say("replaceConfirm"), tone: "primary",
-        run: () => resumeJourney(client, "replace", subject, journeyId, { answer: "replace" }) },
+        run: () => resumeJourney(client, "replace", subject, journeyId, { answer: "replace" }, tappedIn) },
       { text: say("replaceCancel"), tone: "ghost", dismiss: true },
     ],
   });
