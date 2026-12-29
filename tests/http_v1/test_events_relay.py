@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import itertools
 import json
-from collections.abc import AsyncIterator, Iterator
+import logging
+from collections.abc import AsyncIterator, Iterator, MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -619,6 +620,160 @@ def test_the_relay_stops_with_the_application(
         assert (closed, v1_app.state.redis) == ([True], None)
 
     asyncio.run(serve())
+
+
+def _serve_a_gone_browser(relay: _Relay, token: str | None, *, gone_at: str, origin: str | None = None) -> list[str]:
+    """Serve one socket whose browser leaves before the server's first message of a type.
+
+    uvicorn raises an ``OSError`` for what it cannot hand over; Starlette turns it into a disconnection
+    on an open socket only, and lets it through before the socket is accepted.
+
+    Args:
+        relay: The served application.
+        token: The session's cookie value, or ``None``.
+        gone_at: The ASGI message type that finds the browser gone.
+        origin: The page's origin, or ``None``.
+
+    Returns:
+        The types the browser received before it left.
+    """
+    received: list[str] = []
+    heard = iter([{"type": "websocket.connect"}])
+
+    async def receive() -> dict[str, Any]:
+        """The connection, then its end."""
+        return next(heard, {"type": "websocket.disconnect", "code": 1006})
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        """Take the message, unless the browser is gone."""
+        if message["type"] == gone_at:
+            raise OSError("the client disconnected")
+        received.append(message["type"])
+
+    headers = [(b"host", b"testserver")]
+    if token is not None:
+        headers.append((b"cookie", f"{SESSION_COOKIE}={token}".encode()))
+    if origin is not None:
+        headers.append((b"origin", origin.encode()))
+    scope = {
+        "type": "websocket",
+        "path": _ADDRESS,
+        "raw_path": _ADDRESS.encode(),
+        "root_path": "",
+        "scheme": "ws",
+        "query_string": b"",
+        "headers": headers,
+        "client": ("testclient", 50000),
+        "server": ("testserver", 80),
+        "subprotocols": [],
+        "state": {},
+    }
+    assert relay.client.portal is not None
+    relay.client.portal.call(relay.client.app, scope, receive, send)
+    return received
+
+
+@pytest.mark.parametrize(
+    ("signed_in", "origin", "gone_at", "received"),
+    [
+        (False, None, "websocket.close", ["websocket.accept"]),
+        (False, None, "websocket.accept", []),
+        (True, "http://other.example.org", "websocket.close", []),
+        (True, None, "websocket.send", ["websocket.accept"]),
+    ],
+    ids=["refused", "accepted", "cross-origin", "greeted"],
+)
+def test_a_browser_already_gone_is_no_error(
+    relay: _Relay,
+    caplog: pytest.LogCaptureFixture,
+    signed_in: bool,
+    origin: str | None,
+    gone_at: str,
+    received: list[str],
+) -> None:
+    """A page closed under the server's accept, send or close ends its socket, and nothing fails."""
+    token = relay.sign_in()[1] if signed_in else None
+    caplog.set_level("DEBUG")
+
+    assert _serve_a_gone_browser(relay, token, gone_at=gone_at, origin=origin) == received
+
+    assert [record for record in caplog.records if record.levelno > logging.INFO] == []
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("the store is broken"), OSError("the disk is gone")])
+@pytest.mark.parametrize("step", ["session", "replay"])
+def test_a_true_failure_still_leaves_the_route(
+    relay: _Relay, monkeypatch: pytest.MonkeyPatch, step: str, failure: Exception
+) -> None:
+    """What is not the browser leaving reaches the server, which logs it as an error."""
+    _, token = relay.sign_in()
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Fail as the step's own reading would."""
+        raise failure
+
+    if step == "session":
+        monkeypatch.setattr(relay.services.sessions, "actor_of", fail)
+    else:
+        monkeypatch.setattr(events_route, "replay_events", fail)
+
+    with pytest.raises(type(failure), match=str(failure)):
+        _serve_a_gone_browser(relay, token, gone_at="nothing")
+
+
+def test_a_socket_the_server_closed_during_the_replay_ends_quietly(
+    relay: _Relay, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sign-out during the replay closes the socket: the hello that follows it is no failure."""
+    _, token = relay.sign_in()
+    opened: list[Any] = []
+    add = AddressedRegistry.add
+
+    def keep(registry: AddressedRegistry, socket: Any, *, sink: Any, session_id: SessionId) -> None:
+        """Register the socket, and keep it."""
+        opened.append(socket)
+        add(registry, socket, sink=sink, session_id=session_id)
+
+    async def closing(*_args: object, **_kwargs: object) -> list[dict[str, Any]]:
+        """Close the socket as the registry does, and replay nothing."""
+        await opened[0].close(code=_REFUSED)
+        return []
+
+    monkeypatch.setattr(AddressedRegistry, "add", keep)
+    monkeypatch.setattr(events_route, "replay_events", closing)
+
+    assert _serve_a_gone_browser(relay, token, gone_at="nothing") == ["websocket.accept", "websocket.close"]
+
+
+def test_an_event_for_a_browser_already_gone_warns_of_nothing(caplog: pytest.LogCaptureFixture) -> None:
+    """A delivery that finds the page closed forgets the socket; one that fails otherwise still warns."""
+    actor = Actor(
+        account_id="a",
+        name="A",
+        role_id="r",
+        role_kind=RoleKind.ORDINARY,
+        role_rights=frozenset(),
+        ceiling=InstanceCeiling(forbidden=frozenset(), read_only=False),
+    )
+    caplog.set_level("INFO")
+
+    class _GoneSocket(_Socket):
+        """A socket whose browser left."""
+
+        async def send_json(self, message: dict[str, Any]) -> None:
+            """Find the browser gone."""
+            raise WebSocketDisconnect(code=1006)
+
+    def warnings_of(socket: _Socket) -> int:
+        """Deliver one event to the socket alone, and count what was logged above info."""
+        caplog.clear()
+        registry = AddressedRegistry(lambda _session_id: actor)
+        registry.add(socket, sink=socket, session_id=SessionId(1))
+        asyncio.run(registry.broadcast({"id": "1-0", "type": "GrabSucceeded", "data": {}}))
+        assert registry.count == 0
+        return sum(record.levelno > logging.INFO for record in caplog.records)
+
+    assert (warnings_of(_GoneSocket()), warnings_of(_Socket(broken=True))) == (0, 1)
 
 
 def test_an_entry_whose_type_is_no_name_stops_nothing() -> None:

@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
 
+from starlette.websockets import WebSocketDisconnect, WebSocketDisconnected
+
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ids import SessionId
 from personalscraper.app.relay import BROADCAST_SEND_TIMEOUT, PING_INTERVAL
@@ -27,6 +29,9 @@ SESSION_REFUSED_CODE: Final = 4401
 #: The close code of a socket an event could not be delivered to: the interface reconnects and
 #: replays from the last id it read, so nothing is lost silently.
 _UNDELIVERED_CODE: Final = 1011
+
+#: What a socket raises once its client left, or once the server closed it: no failure of the server.
+CLIENT_GONE: Final = (WebSocketDisconnect, WebSocketDisconnected)
 
 #: Reads a session's actor now, or ``None`` once it ended.
 type SessionResolver = Callable[[SessionId], Actor | None]
@@ -139,6 +144,9 @@ class AddressedRegistry:
         """
         try:
             await asyncio.wait_for(sink.send_json(message), timeout=BROADCAST_SEND_TIMEOUT)
+        except CLIENT_GONE:
+            log.info("v1_relay_client_gone")
+            await self._drop(socket, _UNDELIVERED_CODE)
         except Exception:  # noqa: BLE001 — any send failure drops that client
             log.warning("v1_relay_client_dropped")
             await self._drop(socket, _UNDELIVERED_CODE)
