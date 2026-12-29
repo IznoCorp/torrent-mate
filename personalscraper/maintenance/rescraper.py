@@ -1430,7 +1430,7 @@ def _collect_rescrape_candidates(
             if not mount_path or not rel_path:
                 continue
             media_dir = Path(mount_path) / rel_path
-            if not media_dir.is_dir():
+            if not _is_there(media_dir, unread):
                 continue
 
             # The disk is the one the item lives on, as the item_id path reads it:
@@ -1483,11 +1483,29 @@ def _collect_rescrape_candidates(
                     continue
 
                 for media_dir in media_dirs:
-                    if not media_dir.is_dir() or media_dir.name.startswith("."):
+                    if media_dir.name.startswith(".") or not _is_there(media_dir, unread):
                         continue
                     candidates.append((media_dir, media_type, disk.id, category_id, None))
 
     return candidates
+
+
+def _is_there(media_dir: Path, unread: list[Unread]) -> bool:
+    """Whether a medium's folder is there; one its disk answers an error for is said, and the others go on.
+
+    Args:
+        media_dir: The media directory.
+        unread: Receives it when it cannot be read.
+
+    Returns:
+        ``True`` for a folder that is there.
+    """
+    try:
+        return media_dir.is_dir()
+    except OSError as exc:
+        log.warning("library_rescrape_list_error", path=str(media_dir), error=str(exc))
+        unread.append(Unread(str(media_dir), UnreadReason.FOLDER))
+        return False
 
 
 def _unread_in(media_dir: Path, media_type: str) -> list[Unread]:
@@ -1566,6 +1584,33 @@ def publish_rescrape_to_index(conn: sqlite3.Connection, config: Config, result: 
             conn.commit()
         except Exception:  # noqa: BLE001 — idem: the next scan reads the folder
             log.warning("library_rescrape_index_stage_failed", path=action.path, exc_info=True)
+
+
+def _name_half_renamed_back(config: Config, journal: DestructionPort | None) -> None:
+    """Give the library folders a killed re-scrape left between two names their name back, before any is read.
+
+    The index still holds the former name: read as they are, they would be media gone from their disks. A disk that
+    cannot be read is said by the sweep and passed: a medium on another one is re-scraped all the same.
+
+    Args:
+        config: The configuration, whose disks are looked at; a sandbox's other disks are refused by the sweep.
+        journal: The destructive journal, which receives one move line per folder named back.
+    """
+    from personalscraper.dispatch.crash_recovery import (  # noqa: PLC0415 — with the re-scrape alone
+        ARTIFACT_TABLE,
+        RootKind,
+        Shape,
+        SweepRoot,
+        sweep_orphans,
+    )
+
+    sweep_orphans(
+        [SweepRoot(disk.path, RootKind.MEDIA_TREE) for disk in config.disks],
+        artifacts=[rule for rule in ARTIFACT_TABLE if rule.shape is Shape.CASE_RENAME],
+        dry_run=False,
+        config=config,
+        destruction=journal,
+    )
 
 
 def rescrape_library(
@@ -1657,6 +1702,8 @@ def rescrape_library(
     start = datetime.now(tz=UTC).isoformat()
 
     unread = [] if unread is None else unread
+    if not dry_run:
+        _name_half_renamed_back(config, journal)
     candidates = _collect_rescrape_candidates(
         config, conn, disk_filter, category_filter, item_id=item_id, unread=unread
     )

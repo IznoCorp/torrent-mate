@@ -1845,6 +1845,7 @@
         "clean_failed": "Nettoyage des noms échoué.",
         "scrape_failed": "Identification échouée.",
         "library_folder_taken": "Un autre dossier de la médiathèque s'appelle déjà « {{folder}} » : les deux ne sont jamais fusionnés, aucun fichier n'a bougé. Choisissez une autre identité, ou réglez d'abord ce dossier.",
+        "question_unwritten": "Identification à trancher, mais la question n'a pas pu être enregistrée : la base ne répondait pas. Relancez l'étape, elle sera posée à nouveau.",
         "folder_lost": "« {{folder}} » n'est plus dans la zone de tri sous ce nom depuis qu'une étape a été coupée. Le dossier a pu être renommé ou retiré, rien ne le prouve : cherchez-le dans la zone de tri, puis redonnez-lui ce nom et relancez, ou abandonnez ce parcours.",
         "provider_key_refused": "Identification impossible : {{provider}} refuse la clé qui lui est donnée. Remplacez-la, puis relancez.",
         "enforce_failed": "Mise aux normes échouée.",
@@ -2099,6 +2100,23 @@
           "only_one": "{{count}} trouvée, qui n'est pas une vidéo",
           "only_other": "{{count}} trouvées, aucune n'est une vidéo"
         },
+        "disc": {
+          "only_one": "{{count}} trouvée, une copie de disque que Plex ne lit pas",
+          "only_other": "{{count}} trouvées, toutes des copies de disque que Plex ne lit pas"
+        },
+        "extras": {
+          "only_one": "{{count}} trouvée, uniquement des bonus",
+          "only_other": "{{count}} trouvées, toutes uniquement des bonus"
+        },
+        "noMedium": {
+          "several": "{{total}} trouvées : {{kinds}}",
+          "disc_one": "{{count}} copie de disque que Plex ne lit pas",
+          "disc_other": "{{count}} copies de disque que Plex ne lit pas",
+          "extras_one": "{{count}} avec uniquement des bonus",
+          "extras_other": "{{count}} avec uniquement des bonus",
+          "not_video_one": "{{count}} qui n'est pas une vidéo",
+          "not_video_other": "{{count}} qui ne sont pas des vidéos"
+        },
         "adult": {
           "only_one": "{{count}} trouvée, pour adultes",
           "only_other": "{{count}} trouvées, toutes pour adultes"
@@ -2150,6 +2168,8 @@
         }
       },
       "setAsideByLastSearch": "Laissées de côté par la dernière recherche : {{causes}}.",
+      "unanswered_one": "{{trackers}} n'a pas répondu à la dernière recherche : ses releases n'ont pas été comparées.",
+      "unanswered_other": "{{trackers}} n'ont pas répondu à la dernière recherche : leurs releases n'ont pas été comparées.",
       "notSearchedYet": "Pas encore cherché.",
       "grabFailed": {
         "fetch_failed": "Une release a été trouvée, mais son fichier torrent n'a pas pu être téléchargé. Nouvel essai à la prochaine passe.",

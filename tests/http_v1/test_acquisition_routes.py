@@ -599,6 +599,29 @@ def test_a_follow_serves_the_ceiling_and_the_trackers_of_a_cost_refusal(
     assert served["freeleechOnlyTrackers"] == ["c411"]
 
 
+def test_the_tracker_silent_at_the_choice_reaches_the_wire(v1_client: ClientFactory, test_config: Config) -> None:
+    """``searchSetAside.unansweredTrackers`` names it, for the panel to say."""
+    client = v1_client()
+    _follow(client)
+    _wait_on_a_search(test_config, SILO["providerId"], searched_ago=3_600, outcome="available")
+    store = build_acquire_store(test_config.acquire)
+    try:
+        (followed,) = store.follow.find_all_by_ref(MediaRef(tvdb_id=SILO["providerId"]), kind="show")
+        assert followed.id is not None
+        (row,) = store.wanted.list_for_followed(followed.id, kind="season")
+        assert row.id is not None
+        aside = SearchRefusals(raw=1, accepted_audio=("VF",), unanswered_trackers=("v3x",))
+        store.wanted.record_search_outcome(row.id, "available", 1, refusals=aside)
+        store.wanted.set_status(row.id, "available")
+    finally:
+        store.close()
+
+    served = client.get("/acquisition/followed").json()[0]["searchSetAside"]
+
+    assert served["unansweredTrackers"] == ["v3x"]
+    assert served["causes"] == []
+
+
 def test_a_refusal_with_no_cost_cause_serves_neither_the_ceiling_nor_a_tracker(
     v1_client: ClientFactory, test_config: Config
 ) -> None:

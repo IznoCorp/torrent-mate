@@ -45,6 +45,7 @@ from personalscraper.core.media_types import trailer_folders_in
 from personalscraper.core.sqlite._fs_probe import is_mounted
 from personalscraper.i18n import t
 from personalscraper.logger import get_logger
+from personalscraper.trailers.lacking import vertical_trailers
 from personalscraper.trailers.orchestrator import TrailersOrchestrator
 from personalscraper.trailers.purge_fs import (
     _heal_index_gaps,
@@ -613,6 +614,7 @@ def _audit_impl(
                 disk_filter=disk,
                 category_filter=category,
             )
+            vertical = {_normalize_path(path) for path in vertical_trailers(conn)}
         finally:
             conn.close()
 
@@ -657,6 +659,10 @@ def _audit_impl(
             ext = found.suffix.lstrip(".").lower()
             if ext not in allowed_exts:
                 issues.append((item.title, str(found), "wrong_extension"))
+                continue
+
+            if _normalize_path(found) in vertical:
+                issues.append((item.title, str(found), "vertical"))
                 continue
 
             if deep:
@@ -751,13 +757,14 @@ def audit(
 ) -> None:
     """Audit existing trailers (canonical command).
 
-    Runs four checks per trailer:
+    Runs five checks per trailer:
     1. Existence - trailer file present at the expected placement path.
     2. Size - file size >= config.trailers.filters.min_file_size_bytes.
     3. Extension - file suffix in config.trailers.filters.allowed_extensions.
-    4. Playable (opt-in, --deep) - ffprobe returns non-zero duration.
+    4. Shape - not taller than wide, by what the index read of it.
+    5. Playable (opt-in, --deep) - ffprobe returns non-zero duration.
 
-    Failures report a category: missing, undersized, wrong_extension, unplayable.
+    Failures report a category: missing, undersized, wrong_extension, vertical, unplayable.
     Exit codes: 0 if all pass, 2 if any functional check fails,
     4 if a --deep ffprobe call errors out (probe itself broken).
 

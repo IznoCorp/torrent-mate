@@ -4640,7 +4640,7 @@
       },
       "JourneyStageModel": {
         "additionalProperties": false,
-        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
+        "description": "The contract's ``JourneyStage``: one rung of a ladder, or one step a rung carries.\n\nAttributes:\n    rung: Which rung.\n    state: How it stands.\n    at: When it was passed, or since when it runs; ``None`` when unknown or not reached.\n    reason: Why it is blocked, while it is.\n    tracker: For a ratio block, the tracker under its own threshold; ``None`` since the ingest defers\n        under the global floor alone (rows 826, 832).\n    minimum_ratio: For a ratio block, the floor the torrent's ratio was compared with.\n    ratio: For a ratio block, the torrent's ratio as the deferral read it (row 849).\n    provider: For ``provider_unreachable``, the provider that does not answer.\n    size: For ``library_full``, the bytes the medium needs.\n    resumes: Who lifts the block; ``None`` on a rung not stopped.\n    blocked_since: When it stopped.\n    blocks: The blocks the engine lifted on it, oldest first.\n    kept_newer: On \u00ab rang\u00e9 \u00bb, the episodes a pack's filing left to a later choice (``S03E07``).\n    unanswered_trackers: On \u00ab searched \u00bb, or on \u00ab grabbed \u00bb once its release is taken, the trackers that did\n        not answer the search that chose it.\n    steps: The steps it carries, in order.\n    replacement_withheld: On \u00ab downloading \u00bb while it runs: why the replacement of this dead download is held\n        back, and since when (row 954); ``None`` otherwise.\n    filing: On \u00ab rang\u00e9 \u00bb while its dispatch runs: where the copy stands; ``None`` otherwise.",
         "properties": {
           "at": {
             "anyOf": [
@@ -4855,6 +4855,20 @@
               }
             ],
             "title": "Tracker"
+          },
+          "unansweredTrackers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unansweredtrackers"
           }
         },
         "required": [
@@ -9712,6 +9726,8 @@
           "stereo_3d",
           "seeders",
           "not_video",
+          "disc",
+          "extras",
           "adult",
           "identity",
           "over_size",
@@ -11137,7 +11153,7 @@
         "type": "object"
       },
       "RunErrorCode": {
-        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``FOLDER_LOST`` (``folder``: a step was cut short and the staged folder is\nno longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and ``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
+        "description": "Why a run failed when the engine itself says so: a closed set the interface words.\n\nIt is the contract's ``RunDetail.errorCode``.\n\nAn exception's text and a child's output tail are not codes: they stay in ``error`` verbatim.\nEach code travels with its facts (``error_params``), so the interface words them in the\nreader's language. ``NFO_NO_ID`` is a tunnel's Plex check refused for want of an id in the filed\nfolder's NFO (``folder``).\n\nThe tunnel's other refusals, each raised by the rung's kernel with its facts: ``NO_FILED_FOLDER``,\n``NO_TORRENT_CLIENT``, ``NO_MEDIUM`` (none), ``TORRENT_NOT_COMPLETED`` (``hash``), ``INGEST_REFUSED``\n(``kind``, ``reason``), ``SORT_REFUSED`` (``status``, ``detail``), ``CLEAN_FAILED`` and\n``ENFORCE_FAILED`` (``problems``), ``SCRAPE_FAILED`` (``error``), ``PROVIDER_KEY_REFUSED`` (``provider``:\nevery provider of the scrape's chain answered 401 or 403, said so instead of its own text),\n``LIBRARY_FOLDER_TAKEN`` (``folder``: a filed medium scraped in place would take the name of another library\nfolder, and the two are never merged), ``QUESTION_UNWRITTEN`` (none: the identity needs a person's choice and\nthe question could not be written, so nobody would be asked), ``FOLDER_LOST`` (``folder``: a step was cut short\nand the staged folder is no longer at its name, nothing proving where it is), ``VERIFY_BLOCKED`` and\n``VERIFY_BLOCKED_AT_DISPATCH``\n(``status``, ``checks``), ``DISPATCH_REFUSED`` (``action``, ``reason``, and ``refusal``: ``outside_sandbox`` when\na sandbox's guard refused the destination).\n\nA job the worker runs in its own process: ``JOB_FAILED`` when its body answered a failing exit code\n(``code``), ``CONFIG_INVALID`` when the providers' configuration refused to load, ``ENGINE_ERROR`` for\nany other exception (``kind``, its class), ``HEALTH_ANOMALIES`` when the health check found something\n(``count``, and whichever of ``services``, ``disks``, ``log_errors``, ``log_unreadable`` it found). The\nexception's text and the anomaly lines stay in ``error``, which the interface shows as a detail.\n\nAn acquisition pass that ends its job without an exception names why (none carries a fact):\n``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage\nis no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or\nremoved while the job waited leaves nothing to do, and the job succeeds),\n``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it\nwas not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.",
         "enum": [
           "queue_timeout",
           "requeue_timeout",
@@ -11152,6 +11168,7 @@
           "scrape_failed",
           "provider_key_refused",
           "library_folder_taken",
+          "question_unwritten",
           "folder_lost",
           "enforce_failed",
           "verify_blocked",
@@ -11799,7 +11816,7 @@
       },
       "SearchRefusalsModel": {
         "additionalProperties": false,
-        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    max_release_size_gigabytes: The size ceiling the search ran under, in binary gigabytes;\n        left out when no release was refused for its size.\n    freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;\n        left out when none was.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.",
+        "description": "The contract's ``SearchRefusals``: what a concluded search found and why it kept none (row 857).\n\nAttributes:\n    raw_count: How many releases the trackers returned for the query that stood, before any filter.\n    causes: How many each demand of the quality profile refused; empty when the trackers returned\n        nothing, or no demand named its cause. A release refused by a filter that names no cause yet\n        is counted in ``raw_count`` alone.\n    accepted_audio: The audio the search accepted, as the profile or the overlay held it then: the\n        sentence that names the language cause says what the profile accepts.\n    max_release_size_gigabytes: The size ceiling the search ran under, in binary gigabytes;\n        left out when no release was refused for its size.\n    freeleech_only_trackers: The trackers whose releases were refused for not being freeleech;\n        left out when none was.\n    unanswered_trackers: The trackers that did not answer the search that kept a release: what they hold was\n        not compared; left out when all answered.\n    season: The season of the row searched; left out for a film.\n    episode: The episode of the row searched; left out for a film or a season row.\n    searched_at: When the search ran, epoch seconds; left out when the row holds no date.",
         "properties": {
           "acceptedAudio": {
             "items": {
@@ -11881,6 +11898,20 @@
               }
             ],
             "title": "Season"
+          },
+          "unansweredTrackers": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unansweredtrackers"
           }
         },
         "required": [

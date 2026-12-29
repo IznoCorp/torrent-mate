@@ -63,9 +63,14 @@ class RefusalCause(StrEnum):
     #: Fewer seeders than the ranking's minimum: every hard filter kept it, the swarm cannot serve it.
     SEEDERS = "seeders"
 
-    #: No video file of the medium is in it: filed under a category that is no video (audio, console, PC,
-    #: books), a disc image or a disc's folders, or the medium's extras alone.
+    #: No video is in it: filed by its tracker under a category that is none (audio, console, PC, books).
     NOT_VIDEO = "not_video"
+
+    #: A disc image, or a disc's folders: no video file Plex would play.
+    DISC = "disc"
+
+    #: The medium's extras alone (a making-of, a bonus disc), without the medium.
+    EXTRAS = "extras"
 
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.
     ADULT = "adult"
@@ -113,7 +118,7 @@ PROFILE_CAUSES: Final = frozenset(
 
 @dataclass(frozen=True)
 class SearchRefusals:
-    """What one concluded search found and why it kept none of it.
+    """What one concluded search found and why it kept none of it, or what it left beside the release it kept.
 
     Attributes:
         raw: How many releases the trackers returned for the query that stood, before
@@ -126,6 +131,8 @@ class SearchRefusals:
             refused a release for its size; ``None`` otherwise.
         freeleech_only_trackers: The trackers whose releases the search refused for not being
             freeleech, sorted; empty when it refused none for that.
+        unanswered_trackers: The trackers that did not answer the search that kept a release, sorted: what they
+            hold was not compared. Empty when all answered.
     """
 
     raw: int
@@ -133,6 +140,7 @@ class SearchRefusals:
     accepted_audio: tuple[str, ...] = ()
     max_release_size_gb: float | None = None
     freeleech_only_trackers: tuple[str, ...] = ()
+    unanswered_trackers: tuple[str, ...] = ()
 
     @property
     def leaves_a_pick(self) -> bool:
@@ -160,7 +168,8 @@ class SearchRefusals:
 
         Returns:
             The JSON text: ``{"raw": N, "causes": {"language": n}, "accepted_audio": ["VF"]}``, with
-            ``max_release_size_gb`` and ``freeleech_only_trackers`` when a cost limit refused a release.
+            ``max_release_size_gb`` and ``freeleech_only_trackers`` when a cost limit refused a release, and
+            ``unanswered_trackers`` when one did not answer.
         """
         data: dict[str, object] = {
             "raw": self.raw,
@@ -171,6 +180,8 @@ class SearchRefusals:
             data["max_release_size_gb"] = self.max_release_size_gb
         if self.freeleech_only_trackers:
             data["freeleech_only_trackers"] = list(self.freeleech_only_trackers)
+        if self.unanswered_trackers:
+            data["unanswered_trackers"] = list(self.unanswered_trackers)
         return json.dumps(data)
 
     @classmethod
@@ -184,7 +195,7 @@ class SearchRefusals:
             The refusals; ``None`` for no text, or a text that does not decode (logged): a
             corrupt cell must not break the read of the whole follow. A cause this code no
             longer knows is dropped. A text written before the cost limits holds no ceiling
-            and no tracker.
+            and no tracker; one written before the unanswered trackers were kept names none.
         """
         if blob is None:
             return None
@@ -201,6 +212,7 @@ class SearchRefusals:
                 accepted_audio=tuple(str(tier) for tier in data.get("accepted_audio") or ()),
                 max_release_size_gb=None if ceiling is None else float(ceiling),
                 freeleech_only_trackers=tuple(str(name) for name in data.get("freeleech_only_trackers") or ()),
+                unanswered_trackers=tuple(str(name) for name in data.get("unanswered_trackers") or ()),
             )
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             log.warning("acquire.refusals.undecodable", error=str(exc))

@@ -12,9 +12,9 @@ episodes a release's name covers, are read from here outside the package.
 
 from typing import Literal, overload
 
-from personalscraper.dispatch._identity import media_ref_from_nfo, record_folder_medium
+from personalscraper.dispatch._identity import media_ref_from_nfo, read_media_ref, record_folder_medium
 
-__all__ = ["covered_episodes", "media_ref_from_nfo", "record_folder_medium"]
+__all__ = ["covered_episodes", "media_ref_from_nfo", "read_media_ref", "record_folder_medium"]
 
 
 @overload

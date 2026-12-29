@@ -343,6 +343,7 @@ class EngineKernels:
             RungVanished: ``files_absent``: the folder is gone from a volume that is there.
         """
         from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+        from personalscraper.scraper.rename_service import name_back  # noqa: PLC0415 — with the scrape
 
         folder = _required(medium)
         if folder.exists():
@@ -354,6 +355,9 @@ class EngineKernels:
                 {"path": str(folder), "volume": volume},
                 f"the medium's volume is not mounted: {volume}",
             )
+        # Killed between the two halves of a case-only rename: no record moved, the name alone comes back.
+        if folder.parent.is_dir() and name_back(folder):
+            return folder
         if tunnel.filed and tunnel.folder_mark is not None:
             return self._cut_short(tunnel, folder, tunnel.folder_mark)
         marks = [] if tunnel.filed else self._marks(tunnel, folder)
@@ -790,7 +794,8 @@ class EngineKernels:
                 (``identity_pending``, by hand).
             RungRefused: No medium, a filed medium whose new name another library folder holds
                 (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused`` when every
-                provider of a chain refused its key, the first of them named).
+                provider of a chain refused its key, the first of them named; ``question_unwritten`` when the
+                decision it needs could not be written, tried again).
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
@@ -822,6 +827,12 @@ class EngineKernels:
             result.action, result.error = "error", "no category of the library fits the medium chosen"
         if result.action == "error":
             self._refused(tunnel, folder, result, exhausted)
+        if result.question_unwritten:
+            # Waiting for an answer to a question nobody sees would be for ever: a relaunch asks it again.
+            raise RungRefused(
+                "scrape failed: the question of its identity could not be written",
+                code=RunErrorCode.QUESTION_UNWRITTEN,
+            )
         if is_enqueued(result):
             raise RungBlocked(
                 BlockReason.IDENTITY_PENDING,
@@ -834,9 +845,39 @@ class EngineKernels:
         if tunnel.filed:
             tunnel.filed_path = str(result.media_path)
             refresh_corrected(self.config, folder, result.media_path, result.media_type, event_bus=self.event_bus)
-        tunnel.media_key = _media_key(result.media_type, result.media_path)
+        tunnel.media_key = self._keyed(result)
         self._record_chosen(tunnel, chosen, result)
         return result.media_path
+
+    def _keyed(self, result: ScrapeResult) -> str | None:
+        """Name the medium just scraped by its own sheet.
+
+        Args:
+            result: The scrape's result.
+
+        Returns:
+            Its key, as :func:`_media_key` answers it; ``None`` too for a folder gone from a disk that is there:
+            nothing is left to name, and the next step closes the journey over its absent files.
+
+        Raises:
+            RungBlocked: ``content_missing``: its disk left under the scrape. The journey waits for it, and reads
+                the sheet at the remount.
+            RungRefused: The sheet is there and cannot be read.
+        """
+        try:
+            return _media_key(result.media_type, result.media_path)
+        except (RungRefused, FileNotFoundError) as exc:
+            volume = volume_of(str(result.media_path))
+            if volume is None or self.mounted(volume):
+                if isinstance(exc, RungRefused):
+                    raise
+                log.warning("tunnel.folder_gone_after_scrape", folder=str(result.media_path))
+                return None
+            raise RungBlocked(
+                BlockReason.CONTENT_MISSING,
+                {"path": str(result.media_path), "volume": volume},
+                f"the medium's volume is not mounted: {volume}",
+            ) from exc
 
     def _refused(
         self, tunnel: Tunnel, folder: Path, result: ScrapeResult, exhausted: list[ProviderExhaustedEvent]
@@ -1704,6 +1745,10 @@ def _carried_by(medium: Path) -> tuple[tuple[int, int], ...]:
     return tuple(sorted({key for name in names for key in covered_episodes(name, marked_only=True)}))
 
 
+#: The pauses between two reads of a sheet the disk refuses, in seconds.
+_SHEET_READ_WAITS_S: Final = (1.0, 3.0)
+
+
 def _media_key(media_type: str, folder: Path) -> str | None:
     """Name a scraped medium as K3 keys it (``AcquisitionKey``), from the ids of its NFO.
 
@@ -1716,10 +1761,30 @@ def _media_key(media_type: str, folder: Path) -> str | None:
 
     Returns:
         The key's wire form; ``None`` for a medium whose NFO names no id a key can hold.
-    """
-    from personalscraper.dispatch import media_ref_from_nfo  # noqa: PLC0415
 
-    ref = media_ref_from_nfo(media_type, folder)
+    Raises:
+        FileNotFoundError: Its folder is no longer there, which reading it again would not change.
+        RungRefused: The NFO cannot be read: filed with no key, the medium would be nobody's, and another release
+            of it would not be known for the same one.
+    """
+    from personalscraper.dispatch import read_media_ref  # noqa: PLC0415
+
+    for wait in (*_SHEET_READ_WAITS_S, None):
+        try:
+            ref = read_media_ref(media_type, folder)
+            break
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            if wait is None:
+                log.error("tunnel.sheet_unread", folder=str(folder), error=str(exc))
+                raise RungRefused(
+                    f"scrape failed: the medium's sheet cannot be read: {exc}",
+                    code=RunErrorCode.SCRAPE_FAILED,
+                    params={"error": str(exc)},
+                ) from exc
+            log.info("tunnel.sheet_read_again", folder=str(folder), wait_s=wait, error=str(exc))
+            time.sleep(wait)
     if ref is None:
         return None
     wire = AcquisitionKey.of(ref, "movie" if media_type == "movie" else "show").wire

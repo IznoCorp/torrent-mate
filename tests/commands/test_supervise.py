@@ -306,6 +306,19 @@ class TestLibrarySchema:
         assert result.exit_code == 0, result.output
         assert _user_version(db_path) == head
 
+    def test_the_vertical_trailers_are_looked_for_in_the_library(
+        self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """At each start, those the library holds are said."""
+        config = _staging(test_config, monkeypatch, "staging")
+        read: list[Path | None] = []
+        monkeypatch.setattr("personalscraper.commands.supervise.log_vertical_trailers", read.append)
+
+        result = _invoke(cli_runner, config, [])
+
+        assert result.exit_code == 0, result.output
+        assert read == [config.indexer.db_path]
+
     def test_a_store_newer_than_the_code_refuses_the_boot(
         self, cli_runner: CliRunner, test_config: Config, monkeypatch: pytest.MonkeyPatch
     ) -> None:

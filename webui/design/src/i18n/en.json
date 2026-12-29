@@ -1845,6 +1845,7 @@
         "clean_failed": "Name cleaning failed.",
         "scrape_failed": "Identification failed.",
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
+        "question_unwritten": "The identification needs your choice, but the question could not be saved: the database did not answer. Relaunch the step, it will be asked again.",
         "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
@@ -2099,6 +2100,23 @@
           "only_one": "{{count}} found, which is not a video",
           "only_other": "{{count}} found, none is a video"
         },
+        "disc": {
+          "only_one": "{{count}} found, a disc copy that Plex does not play",
+          "only_other": "{{count}} found, all disc copies that Plex does not play"
+        },
+        "extras": {
+          "only_one": "{{count}} found, extras only",
+          "only_other": "{{count}} found, all extras only"
+        },
+        "noMedium": {
+          "several": "{{total}} found: {{kinds}}",
+          "disc_one": "{{count}} disc copy that Plex does not play",
+          "disc_other": "{{count}} disc copies that Plex does not play",
+          "extras_one": "{{count}} with extras only",
+          "extras_other": "{{count}} with extras only",
+          "not_video_one": "{{count}} that is not a video",
+          "not_video_other": "{{count}} that are not videos"
+        },
         "adult": {
           "only_one": "{{count}} found, adult content",
           "only_other": "{{count}} found, all adult content"
@@ -2150,6 +2168,8 @@
         }
       },
       "setAsideByLastSearch": "Left aside by the last search: {{causes}}.",
+      "unanswered_one": "{{trackers}} did not answer the last search: its releases were not compared.",
+      "unanswered_other": "{{trackers}} did not answer the last search: their releases were not compared.",
       "notSearchedYet": "Not searched yet.",
       "grabFailed": {
         "fetch_failed": "A release was found, but its torrent file could not be downloaded. Tried again at the next pass.",

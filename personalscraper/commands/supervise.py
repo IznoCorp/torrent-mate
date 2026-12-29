@@ -67,7 +67,7 @@ from personalscraper.logger import get_logger
 from personalscraper.push.dispatch import build_push_channel
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.subscribers.redis_stream import build_redis_publisher
-from personalscraper.trailers.lacking import log_what_trailers_lack
+from personalscraper.trailers.lacking import log_vertical_trailers, log_what_trailers_lack
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -509,6 +509,7 @@ def supervise(ctx: typer.Context) -> None:
     _migrate_library(config, settings)
     _refuse_quarantined_acquire(config, settings)
     log_what_trailers_lack(config, settings)
+    log_vertical_trailers(config.indexer.db_path)
 
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
