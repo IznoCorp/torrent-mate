@@ -383,7 +383,9 @@ def _recover_merge_backup(
 
     Each file goes back to its place under *media* when that place is free. A file whose place holds
     another file stays where it is, and the backup is left and reported (``merge_backup_left``): the
-    merge that wrote it refuses to start over it, so its show waits for a hand to settle it. A
+    merge that wrote it refuses to start over it, so its show waits for a hand to settle it. A backup
+    that holds images alone is settled by the rule every merge follows
+    (:func:`~personalscraper.dispatch.real_images.settle_image_backup`). A
     folder of the backup that cannot be listed counts as a file left. The backup's emptied folders
     are removed with ``rmdir`` alone, never a forced removal, journaled intent first.
 
@@ -403,6 +405,34 @@ def _recover_merge_backup(
             return 0
         log.info("orphan_would_restore", path=str(backup), kind="merge_backup")
         return 1
+    from personalscraper.dispatch.real_images import (  # noqa: PLC0415 — the scraper loads with it
+        holds_images_alone,
+        settle_image_backup,
+    )
+
+    detail = "orphan merge_backup swept"
+
+    def moved_back(parked: Path, original: Path) -> None:
+        """Say and journal one file given back."""
+        log.warning("merge_backup_restored", path=str(original))
+        if destruction is not None:
+            destruction.record(op=OP_MOVE, path=parked, actor=JOURNAL_ACTOR, detail=f"{parked} -> {original}")
+
+    if holds_images_alone(backup):
+        # A merge that ended, whose disk then refused to give a real image back: tried again, by the merge's rule.
+        if destruction is not None:
+            destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=f"{INTENT_PREFIX}{detail}")
+        settled = settle_image_backup(backup, media, moved_back)
+        if destruction is not None:
+            ended = detail if settled else f"{FAILED_PREFIX}{detail}"
+            destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=ended)
+        if settled:
+            log.info("orphan_swept", path=str(backup), kind="merge_backup")
+            return 1
+        log.error("merge_backup_left", path=str(backup), reason="an image could not be given back")
+        if left_backups is not None:
+            left_backups.append(backup)
+        return 0
     # A folder of the backup that cannot be listed may hide files: each counts as one left.
     files, left = list_tree_entries(backup)
     for parked in files:
@@ -417,9 +447,7 @@ def _recover_merge_backup(
             left += 1
             log.error("merge_backup_restore_failed", path=str(parked), error=str(exc))
             continue
-        log.warning("merge_backup_restored", path=str(original))
-        if destruction is not None:
-            destruction.record(op=OP_MOVE, path=parked, actor=JOURNAL_ACTOR, detail=f"{parked} -> {original}")
+        moved_back(parked, original)
     if left:
         # Reported, never removed: the files left may be the only copies of library episodes.
         log.error("merge_backup_left", path=str(backup), files_left=left)
@@ -427,7 +455,6 @@ def _recover_merge_backup(
             left_backups.append(backup)
         return 0
     # Folders alone should remain: removed with ``rmdir``, which refuses any that still holds something.
-    detail = "orphan merge_backup swept"
     if destruction is not None:
         destruction.record(op=OP_DELETE, path=backup, actor=JOURNAL_ACTOR, detail=f"{INTENT_PREFIX}{detail}")
     if not remove_emptied_tree(backup):
