@@ -3,6 +3,9 @@
 The replay of 2026-12-28 found both ends broken where the mocks were green (D2): the server moves the decision
 of a filed medium to its library folder and names no staged medium for it, so the screen opened on a folder
 nothing waited on, and every choice was refused by the client itself, no request leaving.
+
+A medium the library holds is corrected by what its sheet names, on its library folders, whatever was decided of it:
+the files are read first, so its folder is on a disk that is there, and the choice gives back what was shown of them.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from personalscraper.app.tunnels.kernels import _media_key
 from personalscraper.app.tunnels.model import BlockReason, Rung, Tunnel, TunnelId, TunnelKind, TunnelState
 from personalscraper.app.tunnels.steps import _step_error_details
 from personalscraper.core.run_history_port import RunErrorCode
+from personalscraper.core.sqlite import _fs_probe
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper.decision_writer import DecisionWriter
 from tests.app_e2e.conftest import AppServer
@@ -34,11 +38,17 @@ from tests.app_e2e.conftest import AppServer
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from playwright.sync_api import Page, Route
+    from playwright.sync_api import Page, Request, Response, Route
 
     from personalscraper.conf.models.config import Config
 
 pytestmark = pytest.mark.app_e2e
+
+#: Where the files are read, and where the choice made on them is sent.
+_IDENTITY = "/api/v1/library/identity"
+
+#: « Corriger » on the seeded film's own sheet.
+_CORRECT = '[data-library-correct="movie:tmdb:949"]'
 
 #: The film it is corrected to, as TMDB numbers it.
 _MAGNOLIA = 334
@@ -101,25 +111,57 @@ class _Filed:
             store.close()
 
 
+def _chosen(sent: Request) -> bool:
+    """Say whether a request is a choice made for a medium of the library.
+
+    Args:
+        sent: The request.
+
+    Returns:
+        Whether it is; the read of its files bears the same address.
+    """
+    return sent.method == "POST" and sent.url.endswith(_IDENTITY)
+
+
+def _choice_answered(response: Response) -> bool:
+    """Say whether a response answers a choice.
+
+    Args:
+        response: The response.
+
+    Returns:
+        Whether it does.
+    """
+    return _chosen(response.request)
+
+
 @pytest.fixture
-def filed(app_server: AppServer, test_config: Config, tmp_path: Path) -> _Filed:
+def filed(app_server: AppServer, test_config: Config, monkeypatch: pytest.MonkeyPatch) -> _Filed:
     """File the seeded film: its tunnel done in its library folder, its decision settled by a person.
 
     Args:
         app_server: The running server, whose databases are written beside it.
         test_config: Its configuration.
-        tmp_path: The test's directory.
+        monkeypatch: The test's monkeypatch.
 
     Returns:
         The film.
     """
     staged = test_config.paths.staging_dir / "001-MOVIES" / "Heat (1995)"
-    library = tmp_path / "disk" / "films" / "Heat (1995)"
+    disk = test_config.disks[0].path
+    library = disk / test_config.category("movies").folder_name / "Heat (1995)"
     library.mkdir(parents=True)
     (library / "Heat (1995).mkv").write_bytes(b"x")
     (library / "Heat.nfo").write_text(
         '<movie><title>Heat</title><uniqueid type="tmdb" default="true">949</uniqueid></movie>', encoding="utf-8"
     )
+    # ON A LIBRARY DISK THAT IS THERE, where the index says it is: the temporary directory is no volume of its own.
+    probed = _fs_probe._is_mount_root
+    monkeypatch.setattr(_fs_probe, "_is_mount_root", lambda path: path == str(disk) or probed(path))
+    assert test_config.indexer.db_path is not None
+    with closing(sqlite3.connect(test_config.indexer.db_path)) as index, index:
+        index.execute("UPDATE disk SET mount_path = ? WHERE id = 1", (str(disk),))
+        index.execute("UPDATE path SET rel_path = ? WHERE rel_path = 'films/X'", (str(library.relative_to(disk)),))
     writer = DecisionWriter(test_config.app_db_path)
     decision_id = writer.upsert(staged, "movie", "Heat", 1995, "mid_band", "[]", "run-1")
     assert decision_id is not None
@@ -160,9 +202,9 @@ def _correct_from_the_sheet(server: AppServer, page: Page, filed: _Filed) -> lis
     page.goto(server.origin + "/media/tmdb/949")
     writes: list[str] = []
     page.on("request", lambda request: writes.append(request.url) if request.method != "GET" else None)
-    page.locator("[data-decision-correct]").click()
+    page.locator(_CORRECT).click()
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
-    assert unquote(page.url).endswith(f"/resolution/{filed.staged}")
+    assert unquote(page.url).endswith(f"/resolution/{filed.library}")
     # « Laisser tel quel » says the folder waits aside on the machine, false of a film of the library.
     assert page.locator("[data-leave]").count() == 0
     return writes
@@ -177,7 +219,9 @@ def _nothing_changed(server: AppServer, page: Page, filed: _Filed, writes: list[
         filed: The film.
         writes: What the page sent since « Corriger ».
     """
-    assert [one for one in writes if "/decisions/" in one and not one.endswith("/search")] == []
+    assert [
+        one for one in writes if ("/decisions/" in one and not one.endswith("/search")) or one.endswith(_IDENTITY)
+    ] == []
     status, choice, folder = filed.decision()
     assert (status, choice["provider_id"], folder) == ("resolved", 949, str(filed.staged))
     assert filed.journeys() == ["filed-heat"]
@@ -187,7 +231,7 @@ def _nothing_changed(server: AppServer, page: Page, filed: _Filed, writes: list[
     assert waiting == []
     assert page.locator("[data-resolution]").count() == 0
     page.goto(server.origin + "/media/tmdb/949")
-    page.locator("[data-decision-correct]").wait_for()
+    page.locator(_CORRECT).wait_for()
 
 
 def _magnolia_is_asked(filed: _Filed, via: str) -> None:
@@ -199,6 +243,9 @@ def _magnolia_is_asked(filed: _Filed, via: str) -> None:
     """
     status, choice, folder = filed.decision()
     assert (status, folder) == ("resolved", str(filed.library))
+    # THE FILES THE SCREEN NAMED go with the choice: nothing proves the application wrote that sheet.
+    former = choice.pop("former")
+    assert isinstance(former, dict) and former["files"] == ["Heat.nfo"]
     assert choice == {"provider": "tmdb", "provider_id": _MAGNOLIA, "via": via, "title": "Magnolia"}
     tunnel, asked = filed.correction()
     assert (tunnel.state, tunnel.rung) == (TunnelState.QUEUED, Rung.SCRAPE)
@@ -214,7 +261,7 @@ def test_a_filed_film_is_corrected_with_a_candidate_from_its_sheet(
 
     candidate = page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]')
     candidate.wait_for()
-    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+    with page.expect_response(_choice_answered) as resolved:
         candidate.click()
 
     assert resolved.value.status == 200
@@ -256,7 +303,7 @@ def test_a_filed_film_is_corrected_by_hand_from_its_sheet(
 
     page.locator("[data-manual]").click()
     page.get_by_text("Magnolia", exact=True).click()
-    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+    with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()
 
     assert resolved.value.status == 200
@@ -270,18 +317,10 @@ def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
     """The refusal found him on the library's list, his search lost, to start again from the sheet."""
     page = signed_in_page
     _correct_from_the_sheet(app_server, page, filed)
+    refusal = {"code": "library.folders_changed", "title": "Conflict", "status": 409, "detail": "changed", "params": {}}
     page.route(
-        "**/decisions/*/resolve",
-        lambda route: route.fulfill(
-            status=409,
-            json={
-                "code": "decision.not_pending",
-                "title": "Conflict",
-                "status": 409,
-                "detail": "settled",
-                "params": {},
-            },
-        ),
+        f"**{_IDENTITY}",
+        lambda route: route.fulfill(status=409, json=refusal) if _chosen(route.request) else route.continue_(),
     )
 
     page.locator("[data-manual]").click()
@@ -289,7 +328,7 @@ def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
     searched = page.url
     page.locator("[data-add]").click()
 
-    page.locator("#toastmsg", has_text="decision").wait_for()
+    page.locator("#toastmsg", has_text="changed since they were shown").wait_for()
     page.locator("[data-add]").wait_for(state="hidden")
     page.wait_for_timeout(500)
     assert page.url == searched and "/add" in searched
@@ -313,7 +352,7 @@ def test_a_filed_film_is_corrected_by_hand_from_what_waits(
     page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').wait_for()
     page.locator("[data-manual]").click()
     page.get_by_text("Magnolia", exact=True).click()
-    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+    with page.expect_response(_choice_answered) as resolved:
         page.locator("[data-add]").click()
 
     assert resolved.value.status == 200
@@ -352,7 +391,7 @@ def test_a_correction_refused_for_a_name_taken_says_so_and_stays_on_the_film_it_
     """The card names the folder in the way; the film's own sheet corrects again, the other film's opens nothing."""
     page = signed_in_page
     _correct_from_the_sheet(app_server, page, filed)
-    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+    with page.expect_response(_choice_answered):
         page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
     _refuse_its_scrape(filed)
 
@@ -360,11 +399,11 @@ def test_a_correction_refused_for_a_name_taken_says_so_and_stays_on_the_film_it_
     page.get_by_text("Another library folder is already named “Magnolia (1999)”").first.wait_for()
 
     page.goto(app_server.origin + "/media/tmdb/949?kind=movie")
-    page.locator(f'[data-decision-correct="{filed.decision_id}"]').wait_for()
+    page.locator(_CORRECT).wait_for()
     with page.expect_response(lambda response: response.url.endswith("/decisions/")):
         page.goto(app_server.origin + f"/media/tmdb/{_MAGNOLIA}?kind=movie")
     page.get_by_role("heading", name="Magnolia").first.wait_for()
-    assert page.locator("[data-decision-correct]").count() == 0
+    assert page.locator('[data-part="decision/correct"]').count() == 0
 
 
 def test_a_film_whose_correction_was_refused_is_corrected_again_from_its_own_sheet(
@@ -373,18 +412,18 @@ def test_a_film_whose_correction_was_refused_is_corrected_again_from_its_own_she
     """Refused, back to the sheet, « Corriger » again: another choice is taken, on the film's own library folder."""
     page = signed_in_page
     _correct_from_the_sheet(app_server, page, filed)
-    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+    with page.expect_response(_choice_answered):
         page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
     refused, _asked = filed.correction()
     _refuse_its_scrape(filed)
 
     page.goto(app_server.origin + "/media/tmdb/949")
     page.locator('[data-decision-part="not-applied"]').wait_for()
-    page.locator(f'[data-decision-correct="{filed.decision_id}"]').click()
+    page.locator(_CORRECT).click()
     candidate = page.locator(f'[data-resolve][data-provider-id="{_FARGO}"]')
     candidate.wait_for()
     assert unquote(page.url).endswith(f"/resolution/{filed.library}")
-    with page.expect_response(lambda response: response.url.endswith("/resolve")) as resolved:
+    with page.expect_response(_choice_answered) as resolved:
         candidate.click()
 
     assert resolved.value.status == 200
@@ -514,7 +553,7 @@ def test_a_choice_undone_is_never_sent_whatever_becomes_of_the_page(
     page = signed_in_page
     _choose_magnolia(app_server, page, filed)
     writes: list[str] = []
-    page.context.on("request", lambda request: writes.append(request.url) if "/resolve" in request.url else None)
+    page.context.on("request", lambda request: writes.append(request.url) if _chosen(request) else None)
 
     page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
     page.locator("#toastundo").click()
@@ -673,7 +712,7 @@ def test_a_correction_stopped_past_its_new_sheet_leads_to_the_sheet_of_the_film_
     """« Voir la fiche » opened the former film: the card and its panel lead to the one the library holds."""
     page = signed_in_page
     _correct_from_the_sheet(app_server, page, filed)
-    with page.expect_response(lambda response: response.url.endswith("/resolve")):
+    with page.expect_response(_choice_answered):
         page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
     _refuse_its_scrape(filed)
     # As the scrape leaves the folder: its own sheet names the film chosen, a former file still beside it.
@@ -681,6 +720,13 @@ def test_a_correction_stopped_past_its_new_sheet_leads_to_the_sheet_of_the_film_
         f'<movie><title>Magnolia</title><uniqueid type="tmdb" default="true">{_MAGNOLIA}</uniqueid></movie>',
         encoding="utf-8",
     )
+    # AND AS IT TELLS THE INDEX, whose number the sheet's « Corriger » bears.
+    assert filed.config.indexer.db_path is not None
+    with closing(sqlite3.connect(filed.config.indexer.db_path)) as index, index:
+        index.execute(
+            "UPDATE media_item SET title = 'Magnolia', external_ids_json = ? WHERE title = 'Heat'",
+            (json.dumps({"tmdb": {"series_id": str(_MAGNOLIA), "episode_id": None}}),),
+        )
     tunnel, _asked = filed.correction()
 
     page.goto(app_server.origin + "/acquisition?tab=todo")
@@ -693,7 +739,9 @@ def test_a_correction_stopped_past_its_new_sheet_leads_to_the_sheet_of_the_film_
     page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
     link.click()
     page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")
-    page.locator(f'[data-decision-correct="{filed.decision_id}"]').wait_for()
+    page.locator(f'[data-library-correct="movie:tmdb:{_MAGNOLIA}"]').click()
+    page.wait_for_url("**/resolution/**")
+    assert unquote(page.url).endswith(f"/resolution/{filed.library}")
 
 
 def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
