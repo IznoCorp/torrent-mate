@@ -356,6 +356,7 @@
     "copy_line": "{{verdict}}: {{folder}} (score {{score}})",
     "copy_told": "{{verdict}}: {{folder}} ({{facts}})",
     "file_line": "{{file}}: {{resolution}} {{codec}} {{audio}} {{marker}} {{format}}, {{size}} bytes, {{duration}}; audio {{audio_languages}}; subtitles {{subtitle_languages}}; score {{score}}",
+    "unnamed": "language not named",
     "why_deleted": "The copies to delete score lower than the one kept.",
     "kept_whole": "Kept whole: {{reason}}",
     "reason": {

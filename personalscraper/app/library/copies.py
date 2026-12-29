@@ -118,7 +118,8 @@ class FileFacts:
         format: The file's extension.
         size_bytes: Its size.
         duration_ms: Its duration, or ``None``; compared between copies, never scored.
-        audio_languages: Its audio tracks' languages.
+        audio_languages: The languages its audio tracks name.
+        audio_unnamed: Whether one of its audio tracks names no language.
         subtitle_languages: Its subtitles' languages, embedded and beside it (``"?"`` when unnamed).
         may_hold_french_subtitle: A subtitle of it is French, or names no language.
         holds_french_subtitle: A subtitle of it is known French and not forced.
@@ -136,6 +137,7 @@ class FileFacts:
     size_bytes: int
     duration_ms: int | None
     audio_languages: frozenset[str]
+    audio_unnamed: bool
     subtitle_languages: frozenset[str]
     may_hold_french_subtitle: bool
     holds_french_subtitle: bool
@@ -228,6 +230,9 @@ class FolderContent:
 
 #: How far apart, in percent of the shorter, two copies of one video may run and still be compared.
 _DURATION_TOLERANCE_PERCENT: Final[int] = 5
+
+#: What is missing of a file one of whose audio tracks names no language.
+_UNNAMED_AUDIO: Final[str] = "audio language not named"
 
 #: Subtitle files that may sit beside a video.
 _SUBTITLE_EXTENSIONS: Final[frozenset[str]] = frozenset({"srt", "sub", "idx", "ass", "ssa", "vtt", "sup", "smi"})
@@ -581,9 +586,10 @@ def _audio_facts(file: IndexFile) -> tuple[tuple[str, ...], tuple[str, ...], fro
         else:
             shown.append(found[0])
             spellings.extend((*found, "Atmos") if track.is_atmos else found)
-        language = language_code(track.lang)
+        # An unknown one is missing: never scored, never lost for certain, so no copy goes on it.
+        language = audio_language(file.name, track.lang)
         if language is None:
-            missing.append("audio language")
+            missing.append(_UNNAMED_AUDIO)
         else:
             languages.add(language)
     return tuple(shown), tuple(spellings), frozenset(languages), missing
@@ -651,7 +657,9 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
     ]
     subtitles.extend(sidecars)
     holds_french = any(one.language == "fr" and one.certain and not one.forced for one in subtitles)
-    language_token = _language_token(audio_languages, holds_french)
+    unnamed = _UNNAMED_AUDIO in missing_audio
+    # A track that names no language may be the French one: the file is not said to be without it.
+    language_token = None if unnamed else _language_token(audio_languages, holds_french)
     episode = _episode(file) if kind == "show" else None
     duration = next((one.duration_ms for one in file.streams if one.kind == "video"), None) or None
     missing = missing_video + missing_audio + ([] if duration else ["duration"])
@@ -681,6 +689,7 @@ def _translate(file: IndexFile, sidecars: Sequence[_Subtitle], ranking: RankingC
         size_bytes=file.size_bytes,
         duration_ms=duration,
         audio_languages=audio_languages,
+        audio_unnamed=unnamed,
         subtitle_languages=frozenset(one.language or "?" for one in subtitles),
         may_hold_french_subtitle=any(one.language in ("fr", None) for one in subtitles),
         holds_french_subtitle=holds_french,

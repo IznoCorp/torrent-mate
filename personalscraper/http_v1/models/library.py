@@ -625,7 +625,8 @@ class SameIdFolderModel(ContractModel):
         size_bytes: What they weigh together.
         resolutions: The resolutions among them, the most files first.
         codecs: The video codecs among them, likewise.
-        audio_languages: The languages of their audio tracks.
+        audio_languages: The languages their audio tracks name.
+        audio_unnamed: Whether an audio track of theirs names no language.
         subtitle_languages: The languages their subtitles name.
         episodes: The episodes they hold, in order; none for a film.
         other_files: The files beside its videos that a deletion would lose for good.
@@ -643,6 +644,7 @@ class SameIdFolderModel(ContractModel):
     resolutions: list[str]
     codecs: list[str]
     audio_languages: list[str]
+    audio_unnamed: bool
     subtitle_languages: list[str]
     episodes: list[str]
     other_files: int
