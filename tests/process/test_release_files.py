@@ -163,7 +163,12 @@ def _clean(config: Config, folder: Path, journal: RecordingJournal, *, batch: bo
 
 @pytest.mark.parametrize("batch", [False, True])
 def test_what_is_filed_is_the_medium_and_nothing_else(config: Config, batch: bool) -> None:
-    """The release's files go, each journaled; the medium's stay; the seeding files are not touched."""
+    """The release's files go, each journaled; the medium's stay; the seeding files are not touched.
+
+    Design: docs/reference/pipeline-internals.md#what-a-release-carries-beside-its-video
+    Contract: What is filed is a list of what is kept; the rest of a release goes at the clean, each file
+    journaled, from the staged copy alone.
+    """
     source, folder = _staged(config, KEPT | JUNK)
     journal = RecordingJournal()
 
@@ -181,7 +186,11 @@ def test_what_is_filed_is_the_medium_and_nothing_else(config: Config, batch: boo
 
 
 def test_a_persons_files_stay_and_are_said(config: Config) -> None:
-    """A poster or a sheet put in the staged folder is no release's: kept, and said when it names no medium."""
+    """A poster or a sheet put in the staged folder is no release's: kept, and said when it names no medium.
+
+    Design: docs/reference/pipeline-internals.md#what-a-release-carries-beside-its-video
+    Contract: A file no release is recorded to have brought is never removed, and is said.
+    """
     _source, folder = _staged(config, KEPT | JUNK)
     own = {"poster.jpg": b"mine", "Movie Alpha.nfo": SHEET.encode(), "notes.txt": b"my notes"}
     _write(folder, own)

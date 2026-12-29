@@ -53,6 +53,12 @@
       "tests": [
         "tests/verify/test_verifier.py::TestVerifyCheckFixCycle::test_verify_check_fix_recheck_cycle"
       ]
+    },
+    "what-a-release-carries-beside-its-video": {
+      "tests": [
+        "tests/process/test_release_files.py::test_a_persons_files_stay_and_are_said",
+        "tests/process/test_release_files.py::test_what_is_filed_is_the_medium_and_nothing_else"
+      ]
     }
   },
   "skip_audit": [
