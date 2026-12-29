@@ -3759,9 +3759,7 @@ def test_the_ladder_names_the_tracker_silent_at_the_choice(
         ladder = _every_card(reads.queue(_actor(ALICE)))[0].ladder
 
     assert ladder is not None
-    assert {stage.rung: stage.unanswered_trackers for stage in ladder if stage.unanswered_trackers} == {
-        rung: ("v3x",)
-    }
+    assert {stage.rung: stage.unanswered_trackers for stage in ladder if stage.unanswered_trackers} == {rung: ("v3x",)}
 
 
 def test_a_card_keeps_the_way_to_the_releases_kept_for_a_pick(reads: CardReads, acquisitions: FakeAcquisitions) -> None:
