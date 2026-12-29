@@ -11689,6 +11689,13 @@
             "type": "integer",
             "description": "the year a person typed for this film, which no source dates, while it can still be corrected with `setJourneyYear`: the film is in the staging and no worker is on it. Left out otherwise"
           },
+          "lacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepReason"
+            },
+            "description": "what the medium's scrape could not put in place (a poster, an episode's image or its sheet: `params.part`, with its `season` and `episode`), or put for want of better (an image of the video). NO FAILURE: the medium goes on and is filed. Left out when nothing lacks"
+          },
           "failedReason": {
             "$ref": "#/components/schemas/StepReason",
             "description": "why `failedStep` refused, in the step's own words, when the step said so: a code and its facts, worded by the interface from its `reasons` catalogue (a skipped dispatch's identity veto names its `cause`). Left out when the step said nothing or its record does not read — the card then names the step alone. Carried only with `failedStep` or a step error at the Plex check"
@@ -13996,6 +14003,13 @@
               "$ref": "#/components/schemas/OwedThing"
             },
             "description": "what the filed medium still misses and when each thing is tried again; ABSENT when nothing"
+          },
+          "lacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepReason"
+            },
+            "description": "what the medium's library folder lacks as this read finds it (a poster, an episode's image or its sheet: `params.part`, with its `season` and `episode`), or holds for want of better (an image of the video). It carries no cause: the folder does not say why. Left out when nothing lacks, or the medium is not held"
           },
           "trailerFiled": {
             "type": "boolean",
@@ -19679,6 +19693,8 @@
           "step.scrape.library_folder_taken",
           "step.scrape.artwork_failed",
           "step.scrape.artwork_recovery_failed",
+          "step.scrape.image_missing",
+          "step.scrape.image_stand_in",
           "step.scrape.episode_nfo_failed",
           "step.scrape.episode_nfo_unreadable",
           "step.scrape.episode_exists",

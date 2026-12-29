@@ -42,6 +42,7 @@ from personalscraper.app.library.facts import (
     trailer_key_of,
 )
 from personalscraper.app.library.identity import MediaKind, Provider, ref_key
+from personalscraper.app.library.lacks import folder_lacks
 from personalscraper.app.library.listing import held_of, open_reader, resolve_media_folder
 from personalscraper.app.library.provider_episodes import SHEET_WAIT_S, ProviderEpisodes
 from personalscraper.app.owed.model import medium_keys
@@ -393,6 +394,7 @@ class MediaSheets:
             # languages this read does not ask, so « no trailer from the provider » was
             # said over a folder holding one. Read on disk only when the provider gave none.
             trailer_filed=trailer_key is None and _folder_trailer(mounted, answer.kind),
+            lacks=folder_lacks(mounted, answer.kind),
             held_ids=dict(held.ids) if held is not None else {},
             language_poster_url=(
                 poster_for(self._language_posters(), held.kind, held.ids) if held is not None else None

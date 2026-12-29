@@ -438,6 +438,8 @@ def format_report_text(report: LibraryReport) -> str:
                 explanation = _explain_finding(warn)
                 lines.append(f"      {warn}: {count}")
                 lines.append(f"        → {explanation}")
+                if fix := _VALIDATION_FIXES.get(warn):
+                    lines.append(f"        ✓ {fix}")
             lines.append("")
 
         # Rescrape summary

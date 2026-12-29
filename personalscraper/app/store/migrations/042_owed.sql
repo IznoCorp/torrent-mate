@@ -1,4 +1,4 @@
--- 041: what a filed medium still misses, and when it is tried again.
+-- 042: what a filed medium still misses, and when it is tried again.
 --
 -- What a filing missed (a trailer refused, a title unread) was never asked for again once the medium was in the
 -- library, and nobody was told. Each thing missing is a row, kept by the medium's provider id: a renamed folder keeps
@@ -34,6 +34,6 @@ CREATE TABLE owed_look (
     looked_at     REAL NOT NULL                -- when the whole library was last looked at for this kind
 ) WITHOUT ROWID;
 
-PRAGMA user_version = 41;
+PRAGMA user_version = 42;
 
 COMMIT;

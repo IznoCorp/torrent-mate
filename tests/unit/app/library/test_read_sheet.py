@@ -23,6 +23,7 @@ from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.indexer.library_view import LibraryIndex
 from personalscraper.owed import OwedKindId
+from tests._images import stand_in
 from tests.unit.app.library.world import World, catalogued
 
 
@@ -532,6 +533,31 @@ def test_a_sheet_says_what_the_medium_misses_until_its_trailer_is_there(world: W
     assert asked == [("movie:tmdb:593",)]
     (folder / "Solaris-trailer.mp4").write_bytes(b"trailer")
     assert sheets.read_sheet(world.actor, MediaRef(tmdb_id=593)).owed == ()
+
+
+def test_a_held_show_says_what_its_folder_lacks(world: World, tmp_path: Path) -> None:
+    """Read on the disk: the poster of the video, no landscape, the season's poster, one episode's image and sheet."""
+    world.index.mount(1, tmp_path / "disk1")
+    show = world.index.item("Outer Range", kind="show", tvdb="391101")
+    world.index.episodes(show, 1, [1], folder="series/Outer Range (2022)/Saison 01")
+    folder = tmp_path / "disk1" / "series" / "Outer Range (2022)"
+    season = folder / "Saison 01"
+    season.mkdir(parents=True)
+    (folder / "poster.jpg").write_bytes(stand_in())
+    for name in ("S01E01 - A.mkv", "S01E01 - A.nfo", "S01E01 - A-thumb.jpg", "S01E02 - B.mkv"):
+        (season / name).write_bytes(b"x")
+    details = _show_details()
+    world.tvdb.shows["391101"] = MediaDetails(**{**details.__dict__, "external_ids": {}})
+
+    lacks = world.sheets.read_sheet(world.actor, MediaRef(tvdb_id=391101)).lacks
+
+    assert [(one.code.value.rpartition(".")[2], one.params["part"], one.params.get("episode")) for one in lacks] == [
+        ("image_stand_in", "poster", None),
+        ("image_missing", "landscape", None),
+        ("image_missing", "season_poster", None),
+        ("image_missing", "episode_image", 2),
+        ("image_missing", "episode_nfo", 2),
+    ]
 
 
 def test_a_sheet_whose_provider_holds_no_translation_says_the_stored_one(world: World) -> None:

@@ -8,6 +8,7 @@ one, the folder went back to its former name, and the journey, the library and P
 
 from __future__ import annotations
 
+import io
 import itertools
 import shutil
 import sqlite3
@@ -19,6 +20,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from PIL import Image
 
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.api.metadata._base import EpisodeInfo, SeasonDetails
@@ -40,6 +42,7 @@ from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.scraper.decision_writer import DecisionWriter
 from personalscraper.written_files import WrittenFiles
 from tests._destruction_journal import RecordingJournal
+from tests._images import jpeg
 from tests.dispatch.test_filing_precedence import config, disk
 
 __all__ = ["config", "disk"]
@@ -354,7 +357,7 @@ def chain(
     monkeypatch.setattr("personalscraper.scraper.scraper.extract_stream_info", lambda *_a, **_k: None)
     monkeypatch.setattr(
         "requests.Session.get",
-        lambda _self, url, **_k: SimpleNamespace(content=url.encode(), raise_for_status=lambda: None),
+        lambda _self, url, **_k: SimpleNamespace(content=_image_of(url), raise_for_status=lambda: None),
     )
     store, acquire = AppStore(config.app_db_path), build_acquire_store(config.acquire)
     try:
@@ -376,6 +379,21 @@ def _ids_said(folder: Path) -> set[str]:
     return {uid.text or "" for nfo in folder.glob("*.nfo") for uid in ET.parse(nfo).getroot().iter("uniqueid")}
 
 
+def _image_of(url: str) -> bytes:
+    """An image that says the address it came from, of its place's shape.
+
+    Args:
+        url: The address.
+
+    Returns:
+        Its bytes.
+    """
+    content = io.BytesIO()
+    size = (60, 90) if url.endswith(("-posters.jpg", "-season.jpg")) else (160, 90)
+    Image.new("RGB", size).save(content, "JPEG", comment=url.encode())
+    return content.getvalue()
+
+
 def _drawn_for(folder: Path) -> set[str]:
     """The media the images of a folder were fetched for.
 
@@ -385,7 +403,8 @@ def _drawn_for(folder: Path) -> set[str]:
     Returns:
         Their ids.
     """
-    return {image.read_text().rsplit("/", 1)[1].split("-")[0] for image in folder.rglob("*.jpg")}
+    comments = [Image.open(image).info["comment"].decode() for image in folder.rglob("*.jpg")]
+    return {url.rsplit("/", 1)[1].split("-")[0] for url in comments}
 
 
 @pytest.mark.parametrize(("former", "chosen"), _ORDERS, ids=_ORDER_IDS)
@@ -529,7 +548,7 @@ def test_what_a_person_put_or_edited_is_kept(chain: Callable[[str], _Chain]) -> 
     film = _identified(chain)
     sheet = film.folder / "Autumn Quarry.nfo"
     sheet.write_text(sheet.read_text().replace("The story of", "What I thought of"))
-    kept = {"Autumn Quarry-poster.jpg": b"my poster", "notes.nfo": b"my notes", "behind.jpg": b"my picture"}
+    kept = {"Autumn Quarry-poster.jpg": jpeg(), "notes.nfo": b"my notes", "behind.jpg": b"my picture"}
     for name, content in kept.items():
         (film.folder / name).write_bytes(content)
     (film.folder / "Extras").mkdir()

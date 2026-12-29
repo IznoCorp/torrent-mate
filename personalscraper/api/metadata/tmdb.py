@@ -505,10 +505,10 @@ class TMDBClient(
         media_id: str,
         media_type: MediaType = MediaType.MOVIE,
     ) -> list[ArtworkItem]:
-        """Fetch artwork images for a movie or TV show.
+        """Fetch every artwork image of a movie or TV show, in every language.
 
-        Uses the images sub-resource from the details endpoint to avoid
-        a separate API call.
+        A details read lists only the images in the configured languages: this one finds the poster of a film that
+        has one in its own language alone. Which language is preferred is the caller's to say.
 
         Args:
             media_id: TMDB media ID.
@@ -517,12 +517,7 @@ class TMDBClient(
         Returns:
             List of ArtworkItem (posters, backdrops, logos).
         """
-        params: dict[str, object] = {
-            "language": self._language,
-            "include_image_language": f"{self._language},{self._fallback_language},en,null",
-        }
-        endpoint = f"/{media_type}/{media_id}/images"
-        raw = self._transport.get(endpoint, params=params)
+        raw = self._transport.get(f"/{media_type}/{media_id}/images")
         if not isinstance(raw, dict):
             return []
         return parse_artwork(raw)

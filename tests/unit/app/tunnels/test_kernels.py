@@ -791,6 +791,26 @@ def test_the_scrape_returns_the_renamed_medium(config: Config, monkeypatch: pyte
     assert _kernels(config).scrape(_tunnel(), medium) == renamed
 
 
+def test_what_a_passing_scrape_lacks_is_kept_on_its_journey(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The medium goes on, and its journey keeps what was not put in place: it was dropped, and nobody knew."""
+    medium = _folder(config, "001-MOVIES", "Inception (2010)")
+    missing = StepReason(StepReasonCode.SCRAPE_IMAGE_MISSING, {"part": "landscape", "cause": "none"})
+    stands_in = StepReason(StepReasonCode.SCRAPE_IMAGE_STAND_IN, {"part": "poster", "cause": "none"})
+    result = ScrapeResult(media_path=medium, media_type="movie", action="scraped", reasons=[missing, stands_in])
+    _scraped(monkeypatch, result)
+    tunnel = _tunnel()
+
+    assert _kernels(config).scrape(tunnel, medium) == medium
+    assert [(one.code, one.params["name"], one.params["part"]) for one in tunnel.lacks] == [
+        (StepReasonCode.SCRAPE_IMAGE_MISSING, "Inception (2010)", "landscape"),
+        (StepReasonCode.SCRAPE_IMAGE_STAND_IN, "Inception (2010)", "poster"),
+    ]
+
+    result.reasons = []
+    _kernels(config).scrape(tunnel, medium)
+    assert tunnel.lacks == (), "the next scrape found all of it"
+
+
 def test_a_failed_scrape_is_refused(config: Config, monkeypatch: pytest.MonkeyPatch) -> None:
     """A scrape error refuses the rung with the error."""
     medium = _folder(config, "001-MOVIES", "Inception (2010)")

@@ -93,7 +93,7 @@
     "episode_xref_secondary_id_present": "Les épisodes devraient porter l'uniqueid secondaire (de référence croisée)",
     "episode_xref_imdb_id_present": "Les épisodes devraient porter un uniqueid IMDb",
     "streamdetails": "Le NFO devrait contenir un bloc {{tag}}",
-    "poster_present": "L'affiche doit être présente",
+    "poster_present": "L'affiche devrait être présente",
     "artwork_landscape": "Le visuel horizontal devrait être présent",
     "season_posters": "Chaque saison devrait avoir une affiche de saison",
     "no_duplicate_videos": "La racine d'un film doit contenir au plus une vidéo principale",

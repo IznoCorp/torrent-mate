@@ -528,7 +528,7 @@ class GrabPassMixin(SearchRecordMixin, PassGatesMixin):
     def _record_seed_obligation(self, info_hash: str, source_tracker: str) -> None:
         """Record the seeding obligation for a freshly grabbed torrent: a grab ALWAYS writes its row (row 1015).
 
-        The row snapshots the floors AND the rule that meets them (``seed_rule``, migration 041), built by
+        The row snapshots the floors AND the rule that meets them (``seed_rule``, migration 042), built by
         the one builder (:func:`~personalscraper.acquire.obligation_backfill.obligation_row`). A tracker that
         declares no ``economy`` block (or is no longer configured) still gets its row, with the rule
         ``unknown`` and floors 0: its rules are not written, and unknown is never free (operator ruling O-3

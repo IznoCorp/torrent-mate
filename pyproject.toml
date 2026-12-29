@@ -49,6 +49,8 @@ dependencies = [
     "google-auth>=2.40",
     # Fernet: the Plex tokens a sign-in keeps are encrypted in app.db.
     "cryptography>=49.0",
+    # Decodes every image before it takes its place: a truncated poster is never kept.
+    "pillow>=12.0",
 ]
 
 [project.optional-dependencies]

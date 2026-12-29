@@ -97,6 +97,18 @@ _UNWRITTEN_CAUSES: Final = {
 }
 
 
+def unwritten_cause(exc: OSError) -> str:
+    """What of the disk kept a file from being written.
+
+    Args:
+        exc: What the writing raised.
+
+    Returns:
+        ``denied``, ``full``, ``gone``, or ``disk`` for any other error.
+    """
+    return _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk")
+
+
 def unwritten_sheet(name: str, exc: Exception) -> StepReason:
     """Say why a medium's sheet was not written.
 
@@ -107,7 +119,7 @@ def unwritten_sheet(name: str, exc: Exception) -> StepReason:
     Returns:
         The reason the card and the passage word.
     """
-    cause = _UNWRITTEN_CAUSES.get(exc.errno or 0, "disk") if isinstance(exc, OSError) else "content"
+    cause = unwritten_cause(exc) if isinstance(exc, OSError) else "content"
     return StepReason(
         StepReasonCode.SCRAPE_NFO_FAILED, {"name": name, "errorClass": type(exc).__name__, "cause": cause}
     )

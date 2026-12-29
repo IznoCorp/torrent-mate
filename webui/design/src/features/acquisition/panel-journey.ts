@@ -42,6 +42,7 @@ import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksYear, folderLost } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
+import { lacksSentences } from "../../lib/lacks";
 import { notAskedSaid } from "../../lib/not-asked";
 
 
@@ -475,6 +476,9 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: own.folderHolds.join(", ") }),
       }]),
+      // WHAT ITS SCRAPE COULD NOT PUT IN PLACE: said, and no failure.
+      ...lacksSentences(own?.lacks, stages.some((stage) => stage.rung === "shelved" && stage.state === "done"))
+        .map((text) => ({ type: "note" as const, text })),
       // WHAT THE RELEASE NAMED ABOVE COST IN RATIO, fixed when it was taken.
       ...(own?.releaseCost === undefined ? [] : [{
         type: "note" as const, text: translate("panels.journey.releaseCost", { cost: costInWords(own.releaseCost) }),

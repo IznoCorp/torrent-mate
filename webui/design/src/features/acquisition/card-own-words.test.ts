@@ -102,3 +102,37 @@ describe("a card says its own request", () => {
     expect(said).toContain(i18next.t(`surfaces.ladder.causeShort.${reason}`));
   });
 });
+
+describe("a card says what its medium lacks", () => {
+  /** A reason naming one image. */
+  const lack = (code: string, params: Record<string, string | number>) =>
+    ({ code: `step.scrape.${code}`, params: { name: "Silo", cause: "none", ...params } }) as never;
+  const FILED = [{ rung: "shelved", state: "done", at: 1 }, { rung: "verified", state: "now", at: 2 }] as never;
+
+  it("says a filed medium is filed, then what is missing, twenty episodes in one phrase", () => {
+    const episodes = Array.from({ length: 20 }, (_, index) => lack("image_missing", { part: "episode_image", season: 1, episode: index + 1 }));
+    const lacks = [lack("image_missing", { part: "landscape" }), ...episodes, lack("image_stand_in", { part: "poster" })];
+    const said = words(mediumCardMarkup(card({ lacks, ladder: FILED })));
+
+    expect(said).toContain("Rangé, il manque l'image de fond et l'image de 20 épisodes."); // french-ok: the rendered words
+    expect(said).toContain("Faute de mieux, une image de la vidéo remplace l'affiche."); // french-ok: the rendered words
+  });
+
+  it("does not say filed what is not yet, and names one episode or two seasons", () => {
+    const lacks = [
+      lack("image_missing", { part: "season_poster", season: 1 }), lack("image_missing", { part: "season_poster", season: 2 }),
+      lack("episode_nfo_failed", { part: "episode_nfo", season: 2, episode: 3 }),
+    ];
+
+    expect(words(mediumCardMarkup(card({ lacks }))))
+      .toContain("Il manque les affiches des saisons 1 et 2 et la fiche de l'épisode 2×3."); // french-ok: the rendered words
+  });
+
+  it("says its failure alone when it stopped, and nothing when nothing lacks", () => {
+    const lacks = [lack("image_missing", { part: "poster" })];
+    const word = "l'affiche"; // french-ok: the rendered words
+
+    expect(words(mediumCardMarkup(card({ lacks, failedStep: "dispatch" })))).not.toContain(word);
+    expect(words(mediumCardMarkup(card({})))).not.toContain(word);
+  });
+});

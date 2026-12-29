@@ -47,24 +47,22 @@ _SE_PATTERNS = [
 ]
 
 
-def _provider_id_fields(ep_info: dict[str, Any]) -> dict[str, str]:
-    """Extract the propagated per-episode provider IDs from an API episode dict.
-
-    Returns a sparse dict (keys absent rather than empty) so the
-    upstream matched dict can rely on ``.get(...)`` returning ``None``
-    when a provider had no ID for this episode. Only keys with the
-    ``{provider}_episode_id`` shape are forwarded — the call site is
-    DEV #2-specific and must not accidentally carry unrelated fields.
+def _episode_facts(ep_info: dict[str, Any]) -> dict[str, str]:
+    """Extract from an API episode dict what its sheet says of the episode: its ids, its plot, its air date.
 
     Args:
         ep_info: Single entry from the ``api_episodes`` map produced
             by :meth:`TvServiceMixin._build_episode_map`.
 
     Returns:
-        Dict mapping ``{provider}_episode_id`` to its string value,
-        skipping providers that returned an empty / missing ID.
+        Its ``{provider}_episode_id``, ``overview`` and ``air_date``; a sparse dict, what the provider did not give
+        absent rather than empty.
     """
-    return {key: ep_info[key] for key in ep_info if key.endswith("_episode_id") and ep_info.get(key)}
+    return {
+        key: value
+        for key, value in ep_info.items()
+        if value and (key.endswith("_episode_id") or key in ("overview", "air_date"))
+    }
 
 
 def _extract_season_episode(name: str) -> tuple[int | None, int | None]:
@@ -334,7 +332,7 @@ def _try_season_pack_match(
             "episode": ep,
             "title": api_episodes.get((season, ep), {}).get("title", ""),
             "still_path": api_episodes.get((season, ep), {}).get("still_path", ""),
-            **_provider_id_fields(api_episodes.get((season, ep), {})),
+            **_episode_facts(api_episodes.get((season, ep), {})),
         }
         for ep in season_eps
     ]
@@ -356,7 +354,7 @@ def _try_season_pack_match(
         "is_season_pack": True,
         "covered_episodes": season_eps,
         "covered_episode_infos": covered_infos,
-        **_provider_id_fields(first_info),
+        **_episode_facts(first_info),
     }
 
 
@@ -508,7 +506,7 @@ def match_episode_files(
                 "is_season_pack": True,
                 "covered_episodes": list(range(r_start, r_end + 1)),
                 "covered_episode_infos": [],
-                **_provider_id_fields(r_info),
+                **_episode_facts(r_info),
             }
             continue
 
@@ -550,7 +548,7 @@ def match_episode_files(
                 "fallback": False,
                 "title_fallback": bool(ep_info.get("title_fallback")),
                 **episode_range,
-                **_provider_id_fields(ep_info),
+                **_episode_facts(ep_info),
             }
             continue
 
@@ -579,7 +577,7 @@ def match_episode_files(
                     "fallback": False,
                     "title_fallback": bool(ep_info.get("title_fallback")),
                     **episode_range,
-                    **_provider_id_fields(ep_info),
+                    **_episode_facts(ep_info),
                 }
                 continue
 

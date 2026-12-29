@@ -236,7 +236,62 @@
       ]
     },
     "owned": true,
-    "title": "Silo (2023)"
+    "title": "Silo (2023)",
+    "lacks": [
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "season_poster",
+          "season": 3
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "episode_image",
+          "season": 3,
+          "episode": 1
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "episode_image",
+          "season": 3,
+          "episode": 2
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "episode_image",
+          "season": 3,
+          "episode": 3
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "episode_image",
+          "season": 3,
+          "episode": 4
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Silo (2023)",
+          "part": "episode_image",
+          "season": 3,
+          "episode": 5
+        }
+      }
+    ]
   },
   "Silo": {
     "kind": "show",
@@ -3831,7 +3886,23 @@
     },
     "status": "released",
     "owned": true,
-    "title": "Margin Call"
+    "title": "Margin Call",
+    "lacks": [
+      {
+        "code": "step.scrape.image_stand_in",
+        "params": {
+          "name": "Margin Call (2011)",
+          "part": "poster"
+        }
+      },
+      {
+        "code": "step.scrape.image_missing",
+        "params": {
+          "name": "Margin Call (2011)",
+          "part": "landscape"
+        }
+      }
+    ]
   },
   "President Curtis (2026)": {
     "kind": "show",

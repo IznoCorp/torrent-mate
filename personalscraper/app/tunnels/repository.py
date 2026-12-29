@@ -38,6 +38,7 @@ from personalscraper.app.tunnels.model import (
     TunnelState,
 )
 from personalscraper.core.sqlite import safe_rollback, serialised
+from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 __all__ = ["TunnelRepository"]
 
@@ -45,7 +46,7 @@ _COLUMNS = (
     "id, info_hash, wanted_id, followed_id, media_key, kind, season, episode, release_name, chosen_at,"
     " staging_path, rung, state, block_reason, resumes, blocked_since, block_details_json, failed_step,"
     " closure_reason, closed_at, closure_winner, folder_left_at, folder_taken_by, created_at, updated_at, filed_path,"
-    " carried_json, folder_mark"
+    " carried_json, folder_mark, lacks_json"
 )
 _SELECT = f"SELECT {_COLUMNS} FROM tunnel"  # noqa: S608 — fixed names
 
@@ -101,6 +102,24 @@ def _values(tunnel: Tunnel) -> tuple[object, ...]:
         tunnel.filed_path,
         json.dumps(tunnel.carried) if tunnel.carried else None,
         tunnel.folder_mark,
+        json.dumps([{"code": one.code, "params": one.params} for one in tunnel.lacks]) if tunnel.lacks else None,
+    )
+
+
+def _lacks(kept: str | None) -> tuple[StepReason, ...]:
+    """Read what a journey lacks.
+
+    Args:
+        kept: The stored reasons, or ``None``.
+
+    Returns:
+        Them; a code this version does not know (another version wrote it) is left out, never a journey unread.
+    """
+    known = {code.value for code in StepReasonCode}
+    return tuple(
+        StepReason(StepReasonCode(one["code"]), one["params"])
+        for one in json.loads(kept or "[]")
+        if one["code"] in known
     )
 
 
@@ -206,6 +225,7 @@ class TunnelRepository:
             filed_path,
             carried_json,
             folder_mark,
+            lacks_json,
         ) = row
         rungs = [
             RungEntry(Rung(rung_name), RungState(rung_state), entered_at, left_at)
@@ -252,6 +272,7 @@ class TunnelRepository:
             folder_left_at=folder_left_at,
             folder_taken_by=folder_taken_by,
             folder_mark=folder_mark,
+            lacks=_lacks(lacks_json),
             rungs=rungs,
             blocks=blocks,
         )

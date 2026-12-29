@@ -593,7 +593,7 @@ class CrossSeedInjection:
         ``source_tracker`` is the *target* tracker, ``min_seed_time_s`` / ``min_ratio`` are read from its
         :class:`TrackerEconomyConfig` (0 when absent, the delete authority's convention), ``seed_rule``
         is the rule its economy says — ``unknown`` when it declares none, which nothing meets and the
-        delete permit keeps (migration 041) — and ``cross_seed_of`` is the origin's hash.
+        delete permit keeps (migration 042) — and ``cross_seed_of`` is the origin's hash.
 
         Args:
             injected_hash: The cross-seed's entry.

@@ -93,7 +93,7 @@
     "episode_xref_secondary_id_present": "Episodes should carry the secondary (xref) uniqueid",
     "episode_xref_imdb_id_present": "Episodes should carry an IMDb uniqueid",
     "streamdetails": "NFO should contain a {{tag}} block",
-    "poster_present": "Poster artwork must be present",
+    "poster_present": "Poster artwork should be present",
     "artwork_landscape": "Landscape artwork should be present",
     "season_posters": "Each season should have a season poster",
     "no_duplicate_videos": "Movie root must hold at most one feature video",

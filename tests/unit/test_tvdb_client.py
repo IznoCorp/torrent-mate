@@ -558,6 +558,30 @@ class TestGetArtworkUrlsTvdb:
         assert len(items) == 1
         assert isinstance(items[0], ArtworkItem)
 
+    def test_a_season_s_poster_is_no_poster_of_the_show(self, client: TVDBClient, transport: MagicMock) -> None:
+        """TVDB lists the seasons' posters among the show's, each with its season: they are left out."""
+        artworks = [{"type": 2, "image": "https://x/s1.jpg", "seasonId": 4}, {"type": 2, "image": "https://x/p.jpg"}]
+        transport.get.return_value = {"status": "success", "data": {"artworks": artworks}}
+
+        assert [one.url for one in client.get_artwork_urls("999", media_type="tv")] == ["https://x/p.jpg"]
+
+
+class TestFindMovieId:
+    """A film found at TVDB by the ids it bears elsewhere."""
+
+    @pytest.mark.parametrize(("source", "expected"), [("TheMovieDB.com", "42"), ("IMDB", None)])
+    def test_only_the_film_that_bears_the_id_is_answered(
+        self, client: TVDBClient, transport: MagicMock, source: str, expected: str | None
+    ) -> None:
+        """TMDB numbers films and shows apart, and TVDB answers any: the film found must bear that very id."""
+        record = {"id": 42, "name": "Film", "remoteIds": [{"id": "7", "sourceName": source}]}
+        transport.get.side_effect = lambda path, *_, **__: {
+            "status": "success",
+            "data": [{"series": {"id": 9}}, {"movie": record}] if "remoteid" in path else record,
+        }
+
+        assert client.find_movie_id({"tmdb": "7"}) == expected
+
 
 # ── get_series_episodes (pagination) ──────────────────────────────────
 

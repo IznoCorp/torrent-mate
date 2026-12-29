@@ -641,6 +641,8 @@ class Card:
         plex_match: Plex's match, while it waits for the operator.
         failed_step: The step whose error stopped it.
         failed_reason: That step's own reason, where its refusal said one (row 949); ``None`` else.
+        lacks: What its scrape could not put in place (an image, an episode's sheet), or put for want of
+            better: no failure.
         typed_year: The year a person typed for its film, while it can still be corrected
             (:func:`~personalscraper.app.tunnels.typed_year.correctable_year`); ``None`` else.
         dropped_by_hand: The folder was put in the staging by hand.
@@ -694,6 +696,7 @@ class Card:
     plex_check: PlexCheck | None = None
     failed_step: Rung | None = None
     failed_reason: StepReason | None = None
+    lacks: tuple[StepReason, ...] = ()
     typed_year: int | None = None
     dropped_by_hand: bool = False
     closure: Closure | None = None
@@ -2196,6 +2199,7 @@ class CardReads:
             # A tunnel at its end keeps the block it ended under (``Tunnel.done``), but no step is failing now.
             failed_step=tunnel.failed_step if tunnel.state is not TunnelState.DONE else None,
             failed_reason=_failed_reason(tunnel),
+            lacks=tunnel.lacks,
             typed_year=correctable_year(tunnel),
             dropped_by_hand=dropped,
             closure=closure,

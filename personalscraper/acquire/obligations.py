@@ -108,7 +108,7 @@ DEFAULT_SEED_RULE = SeedRule(count_ratio=True, grace_s=0, ratio_margin=0.1)
 
 
 def written_rule(economy: TrackerEconomyConfig | None) -> SeedRuleName:
-    """The rule an obligation written now snapshots from its tracker's economy (migration 041).
+    """The rule an obligation written now snapshots from its tracker's economy (migration 042).
 
     Args:
         economy: The tracker's ``economy`` block, ``None`` when it declares none.
@@ -126,7 +126,7 @@ def rule_of(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyCo
     """Read the rule that meets *obligation*: THE one resolver, the sweep's and the screen's.
 
     A row carries the rule it was written under. A row written before the rule was recorded
-    (``seed_rule`` NULL, migration 041) has none to contradict: it is read from its tracker's
+    (``seed_rule`` NULL, migration 042) has none to contradict: it is read from its tracker's
     economy now — ``time_only`` when it says so, ``time_or_ratio`` otherwise, and ``unknown`` when
     its tracker declares no economy any more (the rules are not written, operator ruling O-3 B).
 
@@ -147,7 +147,7 @@ def rules_unwritten(obligation: SeedObligation, economies: Mapping[str, TrackerE
 
     The deciders that free files read it (``acquire.delete_authority``: the shared predicate and the
     delete permit), with the row's own tracker: a row of a tracker that declares no economy now (a
-    cross-seed's, one whose economy was removed, one written before migration 041), or whose rule
+    cross-seed's, one whose economy was removed, one written before migration 042), or whose rule
     reads ``unknown`` (:func:`rule_of`): nothing is known of what it owes, so it frees nothing.
 
     Args:
@@ -165,7 +165,7 @@ def _adopt_written_rules(
 ) -> SeedObligation:
     """Give an ``unknown`` row its tracker's rule and floors, once that tracker's rules are written.
 
-    A row written while its tracker declared no economy (a cross-seed's, migration 041) is met by
+    A row written while its tracker declared no economy (a cross-seed's, migration 042) is met by
     nothing; it is not stuck for ever: the first pass that finds an economy for its tracker writes
     that rule and those floors on the row, ONCE (the store only rewrites an ``unknown`` row), and
     the row carries them from then on.

@@ -37,8 +37,8 @@ from personalscraper.http_v1.models.acquisition import GrabFailure, HeldPick, Se
 from personalscraper.http_v1.models.acquisition_reads import ProviderIdsOrNull, ids_of
 from personalscraper.http_v1.models.filing import FilingProgressModel
 from personalscraper.http_v1.models.media import ProviderIdValue
-from personalscraper.http_v1.models.pipeline import StepReason
 from personalscraper.http_v1.models.ratio_measures import RatioCostModel
+from personalscraper.http_v1.models.reason import StepReason
 from personalscraper.logger import get_logger
 
 if TYPE_CHECKING:
@@ -455,6 +455,7 @@ class QueueCardModel(ContractModel):
         failed_step: The pipeline step whose error stopped it; left out for a step error at the Plex check.
         failed_reason: Why that step refused, in its own words, when it said so (a skipped dispatch's identity
             veto names its cause); left out when the step said nothing, the card then names the step alone.
+        lacks: What its scrape could not put in place, or put for want of better; left out when nothing lacks.
         typed_year: The year a person typed for its film, while it can still be corrected; left out otherwise.
         plex_match: Plex's match, while it waits for the operator.
         plex_check: Its Plex check under way: since when, and until when at the latest; left out otherwise.
@@ -505,6 +506,7 @@ class QueueCardModel(ContractModel):
     ladder: list[JourneyStageModel] | None = None
     failed_step: _FailedStep | None = None
     failed_reason: StepReason | None = None
+    lacks: list[StepReason] | None = None
     typed_year: int | None = None
     plex_match: PlexMatchModel | None = None
     plex_check: PlexCheckModel | None = None
@@ -586,6 +588,7 @@ class QueueCardModel(ContractModel):
             "asked_for": card.asked_for,
             "taken_instead": card.taken_instead,
             "folder_holds": list(card.folder_holds) or None,
+            "lacks": [StepReason(code=one.code, params=one.params) for one in card.lacks] or None,
             "plex_check": card.plex_check and PlexCheckModel.from_check(card.plex_check),
         }
         values.update({name: value for name, value in optional.items() if value is not None})

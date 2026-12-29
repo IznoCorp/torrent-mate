@@ -94,6 +94,19 @@ def atomic_write_json(path: Path, data: Any, *, indent: int | None = 2) -> None:
     _atomic_write_bytes(path, payload.encode("utf-8"))
 
 
+def atomic_write_bytes(path: Path, content: bytes) -> None:
+    """Atomically write bytes, whole or not at all.
+
+    Args:
+        path: Destination file.
+        content: The bytes.
+
+    Raises:
+        OSError: The disk refused them: what was at ``path`` stays.
+    """
+    _atomic_write_bytes(path, content)
+
+
 def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8", mode: int = 0o644) -> None:
     """Atomically write ``content`` as text to ``path``.
 

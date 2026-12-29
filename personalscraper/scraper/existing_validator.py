@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from personalscraper._fs_utils import name_key
+from personalscraper.core.image_file import image_state
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import SEASON_DIR_RE, NamingPatterns, is_merge_landing
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
     from personalscraper.api.metadata.tvdb import TVDBClient
     from personalscraper.conf.models.config import Config
     from personalscraper.core.destruction_port import DestructionPort
+    from personalscraper.reports.reasons import StepReason
     from personalscraper.scraper.artwork import ArtworkDownloader
     from personalscraper.written_files import WrittenFiles
 
@@ -228,6 +230,7 @@ class ExistingValidatorMixin:
         self,
         show_dir: Path,
         organized: set[tuple[int, int]],
+        reasons: list[StepReason] | None = None,
     ) -> bool:
         """Organise new root-level video files into season directories.
 
@@ -239,6 +242,7 @@ class ExistingValidatorMixin:
         Args:
             show_dir: Path to the TV show directory.
             organized: Set of already-organised ``(season, episode)`` tuples.
+            reasons: Receives what could not be done for the episodes filed.
 
         Returns:
             True if any repair was applied.
@@ -342,13 +346,13 @@ class ExistingValidatorMixin:
             # An episode the repair could not file is still at the root: no sheet in its season for it.
             root_moved = {dest: info for dest, info in root_moved.items() if (info["season"], info["episode"]) in filed}
             if root_moved and not self.dry_run:
-                self._generate_episode_nfos(root_moved, show_dir, show_data)
+                self._generate_episode_nfos(root_moved, show_dir, show_data, reasons=reasons)
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
             log.warning("repair_root_episodes_failed", show=show_dir.name, exc_info=True, error=str(e))
 
         return repaired
 
-    def _repair_artwork(self, show_dir: Path) -> bool:
+    def _repair_artwork(self, show_dir: Path, reasons: list[StepReason] | None = None) -> bool:
         """Organise unstructured episodes from non-season subdirectories.
 
         Finds video files in non-season subdirectories (raw torrent dirs),
@@ -358,6 +362,7 @@ class ExistingValidatorMixin:
 
         Args:
             show_dir: Path to the TV show directory.
+            reasons: Receives what could not be done for the episodes filed.
 
         Returns:
             True if any repair was applied.
@@ -472,14 +477,14 @@ class ExistingValidatorMixin:
             )
             if count > 0:
                 log.info("repair_episodes_organized", count=count, show=show_dir.name)
-            self._generate_episode_nfos(matched, show_dir, show_data)
+            self._generate_episode_nfos(matched, show_dir, show_data, reasons=reasons)
             return count > 0
         except (OSError, ConnectionError, TimeoutError, ValueError, KeyError) as e:
             log.warning("repair_organize_episodes_failed", show=show_dir.name, exc_info=True, error=str(e))
             return False
 
     def _check_missing_movie_artwork(self, movie_dir: Path, title: str) -> list[str]:
-        """List missing essential artwork for a movie directory.
+        """List the essential artwork a movie directory has no real image of.
 
         Checks poster and landscape only (the two files required by
         the fast-skip gate in _has_unscraped_items).
@@ -493,15 +498,15 @@ class ExistingValidatorMixin:
         """
         missing = []
         poster = self.patterns.format("movie_poster", Title=title)
-        if not (movie_dir / poster).exists():
+        if image_state(movie_dir / poster).replaceable:
             missing.append(poster)
         landscape = self.patterns.format("movie_landscape", Title=title)
-        if not (movie_dir / landscape).exists():
+        if image_state(movie_dir / landscape).replaceable:
             missing.append(landscape)
         return missing
 
     def _check_missing_tvshow_artwork(self, show_dir: Path) -> list[str]:
-        """List missing essential artwork for a TV show directory.
+        """List the essential artwork a TV show directory has no real image of.
 
         Checks show-level poster/landscape and season posters for seasons
         already present on disk.
@@ -513,16 +518,16 @@ class ExistingValidatorMixin:
             List of missing artwork filenames. Empty if both present.
         """
         missing = []
-        if not (show_dir / self.patterns.tvshow_poster).exists():
+        if image_state(show_dir / self.patterns.tvshow_poster).replaceable:
             missing.append(self.patterns.tvshow_poster)
-        if not (show_dir / self.patterns.tvshow_landscape).exists():
+        if image_state(show_dir / self.patterns.tvshow_landscape).replaceable:
             missing.append(self.patterns.tvshow_landscape)
         for season_dir in show_dir.iterdir():
             if not season_dir.is_dir() or not SEASON_DIR_RE.match(season_dir.name):
                 continue
             season_num = int(season_dir.name.split()[-1])
             poster_name = self.patterns.format("season_poster", Season=season_num)
-            if not (show_dir / poster_name).exists():
+            if image_state(show_dir / poster_name).replaceable:
                 missing.append(poster_name)
         return missing
 
@@ -624,7 +629,7 @@ class ExistingValidatorMixin:
         """
         return verify_tvshow_scrape_drift(show_dir, nfo_path, self.patterns)
 
-    def _repair_tvshow_dir(self, show_dir: Path) -> bool:
+    def _repair_tvshow_dir(self, show_dir: Path, reasons: list[StepReason] | None = None) -> bool:
         """Repair a TV show directory with valid NFO.
 
         1. Remove the residual NFOs the application wrote at the root (never tvshow.nfo).
@@ -636,6 +641,7 @@ class ExistingValidatorMixin:
 
         Args:
             show_dir: Path to the TV show directory.
+            reasons: Receives what could not be done for the episodes filed.
 
         Returns:
             True if any repair was applied.
@@ -656,11 +662,11 @@ class ExistingValidatorMixin:
             repaired = True
 
         # 3b. Organise new root video files into season dirs
-        if self._repair_episode_files(show_dir, organized):
+        if self._repair_episode_files(show_dir, organized, reasons):
             repaired = True
 
         # 4. Organise unstructured episodes from non-season subdirs
-        if self._repair_artwork(show_dir):
+        if self._repair_artwork(show_dir, reasons):
             repaired = True
 
         # Always clean residual torrent dirs (even if no unorganized episodes)
