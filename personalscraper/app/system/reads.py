@@ -60,6 +60,7 @@ from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import (
     OP_DELETE,
     JournalEntry,
+    KeptAct,
     RewrittenKind,
     read_page,
     rewritten_kind,
@@ -451,6 +452,7 @@ class JournalRow:
         unconfirmed: Whether how the act ended is not known: it was begun and nothing says it done (it still runs,
             or its process stopped in the middle of it), or its call raised after it was made.
         renamed_to: The name a move gave; ``None`` for another operation, or when its row does not say.
+        kept: What a correction did to a file of the folder it corrected, as a code; ``None`` for another act.
     """
 
     at: float
@@ -465,6 +467,7 @@ class JournalRow:
     partial: bool = False
     unconfirmed: bool = False
     renamed_to: str | None = None
+    kept: KeptAct | None = None
 
 
 @dataclass(frozen=True)
@@ -1215,7 +1218,10 @@ class SystemReads:
                 at=entry.ts,
                 op=entry.op,
                 path=entry.path,
-                title=titles.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[0],
+                # A CORRECTION'S LINE IS ABOUT THE MEDIUM THE FILE WAS OF, which the folder is no more.
+                title=(entry.kept[1] if entry.kept else None)
+                or titles.get(entry.path)
+                or gone.get((entry.path, entry.ts), (None, None))[0],
                 kind=kinds.get(entry.path) or gone.get((entry.path, entry.ts), (None, None))[1],
                 actor=_journal_actor(entry.actor),
                 run_uid=entry.run_uid,
@@ -1223,7 +1229,8 @@ class SystemReads:
                 removed=_removed_thing(entry, disks),
                 partial=entry.partial,
                 unconfirmed=entry.unconfirmed,
-                renamed_to=entry.renamed_to,
+                renamed_to=None if entry.kept else entry.renamed_to,
+                kept=entry.kept[0] if entry.kept else None,
             )
             for entry in entries
         )

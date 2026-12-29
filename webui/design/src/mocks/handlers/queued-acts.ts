@@ -13,7 +13,7 @@ export type QueuedAct = components["schemas"]["QueuedAct"];
 /** How an act ended, or nothing beside « done ». */
 type End = Partial<Pick<QueuedAct, "outcome" | "reason" | "owedUntil" | "tracker" | "foldersDeleted" | "foldersPartlyDeleted" | "decisionId">>;
 /** What a handler queues. */
-export type Asked = Pick<QueuedAct, "verb" | "title"> & Partial<Pick<QueuedAct, "ref" | "mediaId" | "journeyId">> & {
+export type Asked = Pick<QueuedAct, "verb" | "title"> & Partial<Pick<QueuedAct, "ref" | "folder" | "entry" | "mediaId" | "journeyId">> & {
   /** What the act is about: a second ask on it joins the first. */
   subject: string;
   /** Whether something still holds it. */
@@ -42,13 +42,16 @@ function queue(): Held[] {
   return held;
 }
 
+/** The one line of the list no hand act makes: a library folder being corrected. */
+const CORRECTION: QueuedAct["verb"] = "correct_identity";
+
 /** The instant an act is dated with, epoch seconds. */
 const now = () => pageNow().getTime() / 1000;
 
 /** What an act says before anything is known of it. */
 const BLANK = {
   state: "queued", settledAt: null, waitReason: null, outcome: null, reason: null, correctionBlock: null, owedUntil: null, tracker: null,
-  foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
+  foldersDeleted: 0, foldersPartlyDeleted: 0, plexFollows: false, ref: null, folder: null, entry: null, mediaId: null, journeyId: null, decisionId: null, cancellable: true, mine: true,
 } as const;
 
 /** Runs every act nothing holds any more. */
@@ -71,8 +74,10 @@ export function queueAct(asked: Asked): string {
   if (same !== undefined) return same.act.uid;
   asks += 1;
   const uid = `act-${asks}`;
-  const { verb, title, ref = null, mediaId = null, journeyId = null, waitReason } = asked;
-  queue().push({ asked, act: { ...BLANK, uid, verb, title, ref, mediaId, journeyId, waitReason, askedAt: now() } });
+  const { verb, title, ref = null, folder = null, entry = null, mediaId = null, journeyId = null, waitReason } = asked;
+  queue().push({ asked, act: {
+    ...BLANK, uid, verb, title, ref, folder, entry, mediaId, journeyId, waitReason, askedAt: now(), cancellable: verb !== CORRECTION,
+  } });
   return uid;
 }
 
@@ -102,7 +107,8 @@ export function queuedActRoutes(): MockRoute[] {
   return [
     route("readQueuedActs", GET, "/acts", () => {
       runTheFree();
-      const acts = queue().map((one) => one.act);
+      // A CORRECTION LEAVES THE LIST ONCE DONE: its journey says how it ended.
+      const acts = queue().map((one) => one.act).filter((act) => act.verb !== CORRECTION || act.state !== "settled");
       return { acts: [...acts.filter((act) => act.state !== "settled"), ...acts.filter((act) => act.state === "settled").reverse()] };
     }),
     route("cancelQueuedAct", DELETE, "/acts/{uid}", (request) => {

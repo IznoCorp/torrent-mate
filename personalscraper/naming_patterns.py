@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePath
 
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.core.path_forms import one_spelling
 from personalscraper.text_utils import canonical_name, sanitize_filename
 
 
@@ -50,6 +51,7 @@ class NamingPatterns:
         movie_video: Movie video file pattern (stem only, no extension).
         movie_nfo: Movie NFO file pattern.
         movie_poster: Movie poster pattern.
+        accented_movie_poster: The poster of a film whose title has an accent, which ``movie_poster`` gives for it.
         movie_fanart: Movie fanart/backdrop pattern.
         movie_banner: Movie banner pattern.
         movie_clearlogo: Movie clearlogo pattern.
@@ -81,6 +83,9 @@ class NamingPatterns:
     movie_video: str = "{Title}"
     movie_nfo: str = "{Title}.nfo"
     movie_poster: str = "{Title}-poster.jpg"
+    #: Plex finds « {Title}-poster.jpg » by the bytes of the video's name, which it keeps composed and an HFS+ disk
+    #: lists decomposed: with an accent they never match. A bare name is compared with nothing.
+    accented_movie_poster: str = "poster.jpg"
     movie_fanart: str = "{Title}-fanart.jpg"
     movie_banner: str = "{Title}-banner.jpg"
     movie_clearlogo: str = "{Title}-clearlogo.png"
@@ -137,6 +142,8 @@ class NamingPatterns:
             KeyError: If a required template variable is missing.
         """
         pattern = self.specials_poster if (pattern_name, kwargs.get("Season")) == ("season_poster", 0) else None
+        if pattern_name == "movie_poster" and not one_spelling(str(kwargs.get("Title", ""))):
+            pattern = self.accented_movie_poster
         pattern = pattern or getattr(self, pattern_name)
         named = {key: sanitize_filename(value) if isinstance(value, str) else value for key, value in kwargs.items()}
         return canonical_name(pattern.format(**named))

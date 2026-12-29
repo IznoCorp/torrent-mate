@@ -599,8 +599,8 @@ def test_dispatch_into_a_folder_whose_item_title_drifted_reuses_that_item(tmp_pa
 # ---------------------------------------------------------------------------
 
 
-def test_a_film_just_filed_is_called_by_the_title_and_the_year_of_its_nfo(godfather_library: Config) -> None:
-    """The colon the folder cannot hold is there from the filing on, on a new row as on one filed again."""
+def test_a_film_just_filed_is_called_by_its_folders_title_as_its_nfo_spells_it(godfather_library: Config) -> None:
+    """The colon the folder cannot hold is there from the filing on, and leaves with the sheet that gave it."""
     db_path = godfather_library.indexer.db_path
     assert db_path is not None
     folder = godfather_library.disks[0].path / "films" / "Short Cuts The Game (1997)"
@@ -616,11 +616,11 @@ def test_a_film_just_filed_is_called_by_the_title_and_the_year_of_its_nfo(godfat
             shown += [
                 row[0]
                 for row in idx._conn.execute(
-                    "SELECT value FROM item_attribute WHERE key IN ('display_title', 'display_year') ORDER BY key"
+                    f"SELECT {item_repo.shown_title_sql('m')} FROM media_item m WHERE m.title LIKE 'Short Cuts%'"
                 )
             ]
 
-    assert shown == ["Short Cuts : The Game", "1998", "Short Cuts : le jeu", "1998"]
+    assert shown == ["Short Cuts : The Game", "Short Cuts The Game"]
 
 
 def test_add_real_movie_folder_writes_the_nfo_facts(godfather_library: Config) -> None:

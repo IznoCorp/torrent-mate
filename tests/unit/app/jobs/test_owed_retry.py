@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.api.plex import PlexSection
 from personalscraper.app.jobs import owed_retry
 from personalscraper.app.library.plex_gone import PlexGone
 from personalscraper.app.owed import kinds
@@ -17,6 +18,7 @@ from personalscraper.app.tunnels.model import Rung, RungEntry, RungState, Tunnel
 from personalscraper.conf.models.config import Config
 from personalscraper.config import Settings
 from personalscraper.core.event_bus import EventBus
+from tests._images import jpeg
 from tests.unit.app.owed.conftest import DAY, Library, library  # noqa: F401 — the fixture
 
 
@@ -147,13 +149,21 @@ def test_a_trailer_a_person_put_there_closes_it_too_and_an_open_journey_keeps_it
     assert [_without(library, folder) for folder in folders] == [False, True]
 
 
-def _with_plex(library: Library, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811 — the fixture
+def _with_plex(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    answers: bool = True,
+) -> None:
     """Give the pass a Plex server, which nothing reaches.
 
     Args:
         library: The library.
         monkeypatch: Pytest's patcher.
+        answers: Whether it lists its sections.
     """
+    sections = [PlexSection("1", "Films", [str(library.root)])] if answers else []
+    monkeypatch.setattr("personalscraper.api.plex.PlexClient.sections", lambda _self: sections)
     server = Settings(_env_file=None, plex_url="http://plex.test", plex_token="token")  # type: ignore[call-arg]
     monkeypatch.setattr("personalscraper.conf.plex_scope.library_settings", lambda _config, _settings: server)
 
@@ -195,4 +205,26 @@ def test_a_pass_has_plex_read_what_it_put_in_place(
 
     _pass(library)
 
+    assert told == [folder]
+
+
+def test_an_accented_film_s_poster_is_named_once_plex_answers(
+    library: Library,  # noqa: F811 — the fixture
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The job names it, tells Plex and counts it; a Plex that is away leaves it to a later hour."""
+    monkeypatch.setattr(kinds, "KINDS", ())
+    monkeypatch.setattr(PlexGone, "run", lambda _self, _started: {})
+    told: list[Path] = []
+    monkeypatch.setattr("personalscraper.api.plex.PlexClient.changed", lambda _self, one: not told.append(one))
+    _item, folder = library.movie("Caf\u00e9", "593", age=30 * DAY)
+    (folder / "Caf\u00e9-poster.jpg").write_bytes(jpeg())
+
+    _with_plex(library, monkeypatch, answers=False)
+    assert "posters_for_plex" not in _pass(library)
+    assert (list(folder.glob("poster.jpg")), told) == ([], [])
+
+    _with_plex(library, monkeypatch)
+    assert _pass(library)["posters_for_plex"] == 1
+    assert (folder / "poster.jpg").read_bytes() == jpeg()
     assert told == [folder]
