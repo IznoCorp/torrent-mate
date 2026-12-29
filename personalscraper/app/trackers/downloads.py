@@ -44,7 +44,6 @@ if TYPE_CHECKING:
     from personalscraper.api.torrent._base import TorrentItem
     from personalscraper.app.trackers.pairs import PairsRead, TorrentCrossSeed
     from personalscraper.app.tunnels.model import Tunnel
-    from personalscraper.app.tunnels.read_model import SheetMedium
     from personalscraper.conf.models.api_config import TrackerEconomyConfig
     from personalscraper.conf.models.config import Config
     from personalscraper.core.identity import MediaRef
@@ -342,7 +341,6 @@ class DownloadsRead:
         clock: Callable[[], float] = time.time,
         held_poster: Callable[[MediaRef, Literal["movie", "show"]], HeldPoster | None] | None = None,
         corrected: CorrectedMediaRead | None = None,
-        identified_otherwise: Callable[[Tunnel, Sequence[MediaRef]], SheetMedium | None] | None = None,
     ) -> None:
         """Wire the read.
 
@@ -355,11 +353,8 @@ class DownloadsRead:
             switches: The configuration with its cross-seed switches as they are now.
             clock: Unix epoch seconds now.
             held_poster: Reads what the library holds to draw a medium with; ``None`` reads nothing.
-            corrected: Reads which torrents' folders were corrected since; ``None`` reads nothing.
-            identified_otherwise: Reads the medium a journey was identified as when it is another than those asked for,
-                as En cours reads it; ``None`` reads nothing.
+            corrected: Reads which torrents hold another medium than their request's; ``None`` reads nothing.
         """
-        self._identified_otherwise = identified_otherwise
         self._corrected = corrected
         self._held_poster = held_poster
         self._config = config
@@ -628,7 +623,9 @@ class DownloadsRead:
         """
         tunnel = self._tunnels.by_hash(item.hash.lower())
         since = corrected.key_of(item.hash, tunnel)
-        identified = self._other_medium(store, wanted, tunnel) if since is None else None
+        identified = (
+            self._corrected.identified(store, wanted, tunnel) if self._corrected is not None and since is None else None
+        )
         if identified is not None and wanted is not None:
             # IDENTIFIED OTHERWISE THAN ASKED, filed or not: named and drawn as En cours does, and it leads there.
             return _Medium(
@@ -693,24 +690,6 @@ class DownloadsRead:
             asked_for=asked if asked != title else None,
             held_poster=held,
         )
-
-    def _other_medium(
-        self, store: AcquireStore, wanted: WantedItem | None, tunnel: Tunnel | None
-    ) -> SheetMedium | None:
-        """Read the medium an entry's journey was identified as, when it is another than the one it was grabbed for.
-
-        Args:
-            store: The open store.
-            wanted: The acquisition that grabbed it, if any.
-            tunnel: Its journey, if any.
-
-        Returns:
-            It; ``None`` when it is the one asked for, or when nothing tells them apart.
-        """
-        if self._identified_otherwise is None or wanted is None or tunnel is None:
-            return None
-        follow = store.follow.get(wanted.followed_id)
-        return self._identified_otherwise(tunnel, [wanted.media_ref, *([] if follow is None else [follow.media_ref])])
 
     def _deadline(
         self, item: TorrentItem, obligations: Sequence[SeedObligation], economies: Mapping[str, TrackerEconomyConfig]

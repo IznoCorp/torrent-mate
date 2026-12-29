@@ -302,6 +302,19 @@ def _run_dry(
             if row is not None and catalogue is not None
             else None
         )
+        ask_titles = getattr(acquire, "known_titles", None)
+        kind_followed = "movie" if item.kind == "movie" else "show"
+        other_titles = (
+            (lambda row=row, kind=kind_followed, ask=ask_titles: ask(row.media_ref, kind, row.title))
+            if row is not None and ask_titles is not None
+            else None
+        )
+        ask_film = getattr(acquire, "other_film_named", None)
+        other_film = (
+            (lambda release_title, ref=row.media_ref, ask=ask_film: ask(ref, release_title))
+            if row is not None and ask_film is not None
+            else None
+        )
         # #435 — mirror the real grab's original-title retry: a fruitless
         # display-title query replays once in the original language, so the
         # preview reflects the SAME candidates the grab would rank (review F4:
@@ -326,7 +339,8 @@ def _run_dry(
             "original_title": t("cli_acquisition.grab.attempt_retry"),
             "glued": t("cli_acquisition.grab.attempt_retry_glued"),
         }
-        queries = [(labels[kind], query) for kind, query in search_spellings(item, title, original_title, year)]
+        spellings = search_spellings(item, title, original_title, year, other_titles=other_titles)
+        queries = [(labels[kind], query) for kind, query in spellings]
         # What this row's grab failed on before: the grab ranks without them, and searches on past them.
         tried = frozenset() if item.id is None else frozenset(store.wanted.list_tried_hashes(item.id))
         served: set[str] = set()
@@ -374,6 +388,7 @@ def _run_dry(
                     titles=[title, original_title],
                     year_window=year_window,
                     other_series=other_series,
+                    other_titles=other_titles,
                 )
             elif item.kind == "season" and item.season is not None:
                 # Mirror the real grab's season narrowing (#489 identity guard
@@ -391,6 +406,7 @@ def _run_dry(
                     titles=[title, original_title],
                     year_window=year_window,
                     other_series=other_series,
+                    other_titles=other_titles,
                 )
             elif item.kind == "movie" and title is not None:
                 # #28 (review F4) — mirror the real grab's movie identity filter
@@ -398,9 +414,15 @@ def _run_dry(
                 # a higher-seeded « Wicker* » of a different year. Every known
                 # title (#435): a release named in the original language must
                 # survive here exactly as it does in the real grab.
-                from personalscraper.acquire.orchestrator import filter_to_movie  # noqa: PLC0415
+                from personalscraper.acquire.orchestrator import filter_to_movie, without_shows  # noqa: PLC0415
 
-                narrowed = filter_to_movie(narrowed, [title, original_title], year)
+                narrowed = filter_to_movie(
+                    without_shows(narrowed, [title, original_title]),
+                    [title, original_title],
+                    year,
+                    other_titles=other_titles,
+                    other_film=other_film,
+                )
             if narrowed:
                 known = {(one.provider, one.tracker_id, one.title) for one in results or []}
                 results = [

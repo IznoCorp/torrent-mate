@@ -33,7 +33,8 @@ blind. A block waiting on a judgement (``resumes`` hand) is never probed.
 
 A block waiting on a judgement about a folder (a decision on the staged folder, a Plex match on the filed one)
 is never run again by itself: when the folder left a mounted volume (a staging purged, a medium deleted from the
-library) nothing is left to judge, and the watch closes the tunnel ``files_absent`` (``gone``).
+library) nothing is left to judge, and the watch closes the tunnel ``files_absent`` (``gone``). It closes the same way
+a Plex check that waits for a Plex that does not answer: nothing is left to check, whenever Plex comes back.
 
 Each cycle also asks the run of the tunnels waiting inside their Plex check (DESIGN § 2.11), through
 ``TunnelService.recheck``, which asks nothing while a request of the tunnel is open.
@@ -305,10 +306,13 @@ class LiftWatch:
                 log.warning("tunnel.vanish_failed", tunnel_id=tunnel.id, exc_info=True)
 
     def _end_gone(self) -> None:
-        """Close each tunnel blocked by hand on a folder that is gone; a refusal is logged, the others go on."""
+        """Close each tunnel blocked on a folder that is gone; a refusal is logged, the others go on.
+
+        One whose Plex check waits for a Plex that does not answer is read too: its cause may not lift for long.
+        """
         if self._gone is None:
             return
-        for tunnel in self._tunnels.blocked_by_hand():
+        for tunnel in (*self._tunnels.blocked_by_hand(), *self._tunnels.blocked_on_their_own()):
             if held_folder(tunnel) is None:
                 continue
             try:

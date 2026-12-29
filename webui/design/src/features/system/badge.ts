@@ -82,9 +82,12 @@ export function systemBadge(): number {
     : 0;
   const faults = (unreadable(SERVICES_KEY) ? 1 : drawn.filter((fact) => factTone(fact) === ALERT).length)
     + counted(DEPENDENCIES_KEY, ALERT);
+  // A PLEX THAT SHOWS NOTHING OF A CATEGORY has its own row on the page, and counts as one.
+  const uncovered = unreadable(DEPENDENCIES_KEY) ? 0 : (listAt(DEPENDENCIES_KEY) as Schemas["DependencyFact"][])
+    .filter((fact) => (fact.withoutSection?.length ?? 0) > 0).length;
   // A DISK NEARLY FULL AND AN INDEX ANOMALY COUNT TOO (L24, OPEN 2 = A), each
   // read on the fact's own tone, never on its words.
-  const care = counted(DISKS_KEY, WARNING) + counted(INDEX_KEY, WARNING);
+  const care = counted(DISKS_KEY, WARNING) + counted(INDEX_KEY, WARNING) + uncovered;
   return maintenance + faults + care;
 }
 

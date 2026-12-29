@@ -63,6 +63,18 @@ class ServiceFact(ContractModel):
         )
 
 
+class FolderWithoutSection(ContractModel):
+    """A folder the engine files into that no section of Plex covers (the contract's ``FolderWithoutSection``).
+
+    Attributes:
+        category: The category filed there; the interface names it.
+        folder: The folder to add to a section, as the disk spells it.
+    """
+
+    category: str
+    folder: str
+
+
 class DependencyFact(ContractModel):
     """One thing the engine depends on (the contract's ``DependencyFact``).
 
@@ -76,6 +88,8 @@ class DependencyFact(ContractModel):
             a state; absent otherwise.
         key_refused: ``True`` for an offline dependency that refuses the key it is given (a metadata
             provider answering 401 or 403): it answers, and only a new key repairs it; absent otherwise.
+        without_section: For a Plex that answers, the folders none of its sections covers: a medium filed there
+            never shows; absent when there is none.
     """
 
     id: Literal["redis", "qbittorrent", "plex", "tmdb", "tvdb"]
@@ -84,6 +98,7 @@ class DependencyFact(ContractModel):
     checked_at: float | None
     restriction: Literal["sign_in_only", "disabled"] | None = None
     key_refused: bool | None = None
+    without_section: list[FolderWithoutSection] | None = None
 
     @classmethod
     def from_fact(cls, fact: ComponentFact) -> DependencyFact:
@@ -95,12 +110,19 @@ class DependencyFact(ContractModel):
         Returns:
             The body.
         """
-        body = {"id": fact.id, "state": fact.state, "since": fact.since, "checked_at": fact.checked_at}
+        body: dict[str, object] = {
+            "id": fact.id,
+            "state": fact.state,
+            "since": fact.since,
+            "checked_at": fact.checked_at,
+        }
         if fact.restriction is not None:
             # Set only when there is one: the route leaves an unset field out (``response_model_exclude_unset``).
             body["restriction"] = fact.restriction
         if fact.key_refused:
             body["key_refused"] = True
+        if fact.no_section:
+            body["without_section"] = [{"category": category, "folder": folder} for category, folder in fact.no_section]
         return cls.model_validate(body)
 
 

@@ -66,6 +66,36 @@ class TestTrackerQualityParser:
         assert out["codec"] == "x265"
         assert out["source"] is not None and "web" in out["source"].lower()
 
+    @pytest.mark.parametrize(
+        ("name", "resolution"),
+        [
+            ("Dune.Part.One.2021.REPACK.UHD.BluRay.1080p.DD+7.1.x264-A", "1080p"),
+            ("Film.2021.4K.Remastered.1080p.BluRay.x264-A", "1080p"),
+            ("Film (2025) HDR 4K", "4K"),
+            ("Film.2021.UHD.BluRay.x265-A", "UHD"),
+            ("Film.1984.MULTI.VFF.576p.DVDRip.x264-A", "576p"),
+        ],
+    )
+    def test_the_number_of_lines_beats_the_mark_of_the_source(self, name: str, resolution: str) -> None:
+        """« UHD BluRay 1080p » is a 1080p encode of a UHD disc; 4K and UHD speak alone only."""
+        assert parse_title_quality(name)["resolution"] == resolution
+
+    @pytest.mark.parametrize(
+        ("name", "audio"),
+        [
+            ("Film.2021.2160p.WEB.Atmos.TrueHD.7.1.x265-A", "TrueHD"),
+            ("Film.2021.1080p.WEB.EAC3.5.1.Atmos.H265-A", "EAC3"),
+            ("Film.2021.1080p.WEB.Atmos.H265-A", "Atmos"),
+            ("Show.S01.1080p.CR.WEB-DL.AAC2.0.H.264-A", "AAC"),
+            ("Show.S01.1080p.CR.WEB-DL.DDP2.0.H.264-A", "DDP"),
+            ("Film.2024.1080p.WEB-DL.DDP5.1.x265-A", "DDP5.1"),
+            ("Film.2024.1080p.BluRay.DTS.HD.MA.5.1.x265-A", "DTS.HD"),
+        ],
+    )
+    def test_the_audio_is_its_codec_with_its_channels_glued_or_not(self, name: str, audio: str) -> None:
+        """Atmos is what a codec carries, and « AAC2.0 » is AAC."""
+        assert parse_title_quality(name)["audio"] == audio
+
     def test_no_markers_all_none(self) -> None:
         """A title with no recognizable markers yields all-None fields."""
         assert parse_title_quality("Random.title.no.metadata") == {

@@ -63,7 +63,8 @@ class RefusalCause(StrEnum):
     #: Fewer seeders than the ranking's minimum: every hard filter kept it, the swarm cannot serve it.
     SEEDERS = "seeders"
 
-    #: The tracker files it under a category that is no video (audio, console, PC, books).
+    #: No video file of the medium is in it: filed under a category that is no video (audio, console, PC,
+    #: books), a disc image or a disc's folders, or the medium's extras alone.
     NOT_VIDEO = "not_video"
 
     #: Adult content: the tracker's adult category, or an unambiguous adult mark in the name.

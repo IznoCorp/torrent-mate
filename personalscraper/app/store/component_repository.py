@@ -13,6 +13,7 @@ The connection is shared by several threads: every public method holds the store
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from typing import Any, Final
 
 from personalscraper.core.sqlite import serialised
 
-_COLUMNS: Final = "kind, id, state, since, checked_at, failures, key_refused"
+_COLUMNS: Final = "kind, id, state, since, checked_at, failures, key_refused, no_section"
 
 
 class ComponentKind(StrEnum):
@@ -51,6 +52,8 @@ class Component:
         failures: How many looks in a row have failed.
         key_refused: Whether its last failed look was a refusal of the key it is given (a metadata
             provider answering 401 or 403), which is not a silence; ``False`` once it answers.
+        no_section: For Plex, each ``(category, folder)`` the engine files into that no section covers, as last
+            read; empty for every other component.
     """
 
     kind: ComponentKind
@@ -60,6 +63,7 @@ class Component:
     checked_at: float
     failures: int = 0
     key_refused: bool = False
+    no_section: tuple[tuple[str, str], ...] = ()
 
 
 def _component(row: tuple[Any, ...]) -> Component:
@@ -71,7 +75,7 @@ def _component(row: tuple[Any, ...]) -> Component:
     Returns:
         The component.
     """
-    kind, component_id, state, since, checked_at, failures, key_refused = row
+    kind, component_id, state, since, checked_at, failures, key_refused, no_section = row
     return Component(
         kind=ComponentKind(kind),
         id=str(component_id),
@@ -80,6 +84,7 @@ def _component(row: tuple[Any, ...]) -> Component:
         checked_at=float(checked_at),
         failures=int(failures),
         key_refused=bool(key_refused),
+        no_section=tuple((str(category), str(folder)) for category, folder in json.loads(no_section)),
     )
 
 
@@ -132,10 +137,11 @@ class ComponentRepository:
             component: The component.
         """
         self._conn.execute(
-            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)"  # noqa: S608 — fixed columns
+            f"INSERT INTO component_state ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"  # noqa: S608 — fixed columns
             " ON CONFLICT (kind, id) DO UPDATE SET"
             " state = excluded.state, since = excluded.since, checked_at = excluded.checked_at,"
-            " failures = excluded.failures, key_refused = excluded.key_refused",
+            " failures = excluded.failures, key_refused = excluded.key_refused,"
+            " no_section = excluded.no_section",
             (
                 component.kind.value,
                 component.id,
@@ -144,5 +150,6 @@ class ComponentRepository:
                 component.checked_at,
                 component.failures,
                 int(component.key_refused),
+                json.dumps(component.no_section),
             ),
         )

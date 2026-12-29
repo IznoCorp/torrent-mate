@@ -37,7 +37,11 @@ from personalscraper.core.units import ByteSize
 #: which of its keys a token means (rows 670, 834: ``H.265``, ``WEBDL``, a bare ``WEB``, ``DTS.HD`` and
 #: ``DDP5.1`` matched no key and scored 0, so a release was ranked on a part of its name).
 _SPELLINGS: dict[str, tuple[frozenset[str], ...]] = {
-    "resolution": (frozenset({"2160p", "4k", "uhd"}),),
+    "resolution": (
+        frozenset({"2160p", "4k", "uhd"}),
+        # The standard definitions: a map that scores 480p means them all.
+        frozenset({"480p", "480i", "540p", "576p", "576i"}),
+    ),
     "codec": (
         frozenset({"hevc"} | {f"{letter}{mark}265" for letter in "xh" for mark in ("", ".", "-", " ")}),
         frozenset({"avc"} | {f"{letter}{mark}264" for letter in "xh" for mark in ("", ".", "-", " ")}),

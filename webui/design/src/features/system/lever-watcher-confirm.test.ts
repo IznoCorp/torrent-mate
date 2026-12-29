@@ -11,6 +11,7 @@ const held = vi.hoisted(() => ({
   refusal: undefined as unknown,
   sent: [] as { address: string; body: unknown }[],
   verbs: new Map<string, (value: string) => void>(),
+  turns: new Map<string, (() => string) | undefined>(),
 }));
 
 vi.mock("../../lib/query-client", async (importOriginal) => ({
@@ -23,7 +24,10 @@ vi.mock("../../lib/query-client", async (importOriginal) => ({
 }));
 
 vi.mock("../../lib/verbs", () => ({
-  registerVerb: (name: string, act: (value: string) => void) => void held.verbs.set(name, act),
+  registerVerb: (name: string, act: (value: string) => void, turns?: () => string) => {
+    held.verbs.set(name, act);
+    held.turns.set(name, turns);
+  },
 }));
 
 import { fillDialogDoor, fillToastDoor } from "../../lib/shell-doors";
@@ -80,6 +84,16 @@ describe("a lever the server refuses", () => {
 
     // french-ok: the rendered toast
     expect(said).toEqual(["Le réseau n'a pas répondu : l'action n'a pas été faite."]);
+  });
+});
+
+// The two stand in the same place, one after the other: two taps of one gesture paused the pipeline, then resumed it.
+describe("the pipeline's pause and its resumption", () => {
+  it("turn one thing, held until the server has answered", () => {
+    const [pause, resume] = ["pipeline-pause", "pipeline-resume"].map((verb) => held.turns.get(verb)?.());
+    expect(pause).toBeTruthy();
+    expect(resume).toBe(pause);
+    expect(held.verbs.get("pipeline-pause")!("")).toBeInstanceOf(Promise);
   });
 });
 

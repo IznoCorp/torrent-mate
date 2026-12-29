@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from rapidfuzz import fuzz
 
@@ -45,6 +45,7 @@ from personalscraper.api.metadata._tmdb_parsers import (
     parse_search_result,
     parse_season_details,
     parse_title_card,
+    parse_titles,
     parse_video,
 )
 from personalscraper.api.transport._auth import BearerAuth
@@ -373,6 +374,29 @@ class TMDBClient(
             )
             return False
         return True
+
+    def titles_of(self, media_type: Literal["movie", "tv"], provider_id: int) -> tuple[str, ...]:
+        """Read every title TMDB knows a medium by, in one call.
+
+        Args:
+            media_type: ``"movie"`` or ``"tv"``.
+            provider_id: Its TMDB id.
+
+        Returns:
+            Its English title first when a translation gives one, then its titles, its translations' and its
+            alternative ones, each once.
+
+        Raises:
+            ApiError: TMDB failed or does not know the id.
+        """
+        params: dict[str, object] = {
+            "language": self._language,
+            "append_to_response": "translations,alternative_titles",
+        }
+        raw = self._transport.get(f"/{media_type}/{provider_id}", params=params)
+        if not isinstance(raw, dict):
+            raise TypeError(f"Expected dict response, got {type(raw).__name__}")
+        return parse_titles(raw)
 
     def find_ids_by_imdb(self, imdb_id: str) -> dict[str, int]:
         """Resolve an IMDb id to the TMDB ids it numbers, one per kind.
