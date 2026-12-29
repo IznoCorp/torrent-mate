@@ -5,8 +5,7 @@ application, or because the code shows it can lose a file, spend the operator's 
 seeding obligation. An entry leaves this file in the pull request that fixes it, with a regression
 test seen red. History: `git log -p -- BUGS.md`.
 
-Brought to `develop` at `218756f92` on 2026-12-29. The register of the previous method is `BUGS.md` at
-`b085e2bb0`.
+The register of the previous method is `BUGS.md` at `b085e2bb0`.
 
 A defect the operator or a tester reports enters here the same day, in their words.
 
@@ -25,18 +24,28 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- The « Plex ne répond pas » card of a film deleted since stays for as long as Plex is down. Known on 2026-12-29.
-- Plex shows no SDH mark on the subtitles of a film whose title has an accent. The cause is not proved: the library's
-  disk stores names decomposed, while Plex keeps the video's name composed. Known on 2026-12-29.
+- The « Plex ne répond pas » card of a film deleted since stays for as long as Plex is down: a
+  deletion closes the cards that wait for a person, and this one waits for Plex (`held_folder`, `app/tunnels/closures.py`).
+- A filed film corrected to a namesake of the same title and year waits the whole 15 minutes for its Plex check: its
+  folder keeps its name, so Plex has nothing new to read and never dates its item later (`app/tunnels/plex.py`,
+  `_read_again`).
 
 ## 4. Rare or cosmetic — fixed in groups by module, after the journeys
 
 - The card of what a partly placed pack left in the staging comes about a minute late: the filing ends the pack's
   journey, and the files left get a new one from the arrivals watch, once their folder has been still for the settling
   time. Seen on dev, 2026-12-28.
-- Système shows a changed schedule up to a minute late. Known on 2026-12-29.
+- Système shows a changed schedule up to a minute late: the server reads the files again once a minute at most, and the
+  page does not read its schedules again when a setting is saved.
+- The buttons of a film's or a show's sheet move down when its « Identification » block arrives late.
+- With reduced motion, the placeholder of a block still being read is almost invisible: its gradient stands still on the
+  colour of a card, which is nearly the page's (`skeleton`, `ui/variants/surfaces.ts`).
+- Plex drops the SDH mark of a subtitle when the film's title has an accent. The fault is on Plex's side, where the name
+  the application gives is right; why is not proved.
+- A binary frame sent on `/api/v1/events` would end the socket with a `KeyError` logged as a server error: the route
+  reads text frames alone. The interface sends none. Read in the code, not reproduced.
 - Subtitles in a `Subs/` folder of a film's release keep their name, so Plex does not attach them: only those beside the
-  video are renamed (`scraper/_film_subtitles.py`). Code, 2026-12-29.
+  video are renamed (`scraper/_film_subtitles.py`).
 
 ## 5. Not defects: not built
 

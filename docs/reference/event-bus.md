@@ -298,7 +298,10 @@ The interface opens `/api/v1/events` (`http_v1/routes/events.py`); the one proto
 4. The entries after the client's `?last_id=` (an exclusive lower bound, a stream id) are replayed under the same rights as
    live delivery, then live events follow, each as `{"id": <stream id>, "type": …, "data": …}`.
 5. A `{"type": "ws.ping"}` is sent at a fixed interval to every socket whose session lives; a socket whose session has
-   ended is closed `4401`, one whose session cannot be read `1011`. What a client sends is read and ignored.
+   ended is closed `4401`, one whose session cannot be read `1011`. A text frame a client sends is read
+   and ignored.
+6. A page may close at any moment, under the accept, a send or a close: its socket ends there, logged at debug, and is no
+   error. Any other failure leaves the route and is logged as one.
 
 An event reaches an account only if its type is mapped to a right the account holds, or to a list of accounts it is on
 (`http_v1/event_rights.py`); a type with no mapping reaches nobody. Rights are checked again at every delivery, so a right
