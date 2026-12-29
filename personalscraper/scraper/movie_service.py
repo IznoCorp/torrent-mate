@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -18,7 +19,7 @@ from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import is_nfo_complete as _is_nfo_complete
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from personalscraper.scraper._db_restore import Restored, _restore_from_db
-from personalscraper.scraper._film_subtitles import name_film_subtitles
+from personalscraper.scraper._film_subtitles import NamesGiven, name_film_subtitles
 from personalscraper.scraper._match import run_chain
 from personalscraper.scraper._movie_convert import _coerce_to_movie_data
 from personalscraper.scraper._root_videos import rename_video, settle_root_videos
@@ -471,6 +472,32 @@ class MovieServiceMixin:
         year: int | None,
         result: ScrapeResult,
     ) -> ScrapeResult:
+        """Apply a confirmed movie match to the folder; one refused gives a filed film's files their names back.
+
+        Args:
+            movie_dir: The movie's directory (pre-rename).
+            match: The confirmed match.
+            movie_data: Provider details.
+            title: Parsed folder title (year stripped).
+            year: Parsed folder year.
+            result: The :class:`ScrapeResult` to populate and return.
+
+        Returns:
+            The populated :class:`ScrapeResult`.
+        """
+        with NamesGiven() as given:
+            return self._write_movie(movie_dir, match, movie_data, title, year, result, given)
+
+    def _write_movie(
+        self,
+        movie_dir: Path,
+        match: MatchResult,
+        movie_data: MediaDetails | dict[str, Any],
+        title: str,
+        year: int | None,
+        result: ScrapeResult,
+        given: NamesGiven,
+    ) -> ScrapeResult:
         """Apply a confirmed movie match to the folder (rename + NFO + artwork).
 
         The canonical write shared by the automatic scrape (:meth:`scrape_movie`,
@@ -489,6 +516,7 @@ class MovieServiceMixin:
             title: Parsed folder title (year stripped).
             year: Parsed folder year (fallback when the API omits one).
             result: The :class:`ScrapeResult` to populate and return.
+            given: The names a filed film's files are given, kept once the new sheet is written.
 
         Returns:
             The populated :class:`ScrapeResult` (``action="scraped"`` on success).
@@ -575,25 +603,29 @@ class MovieServiceMixin:
                 )
                 + video_file.suffix
             )
-            found, named = video_file, video_file
-            if single_root_video and video_file.name != clean_video_name:
-                new_video = movie_dir / clean_video_name
-                if not self.dry_run:
-                    video_file = named = rename_video(video_file, new_video, result)
-                else:
-                    named = new_video
-                    log.info("movie_video_would_rename", source=video_file.name, dest=clean_video_name)
-            # A filed film's subtitles keep their names: its files are other seeds' and other tools' too.
+            new_video = movie_dir / clean_video_name
+            renames = single_root_video and video_file.name != clean_video_name
+            naming = partial(
+                name_film_subtitles,
+                movie_dir,
+                result=result,
+                former=video_file,
+                titles=(old_title, title, resolved_title, match.api_title, _original_title(movie_data)),
+                years=(year, match.api_year),
+                dry_run=self.dry_run,
+            )
+            if renames and not staged:
+                naming(new_video, filed=given)
+            if renames and self.dry_run:
+                log.info("movie_video_would_rename", source=video_file.name, dest=clean_video_name)
+            elif renames:
+                found, video_file = video_file, rename_video(video_file, new_video, result)
+                if video_file == found:
+                    given.give_back()
+                elif not staged:
+                    given.note(found, video_file)
             if single_root_video and staged:
-                name_film_subtitles(
-                    movie_dir,
-                    named,
-                    result,
-                    former=found,
-                    titles=(old_title, title, resolved_title, match.api_title, _original_title(movie_data)),
-                    years=(year, match.api_year),
-                    dry_run=self.dry_run,
-                )
+                naming(new_video if self.dry_run else video_file)
 
             from personalscraper.scraper import scraper as scraper_api  # noqa: PLC0415
 
@@ -636,6 +668,7 @@ class MovieServiceMixin:
             if not self.dry_run:
                 self._nfo.write_nfo(xml, nfo_path)
                 result.nfo_written = True
+                given.keep()
                 log.info("nfo_written", filename=nfo_path.name)
             else:
                 log.info("nfo_would_write", filename=nfo_path.name)
