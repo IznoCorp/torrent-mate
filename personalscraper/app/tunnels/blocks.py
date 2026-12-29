@@ -157,6 +157,13 @@ class RungBlocked(RungRefused):
         self.details = details
 
 
+class RungWithout(Exception):
+    """A rung ended without what it fetches, and the tunnel climbs on: the trailer did not come.
+
+    It is no refusal: nothing blocks, and the medium is filed. The stay is left unfinished, never done.
+    """
+
+
 class RungVanished(RungRefused):
     """A rung found its release gone: the tunnel closes on that reason, nothing left to wait for.
 

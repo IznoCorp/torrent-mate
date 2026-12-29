@@ -527,22 +527,22 @@ def parse_title_card(raw: dict[str, Any], media_type: MediaType) -> TitleCard:
     )
 
 
-def parse_video(raw: dict[str, Any]) -> Video:
+def parse_video(raw: dict[str, Any]) -> Video | None:
     """Map a single TMDB video object → Video.
 
     Args:
         raw: A single item from ``videos.results[]``.
 
     Returns:
-        Populated Video.
+        Populated Video, or ``None`` on a site whose key makes no address here.
     """
     site = raw.get("site", "").lower()
     if site not in ("youtube", "vimeo"):
-        site = "youtube"
+        return None
 
     vtype = raw.get("type", "").lower()
     if vtype not in ("trailer", "teaser", "clip"):
-        vtype = "trailer"
+        vtype = "other"
 
     return Video(
         id=str(raw.get("id", "")),

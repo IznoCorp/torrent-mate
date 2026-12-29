@@ -86,10 +86,10 @@ version:
 
 update-ytdlp:
 	@echo "Updating yt-dlp..."
-	uv lock --upgrade-package yt-dlp
+	uv lock --upgrade-package yt-dlp --upgrade-package yt-dlp-ejs
 	uv sync --locked --extra dev
 	@echo "Running yt-dlp integration test (requires TRAILER_INTEGRATION_TESTS=1)..."
-	TRAILER_INTEGRATION_TESTS=1 python -m pytest tests/scraper/test_ytdlp_downloader.py -v -m network
+	TRAILER_INTEGRATION_TESTS=1 python -m pytest tests/trailers/test_ytdlp_downloader.py -v -m network
 
 perf-rebaseline:
 	@echo "Running perf regression tests and updating baseline.json..."

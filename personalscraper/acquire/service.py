@@ -59,9 +59,9 @@ stale-searching sweep; corrupt criteria JSON leaves just that row queued, logged
 ``_factory.build_acquire_context`` (the only frame holding registry +
 ``config.ranking`` + ``torrent_client`` + ``event_bus`` + store together).
 
-NEGATIVE invariant (DESIGN §9): the service NEVER writes a seed obligation
-(``store.seed.add`` / ``record_dispatch``) at grab time — its acquire-DB seam is
-``store.wanted.*`` only.
+Invariant: a release is handed to the client only once its seeding obligation is written, in the
+transaction that writes the intent (:mod:`personalscraper.acquire.grab_obligation`); one that cannot be
+written stops the grab.
 
 Import direction: ``acquire/`` imports ``api/`` / ``core/`` / ``conf/`` /
 ``events/`` downward only — never the triage packages (layering guard).

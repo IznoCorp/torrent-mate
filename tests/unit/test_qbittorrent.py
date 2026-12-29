@@ -934,14 +934,14 @@ class TestQBitProviderErrorMap:
             client.list_files("deadbeef")
         assert ei.value.http_status == 404
 
-    def test_add_bare_connection_error_propagates_uncaught(self) -> None:
-        """add() deliberately does NOT map a bare APIConnectionError (historical behaviour)."""
+    def test_a_broken_add_is_an_unreachable_client(self) -> None:
+        """add() raises the neutral error for a broken connection: its caller asks the client what it holds."""
         client = self._client()
         client._client.torrents_add.side_effect = qbittorrentapi.APIConnectionError("refused")  # type: ignore[attr-defined]
         from personalscraper.api.torrent._base import TorrentSource
 
         src = TorrentSource.from_magnet("magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567")
-        with pytest.raises(qbittorrentapi.APIConnectionError):
+        with pytest.raises(TorrentUnreachableError):
             client.add(src)
 
 
