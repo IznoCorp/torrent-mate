@@ -129,8 +129,8 @@ def _paused_until(state_file: Path) -> float | None:
 def _obtain(context: OwedContext, medium: OwedMedium) -> Attempt:
     """Ask the trailer download for this one medium, in its library folder.
 
-    The download never writes over a trailer, and holds the folder only to place the one it brings. What it remembers of an earlier try is dropped first: the dates are
-    kept here.
+    The download never writes over a trailer, and holds the folder only to place the one it brings. What it remembers
+    of an earlier try is dropped first: the dates are kept here.
 
     Args:
         context: What a try may use.
