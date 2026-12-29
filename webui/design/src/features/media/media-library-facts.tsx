@@ -325,6 +325,7 @@ export function MediaLibraryFacts({
         title={title}
         servedStates={servedStates}
         servedPending={servedPending}
+        seasonsInFlight={seasonsInFlight}
       />
     </div>
   );

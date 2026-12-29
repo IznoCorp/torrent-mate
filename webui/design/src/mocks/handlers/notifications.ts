@@ -7,15 +7,13 @@
 //
 // THE READ IS FILTERED BY RIGHTS, server side: a type is offered only to an account holding the
 // right that type asks (`x-rights` on the contract's `NotificationType`, held equal to
-// `NOTIFICATION_RIGHTS` by `notifications.test.ts`), so the page draws what it is answered and
-// knows no table of its own.
+// `NOTIFICATION_RIGHTS` by `lib/notification-rights.test.ts`), so the page draws what it is answered.
 import { DELETE, POST, PUT, GET, field, route, text } from "./shared";
 import { refused, type MockRoute } from "../router";
 import { signedIn, signedInId } from "../identity";
-import { rightsOf } from "../../lib/rights";
+import { NOTIFICATION_RIGHTS, typesReceivedBy } from "../../lib/notification-rights";
 import { mockState } from "../state";
 import type { components } from "../../contract/types";
-import type { Right } from "../../lib/rights";
 
 type Schemas = components["schemas"];
 type NotificationType = Schemas["NotificationType"];
@@ -37,39 +35,12 @@ const PROTOTYPE_WEB: Schemas["PushWebConfiguration"] = {
 };
 
 /**
- * The right each type asks, in the contract's order — the contract's `x-rights`; `null` is a
- * type every account receives (`account.sign_in`: its own sessions, ruling Q4 A).
- */
-export const NOTIFICATION_RIGHTS: Readonly<Record<NotificationType, Right | null>> = {
-  "obligation.met": "trackers.view",
-  "obligation.released": "trackers.view",
-  "obligation.breached": "trackers.view",
-  "tracker.ratio_low": "trackers.view",
-  "tracker.disabled": "trackers.view",
-  "crossseed.failed": "trackers.view",
-  "acquisition.arrived": "acquisition.follow",
-  "acquisition.to_handle": "acquisition.todo.view",
-  "system.run_failed": "system.view",
-  "system.disk_full": "system.view",
-  "system.service_down": "system.view",
-  "system.supervisor_down": "system.view",
-  "account.sign_in": null,
-};
-
-/**
  * The types the signed-in account may receive, in the contract's order.
  *
  * @returns The types whose right it holds.
  */
 function receivable(): NotificationType[] {
-  // BY THE ROLE, NOT THE INSTANCE'S CEILING: the ceiling forbids this instance's writes, and
-  // receiving a type is not one — the read-only instance still shows every choice the account
-  // holds; the server refuses changing them on its own (`require_not_staging`).
-  const rights = rightsOf({ ...signedIn(), forbiddenWrites: [] });
-  return (Object.keys(NOTIFICATION_RIGHTS) as NotificationType[]).filter((one) => {
-    const asked = NOTIFICATION_RIGHTS[one];
-    return asked === null || rights.holds(asked);
-  });
+  return typesReceivedBy(signedIn());
 }
 
 /**
