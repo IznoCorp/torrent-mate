@@ -104,21 +104,27 @@ def test_a_folder_that_cannot_be_read_says_nothing(library: Library) -> None:
         (_still("none", StepReasonCode.SCRAPE_IMAGE_STAND_IN), Outcome.NOTHING),
         (_still("failed"), Outcome.FAILED),
         (_still("failed", StepReasonCode.SCRAPE_IMAGE_STAND_IN), Outcome.FAILED),
-        (_still("full"), Outcome.UNANSWERED),
+        (_still("full"), Outcome.BLOCKED),
         (_still("unasked"), Outcome.FAILED),
-        (_still("unjudged"), Outcome.UNANSWERED),
-        (_still("denied"), Outcome.UNANSWERED),
-        (_still("disk"), Outcome.UNANSWERED),
-        (_still("untraced"), Outcome.UNANSWERED),
-        (_still("gone"), Outcome.OBTAINED),
+        (_still("unjudged"), Outcome.BLOCKED),
+        (_still("denied"), Outcome.BLOCKED),
+        (_still("disk"), Outcome.BLOCKED),
+        (_still("untraced"), Outcome.BLOCKED),
+        (_still("gone"), Outcome.FAILED),
     ],
 )
 def test_the_repairs_answer_is_the_retrys(
     library: Library, monkeypatch: pytest.MonkeyPatch, answer: StepReason | None, outcome: Outcome
 ) -> None:
     """No provider has one, one failed, or the disk refuses: three different dates."""
-    monkeypatch.setattr(images, "repair_missing_image", lambda *_args, **_kwargs: answer)
     item, folder = library.movie("Solaris", "593")
+
+    def repair(*_args: Any, **_kwargs: Any) -> StepReason | None:
+        if answer is None:
+            (folder / "poster.jpg").write_bytes(jpeg())
+        return answer
+
+    monkeypatch.setattr(images, "repair_missing_image", repair)
 
     assert _kind(OwedKindId.POSTER).obtain(_context(library), _medium(library, item, folder)).outcome is outcome
 
@@ -129,6 +135,12 @@ def test_one_try_asks_for_every_image_of_the_part(library: Library, monkeypatch:
 
     def repair(folder: Path, part: MissingPart, *, season: int | None, episode: int | None, **_kwargs: Any) -> None:
         asked.append((folder.name, part.value, season, episode))
+        if episode is None:
+            name = f"season{season:02d}-poster.jpg" if season else "season-specials-poster.jpg"
+            (folder / name).write_bytes(jpeg())
+        else:
+            video = next(folder.rglob(f"S{season:02d}E{episode:02d}*.mkv"))
+            video.with_name(f"{video.stem}-thumb.jpg").write_bytes(jpeg(size=(160, 90)))
 
     monkeypatch.setattr(images, "repair_missing_image", repair)
     _item, medium = _show(library)
@@ -155,7 +167,7 @@ def test_an_image_nothing_can_judge_is_neither_missing_nor_come(
     (folder / "poster.jpg").write_bytes(b"GIF89a" + b"\0" * 100)
 
     assert _lacks(library, medium, OwedKindId.POSTER) is None
-    assert _kind(OwedKindId.POSTER).obtain(_context(library), medium).outcome is Outcome.UNANSWERED
+    assert _kind(OwedKindId.POSTER).obtain(_context(library), medium).outcome is Outcome.BLOCKED
     assert asked == []
 
 

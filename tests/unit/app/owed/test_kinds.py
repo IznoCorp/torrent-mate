@@ -60,7 +60,7 @@ def _context(library: Library, registry: Any = None) -> OwedContext:
         ([("error", "circuit_open")], [("circuit_open", "open")], Outcome.REFUSED),
         ([("error", "http_error")], [("http_error", "403")], Outcome.FAILED),
         ([("error", "ytdlp_error")], [("ytdlp_error", "gone")], Outcome.FAILED),
-        ([("skipped", "skipped_by_filter")], [], Outcome.UNANSWERED),
+        ([("skipped", "skipped_by_filter")], [], Outcome.BLOCKED),
         ([], [("error", "TMDB 503")], Outcome.UNANSWERED),
         ([], [], Outcome.FAILED),
     ],
