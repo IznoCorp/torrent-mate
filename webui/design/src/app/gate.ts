@@ -399,7 +399,8 @@ function offerRetry(offered: boolean): void {
     if (!offered || !gate || !anchor) return;
     button = document.createElement("button");
     button.type = "button";
-    button.className = `${actionButton({ kind: "cardFoot" })} ${crossReferenceLink()}`;
+    // AS WIDE AS THE CARD BELOW IT (`.logincard`), never the page's whole width.
+    button.className = `${actionButton({ kind: "cardFoot" })} ${crossReferenceLink()} max-w-[340px]`;
     button.dataset.part = "login/signout-retry";
     button.addEventListener("click", retrySignOut);
     gate.insertBefore(button, anchor);
