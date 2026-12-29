@@ -189,6 +189,8 @@ _REFUSAL_SENTENCES = {
     RefusalCause.BETTER_OFF_PROFILE: ("setAside",),
     RefusalCause.HELD_COPY: ("only",),
     RefusalCause.YEAR: ("notStated",),
+    RefusalCause.DISC: ("only",),
+    RefusalCause.EXTRAS: ("only",),
 }
 
 

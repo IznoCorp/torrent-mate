@@ -94,6 +94,11 @@ class SearchOutcome:
         return self.trackers_errored > 0 or bool(self.held_off_names)
 
     @property
+    def unanswered_names(self) -> frozenset[str]:
+        """The trackers whose releases the search never saw: those that errored, and those held off."""
+        return frozenset(self.errored_names) | frozenset(self.held_off_names)
+
+    @property
     def all_errored(self) -> bool:
         """Return ``True`` when every queried tracker errored.
 

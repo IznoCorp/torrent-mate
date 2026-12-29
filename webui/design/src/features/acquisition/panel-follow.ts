@@ -50,7 +50,7 @@ import { notAskedSaid } from "../../lib/not-asked";
 import { tracksSaid } from "../../lib/real-tracks";
 import { asksAudio } from "../../lib/reasons";
 import { overrideWords } from "../../lib/profile-override";
-import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence } from "../../lib/follow-outcome";
+import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence, unansweredOf, unansweredSentence } from "../../lib/follow-outcome";
 
 /* The one wait for an identity in progress, stopped by the next one. */
 let cancelWaiting: (() => void) | null = null;
@@ -264,6 +264,8 @@ function followPanel(
   const awaited = follow.releaseDate != null || (follow.releaseUndated === true && follow.status === "disabled");
   const asks = askSentence(follow, nextSearchAt) ?? (awaited ? nextSearchSentence(follow, nextSearchAt) : null);
   const setAside = setAsideSentence(follow, translate);
+  const unanswered = unansweredSentence(
+    unansweredOf(facts.isFollowed ? follow : null, facts.acquisitionCard === undefined ? [] : [facts.acquisitionCard]), translate);
   // WHAT REFUSED EVERY RELEASE, in its card's own sentence: the panel the card opens offered the way out and not why.
   const refused = follow.status === "pending" && !facts.toTake ? refusalSentence(follow, translate) : null;
   const taken = facts.toTake
@@ -344,6 +346,8 @@ function followPanel(
       follow.grabFailed ? { type: "note", text: grabFailedSentence(follow.grabFailed, i18next.t) ?? "" } : null,
       // WHAT THE SEARCH THAT TOOK A RELEASE REFUSED BESIDE IT: the size ceiling, a freeleech-only tracker.
       facts.isFollowed && setAside ? { type: "note", text: setAside } : null,
+      // A TRACKER THAT DID NOT ANSWER THE SEARCH THAT CHOSE: the release is taken all the same, and it is said.
+      unanswered ? { type: "note", text: unanswered } : null,
       // A FILM'S FOLLOW UNDER A REPLACEMENT SAYS SO: the copy in place stays until the new one is filed.
       follow.replacing === true ? { type: "note", text: translate("panels.follow.replacing") } : null,
       // WHAT IT ALONE CHANGES IN THE PROFILE, in full: its card says « Profil adapté ».

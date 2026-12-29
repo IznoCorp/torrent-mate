@@ -212,6 +212,8 @@ class JourneyStageModel(ContractModel):
         blocked_since: When it stopped.
         blocks: The blocks the engine lifted on it, oldest first.
         kept_newer: On « rangé », the episodes a pack's filing left to a later choice (``S03E07``).
+        unanswered_trackers: On « searched », or on « grabbed » once its release is taken, the trackers that did
+            not answer the search that chose it.
         steps: The steps it carries, in order.
         replacement_withheld: On « downloading » while it runs: why the replacement of this dead download is held
             back, and since when (row 954); ``None`` otherwise.
@@ -245,6 +247,7 @@ class JourneyStageModel(ContractModel):
     blocked_since: float | None = None
     blocks: list[LiftedBlockModel] | None = None
     kept_newer: list[str] | None = None
+    unanswered_trackers: list[str] | None = None
     steps: list[JourneyStageModel] | None = None
     replacement_withheld: ReplacementWithheldModel | None = None
     filing: FilingProgressModel | None = None
@@ -270,6 +273,8 @@ class JourneyStageModel(ContractModel):
             values["blocks"] = [LiftedBlockModel.from_block(block) for block in stage.blocks]
         if stage.kept_newer:
             values["kept_newer"] = [_episode_label(unit) for unit in stage.kept_newer]
+        if stage.unanswered_trackers:
+            values["unanswered_trackers"] = list(stage.unanswered_trackers)
         if stage.steps:
             values["steps"] = [cls.from_stage(step) for step in stage.steps]
         if stage.replacement_withheld is not None:
