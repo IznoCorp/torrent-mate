@@ -31,6 +31,7 @@ import re
 import shutil
 from pathlib import Path
 
+from personalscraper.brought_files import BroughtFiles
 from personalscraper.core.destruction_port import DestructionPort
 from personalscraper.core.media_types import (
     SAMPLE_DIR_NAMES,
@@ -256,6 +257,7 @@ def extract_release_archives(
     dry_run: bool = False,
     *,
     journal: DestructionPort,
+    brought: BroughtFiles | None = None,
 ) -> StepReport:
     """Extract multi-part RAR sets in place before scrape (DEV #1 C).
 
@@ -286,6 +288,7 @@ def extract_release_archives(
         category_dir: Movies or TV-shows staging directory.
         dry_run: If True, log intended extractions without extracting.
         journal: The destructive journal the consumed volumes' removals are recorded in.
+        brought: Where what an archive holds beside its video is recorded as the release's; ``None`` records nothing.
 
     Returns:
         StepReport with ``success_count`` = archives extracted (or that would be
@@ -321,6 +324,8 @@ def extract_release_archives(
                 _clear_landing(landing, journal)
                 landing.mkdir()
                 rf.extractall(path=str(landing))
+            if brought is not None:
+                brought.note(landing)
             _place_landed_members(landing, release_dir)
             _clear_landing(landing, journal)
         except Exception as exc:  # rarfile.Error subclasses + OSError + symlink + a taken name (fail-soft)

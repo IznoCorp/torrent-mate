@@ -70,6 +70,10 @@ class StepReasonCode(StrEnum):
     CLEAN_WOULD_STRIP_SAMPLE = "step.clean.would_strip_sample"  # path
     CLEAN_SAMPLE_STRIP_FAILED = "step.clean.sample_strip_failed"  # path, errorClass
     CLEAN_SAMPLE_DIR_KEPT = "step.clean.sample_dir_kept"  # path: holds a video above the clip size
+    CLEAN_LEFT_OUT = "step.clean.left_out"  # name, count: the release's files that are no part of the medium
+    CLEAN_WOULD_LEAVE_OUT = "step.clean.would_leave_out"  # name, count
+    CLEAN_LEAVE_OUT_FAILED = "step.clean.leave_out_failed"  # path, errorClass
+    CLEAN_UNKNOWN_KEPT = "step.clean.unknown_kept"  # path: no kept kind, not proved the release's or too big
     CLEAN_RENAMED = "step.clean.renamed"  # name, newName
     CLEAN_WOULD_RENAME = "step.clean.would_rename"  # name, newName
     CLEAN_RENAME_PROPAGATED = "step.clean.rename_propagated"  # disks: list
@@ -204,6 +208,8 @@ PROBLEM_CODES: frozenset[StepReasonCode] = frozenset(
         StepReasonCode.CLEAN_EXTRACT_NO_VIDEO,
         StepReasonCode.CLEAN_SAMPLE_STRIP_FAILED,
         StepReasonCode.CLEAN_SAMPLE_DIR_KEPT,
+        StepReasonCode.CLEAN_LEAVE_OUT_FAILED,
+        StepReasonCode.CLEAN_UNKNOWN_KEPT,
         StepReasonCode.CLEAN_MERGE_INCOMPLETE,
         StepReasonCode.CLEAN_MERGE_IDENTITY_UNVERIFIED,
         StepReasonCode.CLEAN_RENAME_FAILED,

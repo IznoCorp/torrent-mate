@@ -49,6 +49,20 @@ artwork (the poster and the landscape) and no repair is due, the step returns an
 `scrape_fast_skip`. A folder with a valid NFO but missing artwork is not skipped: only its artwork is downloaded again,
 with no new match. An `OSError` while checking repairs counts as « repair needed », so a doubt never skips.
 
+### What a release carries beside its video
+
+What is filed is a list of what is kept (`brought_files.is_kept_kind`): videos, subtitles and audio tracks at any depth,
+archives (the verification blocks on them), every file of a disc's structure, a sheet that names its medium at a
+provider, and what the application writes. The rest of a release (text files, links, cover, screenshots, its own NFO,
+its `.plexmatch`) is left out by the clean, after the archives are extracted and before the scrape
+(`process/release_files.py`): a release's `cover.jpg` was the poster Plex showed.
+
+A name does not tell a release's image from a person's. The ingest records the content of each such file as it copies it
+(`brought_file` in `app.db`), and so does the extraction of an archive. Only a file recorded there is removed, from the
+staged copy alone, journaled first. A file not recorded stays and is said (`step.clean.unknown_kept`): a person's, or one
+staged before the record existed. So does a file of 32 MiB or more: it may be a video of a kind the application does not
+know. A source a move left behind counts as filed without the files left out (`ingest._uncovered_by`).
+
 ### Clean fast-skip
 
 `process/run.py` calls `_has_polluted_folders()` on the movie and show category folders of the staging area

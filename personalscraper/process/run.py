@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from personalscraper.brought_files import BroughtFiles
 from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import assert_all_within_sandbox
 from personalscraper.conf.staging import find_by_file_type, find_ingest_dir, folder_name
@@ -206,6 +207,7 @@ def run_clean(
     from personalscraper.process.dedup import dedup_folders
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
     from personalscraper.process.reclean import _has_polluted_folders, reclean_folders
+    from personalscraper.process.release_files import leave_out_release_files
 
     staging = config.paths.staging_dir
     movies_dir = staging / folder_name(find_by_file_type(config, FileType.MOVIE))
@@ -216,9 +218,11 @@ def run_clean(
     has_polluted = _has_polluted_folders(movies_dir) or _has_polluted_folders(tvshows_dir)
 
     clean_report = StepReport(name="clean")
+    brought = BroughtFiles(config.app_db_path)
     extracted_total = 0
     stripped_total = 0
     extract_failed_total = 0
+    left_out_total = 0
 
     for category_dir, media_type in ((movies_dir, "movie"), (tvshows_dir, "tvshow")):
         event_bus.emit(ItemProgressed(step="clean", item=str(category_dir.name), status="started"))
@@ -227,7 +231,7 @@ def run_clean(
         # the scraper finds the real video and never matches a sample. Extraction
         # failures are warnings (the no_archive_files verify check blocks the
         # item from dispatch) and do NOT count as reclean work.
-        extract_report = extract_release_archives(category_dir, dry_run=dry_run, journal=journal)
+        extract_report = extract_release_archives(category_dir, dry_run=dry_run, journal=journal, brought=brought)
         strip_report = strip_sample_artifacts(category_dir, dry_run=dry_run, journal=journal, staging_dir=staging)
         extracted_total += extract_report.success_count
         stripped_total += strip_report.success_count
@@ -235,6 +239,18 @@ def run_clean(
         clean_report.error_count += strip_report.error_count
         clean_report.reasons.extend(extract_report.reasons)
         clean_report.reasons.extend(strip_report.reasons)
+
+        # What the release carried beside its video goes before the scrape writes ours, once the archives are out.
+        if category_dir.exists():
+            for folder in sorted(category_dir.iterdir()):
+                if not folder.is_dir() or folder.is_symlink() or folder.name.startswith("."):
+                    continue
+                left_report = leave_out_release_files(
+                    folder, app_db=config.app_db_path, staging_dir=staging, journal=journal, dry_run=dry_run
+                )
+                left_out_total += left_report.success_count
+                clean_report.error_count += left_report.error_count
+                clean_report.reasons.extend(left_report.reasons)
 
         # Only run reclean if polluted folders exist
         if has_polluted:
@@ -289,6 +305,7 @@ def run_clean(
         extracted=extracted_total,
         sample_stripped=stripped_total,
         extract_failed=extract_failed_total,
+        left_out=left_out_total,
     )
     return clean_report
 
@@ -315,7 +332,7 @@ def clean_item(
 ) -> CleanedItem:
     """Clean one medium folder: the clean step's kernel for a tunnel.
 
-    Extracts the release's archives and strips its sample clips (both act on the
+    Extracts the release's archives, strips its sample clips and leaves out what else it carried (all act on the
     folder they are given, nothing beside it), then re-cleans its name — the
     polluted-name check is the folder's own, where the batch checks the whole
     staging once. The dedup stays the batch's: it compares folders with each other.
@@ -336,19 +353,27 @@ def clean_item(
     """
     from personalscraper.process.extract import extract_release_archives, strip_sample_artifacts
     from personalscraper.process.reclean import reclean_folder
+    from personalscraper.process.release_files import leave_out_release_files
     from personalscraper.sorter.cleaner import NameCleaner
 
     assert_all_within_sandbox(config, folder)
     event_bus.emit(ItemProgressed(step="clean", item=folder.name, status="started"))
     report = StepReport(name="clean")
 
-    extract_report = extract_release_archives(folder, dry_run=dry_run, journal=journal)
+    extract_report = extract_release_archives(
+        folder, dry_run=dry_run, journal=journal, brought=BroughtFiles(config.app_db_path)
+    )
     strip_report = strip_sample_artifacts(
         folder, dry_run=dry_run, journal=journal, holds_media=False, staging_dir=config.paths.staging_dir
     )
-    report.error_count += strip_report.error_count
+    # After the extraction, whose archive may hold the same files, and before the scrape writes ours.
+    left_report = leave_out_release_files(
+        folder, app_db=config.app_db_path, staging_dir=config.paths.staging_dir, journal=journal, dry_run=dry_run
+    )
+    report.error_count += strip_report.error_count + left_report.error_count
     report.reasons.extend(extract_report.reasons)
     report.reasons.extend(strip_report.reasons)
+    report.reasons.extend(left_report.reasons)
 
     tvshows_dir = config.paths.staging_dir / folder_name(find_by_file_type(config, FileType.TVSHOW))
     media_type = "tvshow" if folder.parent == tvshows_dir else "movie"
@@ -374,6 +399,7 @@ def clean_item(
         extracted=extract_report.success_count,
         sample_stripped=strip_report.success_count,
         extract_failed=extract_report.error_count,
+        left_out=left_report.success_count,
     )
     return CleanedItem(report, reclean.folder)
 
