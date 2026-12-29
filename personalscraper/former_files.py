@@ -14,6 +14,17 @@ it is kept until a person gives it back or deletes it.
 
 THE PLACE IS ON THE LIBRARY'S OWN DISK, not in the staging's quarantine: that one is on another disk, where a file
 would only be reached by a copy followed by a deletion.
+
+ONE ACT AT A TIME ON A PLACE, AND ONE ORDER OF LOCKS. Four acts reach it: a correction, the pass that goes on from one
+cut short, the return of its files, and their deletion. Each holds :func:`place_held` from before it reads the place
+until it has done with it, taken last, after those of the media folder when the act touches that too:
+``tunnel lock of the folder > library folder lock of the folder > lock of the place``. What was read of the folder or
+of the place before its lock is read again under it.
+
+* The correction and its next pass: all three (:mod:`personalscraper.app.tunnels.kernels`), until the scrape ends.
+* The return: all three (:meth:`~personalscraper.app.tunnels.quarantine.Quarantine.give_back`).
+* The deletion: the item lock of the place, then the place's own; it touches no media folder. An exchange a return left
+  half made is ended first, under the return's locks.
 """
 
 from __future__ import annotations
@@ -25,14 +36,15 @@ import os
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable
-from contextlib import suppress
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Final
 
+from personalscraper.core.dispatch_marks import KEPT_DIR
 from personalscraper.core.media_types import (
     TV_TRAILER_SUBFOLDER,
     VIDEO_EXTENSIONS,
@@ -41,6 +53,7 @@ from personalscraper.core.media_types import (
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import OP_DELETE, OP_MOVE
 from personalscraper.io_utils import atomic_write_text
+from personalscraper.lock import library_folder_lock
 from personalscraper.logger import get_logger
 from personalscraper.naming_patterns import PATTERNS, SEASON_DIR_RE, NamingPatterns
 from personalscraper.nfo_utils import glob_nfo_candidates, is_own_sheet, parse_title_year
@@ -61,16 +74,18 @@ __all__ = [
     "GivenBack",
     "KeptAside",
     "LeftKept",
+    "clear_place",
+    "is_record",
     "kept_places",
+    "lock_of",
     "may_be_kept",
+    "place_held",
     "read_former",
     "unproven_files",
 ]
 
 log = get_logger("former_files")
 
-#: Where a disk keeps what was moved out of its folders: hidden, and no category's name, so nothing reads it as media.
-KEPT_DIR: Final = ".torrentmate-kept"
 #: What a kept place says of itself: the folder it is of, and what that folder was.
 RECORD: Final = ".kept.json"
 #: Where the file a returned one takes the place of waits, for the time of the exchange.
@@ -84,6 +99,8 @@ _KEPT_NAME: Final = re.compile(r"^[0-9a-f]{12}-")
 _KEPT_DETAIL: Final = "kept apart, the folder being corrected into another medium -> "
 _PUT_BACK_DETAIL: Final = "put back -> "
 _GIVEN_BACK_DETAIL: Final = "given back to its folder -> "
+#: What the record of a place says once every file is in it: the next pass moves no more of what was confirmed.
+_DONE: Final = "done"
 #: The longest name a kept place takes of its folder: a disk refuses a name of more than 255 bytes.
 _NAMED_BYTES: Final = 120
 
@@ -110,6 +127,8 @@ class LeftKept(StrEnum):
 
     #: It names a medium the folder is not, or none: back in the folder, it would undo the correction.
     NAMES_ANOTHER = "names_another"
+    #: The disk refused its move, or the journal its line: it is where it was.
+    NOT_MOVED = "not_moved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +184,20 @@ class FormerOrder:
             The order, under a key of its own.
         """
         return cls(uuid.uuid4().hex[:12], tuple(one.path for one in listing.files), listing.named)
+
+    @classmethod
+    def unasked(cls, decision: int, named: frozenset[str]) -> FormerOrder:
+        """Order nothing, for a choice made on a folder that held no such file: only a sheet put since is kept apart.
+
+        Args:
+            decision: The decision that holds the choice, which names the kept place.
+            named: The medium the folder is now.
+
+        Returns:
+            The order; the same key at every pass.
+        """
+        key = hashlib.sha256(f"decision:{decision}".encode()).hexdigest()[:12]
+        return cls(key, (), named)
 
     def told(self) -> dict[str, object]:
         """Say it in JSON.
@@ -463,46 +496,71 @@ def _move(source: Path, target: Path) -> None:
 class FormerAside:
     """Moves what a person confirmed out of a folder, for the time of the scrape that corrects it.
 
-    WHAT WAS CONFIRMED MOVES ONCE: a pass that finds the kept place complete moves nothing more, since a file that
-    bears such a name by then is the new medium's, or a person's.
+    WHAT WAS CONFIRMED MOVES ONCE: a pass that finds the kept place whole moves no more of it, since a file that bears
+    such a name by then is the new medium's, or a person's. A SHEET IS THE EXCEPTION: the new one is written under its
+    name. One that came since, which nobody was shown, is kept apart too, never written over.
     """
 
-    def __init__(self, order: FormerOrder, *, title: str, disk: Path, journal: DestructionPort, decision: int) -> None:
+    def __init__(
+        self,
+        order: FormerOrder,
+        *,
+        title: str,
+        disk: Path,
+        kind: str,
+        written: WrittenFiles,
+        journal: DestructionPort,
+        decision: int,
+    ) -> None:
         """Bind it to its order and to the disk.
 
         Args:
             order: What was confirmed.
             title: The folder's name before the correction renames it.
             disk: The library disk's root.
+            kind: ``movie`` or ``tvshow``.
+            written: The record of what the application wrote.
             journal: The destructive journal.
             decision: The decision that holds the choice, which goes on naming the folder whatever it is called after.
         """
         self._order = order
         self._title = title
         self._disk = disk
+        self._kind = kind
+        self._written = written
         self._journal = journal
         self._decision = decision
         self._moved: list[tuple[Path, Path]] = []
         self._place: Path | None = None
+        # What the record says now, when this pass said the place whole: taken back before a file returns.
+        self._whole: dict[str, object] | None = None
+
+    @property
+    def place(self) -> Path:
+        """The kept place, made or not: what :func:`place_held` holds.
+
+        Returns:
+            Its path.
+        """
+        return self._disk / KEPT_DIR / f"{self._order.key}-{_short(self._title)}"
 
     def carry_out(self, folder: Path) -> None:
         """Move the files out, all of them or none.
 
         Args:
-            folder: The media folder, under the name it has now.
+            folder: The media folder, under the name it has now, held with the place.
 
         Raises:
-            OSError: One could not move, or the journal does not answer: those that had are back.
+            OSError: One could not move or be read, or the journal does not answer: those that had are back.
         """
-        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
-
-        if not self._order.files:
-            return
-        self._place = place = self._place_of()
+        place = self._place_of()
         record = _read_record(place)
-        if record is not None and record.get("done"):
-            log.info("former_files.already_aside", place=str(place))
+        whole = record is not None and bool(record.get(_DONE))
+        since = self._sheets_since(folder, () if whole else self._order.files)
+        if not since and (whole or not self._order.files):
+            log.info("former_files.nothing_to_keep_aside", place=str(place), whole=whole)
             return
+        self._place = place
         told: dict[str, object] = record or {
             "folder": str(folder),
             "title": self._title,
@@ -514,30 +572,93 @@ class FormerAside:
             if record is None:
                 # THE RECORD FIRST: a process killed between two moves leaves a place that says whose files it holds.
                 atomic_write_text(place / RECORD, json.dumps(told, ensure_ascii=False))
-            for name in self._order.files:
-                source, target = folder / name, place / name
-                if not may_be_ours(source):
-                    continue  # moved by an earlier pass, or gone since it was shown
-                journaled(
-                    self._journal,
-                    op=OP_MOVE,
-                    path=source,
-                    actor="scrape",
-                    detail=f"{_KEPT_DETAIL}{target}",
-                    act=partial(_move, source, target),
-                )
-                self._moved.append((source, target))
-            atomic_write_text(place / RECORD, json.dumps({**told, "done": True}, ensure_ascii=False))
+            if not whole:
+                self._found_moved(folder, place)
+            for name in (*(() if whole else self._order.files), *since):
+                if may_be_ours(folder / name):  # else moved by an earlier pass, or gone since it was shown
+                    self._keep(folder / name, place / name)
+            if not whole:
+                # Before it is written: a write whose end is not known may have said it.
+                self._whole = told
+                atomic_write_text(place / RECORD, json.dumps({**told, _DONE: True}, ensure_ascii=False))
         except OSError:
             self.give_back()
             raise
         log.info("former_files.kept_aside", place=str(place), files=len(self._moved))
 
+    def _sheets_since(self, folder: Path, ordered: tuple[str, ...]) -> list[str]:
+        """The sheets in the folder that nobody confirmed and the new ones would be written over.
+
+        Args:
+            folder: The media folder.
+            ordered: What moves already.
+
+        Returns:
+            Their paths below the folder.
+
+        Raises:
+            OSError: The folder, a file or the record cannot be read.
+        """
+        moving = {fold_text(one) for one in ordered}
+        return [
+            one.path
+            for one in unproven_files(folder, self._kind, self._written)
+            if one.part in _NAMING and fold_text(one.path) not in moving
+        ]
+
+    def _found_moved(self, folder: Path, place: Path) -> None:
+        """Take over what an earlier pass, cut short, had moved: a failure of this one puts it back too.
+
+        Args:
+            folder: The media folder.
+            place: The kept place.
+        """
+        self._moved.extend(
+            (folder / name, place / name)
+            for name in self._order.files
+            if os.path.lexists(place / name) and not os.path.lexists(folder / name)
+        )
+
+    def _keep(self, source: Path, wanted: Path) -> None:
+        """Move one file into the place, beside one that bears its name there already.
+
+        Args:
+            source: The file.
+            wanted: Its path in the place.
+
+        Raises:
+            OSError: It could not move, or the journal does not answer: it is where it was.
+        """
+        from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
+
+        target = _free(wanted)
+        journaled(
+            self._journal,
+            op=OP_MOVE,
+            path=source,
+            actor="scrape",
+            detail=f"{_KEPT_DETAIL}{target}",
+            act=partial(_move, source, target),
+        )
+        self._moved.append((source, target))
+
     def give_back(self) -> None:
-        """Put back what this pass moved: the new medium's sheet was not written, and the folder is what it was.
+        """Put back what was moved: the new medium's sheet was not written, and the folder is what it was.
+
+        THE PLACE IS FIRST SAID NOT WHOLE. Were it still said so when the return is cut short, the next pass would move
+        nothing, and write the new sheets over the files that are back. A record that cannot say it puts nothing back:
+        every file stays in the place, and the next pass goes on from there.
 
         One whose name was taken since stays in the kept place, where it is listed.
         """
+        said = _read_record(self._place) if self._place is not None else None
+        if self._whole is not None and self._place is not None and (said is None or said.get(_DONE)):
+            try:
+                atomic_write_text(self._place / RECORD, json.dumps(self._whole, ensure_ascii=False))
+            except OSError as exc:
+                log.error("former_files.left_aside", place=str(self._place), files=len(self._moved), error=str(exc))
+                return
+        self._whole = None
         for source, target in reversed(self._moved):
             try:
                 _move(target, source)
@@ -547,7 +668,7 @@ class FormerAside:
             self._journal.record(op=OP_MOVE, path=target, actor="scrape", detail=f"{_PUT_BACK_DETAIL}{source}")
         self._moved.clear()
         if self._place is not None:
-            _clear(self._place)
+            clear_place(self._place)
 
     def _place_of(self) -> Path:
         """The kept place of the order: the one an earlier pass made, whatever the folder was called then.
@@ -565,7 +686,52 @@ class FormerAside:
             for one in root.iterdir():
                 if one.name.startswith(f"{self._order.key}-"):
                     return one
-        return root / f"{self._order.key}-{_short(self._title)}"
+        return self.place
+
+
+def lock_of(place: Path) -> Path:
+    """What the lock of a kept place is keyed by: its key alone, so that it is one whatever title it was named with.
+
+    Args:
+        place: The place, made or not.
+
+    Returns:
+        A path, which nothing bears.
+    """
+    return place.with_name(place.name[:12]) if may_be_kept(place.name) else place
+
+
+@contextmanager
+def place_held(place: Path, data_dir: Path, *, timeout: float) -> Iterator[None]:
+    """Hold a kept place for one act (the order of the locks is the module's).
+
+    Args:
+        place: The place, made or not.
+        data_dir: The pipeline data directory.
+        timeout: Seconds to wait for the act that holds it; ``0`` waits for none.
+
+    Yields:
+        Nothing: the place is held.
+
+    Raises:
+        SqliteLockError: Another act still holds it.
+        OSError: The lock cannot be opened.
+    """
+    with library_folder_lock(lock_of(place), data_dir, timeout=timeout):
+        yield
+
+
+def is_record(file: Path, place: Path) -> bool:
+    """Whether a file is what a kept place says of itself, or one cut short while it was written.
+
+    Args:
+        file: The file.
+        place: The place.
+
+    Returns:
+        Whether it is: at the place's root only, any other is a person's.
+    """
+    return file.parent == place and file.name.startswith(RECORD)
 
 
 def _read_record(place: Path) -> dict[str, object] | None:
@@ -602,12 +768,10 @@ def _files_in(place: Path) -> list[Path]:
         raise error
 
     found = [Path(at) / name for at, _, names in os.walk(place, onerror=refuse) for name in names]
-    return sorted(
-        one for one in found if not one.name.startswith(RECORD) and _REPLACED not in one.relative_to(place).parts
-    )
+    return sorted(one for one in found if not is_record(one, place) and one.relative_to(place).parts[0] != _REPLACED)
 
 
-def _clear(place: Path) -> None:
+def clear_place(place: Path) -> None:
     """Remove a kept place that holds nothing any more, its record with it.
 
     Args:
@@ -619,7 +783,7 @@ def _clear(place: Path) -> None:
                 with suppress(OSError):
                     Path(at).rmdir()
         left = list(place.iterdir())
-        if all(one.name.startswith(RECORD) for one in left):  # its record, and one cut short while it was written
+        if all(is_record(one, place) for one in left):
             for one in left:
                 one.unlink()
         _remove_empty(place, place.parent)
@@ -685,36 +849,70 @@ class KeptAside:
             journal: The destructive journal.
 
         Returns:
-            What became of each.
+            What became of each: one that could not move stays kept, and says so beside those that went back.
 
         Raises:
-            OSError: A file could not move, or the journal does not answer: that one and what it replaces are where
-                they were, those before it are back, those after it are kept.
+            OSError: What is kept cannot be listed: nothing moved.
         """
         from personalscraper.process._journal import journaled  # noqa: PLC0415 — process imports the scraper
 
-        self._end_exchanges(folder, written, journal)
+        names = self.files()
+        try:
+            self._end_exchanges(folder, written, journal)
+            names = self.files()
+        except OSError as exc:
+            log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
+            return GivenBack((), tuple((name, LeftKept.NOT_MOVED) for name in names))
         same = bool(self.named & media_named_by(folder))
         back: list[str] = []
         kept: list[tuple[str, LeftKept]] = []
-        for name in self.files():
+        for name in names:
             if _part_of(name, kind) in _NAMING and not same:
                 kept.append((name, LeftKept.NAMES_ANOTHER))
                 continue
-            today = _name_today(name, kind, folder)
-            journaled(
-                journal,
-                op=OP_MOVE,
-                path=self.place / name,
-                actor="web",
-                detail=f"{_GIVEN_BACK_DETAIL}{folder / today}",
-                act=partial(self._exchange, name, folder / today, today),
-            )
-            self._end_exchanges(folder, written, journal)
+            try:
+                today = _name_today(name, kind, folder)
+                journaled(
+                    journal,
+                    op=OP_MOVE,
+                    path=self.place / name,
+                    actor="web",
+                    detail=f"{_GIVEN_BACK_DETAIL}{folder / today}",
+                    act=partial(self._exchange, name, folder / today, today),
+                )
+            except OSError as exc:
+                log.error("former_files.not_given_back", path=str(self.place / name), error=str(exc))
+                kept.append((name, LeftKept.NOT_MOVED))
+                continue
             back.append(today)
-        _clear(self.place)
+            try:
+                self._end_exchanges(folder, written, journal)
+            except OSError as exc:  # what it replaced waits in the place: the next act on it ends the exchange
+                log.error("former_files.exchange_unended", place=str(self.place), error=str(exc))
+        clear_place(self.place)
         log.info("former_files.given_back", place=str(self.place), back=len(back), kept=len(kept))
         return GivenBack(tuple(back), tuple(kept))
+
+    def exchanging(self) -> bool:
+        """Whether a return cut short left here a file its folder is without.
+
+        Returns:
+            Whether one waits.
+        """
+        return any(names for _, _, names in os.walk(self.place / _REPLACED))
+
+    def end_exchanges(self, folder: Path, written: WrittenFiles, journal: DestructionPort) -> None:
+        """End what a return cut short left half made, giving nothing more back.
+
+        Args:
+            folder: The media folder now, held with the place.
+            written: The record of what the application wrote.
+            journal: The destructive journal.
+
+        Raises:
+            OSError: One could not move, or cannot be read.
+        """
+        self._end_exchanges(folder, written, journal)
 
     def _exchange(self, name: str, target: Path, today: str) -> None:
         """Put a file in its place, what bears its name waiting here meanwhile.
@@ -865,7 +1063,7 @@ def may_be_kept(name: str) -> bool:
     return _KEPT_NAME.match(name) is not None
 
 
-def kept_places(disks: Iterable[Path], *, mounted: Callable[[Path], bool]) -> tuple[list[KeptAside], bool]:
+def kept_places(disks: Iterable[Path], *, mounted: Callable[[Path], bool]) -> tuple[list[KeptAside], tuple[Path, ...]]:
     """The places where the library's disks keep what was moved out of their folders.
 
     Args:
@@ -873,10 +1071,10 @@ def kept_places(disks: Iterable[Path], *, mounted: Callable[[Path], bool]) -> tu
         mounted: Says whether a disk is there.
 
     Returns:
-        Those that hold something, and whether every disk could be read.
+        Them, and the disks that could not be read: what those keep is not known.
     """
     found: list[KeptAside] = []
-    whole = True
+    unread: list[Path] = []
     for disk in disks:
         root = disk / KEPT_DIR
         try:
@@ -889,11 +1087,11 @@ def kept_places(disks: Iterable[Path], *, mounted: Callable[[Path], bool]) -> tu
             places = sorted(root.iterdir())
         except OSError as exc:
             log.warning("former_files.disk_unread", disk=str(disk), error=str(exc))
-            whole = False
+            unread.append(disk)
             continue
         for place in places:
             found.append(_kept(place))
-    return found, whole
+    return found, tuple(unread)
 
 
 def _kept(place: Path) -> KeptAside:

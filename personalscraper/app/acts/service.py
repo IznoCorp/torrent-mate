@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.same_id import SameIdFolders
     from personalscraper.app.store.store import AppStore
     from personalscraper.app.supervisor.service import RunService
-    from personalscraper.app.tunnels.quarantine import Quarantine, QuarantinedEnd
+    from personalscraper.app.tunnels.quarantine import GivenBack, Quarantine, QuarantinedEnd
     from personalscraper.app.tunnels.service import TunnelService
     from personalscraper.app.tunnels.staging import Deleted, Discarded, Enqueued, StagedMedia
     from personalscraper.core.event_bus import EventBus
@@ -84,7 +84,9 @@ MAX_LISTED: Final = 50
 _HELD: Final = frozenset({RefusalCode.LIBRARY_LOCKED, RefusalCode.JOURNEY_RUNNING})
 
 #: The acts a medium found no more does not end as done: what was asked did not come true by itself.
-_NOT_DONE_WHEN_GONE: Final = frozenset({ActVerb.ENQUEUE_STAGED, ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION})
+_NOT_DONE_WHEN_GONE: Final = frozenset(
+    {ActVerb.ENQUEUE_STAGED, ActVerb.CORRECT_EPISODE, ActVerb.UNDO_CORRECTION, ActVerb.RETURN_QUARANTINED}
+)
 
 #: What the block of a tunnel stopped by hand names as its error (the worker's ``KILLED_ERROR``).
 _STOPPED: Final = "killed"
@@ -474,6 +476,9 @@ class HandActs:
         """
         answers: list[QuarantinedAnswer] = []
         asked = dict(chosen)
+        with staged_answers():
+            # ALL OF THEM BEFORE THE FIRST: a right missing for one is no reason to have deleted the others.
+            self._quarantine.refuse_deletion(actor, list(asked))
         for entry_id, seen in asked.items():
             try:
                 answers.append(QuarantinedAnswer(entry_id, self._delete_one_quarantined(actor, entry_id, seen)))
@@ -511,16 +516,59 @@ class HandActs:
             target=entry_id,
             title=self._quarantine.title_of(entry_id),
             confirmed={"entry": entry_id, "state": seen},
-            paths=(str(self._quarantine.path_of(entry_id) or self._quarantine.root / entry_id),),
+            paths=self._quarantined_paths(entry_id),
+        )
+        return self._queue(actor, act)
+
+    def _quarantined_paths(self, entry_id: str) -> tuple[str, ...]:
+        """What an act on an entry of the quarantine waits for.
+
+        Args:
+            entry_id: Its name.
+
+        Returns:
+            The paths, as the locks are keyed.
+        """
+        with staged_answers():
+            return tuple(str(one) for one in self._quarantine.locks_of(entry_id))
+
+    @requires("returnQuarantined")
+    def return_quarantined(self, actor: Actor, entry_id: str, *, seen: str) -> GivenBack | QueuedAct:
+        """Give a library folder back the files its correction moved out of it, now or once nothing holds them.
+
+        Args:
+            actor: Who asks.
+            entry_id: The entry's name.
+            seen: The ``state`` it was shown in, which the act's turn compares again.
+
+        Returns:
+            What became of each file, or the act that waits.
+
+        Raises:
+            AppRefusal: Any refusal of the verb but ``library.locked``; nothing moved nor queued.
+        """
+        try:
+            with staged_answers():
+                return self._quarantine.give_back(actor, entry_id, seen=seen)
+        except AppConflict as exc:
+            if exc.code not in _HELD:
+                raise
+        act = HandAct(
+            verb=ActVerb.RETURN_QUARANTINED,
+            target=entry_id,
+            title=self._quarantine.title_of(entry_id),
+            confirmed={"entry": entry_id, "state": seen},
+            paths=self._quarantined_paths(entry_id),
         )
         return self._queue(actor, act)
 
     @requires("readQuarantine")
-    def quarantined_waiting(self, actor: Actor) -> frozenset[str]:
-        """The entries of the quarantine whose deletion is asked and not over, whoever asked it.
+    def quarantined_waiting(self, actor: Actor, verb: ActVerb) -> frozenset[str]:
+        """The entries of the quarantine an act is asked of and not over, whoever asked it.
 
         Args:
             actor: Who reads.
+            verb: The act: a deletion, or a return.
 
         Returns:
             Their names: asking again would only join the act that waits.
@@ -529,7 +577,7 @@ class HandActs:
         return frozenset(
             one.hand_act.target
             for one in self._store.runs.acts(self._clock())
-            if one.hand_act.verb is ActVerb.DELETE_QUARANTINED and not _is_over(one)
+            if one.hand_act.verb is verb and not _is_over(one)
         )
 
     @requires("enqueueForResolution")
@@ -776,6 +824,16 @@ class HandActs:
             if gone.kept is not None:
                 return ActEnd(ActResult.KEPT, gone.kept.value)
             return ActEnd(ActResult.DONE, None if gone.deleted else RefusalCode.MEDIA_NOT_FOUND.value)
+        if act.verb is ActVerb.RETURN_QUARANTINED:
+            from personalscraper.app.tunnels.quarantine import LeftKept  # noqa: PLC0415 — the staging loads here
+
+            begin()
+            with staged_answers():
+                given = self._quarantine.give_back(actor, said["entry"], seen=said["state"])
+            left = {why for _, why in given.kept}
+            # A FILE THE DISK REFUSED IS THE ONE TO SAY: a sheet of another medium stays by design.
+            why = next((one for one in (LeftKept.NOT_MOVED, LeftKept.NAMES_ANOTHER) if one in left), None)
+            return ActEnd(ActResult.DONE) if why is None else ActEnd(ActResult.KEPT, why.value)
         return self._perform_staged(actor, act, begin)
 
     def _perform_staged(self, actor: Actor, act: HandAct, begin: Callable[[], None]) -> ActEnd:

@@ -30,6 +30,7 @@ from personalscraper.app.tunnels.quarantine import Quarantine
 from personalscraper.app.tunnels.service import TunnelService
 from personalscraper.app.tunnels.staging import LibraryJournal
 from personalscraper.app.tunnels.steps import TunnelRunContext, TunnelRunOutcome, run_tunnel
+from personalscraper.core._contracts import ApiError
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.former_files import KEPT_DIR, GivenBack, LeftKept
@@ -103,7 +104,6 @@ class _Unrecorded:
             conn.execute("DELETE FROM scrape_decision")
         self.index(self.folder)
         medium.provider.media[_CHOSEN] = _sheet(medium.kind, _CHOSEN, "Winter Harbour", "2021-05-04")
-        self.writing = False
         self.mounted = True
         self._opened = iter(range(1, 100))
         self._clock = iter(range(3000, 9000)).__next__
@@ -122,7 +122,6 @@ class _Unrecorded:
             config=self.config,
             index=LibraryIndex(self.index_path),
             decisions=self.decisions,
-            writing=lambda: self.writing,
             mounted=lambda _disk: self.mounted,
         )
         self.quarantine = Quarantine(
@@ -206,8 +205,11 @@ class _Unrecorded:
         opened = [one for one in self.medium.store.tunnels.listed() if str(one.id).startswith("opened-")]
         return max(opened, key=lambda one: int(str(one.id).split("-")[1]))
 
-    def run(self) -> TunnelRunOutcome:
+    def run(self, *, writing: bool = False) -> TunnelRunOutcome:
         """Run the latest correction's scrape, relaunched when it is blocked.
+
+        Args:
+            writing: Whether a run writes the library meanwhile.
 
         Returns:
             How it ended.
@@ -222,7 +224,7 @@ class _Unrecorded:
             data_dir=self.config.paths.data_dir,
             event_bus=EventBus(),
             clock=lambda: float(self._clock()),
-            writer_running=lambda: False,
+            writer_running=lambda: writing,
         )
         return run_tunnel(journey.id, context)
 
@@ -485,6 +487,30 @@ def test_a_provider_that_fails_leaves_everything_in_place(
     assert _content(medium.disk) == before
     assert medium.run() is TunnelRunOutcome.DONE
     assert _ids_said(medium.now) == {str(_CHOSEN)}
+
+
+def test_a_season_the_provider_does_not_have_is_no_outage(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The show filed has a season the one chosen has not: said by a 404, it stopped the correction at every try.
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+    """
+    medium = filed("tvshow")
+    medium.correct()
+
+    def absent(*_asked: object, **_options: object) -> None:
+        """Answer that there is no such season."""
+        raise ApiError(provider="TMDB", http_status=404, message="not found")
+
+    monkeypatch.setattr(medium.medium.provider, "get_tv_season", absent)
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
+    assert len(list(medium.now.rglob("*.mkv"))) == 1
 
 
 def test_a_sheet_that_cannot_be_written_gives_the_files_back(
@@ -770,26 +796,6 @@ class TestRefusedBeforeAnythingMoves:
         assert len(medium.medium.store.tunnels.listed()) == journeys
         return refused.value
 
-    def test_a_run_at_work(self, filed: Callable[[str], _Unrecorded]) -> None:
-        """The pipeline writes the library.
-
-        Args:
-            filed: What files a medium.
-        """
-        medium = filed("movie")
-        medium.writing = True
-        self._refused(medium, RefusalCode.LIBRARY_LOCKED)
-
-    def test_a_folder_held(self, filed: Callable[[str], _Unrecorded]) -> None:
-        """A filing or a deletion holds it.
-
-        Args:
-            filed: What files a medium.
-        """
-        medium = filed("movie")
-        with library_folder_lock(medium.folder, medium.config.paths.data_dir, timeout=0):
-            self._refused(medium, RefusalCode.LIBRARY_LOCKED)
-
     def test_a_journey_at_work_on_it(self, filed: Callable[[str], _Unrecorded]) -> None:
         """Another correction runs.
 
@@ -877,6 +883,31 @@ class TestRefusedBeforeAnythingMoves:
         assert medium.run() is TunnelRunOutcome.BLOCKED
 
         assert _content(medium.disk) == before
+
+
+@pytest.mark.parametrize("held", ["writer", "folder"])
+def test_a_choice_made_while_something_works_waits_its_turn(
+    filed: Callable[[str], _Unrecorded], monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    """A run at work, or a filing in the folder: the choice is taken, and its journey goes behind it (DOIT-4).
+
+    Args:
+        filed: What files a medium.
+        monkeypatch: The test's monkeypatch.
+        held: What is at work.
+    """
+    medium = filed("movie")
+    before = _content(medium.disk)
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.CORRECTION_WAIT_S", 0.0)
+
+    with library_folder_lock(medium.folder, medium.config.paths.data_dir, timeout=0):
+        assert medium.correct() == 1
+        assert medium.journey.state is TunnelState.QUEUED
+        assert medium.run(writing=held == "writer") is TunnelRunOutcome.LOCKED
+        assert _content(medium.disk) == before
+
+    assert medium.run() is TunnelRunOutcome.DONE, medium.journey.block_details
+    assert _ids_said(medium.now) == {str(_CHOSEN)}
 
 
 def test_a_choice_of_the_decisions_screen_that_showed_no_file_is_refused(

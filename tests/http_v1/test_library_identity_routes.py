@@ -178,7 +178,11 @@ def test_what_was_kept_goes_back_and_what_stays_says_why(client: TestClient, mon
 
     assert answer.status_code == 200, answer.text
     assert asked == [("kept", "seen")]
-    assert answer.json() == {"back": ["poster.jpg"], "kept": [{"name": "movie.nfo", "reason": "names_another"}]}
+    assert answer.json() == {
+        "back": ["poster.jpg"],
+        "kept": [{"name": "movie.nfo", "reason": "names_another"}],
+        "act": None,
+    }
 
 
 @pytest.mark.parametrize(

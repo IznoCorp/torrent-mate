@@ -716,7 +716,7 @@ def build_app_services(
     # A folder deleted closes the identification that waits on it, whichever screen deleted it.
     deletion.on_deleted = tunnels.decisions.library_folders_deleted
     same_id = _build_same_id(config, deletion, tunnels)
-    identities = _build_identities(config, app_store, tunnels)
+    identities = _build_identities(config, tunnels)
     off_catalogue, corrections = _build_off_catalogue(config, view, deletion, app_store, event_bus)
     return AppServices(
         event_bus=event_bus,
@@ -1935,19 +1935,17 @@ def _build_same_id(config: Config, deletion: LibraryDeletion, tunnels: TunnelSer
     )
 
 
-def _build_identities(config: Config, app_store: AppStore, tunnels: TunnelServices) -> FolderIdentities:
+def _build_identities(config: Config, tunnels: TunnelServices) -> FolderIdentities:
     """Build what a library folder is said to be, over the index and the decisions.
 
     Args:
         config: The configuration, naming ``library.db``, the disks and the categories.
-        app_store: The environment's ``app.db``, where a writer at work is read.
         tunnels: The tunnels' services, whose decisions a correction settles.
 
     Returns:
         The service; nothing is opened yet.
     """
     from personalscraper.app.library.folder_identity import FolderIdentities  # noqa: PLC0415 — the library tree
-    from personalscraper.app.supervisor import hold  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
 
     index_db = config.indexer.db_path
@@ -1956,7 +1954,6 @@ def _build_identities(config: Config, app_store: AppStore, tunnels: TunnelServic
         config=config,
         index=LibraryIndex(index_db),
         decisions=tunnels.decisions,
-        writing=lambda: hold.excludes(hold.reader(app_store)()),
     )
 
 

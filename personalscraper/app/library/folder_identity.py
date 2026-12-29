@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping
-from contextlib import ExitStack
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -41,10 +40,9 @@ from personalscraper.conf.models.config import Config
 from personalscraper.conf.sandbox_guard import SandboxGuardError, assert_all_within_sandbox
 from personalscraper.core.identity import ItemId, MediaRef
 from personalscraper.core.path_forms import fold_text
-from personalscraper.core.sqlite import SqliteLockError, is_mounted
+from personalscraper.core.sqlite import is_mounted
 from personalscraper.former_files import FormerFile, FormerPart
 from personalscraper.indexer.library_view import LibraryIndex, LibraryReader
-from personalscraper.lock import is_tunnel_lock_held, library_folders_lock, tunnel_locks_dir_for
 from personalscraper.logger import get_logger
 from personalscraper.nfo_utils import parse_title_year
 
@@ -145,7 +143,6 @@ class FolderIdentities:
         config: Config,
         index: LibraryIndex,
         decisions: DecisionService,
-        writing: Callable[[], bool],
         mounted: Callable[[Path], bool] = is_mounted,
     ) -> None:
         """Hold what it reads and acts through; nothing is opened yet.
@@ -154,13 +151,11 @@ class FolderIdentities:
             config: The disks, the categories and the sandbox's roots.
             index: ``library.db``, read-only.
             decisions: The decisions, which a correction settles.
-            writing: Whether a run or another writer is at work.
             mounted: Whether a disk is there.
         """
         self._config = config
         self._index = index
         self._decisions = decisions
-        self._writing = writing
         self._mounted = mounted
 
     @requires("readFolderIdentity")
@@ -217,10 +212,9 @@ class FolderIdentities:
         Raises:
             AppBadRequest: ``request.invalid``.
             AppNotFound: ``media.not_found``.
-            AppConflict: ``library.locked`` while a run writes or a folder is held; ``decision.started`` while a
-                journey works on one; ``library.folders_changed`` when they are not what was shown;
-                ``library.folder_unreadable``; ``library.id_elsewhere`` when another folder holds the medium chosen;
-                ``decision.medium_gone``. Nothing moved.
+            AppConflict: ``decision.started`` while a journey works on one; ``library.folders_changed`` when they are
+                not what was shown; ``library.folder_unreadable``; ``library.id_elsewhere`` when another folder holds
+                the medium chosen; ``decision.medium_gone``. Nothing moved.
             AppForbidden: ``media.outside_sandbox``, ``right.missing`` or ``instance.forbidden_write``.
             AppUnavailable: ``library.disk_away`` or ``library.unavailable``.
         """
@@ -369,13 +363,16 @@ class FolderIdentities:
         return FolderShown(folder, disk.id, listing.files, None, listing.state)
 
     def _refuse_held(self, folders: tuple[FolderShown, ...]) -> None:
-        """Refuse a correction of folders something works on now.
+        """Refuse a correction of folders a journey works on, or that another environment holds.
+
+        NOTHING ELSE AT WORK REFUSES IT (DOIT-4): the choice is recorded, and its journey takes its turn behind a run,
+        a filing or a deletion, which the lane's admission and the folders' locks see to.
 
         Args:
             folders: The folders.
 
         Raises:
-            AppConflict: ``library.locked`` or ``decision.started``.
+            AppConflict: ``decision.started``.
             AppForbidden: ``media.outside_sandbox``.
         """
         paths = [one.path for one in folders]
@@ -385,19 +382,8 @@ class FolderIdentities:
             raise AppForbidden(
                 "The folder lies outside this environment.", code=RefusalCode.MEDIA_OUTSIDE_SANDBOX
             ) from exc
-        if self._writing():
-            raise AppConflict("The pipeline holds the library.", code=RefusalCode.LIBRARY_LOCKED)
         if any(self._decisions.runs_on(one) for one in paths):
             raise AppConflict("A journey works on the folder.", code=RefusalCode.DECISION_STARTED)
-        data_dir = Path(self._config.paths.data_dir)
-        locks = tunnel_locks_dir_for(data_dir)
-        try:
-            with ExitStack() as held:
-                held.enter_context(library_folders_lock(paths, data_dir, timeout=0))
-                if any(is_tunnel_lock_held(one, locks) for one in paths):
-                    raise AppConflict("The folder is held.", code=RefusalCode.LIBRARY_LOCKED)
-        except (SqliteLockError, OSError) as exc:
-            raise AppConflict("The folder is held.", code=RefusalCode.LIBRARY_LOCKED) from exc
 
     def _refuse_elsewhere(self, folders: tuple[FolderShown, ...], kind: str, provider: str, provider_id: int) -> None:
         """Refuse a medium another folder of the library holds: the correction would make two of it.

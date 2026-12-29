@@ -19,6 +19,7 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.rights import Right
 from personalscraper.app.acts.service import QueuedAct
 from personalscraper.app.services import AppServices
+from personalscraper.app.supervisor.model import ActVerb
 from personalscraper.app.tunnels.refusals import staged_answers
 from personalscraper.app.tunnels.staging import (
     StagedMediumNotFound,
@@ -290,17 +291,23 @@ def read_quarantine(
         app_services: The application services.
 
     Returns:
-        Each entry, its size, where it came from, why it would be kept if anything needs it, and whether its deletion
-        already waits its turn.
+        Each entry, its size, where it came from, why it would be kept if anything needs it, and whether an act on it
+        already waits its turn; and the disks that could not be read.
 
     Raises:
         AppUnavailable: ``staging.quarantine_unreadable`` when what it holds is not known.
     """
     with staged_answers():
         entries = app_services.tunnels.quarantine.read(signed_in)
-    waiting = app_services.acts.quarantined_waiting(signed_in)
+        away = app_services.tunnels.quarantine.disks_away(signed_in)
+    going = app_services.acts.quarantined_waiting(signed_in, ActVerb.DELETE_QUARANTINED)
+    returning = app_services.acts.quarantined_waiting(signed_in, ActVerb.RETURN_QUARANTINED)
     return QuarantineModel(
-        entries=[QuarantinedModel.from_entry(one, deletion_queued=one.id in waiting) for one in entries]
+        entries=[
+            QuarantinedModel.from_entry(one, deletion_queued=one.id in going, return_queued=one.id in returning)
+            for one in entries
+        ],
+        disks_away=list(away),
     )
 
 
@@ -330,7 +337,8 @@ def delete_quarantined(
     Raises:
         AppUnavailable: ``library.unavailable`` when the journal does not answer, or
             ``staging.quarantine_unreadable`` when what the quarantine holds is not known; nothing was deleted.
-        AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots.
+        AppForbidden: ``instance.forbidden_write`` for a quarantine outside a sandbox's roots; ``right.missing`` when
+            one is a library folder's, without ``library.delete``.
     """
     answers = app_services.acts.delete_quarantined(signed_in, [(one.id, one.state) for one in ask.entries])
     return DeleteQuarantinedResult(entries=[QuarantinedDeletion.from_answer(one) for one in answers])
@@ -356,17 +364,16 @@ def return_quarantined(
         app_services: The application services.
 
     Returns:
-        What became of each file.
+        What became of each file, or the act that waits while something holds the folder.
 
     Raises:
         AppNotFound: ``media.not_found`` when nothing of that name is kept.
-        AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``,
-            ``library.locked`` or ``library.folder_unreadable``.
+        AppConflict: ``quarantine.not_returnable``, ``quarantine.folder_gone``, ``library.folders_changed``
+            or ``library.folder_unreadable``.
         AppUnavailable: ``library.unavailable`` when the journal does not answer, or
             ``staging.quarantine_unreadable`` when what is kept is not known.
     """
-    with staged_answers():
-        given = app_services.tunnels.quarantine.give_back(signed_in, ask.id, seen=ask.state)
+    given = app_services.acts.return_quarantined(signed_in, ask.id, seen=ask.state)
     return ReturnQuarantinedResult.from_given(given)
 
 

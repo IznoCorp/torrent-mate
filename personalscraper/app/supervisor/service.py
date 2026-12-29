@@ -98,6 +98,7 @@ ACT_OPERATIONS: Final[Mapping[ActVerb, str]] = {
     ActVerb.UNDO_CORRECTION: "undoEpisodeCorrection",
     ActVerb.CLOSE_CORRECTION: "dismissEpisodeCorrection",
     ActVerb.DELETE_QUARANTINED: "deleteQuarantined",
+    ActVerb.RETURN_QUARANTINED: "returnQuarantined",
 }
 
 

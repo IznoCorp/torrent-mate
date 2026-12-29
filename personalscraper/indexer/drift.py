@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.conf.sandbox_guard import ROOT_MARKERS
-from personalscraper.core.dispatch_marks import DISPATCH_PREFIXES, MERGE_BACKUP_NAME, inside_dispatch_mark
+from personalscraper.core.dispatch_marks import DISPATCH_PREFIXES, KEPT_DIR, MERGE_BACKUP_NAME, inside_dispatch_mark
 from personalscraper.core.listed_absent import absence, listed_absent
 from personalscraper.indexer import repair as _repair_mod
 from personalscraper.indexer.merkle import DiskMountStatus
@@ -508,7 +508,7 @@ def retire_dispatch_marks(conn: sqlite3.Connection, disk_ids: Sequence[int]) -> 
         Number of rows taken out.
     """
     markers = frozenset(ROOT_MARKERS.values())
-    names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME, *sorted(markers))
+    names = (*DISPATCH_PREFIXES, MERGE_BACKUP_NAME, KEPT_DIR, *sorted(markers))
     # The candidates by SQL, wide; the names decide below, path by path.
     wide = " OR ".join("instr(p.rel_path, ?) OR instr(mf.filename, ?)" for _ in names)
     params = [name for name in names for _ in range(2)]

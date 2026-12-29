@@ -194,15 +194,17 @@ class QuarantinedModel(ContractModel):
     state: str
     kept: _KeptOrNone
     deletion_queued: bool
+    return_queued: bool
     former: bool
 
     @classmethod
-    def from_entry(cls, entry: Quarantined, *, deletion_queued: bool) -> QuarantinedModel:
+    def from_entry(cls, entry: Quarantined, *, deletion_queued: bool, return_queued: bool) -> QuarantinedModel:
         """Map one entry.
 
         Args:
             entry: The service's entry.
             deletion_queued: Whether its deletion waits its turn.
+            return_queued: Whether its return to its folder does.
 
         Returns:
             The body.
@@ -217,6 +219,7 @@ class QuarantinedModel(ContractModel):
             state=entry.state,
             kept=entry.kept,
             deletion_queued=deletion_queued,
+            return_queued=return_queued,
             former=entry.former,
         )
 
@@ -226,9 +229,11 @@ class QuarantineModel(ContractModel):
 
     Attributes:
         entries: What the quarantine holds, the heaviest first.
+        disks_away: The library disks that could not be read: what they keep is not in the list.
     """
 
     entries: list[QuarantinedModel]
+    disks_away: list[str]
 
 
 class QuarantinedChoice(ContractModel):
@@ -261,22 +266,27 @@ class ReturnQuarantinedResult(ContractModel):
     Attributes:
         back: The files in their folder again, by the name they have there now.
         kept: Those still kept.
+        act: The act that waits its turn, nothing having moved yet; ``None`` when it was done.
     """
 
     back: list[str]
     kept: list[ReturnedFileModel]
+    act: str | None
 
     @classmethod
-    def from_given(cls, given: GivenBack) -> ReturnQuarantinedResult:
+    def from_given(cls, given: GivenBack | QueuedAct) -> ReturnQuarantinedResult:
         """Map what the service gave back.
 
         Args:
-            given: Its answer.
+            given: Its answer, or the act that waits.
 
         Returns:
             The body.
         """
-        return cls(back=list(given.back), kept=[ReturnedFileModel(name=name, reason=why) for name, why in given.kept])
+        if isinstance(given, QueuedAct):
+            return cls(back=[], kept=[], act=given.uid)
+        kept = [ReturnedFileModel(name=name, reason=why) for name, why in given.kept]
+        return cls(back=list(given.back), kept=kept, act=None)
 
 
 class DeleteQuarantinedAsk(ContractModel):

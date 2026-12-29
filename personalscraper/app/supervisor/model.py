@@ -251,6 +251,8 @@ class ActVerb(StrEnum):
     CLOSE_CORRECTION = "close_correction"
     #: Delete one entry of the staging's quarantine for good.
     DELETE_QUARANTINED = "delete_quarantined"
+    #: Give a library folder back the files its correction moved out of it.
+    RETURN_QUARANTINED = "return_quarantined"
 
 
 @dataclass(frozen=True)
