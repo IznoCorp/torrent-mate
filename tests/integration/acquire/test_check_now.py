@@ -39,6 +39,7 @@ from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import AcquisitionJob, JobKind
 from personalscraper.app.supervisor.worker import _follows_of
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.run_history_port import RunErrorCode
@@ -180,7 +181,7 @@ class _World:
             It.
         """
         bus = EventBus()
-        config = SimpleNamespace(acquire=AcquireConfig(cadence=CadenceConfig()))
+        config = SimpleNamespace(acquire=AcquireConfig(cadence=CadenceConfig()), tracker=TrackerConfig())
         registry = MagicMock()
         registry.transports.return_value = {"c411": MagicMock()}
 

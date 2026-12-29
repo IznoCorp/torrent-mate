@@ -42,6 +42,7 @@ from personalscraper.api.torrent._contracts import TorrentAdder
 from personalscraper.api.tracker._base import TrackerResult
 from personalscraper.api.tracker._ranking import RankingConfig
 from personalscraper.conf.models.acquire import AcquireConfig, BandwidthConfig, CadenceConfig
+from personalscraper.conf.models.api_config import TrackerConfig
 from personalscraper.core.event_bus import Event, EventBus
 from personalscraper.core.identity import MediaRef
 from personalscraper.core.units import ByteSize
@@ -90,8 +91,8 @@ class _EventSpy:
 
 
 def _config() -> SimpleNamespace:
-    """Minimal config exposing only ``acquire.cadence`` (all the services read)."""
-    return SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()))
+    """Minimal config: the cadence and the trackers, all the services read."""
+    return SimpleNamespace(acquire=SimpleNamespace(cadence=CadenceConfig()), tracker=TrackerConfig())
 
 
 def _movie_result(title: str, info_hash: str, seeders: int = 50) -> TrackerResult:
