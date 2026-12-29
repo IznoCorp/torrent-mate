@@ -1553,6 +1553,8 @@
       "runSorted_other": "{{count}} rangés",
       "runBlocked_one": "{{count}} bloqué",
       "runBlocked_other": "{{count}} bloqués",
+      "followsEnded_one": "{{count}} suivi terminé et retiré",
+      "followsEnded_other": "{{count}} suivis terminés et retirés",
       "runNothing": "rien de nouveau",
       "runNothingOwned_one": "rien de nouveau, {{count}} déjà possédé",
       "runNothingOwned_other": "rien de nouveau, {{count}} déjà possédés",
@@ -1843,6 +1845,8 @@
         "skipped_owned": "déjà possédés",
         "skipped_dup": "doublons",
         "skipped_partial": "séries lues en partie",
+        "skipped_set_aside": "épisodes mis de côté par vous",
+        "follows_ended": "suivis terminés et retirés",
         "resurrected": "repris",
         "closed_owned": "clos, déjà possédés",
         "ownership_unknown": "laissés intacts, médiathèque illisible",
@@ -5902,7 +5906,11 @@
     "acquisition": {
       "arrived": {
         "title": "Rangé dans la médiathèque",
-        "body": "{{title}} est disponible."
+        "body": "{{title}} est disponible.",
+        "follows_ended": {
+          "title": "Suivis terminés",
+          "body": "Complets dans votre médiathèque, retirés de vos suivis : {{count}}."
+        }
       },
       "to_handle": {
         "title": "À traiter",
@@ -6019,7 +6027,7 @@
       "acquisition": {
         "arrived": {
           "label": "Rangés dans la médiathèque",
-          "description": "Un film ou un épisode suivi est rangé dans la médiathèque."
+          "description": "Un film ou un épisode suivi est rangé dans la médiathèque. Prévient aussi, en une seule fois, quand des suivis terminés sont retirés."
         },
         "to_handle": {
           "label": "À traiter",

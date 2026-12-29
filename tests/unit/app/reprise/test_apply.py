@@ -14,6 +14,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from personalscraper.acquire.cadence import is_due_by_cadence
 from personalscraper.acquire.delete_authority import DeleteAuthority
 from personalscraper.acquire.store import AcquireMigrationError, build_acquire_store
 from personalscraper.app.errors import AppNotFound, RefusalCode
@@ -24,6 +25,7 @@ from personalscraper.app.reprise.refusals import Refusal, RepriseRefused
 from personalscraper.app.reprise.report import build_report, render
 from personalscraper.app.reprise.write import apply_reprise, rehearse_reprise
 from personalscraper.cli import app as cli_app
+from personalscraper.conf.models.acquire import CadenceConfig
 from personalscraper.conf.models.api_config import TrackerEconomyConfig
 from personalscraper.core.carried import CarriedAnswer
 from personalscraper.core.delete_permit import ALLOW
@@ -635,6 +637,29 @@ def test_every_carried_column_arrives_as_v0_held_it(ready: World) -> None:
     assert _query(ready.index.db, "SELECT date_created FROM media_item WHERE title = 'Owned Film'") == [
         (1_600_000_013,)
     ]
+
+
+def test_a_waiting_ask_is_due_at_the_first_search_and_keeps_its_history(ready: World) -> None:
+    """v0 asked one tracker: its date made v1 wait up to a week before it asked its others at all."""
+    v0 = ready.v0
+    show, ref = v0.follow("Show", media_ref(tvdb=300)), media_ref(tvdb=300)
+    searched = {"last_search_at": 1_600_000_003, "attempts": 5, "last_search_outcome": "no_candidates"}
+    v0.wanted(show, ref, status="pending", season=3, episode=4, enqueued_at=1_600_000_002, **searched)
+    v0.wanted(show, ref, status="grabbed", season=3, episode=5, grabbed_hash="ee03", **searched)
+    v0.wanted(show, ref, status="abandoned", season=3, episode=6, **searched)
+
+    _apply(ready)
+
+    assert _acquire(
+        ready, "SELECT status, last_search_at, attempts, last_search_outcome, enqueued_at FROM wanted ORDER BY episode"
+    ) == [
+        ("pending", None, 5, "no_candidates", 1_600_000_002),
+        ("grabbed", 1_600_000_003, 5, "no_candidates", V0_TIME),
+        ("abandoned", 1_600_000_003, 5, "no_candidates", V0_TIME),
+    ]
+    assert _carried(_apply(ready)) == 0
+    ((due,),) = _acquire(ready, "SELECT last_search_at FROM wanted WHERE status = 'pending'")
+    assert is_due_by_cadence(CadenceConfig(), now=1_600_000_004, enqueued_at=1_600_000_002, last_search_at=due)
 
 
 def test_a_value_v1s_store_refuses_ends_its_line_alone() -> None:

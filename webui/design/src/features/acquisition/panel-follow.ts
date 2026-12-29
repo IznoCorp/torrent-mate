@@ -43,7 +43,7 @@ import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
 import { isOwn } from "../../lib/rights";
 import { acquisitionStatusQuery, followsQuery, incompleteShowsQuery, type AcquisitionStatus } from "./queries";
-import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock } from "./follow-vocabulary";
+import { STATUS_TONE, askSentence, nextSearchSentence, fractionMeta, followStatusLabel, nextSearchClock, shownStatus } from "./follow-vocabulary";
 import { CLOSED_TONE } from "./closure-markup";
 import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { reasonInWords } from "../../lib/reasons";
@@ -308,7 +308,7 @@ function followPanel(
     // A LIBRARY FOLDER WEARS NO STATUS: its row serves none (the auditor's round 2 on torrent-mate#1416, point 5).
     // A DOWNLOAD THE TRIAGE LEAVES ALONE wears the same neutral tone: nothing is under way for it.
     puce: target.libraryFolder !== undefined ? null : [facts.closure !== null || facts.triageWait != null ? CLOSED_TONE
-      : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[follow.status as string],
+      : facts.plexNotFound && facts.stage !== null ? AWAITING_ANSWER_TONE : STATUS_TONE[shownStatus(follow)],
       // A FOLLOW'S JOURNEY HELD UP IS NOT « en cours »: the chip says what holds it, over the sentence below.
       facts.stage ?? (facts.heldUp !== null && follow.status === "acquiring"
         ? translate(`surfaces.ladder.causeShort.${facts.heldUp}`) : followStatusLabel(follow))],
