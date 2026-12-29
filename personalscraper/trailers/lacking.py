@@ -70,7 +70,7 @@ def log_vertical_trailers(library_db: Path | None) -> None:
         log.warning("trailers_vertical_unread", error=str(exc))
         return
     if found:
-        log.error(
+        log.warning(
             "trailers_vertical_in_library",
             count=len(found),
             paths=[str(path) for path in found[:_NAMED]],

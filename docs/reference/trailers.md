@@ -47,8 +47,8 @@ names the version it runs, and refuses another one. They are run by the first Ja
 node, bun or quickjs). The extra `yt-dlp[default]` is not installed: it brings a GPL package trailers have no use for.
 The supervisor says once, when it starts, if the scripts or a runtime are missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
 When fewer than 60 % of the media tried in the last 7 days (8 at least) got their trailer, one ERROR line a day says it,
-`trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors. A vertical trailer already in the library is named the same way
-when the supervisor starts (`trailers_vertical_in_library`), and left in place.
+`trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors. A vertical trailer already in the library is named in a
+warning when the supervisor starts (`trailers_vertical_in_library`), and left in place.
 
 ### What the journey says
 

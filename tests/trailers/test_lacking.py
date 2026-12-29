@@ -68,8 +68,9 @@ def test_a_vertical_trailer_of_the_library_is_named_and_left(tmp_path: Path) -> 
     )
     with patch.object(lacking, "log") as log:
         lacking.log_vertical_trailers(db)
-    log.error.assert_called_once()
-    assert log.error.call_args.kwargs["paths"] == [
+    log.warning.assert_called_once()
+    log.error.assert_not_called()
+    assert log.warning.call_args.kwargs["paths"] == [
         "/disk/films/Rebecca (1940)/Rebecca (1940)-trailer.mp4",
         "/disk/series/Show (2026)/Trailers/Show (2026).mp4",
     ]
