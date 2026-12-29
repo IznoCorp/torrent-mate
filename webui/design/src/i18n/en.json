@@ -1900,7 +1900,8 @@
         "still_owed": "still awaited",
         "plex_told_again": "told to Plex again",
         "plex_still_lists": "still shown by Plex",
-        "plex_disks_unread": "disks still to be read again"
+        "plex_disks_unread": "disks still to be read again",
+        "posters_for_plex": "posters Plex can now read"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",
