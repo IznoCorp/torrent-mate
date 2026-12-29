@@ -43,7 +43,7 @@ describe("MediaScreen in its error phase", () => {
       createElement(
         QueryClientProvider,
         { client: new QueryClient() },
-        createElement(MediaScreen, { readFollows: () => [], crossSeed: () => null }),
+        createElement(MediaScreen, { readFollows: () => [], followPauses: () => [], crossSeed: () => null }),
       ),
     );
     const text = html.replace(/<[^>]*>/g, "").replace(/&#x27;/g, "'").replace(/[ \n]+/g, " ");

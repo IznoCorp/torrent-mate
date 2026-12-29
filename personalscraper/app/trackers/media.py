@@ -19,18 +19,19 @@ from typing import TYPE_CHECKING, Final
 from personalscraper.acquire.film_release import other_film_taken
 from personalscraper.app.acquisition.model import AcquisitionKey
 from personalscraper.app.errors import AppBadRequest
+from personalscraper.core.identity import MediaRef
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
     from personalscraper.app.library.one_title import MediumKind, OneTitle
-    from personalscraper.core.identity import MediaRef
 
 __all__ = [
     "composed_title",
     "follow_title",
     "held_instead",
     "ids_of",
+    "ids_of_keys",
     "library_title",
     "say_library_titles",
     "shares_an_id",
@@ -219,3 +220,22 @@ def ids_of(media_key: str | None) -> MediaRef | None:
         return AcquisitionKey.parse(media_key).ref()
     except AppBadRequest:
         return None
+
+
+def ids_of_keys(keys: Iterable[str]) -> MediaRef | None:
+    """Read the provider ids a medium's keys name, all together.
+
+    Args:
+        keys: Its ``<provider>:<id>`` wire keys, one a provider.
+
+    Returns:
+        The reference holding each; ``None`` when none names a provider id.
+    """
+    refs = [ref for key in sorted(keys) if (ref := ids_of(key)) is not None]
+    if not refs:
+        return None
+    return MediaRef(
+        tvdb_id=next((ref.tvdb_id for ref in refs if ref.tvdb_id is not None), None),
+        tmdb_id=next((ref.tmdb_id for ref in refs if ref.tmdb_id is not None), None),
+        imdb_id=next((ref.imdb_id for ref in refs if ref.imdb_id is not None), None),
+    )

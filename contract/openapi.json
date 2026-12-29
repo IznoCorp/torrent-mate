@@ -19540,6 +19540,8 @@
           "step.scrape.episodes_not_renamed",
           "step.scrape.episodes_unmatched",
           "step.scrape.episode_coverage_unknown",
+          "step.scrape.medium_gone",
+          "step.scrape.folder_unreadable",
           "step.cleanup.removed",
           "step.cleanup.would_remove",
           "step.cleanup.remove_failed",

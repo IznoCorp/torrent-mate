@@ -4726,6 +4726,7 @@
       "rescrapeTaken": "Re-scrape de « {{title}} » pris en compte : la demande part.",
       "rescrapeRefreshed": "Re-scrape de « {{title}} » terminé : ses métadonnées sont rafraîchies.",
       "rescrapeUnchanged": "Re-scrape de « {{title}} » terminé : rien n'a été modifié, le média a été laissé tel quel.",
+      "rescrapeGone": "« {{title}} » n'est plus dans la médiathèque : il a été supprimé avant son re-scrape, il n'y avait plus rien à re-scraper.",
       "rescrapeFailed": "Le re-scrape de « {{title}} » a échoué. Son passage est dans l'historique de Système.",
       "rescrapeFailedFor": "Le re-scrape de « {{title}} » a échoué : {{reason}}.",
       "rescrapeFailedSaid": "Le re-scrape de « {{title}} » a échoué. {{reason}}",
@@ -5940,7 +5941,9 @@
         "episodes_not_renamed_one": "{{name}} : {{count}} épisode non renommé",
         "episodes_not_renamed_other": "{{name}} : {{count}} épisodes non renommés",
         "episodes_unmatched": "{{name}} : épisodes non reconnus — {{filesSaid}}",
-        "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}"
+        "episode_coverage_unknown": "{{name}} : fichier(s) gardé(s) sous leur nom — les épisodes qu'ils contiennent n'ont pas pu être lus dans ce nom : {{filesSaid}}",
+        "medium_gone": "{{name}} : supprimé de la médiathèque entre-temps, il n'y avait plus rien à re-scraper",
+        "folder_unreadable": "{{name}} : son dossier n'a pas pu être lu sur les disques (disque absent, ou dossier manquant). Rien n'a été modifié."
       },
       "cleanup": {
         "removed": "Retiré : {{path}}",

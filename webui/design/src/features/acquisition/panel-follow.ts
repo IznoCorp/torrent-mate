@@ -37,6 +37,7 @@ import { requestDropAction } from "./request-drop";
 import { episodeSetAsideAction } from "./episode-set-aside";
 import { reassignAction, reassignOffered } from "./reassign";
 import { pauseOffer } from "./acquisition-settings";
+import { ownPauses } from "./follow-pause";
 import { mediumAddress, mediumOfSubject } from "../../lib/medium-address";
 import { targetOfSubject } from "./medium-address";
 import { accountQuery, heldRights } from "../../lib/account";
@@ -48,18 +49,6 @@ import { AWAITING_ANSWER_TONE } from "./card-markup";
 import { notAskedSaid } from "../../lib/not-asked";
 import { overrideWords } from "../../lib/profile-override";
 import { grabFailedSentence, heldPickSentence, refusalSentence, setAsideSentence } from "../../lib/follow-outcome";
-
-/**
- * Whether the account is the follow's one requester, as the follow serves them.
- *
- * @param follow The follow, with its requesters when the read serves them.
- * @param rights What the account may do.
- * @returns True when requesters are served and every one is the account.
- */
-function soleRequester(follow: { requesters?: readonly { id: string }[] }, rights: { id?: string | null }): boolean {
-  return follow.requesters !== undefined && follow.requesters.length > 0
-    && follow.requesters.every((one) => one.id === rights.id);
-}
 
 /* The one wait for an identity in progress, stopped by the next one. */
 let cancelWaiting: (() => void) | null = null;
@@ -401,12 +390,8 @@ function followPanel(
           ...offeredActs([requestDropAction(facts.acquisitionCard, follow.title, rights.id)], follow, rights),
           // « NE PLUS ATTENDRE CET ÉPISODE », the card's own foot (R43): a followed show's episode never filed.
           ...offeredActs([episodeSetAsideAction(facts.acquisitionCard, follow.title)], follow, rights),
-          // ITS OWN PAUSE, per requester (round 10 Q6): offered under
-          // `acquisition.pause.own`, on a follow the account asked for — and NOT BESIDE THE GENERIC PAUSE on a follow
-          // the account alone asked for (row 836, L4): there the generic pause IS its own pause (the server writes
-          // the same setting), and « Reprendre » beside « Reprendre pour moi » was one fact said by two acts.
-          ...(facts.isFollowed && facts.followKey !== null && !(soleRequester(follow, rights) && actOffered("pause", follow, rights))
-            ? offeredActs([pause.act], follow, rights) : []),
+          // ITS OWN PAUSE, per requester (round 10 Q6), where the generic pause above is not already its own.
+          ...(facts.isFollowed && facts.followKey !== null ? ownPauses(follow, rights) : []),
           // « RÉAFFECTER… », on a follow, to whoever holds the right (round 8 Q13 = A).
           facts.isFollowed && facts.followKey !== null && rights.holds("acquisition.reassign") && reassignOffered(cache, follow.title) ? reassignAction("follow", facts.followKey, facts.follow.kind) : null,
         ],

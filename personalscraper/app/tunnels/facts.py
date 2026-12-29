@@ -75,7 +75,7 @@ log = get_logger("app.tunnels.facts")
 _NO_CLIENT: Final = "torrent"
 
 
-def _keys_of(ref: MediaRef) -> frozenset[str]:
+def keys_of(ref: MediaRef) -> frozenset[str]:
     """The key a medium has at each provider that names it.
 
     Args:
@@ -404,7 +404,7 @@ class AcquireFacts:
             enqueued_at=item.enqueued_at,
             requesters=self._requesters(store, follow),
             media_key=key,
-            asked_keys=_keys_of(item.media_ref) | (_keys_of(follow.media_ref) if follow is not None else frozenset()),
+            asked_keys=keys_of(item.media_ref) | (keys_of(follow.media_ref) if follow is not None else frozenset()),
             season=item.season,
             episode=item.episode,
             last_search_at=item.last_search_at,

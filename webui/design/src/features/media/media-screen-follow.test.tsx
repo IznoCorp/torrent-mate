@@ -48,7 +48,7 @@ async function followRow(follows: unknown[]): Promise<string> {
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
-      createElement(MediaScreen, { readFollows: () => follows, crossSeed: () => null }),
+      createElement(MediaScreen, { readFollows: () => follows, followPauses: () => [], crossSeed: () => null }),
     ),
   );
   const text = html.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");

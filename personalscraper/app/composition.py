@@ -1262,7 +1262,9 @@ def _build_tracker_services(
     from personalscraper.app.trackers.service import DownloadService, TrackerService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.sheet_medium import TmdbPosters, library_medium_factory  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.title_ids import TunnelTitleIds  # noqa: PLC0415 — idem
-    from personalscraper.app.tunnels.plex import held_key  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.facts import keys_of  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.plex import held_key, sheet_medium  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.read_model import identified_otherwise  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — idem
     from personalscraper.indexer.library_view import LibraryIndex  # noqa: PLC0415 — idem
     from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
@@ -1325,6 +1327,13 @@ def _build_tracker_services(
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
             corrected=corrected,
+            identified_otherwise=lambda tunnel, asked: identified_otherwise(
+                tunnel,
+                frozenset().union(*map(keys_of, asked)),
+                staging_root=config.paths.staging_dir,
+                sheet_medium=sheet_medium,
+                held_key=held_key,
+            ),
         ),
         ObligationsRead(
             open_store,

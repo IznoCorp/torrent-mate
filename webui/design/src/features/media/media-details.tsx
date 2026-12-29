@@ -13,7 +13,18 @@ import { readsTheMocksSample } from "../../lib/mock-sample";
 import { useRights } from "../../lib/account";
 import { isAddKept, isAddOut } from "../../lib/adds-out";
 import { STANDING_CHIP, type FollowStanding } from "./follow-of";
+import type { Action } from "../../ui/panel/contract";
 import { mediaRefOf, refKey } from "../../lib/membership";
+
+/**
+ * The attributes a panel's act carries on a button of the sheet: its verb first, then what it names.
+ *
+ * @param act The act.
+ * @returns Them.
+ */
+function attributesOf(act: Action): Record<`data-${string}`, string> {
+  return Object.fromEntries(Object.entries(act.target ?? {}).map(([name, value]) => [`data-${name}`, String(value)]));
+}
 
 export function MediaDetails({
   title,
@@ -21,6 +32,7 @@ export function MediaDetails({
   owns,
   followed,
   standing,
+  pauses = [],
   prov,
   inFlight,
   identified,
@@ -37,6 +49,8 @@ export function MediaDetails({
   followed: boolean;
   /** Where the follow stands — a paused follow reads « en pause », as in Suivis. */
   standing: FollowStanding;
+  /** The pauses the account is offered on the show's follow. */
+  pauses?: Action[];
   prov: Record<string, string | number>;
   /** Whether the sheet's read is still out — identifiers not yet known are a skeleton row, never an absence. */
   inFlight: boolean;
@@ -84,6 +98,14 @@ export function MediaDetails({
   );
   const medium = { title, kind: isFilm === null ? null : isFilm ? "movie" : "show", ids: prov };
   const addOut = isAddOut(medium);
+  // THE PAUSE OF ITS FOLLOW, Suivis's own act: a followed show's sheet offered the deletion of its files and no way to
+  // set the follow aside. Not over a follow the server has not answered yet, which holds nothing to pause.
+  const pauseButtons = isFilm !== false || addOut || isAddKept(medium) ? [] : pauses.map((act) => (
+    <button key={act.text} className={actionButton({ kind: "panelAction" })} data-part="sheet/action" {...attributesOf(act)}>
+      <Icon paths={act.icone ?? icons.pause} />
+      {act.text}
+    </button>
+  ));
   const replaceId = isFilm === true && remove && request && Number.isInteger(tmdb) && tmdb > 0 ? String(tmdb) : null;
   return (
     <>
@@ -149,6 +171,7 @@ export function MediaDetails({
           inFlight ? <SkeletonLine width="half" /> : null
         ) : owns ? (
           <>
+            {pauseButtons}
             {/* A SHOW HELD AND FOLLOWED BY NOBODY IS OFFERED ITS FOLLOW: it is what searches for the episodes that
                 miss and the ones to come, and the sheet offered it only for a show the library does not hold. */}
             {isFilm === false && !followed && request && Object.keys(prov).length > 0 ? (
@@ -267,6 +290,7 @@ export function MediaDetails({
           </button>{" "}
           {profileDoor}
         </>)}
+        {identified && !owns ? pauseButtons : null}
       </div>
     </>
   );

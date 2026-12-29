@@ -181,6 +181,24 @@ def insert_scan_event(conn: sqlite3.Connection, row: ScanEventRow) -> int:
 # ---------------------------------------------------------------------------
 
 
+def last_removal_of(conn: sqlite3.Connection, item_id: int) -> tuple[str | None, str | None] | None:
+    """Read why the ``media_item`` row an id last named was removed.
+
+    Args:
+        conn: Open SQLite connection.
+        item_id: The id, which a later row may bear again: the caller checks that none does.
+
+    Returns:
+        The removal's ``reason`` and the row's title then; ``None`` when no removal of it was recorded.
+    """
+    row = conn.execute(
+        "SELECT reason, json_extract(payload_json, '$.snapshot.title') FROM deleted_item"
+        " WHERE kind = 'item' AND original_id = ? ORDER BY id DESC LIMIT 1",
+        (item_id,),
+    ).fetchone()
+    return None if row is None else (row[0], row[1])
+
+
 def insert_deleted_item(conn: sqlite3.Connection, row: DeletedItemRow) -> int:
     """Insert a tombstone record for a deleted item/file/release.
 
