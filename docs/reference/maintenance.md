@@ -317,6 +317,11 @@ The trailer: 3 h, 12 h, then `trailers.retry_after_days`; when none was found, t
 remembering its answer for 7. The titles: TVDB's list is read again and, when a filed name differs, the item's rescrape is
 asked; it renames the episodes of a show owed its titles, which no other rescrape does.
 
+**A follow's poster** is remembered in the same table (`follow_poster`, `app/acquisition/follow_poster_asks.py`) but is no kind
+of the pass: reading the follows has a missing one asked outside the request, once, and shows the follow meanwhile. The page is told
+by `AcquisitionChanged` when it comes. A failure waits 1, 3, 12 then 24 h, « no poster » 7 days. The creation of a follow waits
+five seconds at most for its providers.
+
 A trailer the correction of a medium finds is removed with the former medium's other files when the application recorded
 writing it (`written_file`, migration 039); one filed before that migration stays and must be deleted by hand.
 
