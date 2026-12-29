@@ -31,6 +31,7 @@ from personalscraper.trailers._run_support import (
     _clear_state_for_item,
     _set_state_for_item,
     build_retry_state,
+    source_did_not_answer,
 )
 from personalscraper.trailers.discovery.download_tally import DownloadTally
 from personalscraper.trailers.discovery.youtube_pause import YoutubePause
@@ -597,6 +598,10 @@ class TrailersOrchestrator:
             )
             return
         except Exception as exc:  # noqa: BLE001 — whatever a source raised, the medium's outcome is recorded
+            if not source_did_not_answer(exc):
+                # A crash of the application: no refusal met before it may hide it.
+                self._record_unresolved(item, key, exc, ctx, counts)
+                return
             refusals = _refusals(tried)
             # The addresses that remained could not be read. Those tried before it say more.
             if is_machine_refusal(str(exc)) and (paused_until := self._pause.refused()) and not refusals:
@@ -658,9 +663,10 @@ class TrailersOrchestrator:
             return result
 
     def _record_unresolved(self, item: Any, key: str, exc: Exception, ctx: RunContext, counts: dict[str, int]) -> None:
-        """Record that no address could be asked for: a provider refused or failed.
+        """Record what kept an address from being asked for: a source that did not answer, or a crash of ours.
 
-        A tripped circuit has its own counter, and alone an ``item_results`` entry.
+        The first is a trailer to come, the second an item in error. A tripped circuit has its own counter, and alone
+        an ``item_results`` entry.
 
         Args:
             item: The ScanItem.
@@ -675,6 +681,7 @@ class TrailersOrchestrator:
         # state with a retry cooldown; only circuit-open appends an
         # item_results entry (the generic-error branch appends none).
         is_circuit_open = isinstance(exc, CircuitOpenError)
+        kind = "circuit_open" if is_circuit_open else "unanswered" if source_did_not_answer(exc) else "error"
         if is_circuit_open:
             log.warning(
                 "trailers_finder_circuit_open",
@@ -696,9 +703,9 @@ class TrailersOrchestrator:
             item,
             key,
             TrailerOutcome(
-                counts_key="circuit_open" if is_circuit_open else "unanswered",
+                counts_key=kind,
                 item_result=("error", "circuit_open") if is_circuit_open else None,
-                failed_item=(key, "circuit_open" if is_circuit_open else "error", str(exc)),
+                failed_item=(key, kind, str(exc)),
                 state=build_retry_state(
                     TrailerStatus.HTTP_ERROR,
                     media_path=str(item.path),

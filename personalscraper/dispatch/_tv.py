@@ -20,6 +20,7 @@ from personalscraper.dispatch.copy_hold import holding_copy
 from personalscraper.dispatch.filing_signal import announce_filed
 from personalscraper.dispatch.real_images import (
     holds_images_alone,
+    images_brought,
     keep_images_alone,
     keep_real_images,
     restore_real_images,
@@ -252,8 +253,7 @@ def _merge_held(
         return False
 
     try:
-        # An image taken from the video never takes the place of a real one the library holds, nor does any of one
-        # that cannot be read.
+        # The images the library holds stay: no staged one takes the place of a real one, nor of one not judged.
         stay = keep_real_images(source, dest, leave)
 
         # Resolve filename conflicts on (season, episode) key BEFORE
@@ -300,6 +300,8 @@ def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozen
         landings = merge_landings_in(backup_dir) if backup_dir.exists() else []
     except OSError:
         landings = None
+    # Read before the staged copy goes: what the merge brought gives way to an image a person put there meanwhile.
+    brought = images_brought(source) if backup_dir.exists() else frozenset()
     leftovers = [source]
     if leave:
         # Before any image is put back: what was filed is told from the rest by its size in the library.
@@ -308,7 +310,7 @@ def _clean_after_merge(source: Path, backup_dir: Path, dest: Path, leave: frozen
         except OSError as e:
             log.error("merge_cleanup_failed", path=str(source), error=str(e))
         leftovers = []
-    if backup_dir.exists() and not restore_real_images(backup_dir, dest):
+    if backup_dir.exists() and not restore_real_images(backup_dir, dest, brought=brought):
         # Kept for its images alone, tried again by every sweep and by the show's next merge: with the former
         # episodes in it, the sweep would bring those back beside the new ones.
         log.warning("dispatch.merge_backup_image_kept", backup=str(backup_dir), show=dest.name)

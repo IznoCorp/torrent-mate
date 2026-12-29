@@ -453,6 +453,7 @@ def take_place(
     judge: Callable[[Path], ImageState] | None = None,
     known: Judged | None = None,
     only_free: bool = False,
+    gives_way: bool = False,
 ) -> None:
     """Rename an image onto its place, once that place is judged again: the only way one is written over.
 
@@ -462,25 +463,29 @@ def take_place(
         judge: Judges the place, as :func:`judged` takes it.
         known: What was there when it was last judged: only another file is judged anew.
         only_free: Whether the place must be free.
+        gives_way: Whether *known* gives way whatever it was judged: the image a filing brings, before the library's
+            own. Another file that came in its place does not.
 
     Raises:
         PlaceKept: A real image is there, or a link, or what nothing could judge, or what came during this very look.
         OSError: The disk refused: what was there stays.
     """
-    now = known if known is not None and _mark(place) == known.mark else judged(place, judge)
-    if not now.state.replaceable or (only_free and now.mark is not None):
+    same = known is not None and _mark(place) == known.mark
+    now = known if known is not None and same else judged(place, judge)
+    if (not now.state.replaceable and not (gives_way and same)) or (only_free and now.mark is not None):
         raise PlaceKept(place, now.state)
     if _mark(place) != now.mark:
         raise PlaceKept(place, ImageState.UNREAD)
     os.replace(new, place)
 
 
-def drop_image(place: Path, known: Judged) -> bool:
+def drop_image(place: Path, known: Judged, *, gives_way: bool = False) -> bool:
     """Remove an image that gives way to another, unless another file took its place since it was judged.
 
     Args:
         place: The image.
         known: What it was judged.
+        gives_way: As :func:`take_place` takes it.
 
     Returns:
         Whether it went.
@@ -488,7 +493,7 @@ def drop_image(place: Path, known: Judged) -> bool:
     Raises:
         OSError: The disk refused.
     """
-    if known.mark is None or not known.state.replaceable or _mark(place) != known.mark:
+    if known.mark is None or not (known.state.replaceable or gives_way) or _mark(place) != known.mark:
         return False
     place.unlink()
     return True
@@ -527,6 +532,7 @@ def place_image(
     judge: Callable[[Path], ImageState] | None = None,
     known: Judged | None = None,
     only_free: bool = False,
+    gives_way: bool = False,
     over: Callable[[Callable[[], None]], None] | None = None,
 ) -> None:
     """Write an image beside its place, then have it take it (:func:`take_place`); a full disk leaves what was there.
@@ -537,6 +543,7 @@ def place_image(
         judge: Judges the place.
         known: What was there when it was last judged.
         only_free: Whether the place must be free.
+        gives_way: As :func:`take_place` takes it.
         over: Does the act given to it, when a file is there: what records an image written over. A file that comes
             after this look stays, for want of that record.
 
@@ -549,9 +556,9 @@ def place_image(
         if _mark(place) is None:
             take_place(beside, place, judge=judge, only_free=True)
         elif over is None or only_free:
-            take_place(beside, place, judge=judge, known=known, only_free=only_free)
+            take_place(beside, place, judge=judge, known=known, only_free=only_free, gives_way=gives_way)
         else:
-            over(lambda: take_place(beside, place, judge=judge, known=known))
+            over(lambda: take_place(beside, place, judge=judge, known=known, gives_way=gives_way))
     finally:
         beside.unlink(missing_ok=True)
     sync_folder(place.parent)

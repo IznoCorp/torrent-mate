@@ -159,7 +159,7 @@ def test_trailer_download_publishes_outbox_row_and_drains(tmp_path: Path) -> Non
         registry=MagicMock(spec=ProviderRegistry),
     )
 
-    def _download_side_effect(url: str, dest: Path) -> DownloadResult:
+    def _download_side_effect(url: str, dest: Path, **_options: object) -> DownloadResult:
         """Create the trailer file on disk (as yt-dlp would) then return SUCCESS."""
         dest.write_bytes(b"x" * 64)
         return DownloadResult(status=DownloadStatus.SUCCESS, output_path=dest)
@@ -243,7 +243,7 @@ def test_no_outbox_row_when_trailer_not_under_registered_disk(tmp_path: Path) ->
         registry=MagicMock(spec=ProviderRegistry),
     )
 
-    def _download_side_effect(url: str, dest: Path) -> DownloadResult:
+    def _download_side_effect(url: str, dest: Path, **_options: object) -> DownloadResult:
         """Create the trailer file on disk (as yt-dlp would) then return SUCCESS."""
         dest.write_bytes(b"x" * 64)
         return DownloadResult(status=DownloadStatus.SUCCESS, output_path=dest)
