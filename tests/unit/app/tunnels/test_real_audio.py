@@ -228,7 +228,11 @@ def lone(config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireSt
 def test_a_release_without_the_audio_asked_stops_and_asks(
     store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path
 ) -> None:
-    """Nothing is filed, nothing is searched: the question says what was asked, and what the file holds."""
+    """Nothing is filed, nothing is searched: the question says what was asked, and what the file holds.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: A release that certainly lacks the audio its request accepts stops with a question.
+    """
     assert run("a", SimpleNamespace(store=acquire, delete_authority=None)) is TunnelRunOutcome.BLOCKED
 
     stopped = _read(store, "a")
@@ -261,7 +265,11 @@ def test_a_file_kept_as_it_is_is_filed(store: AppStore, acquire: ConcreteAcquire
 def test_another_release_asked_for_sets_the_files_aside_and_keeps_what_is_owed(
     config: Config, store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path
 ) -> None:
-    """« Look for another »: the request waits on a search without this release, the files are in the quarantine."""
+    """« Look for another »: the request waits on a search without this release, the files are in the quarantine.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: Another release asked for leaves the torrent and its obligation alone.
+    """
     lobe = SimpleNamespace(store=acquire, delete_authority=None)
     run("a", lobe)
     _answer(store, "a", AudioAnswer.REPLACE)
@@ -299,7 +307,11 @@ def test_a_closed_request_offers_no_other_release(
 def test_a_file_that_says_no_language_is_filed_and_said(
     store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path, audio: list[Track]
 ) -> None:
-    """Unknown is never wrong: it goes on, and the journey says it is not known."""
+    """Unknown is never wrong: it goes on, and the journey says it is not known.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: A file that names no language is filed, and said.
+    """
     write_matroska(lone / _ONE, audio)
 
     assert run("a", SimpleNamespace(store=acquire, delete_authority=None)) is TunnelRunOutcome.DONE
@@ -323,7 +335,11 @@ def test_a_release_with_the_audio_asked_says_nothing(
 def test_a_medium_added_by_hand_is_said_and_never_held_back(
     store: AppStore, acquire: ConcreteAcquireStore, run: Run, lone: Path
 ) -> None:
-    """A person chose it: no question, and the card says what it holds."""
+    """A person chose it: no question, and the card says what it holds.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: A medium added by hand is never held back for its audio.
+    """
     by_hand = _read(store, "a")
     by_hand.wanted_id = None
     store.tunnels.save(by_hand)
@@ -486,7 +502,11 @@ def test_a_season_waits_whole_and_names_its_wrong_episode(
 def test_only_the_wrong_episode_of_a_season_is_asked_again(
     config: Config, disk: Path, store: AppStore, acquire: ConcreteAcquireStore, run: Run
 ) -> None:
-    """The others are filed; the one set aside is asked by itself, without this release."""
+    """The others are filed; the one set aside is asked by itself, without this release.
+
+    Design: docs/reference/pipeline-internals.md#the-tracks-a-release-really-holds
+    Contract: Of a season held in one release, only the wrong episodes are asked again.
+    """
     _pack(config, store, acquire)
     lobe = SimpleNamespace(store=acquire, delete_authority=None)
     run("p", lobe)

@@ -63,7 +63,7 @@ vi.mock("../../lib/queue", async (original) => ({
 const { producerFor } = await import("../../ui/panel/contract");
 await import("./panel-journey");
 const { primaryAction } = await import("./follow-actions");
-const { installJourneyVerbs } = await import("./journey-verbs");
+const { installAudioVerbs } = await import("./audio-verbs");
 const { panelOpened } = await import("../../lib/panel-opening");
 const { mediumCardMarkup } = await import("./card-markup");
 
@@ -111,7 +111,7 @@ beforeEach(async () => {
   Object.assign(world, { rights: true, refusal: null, held: false, watched: 0, closed: 0, card: CARD });
   for (const list of [world.toasts, world.sent, world.dialogs]) list.length = 0;
   await i18next.changeLanguage("fr");
-  installJourneyVerbs({ refetchQueries: async () => undefined } as never);
+  installAudioVerbs({ refetchQueries: async () => undefined } as never);
 });
 
 describe("the question", () => {
@@ -158,7 +158,7 @@ describe("the answer", () => {
   it("keeps the file at once", async () => {
     await tap("audio-keep");
     expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "keep" }]]);
-    expect(world.toasts).toEqual([i18next.t("verbs.journey.keepAsked")]);
+    expect(world.toasts).toEqual([i18next.t("verbs.audio.keepAsked")]);
     expect(world.watched).toBe(1);
   });
 
@@ -173,7 +173,7 @@ describe("the answer", () => {
 
     await open.actions[0].run?.();
     expect(world.sent).toEqual([["POST", "/api/v1/acquisition/journeys/journey-41/audio", { answer: "replace" }]]);
-    expect(world.toasts).toEqual([i18next.t("verbs.journey.replaceAsked")]);
+    expect(world.toasts).toEqual([i18next.t("verbs.audio.replaceAsked")]);
     // Nothing of it will be filed: « went through, filed » is never watched for.
     expect(world.watched).toBe(0);
     // The sheet offered two choices that are answered: it closes, and offers none again.
@@ -196,7 +196,7 @@ describe("the answer", () => {
   it("is said asked, never kept, while nothing reached the server", async () => {
     world.held = true;
     await tap("audio-keep");
-    expect(world.toasts).toEqual([i18next.t("verbs.journey.keepHeld")]);
+    expect(world.toasts).toEqual([i18next.t("verbs.audio.keepHeld")]);
   });
 });
 

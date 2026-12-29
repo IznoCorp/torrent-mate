@@ -134,10 +134,10 @@
       "blocked": "{{name}} : bloqué par la vérification — points non remplis : {{checksSaid}}",
       "blockedUndated": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film. Indiquez-la pour qu'il continue.",
       "blockedUndatedAmong": "{{name}} : bloqué par la vérification, aucune source ne donne l'année du film : indiquez-la. Autres points non remplis : {{othersSaid}}.",
-      "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
-      "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
-      "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
-      "audio_missingEpisodesClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Leur demande est close, aucune autre version ne sera cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
+      "audio_missing": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Gardez-le tel quel, ou cherchez une autre version.",
+      "audio_missingClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) n'est pas dans le fichier reçu, qui contient : {{foundSaid}}. Sa demande est close, aucune autre version ne sera cherchée : gardez-le tel quel, ou abandonnez-le.",
+      "audio_missingEpisodes": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Gardez ces fichiers tels quels, ou cherchez une autre version.",
+      "audio_missingEpisodesClosed": "{{name}} : la bande son demandée ({{acceptedSaid}}) manque dans {{episodesSaid}}, où l'on trouve : {{foundSaid}}. Leur demande est close, aucune autre version ne sera cherchée : gardez ces fichiers tels quels, ou abandonnez-les."
     },
     "trailers": {
       "state_locked": "L'état des bandes-annonces est verrouillé par un autre processus",
