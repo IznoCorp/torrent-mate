@@ -49,7 +49,7 @@ from personalscraper.app.tunnels.blocks import (
     deferral_block,
     volume_of,
 )
-from personalscraper.app.tunnels.corrected_index import refresh_corrected
+from personalscraper.app.tunnels.corrected_index import owe_corrected, refresh_corrected
 from personalscraper.app.tunnels.events import StagingChanged
 from personalscraper.app.tunnels.filed_torrents import FiledTorrentsRecorder
 from personalscraper.app.tunnels.folder_mark import bears, find_marked, interrupted_marks
@@ -830,10 +830,12 @@ class EngineKernels:
             mark_before_rename(tunnel, folder, journeys=self._journeys)
         token = self.event_bus.subscribe(ProviderExhaustedEvent, exhausted.append)
         try:
-            result = self._scraped(tunnel, folder, chosen, left)
+            with self._telling_when_broken(tunnel, folder):
+                result = self._scraped(tunnel, folder, chosen, left)
         finally:
             self.event_bus.unsubscribe(token)
         if result.folder_taken is not None:
+            self._told_as_it_is(tunnel, folder)
             raise RungRefused(
                 f"scrape failed: {result.error}",
                 code=RunErrorCode.LIBRARY_FOLDER_TAKEN,
@@ -872,6 +874,75 @@ class EngineKernels:
             if "part" in one.params  # what names no image nor sheet is a remark, said beside
         )
         return result.media_path
+
+    def _told_as_it_is(self, tunnel: Tunnel, folder: Path, *, at_once: bool = True) -> None:
+        """Tell the index the medium a filed folder now is, when a correction stopped once its new sheet was written.
+
+        THE SHEET SAYS IT, never how the correction ended: the pass before may have been killed past it. A folder that
+        kept its name was told to nobody, and the library went on listing the former medium. It never raises: the
+        correction is already refused for its own reason.
+
+        Args:
+            tunnel: The tunnel; a staged medium's is not in the index.
+            folder: The folder, by the name it had; one that left it is told where its new name is taken up.
+            at_once: ``False`` for a worker being stopped: it is written down, and the supervisor tells it.
+        """
+        from personalscraper.written_files import media_named_by  # noqa: PLC0415 — idem
+
+        if not tunnel.filed:
+            return
+        try:
+            mark = tunnel.folder_mark
+            place = folder if folder.is_dir() or mark is None else find_marked(folder, [mark])
+            if place is None or (at_once and place != folder):
+                return
+            named = media_named_by(place)
+            if not named or not self._is_corrected(tunnel, folder, named):
+                return
+            kind = "tvshow" if any(one.startswith("tvshow:") for one in named) else "movie"
+            if at_once:
+                refresh_corrected(self.config, folder, place, kind, event_bus=self.event_bus)
+            else:
+                owe_corrected(self.config, folder, place, kind)
+        except Exception:  # the relaunch tells it
+            log.warning("tunnel.corrected_folder_not_told", folder=str(folder), exc_info=True)
+
+    @contextmanager
+    def _telling_when_broken(self, tunnel: Tunnel, folder: Path) -> Iterator[None]:
+        """Leave a filed folder as the library lists it when what nothing foresaw breaks its correction off.
+
+        One that left its name is settled as the next pass would, which only a person may ask: it takes the name of
+        its own sheet, the index told, or its former one back. What broke it off is what is raised, never a failure of this.
+
+        Args:
+            tunnel: The tunnel.
+            folder: The folder, by the name it had.
+
+        Yields:
+            Nothing: the scrape runs.
+
+        Raises:
+            PlacementChanged: Another act holds the folder: nothing moved, and nothing is told.
+        """
+        from personalscraper.app.tunnels.steps import PlacementChanged  # noqa: PLC0415
+
+        try:
+            yield
+        except PlacementChanged:
+            raise
+        except Exception:
+            mark = tunnel.folder_mark if tunnel.filed else None
+            if mark is None or folder.exists() or not folder.parent.is_dir():
+                self._told_as_it_is(tunnel, folder)
+                raise
+            try:
+                self._cut_short(tunnel, folder, mark)
+            except Exception:  # the next pass tries again
+                log.warning("tunnel.broken_correction_not_settled", folder=str(folder), exc_info=True)
+            raise
+        except BaseException:  # the worker is being stopped: no time to tell it
+            self._told_as_it_is(tunnel, folder, at_once=False)
+            raise
 
     def _keyed(self, result: ScrapeResult) -> str | None:
         """Name the medium just scraped by its own sheet.
@@ -918,6 +989,7 @@ class EngineKernels:
             RungBlocked: Every provider of a chain was unreachable.
             RungRefused: It failed otherwise.
         """
+        self._told_as_it_is(tunnel, folder)
         self._follow(folder, result.media_path)
         if tunnel.filed and result.media_path != folder:
             # IT KEEPS ITS NEW NAME: its new sheet is written, or its former name was taken. On the former path,
