@@ -401,6 +401,12 @@ def test_an_os_error_judging_the_folder_is_never_read_as_the_sandbox_refusal(
 def test_the_composition_hands_the_rescrape_its_config(test_config: Config) -> None:
     """The composition root gives the rescrape the environment's config: without it, a sandbox refuses every ask."""
     services = _build_library_services(
-        test_config, providers=MagicMock(), plex=None, runs=MagicMock(), event_bus=EventBus(), app_store=MagicMock()
+        test_config,
+        providers=MagicMock(),
+        plex=None,
+        runs=MagicMock(),
+        event_bus=EventBus(),
+        app_store=MagicMock(),
+        owed=MagicMock(),
     )
     assert services[3]._config is test_config
