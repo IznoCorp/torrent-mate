@@ -251,11 +251,10 @@ export function openSwitchConfirm(tracker: string): void {
 /* THE SWITCH ON A TRACKER'S PANEL: off asks first, on writes at once. */
 registerVerb("cross-seed-switch", (tracker, element) => {
   const summary = sharedQueryClient?.getQueryData<Schemas["Tracker"][]>(trackersKey)?.find((one) => one.name === tracker);
-  if (summary === undefined) return;
+  if (summary === undefined) return undefined;
   // A WRITE OF THIS SWITCH IN PROGRESS: the read still says the value before it, and a tap now would ask the reverse.
-  if (actIsTaken(`cross-seed-switch:${tracker}`)) return;
-  if (summary.crossSeed.enabled) openSwitchConfirm(tracker);
-  else void writeSwitch(tracker, true, false, element);
+  if (actIsTaken(`cross-seed-switch:${tracker}`)) return undefined;
+  return summary.crossSeed.enabled ? openSwitchConfirm(tracker) : writeSwitch(tracker, true, false, element);
 });
 
 /**

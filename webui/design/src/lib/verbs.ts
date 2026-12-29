@@ -26,7 +26,7 @@
 
 import { dropOutdated, sayUnderWay } from "./act-taken";
 import { BUSY, holdControl } from "./control-hold";
-import { holdGesture, isHeld, takeGesture, TURNS } from "./one-gesture";
+import { holdAct, holdGesture, isHeld, takeGesture, TURNS } from "./one-gesture";
 import { panel, toast } from "./shell-doors";
 import { subjectData } from "./tap-guard";
 
@@ -95,7 +95,9 @@ function answerTap(verb: { act: VerbAction; turns?: Turns }, value: string, elem
   const subject = turned ?? `act:${subjectData(element).join("\n")}`;
   if (turned === null ? isHeld(subject) : !takeGesture(subject)) return;
   const out = runVerb(verb.act, value, element);
-  if (out !== undefined) holdGesture(subject, out);
+  if (out === undefined) return;
+  if (turned === null) holdAct(subject, out);
+  else holdGesture(subject, out);
 }
 
 /**
