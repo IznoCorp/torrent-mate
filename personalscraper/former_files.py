@@ -54,6 +54,7 @@ from personalscraper.core.media_types import (
 )
 from personalscraper.core.path_forms import fold_text
 from personalscraper.indexer.destructive_journal import (
+    EXCHANGED_DELETED_DETAIL,
     EXCHANGED_DETAIL,
     GIVEN_BACK_DETAIL,
     KEPT_DETAIL,
@@ -964,7 +965,7 @@ class KeptAside:
                 if not os.path.lexists(folder / name):
                     _move(one, folder / name)
                 elif written.wrote(one):
-                    detail = f"written for the folder's medium, a file given back took its place in {folder.name}"
+                    detail = f"{EXCHANGED_DELETED_DETAIL}{folder.name}"
                     journaled(journal, op=OP_DELETE, path=one, actor="web", detail=detail, act=one.unlink)
                 else:
                     here = _free(self.place / name)

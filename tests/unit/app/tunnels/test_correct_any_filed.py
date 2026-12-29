@@ -723,7 +723,9 @@ class TestTheWayBack:
             ("exchanged", "move", "Winter Harbour-poster.jpg"),
         } <= {(kept and kept[0], op, name) for kept, op, name in said}
         assert ("discarded", "delete") in {(kept and kept[0], op) for kept, op, _name in said}
-        assert {kept and kept[1] for kept, _op, _name in said} == {medium.folder.name}
+        # WHAT WAS EXCHANGED IS OF THE FOLDER'S MEDIUM NOW, all the rest of the one it was.
+        named = {(kept and kept[0] == "exchanged", kept and kept[1]) for kept, _op, _name in said}
+        assert named == {(True, medium.now.name), (False, medium.folder.name)}
 
     @pytest.mark.parametrize("step", [1, 2, 3])
     def test_an_exchange_cut_short_loses_neither_file(

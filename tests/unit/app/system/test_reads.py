@@ -44,6 +44,8 @@ from personalscraper.indexer.db import ensure_library_schema
 from personalscraper.indexer.destructive_journal import (
     DISCARD_DETAIL,
     DOWNLOAD_DETAIL,
+    EXCHANGED_DELETED_DETAIL,
+    EXCHANGED_DETAIL,
     GIVEN_BACK_DETAIL,
     INTENT_PREFIX,
     KEPT_DETAIL,
@@ -1363,10 +1365,12 @@ def test_what_a_correction_moved_is_named_by_its_medium(config: Config, store: A
     """The lines read « .replaced » and « 6de553287a85-Friends (1994) »: no title, and the place's own name."""
     kept = config.disks[0].path / ".torrentmate-kept" / "6de553287a85-Friends (1994)"
     folder = config.disks[0].path / "series" / "Friends (1994)"
+    now = folder.with_name("Winter Harbour (2021)")
     lines = [
         ("move", folder / "tvshow.nfo", f"{KEPT_DETAIL}{kept / 'tvshow.nfo'}"),
         ("move", kept / "poster.jpg", f"{GIVEN_BACK_DETAIL}{folder / 'show.jpg'}"),
-        ("delete", kept / ".replaced" / "poster.jpg", "written for the folder's medium"),
+        ("delete", kept / ".replaced" / "a.jpg", f"{EXCHANGED_DELETED_DETAIL}Winter Harbour (2021)"),
+        ("move", now / "Season 01" / "b.jpg", f"{EXCHANGED_DETAIL}{kept / 'Season 01' / 'b.jpg'}"),
         ("delete", kept, "Delete quarantined medium: Friends (1994)"),
     ]
     for op, path, detail in lines:
@@ -1377,7 +1381,8 @@ def test_what_a_correction_moved_is_named_by_its_medium(config: Config, store: A
     assert [(row.kept, row.title, row.renamed_to) for row in reversed(rows)] == [
         ("kept-apart", "Friends (1994)", None),
         ("given-back", "Friends (1994)", None),
-        ("exchanged", "Friends (1994)", None),
+        ("exchanged", "Winter Harbour (2021)", None),
+        ("exchanged", "Winter Harbour (2021)", None),
         ("discarded", "Friends (1994)", None),
     ]
 

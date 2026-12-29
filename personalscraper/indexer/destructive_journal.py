@@ -184,6 +184,8 @@ KEPT_DETAIL: Final = "kept apart, the folder being corrected into another medium
 PUT_BACK_DETAIL: Final = "put back -> "
 GIVEN_BACK_DETAIL: Final = "given back to its folder -> "
 EXCHANGED_DETAIL: Final = "kept apart, a file given back took its place -> "
+#: What opens the detail of the application's own file deleted in that exchange, before the name of its folder.
+EXCHANGED_DELETED_DETAIL: Final = "written for the folder's medium, a file given back took its place in "
 
 _KEPT_ACTS: Final[tuple[tuple[str, KeptAct], ...]] = (
     (KEPT_DETAIL, "kept-apart"),
@@ -212,13 +214,35 @@ def kept_of(op: str, path: str, detail: str | None) -> tuple[KeptAct, str | None
     if op == OP_MOVE:
         for opening, act in _KEPT_ACTS:
             if said.startswith(opening):
-                return act, _kept_medium(path) or _kept_medium(said.removeprefix(opening))
+                kept_at = said.removeprefix(opening)
+                # THE FILE EXCHANGED IS OF WHAT THE FOLDER IS NOW, the kept place of what it was.
+                if act == "exchanged":
+                    return act, _folder_of(path, kept_at) or _kept_medium(kept_at)
+                return act, _kept_medium(path) or _kept_medium(kept_at)
         return None
     medium = _kept_medium(path) if op == OP_DELETE else None
     if medium is None:
         return None
     # THE PLACE ITSELF GONE is what was kept deleted; a file inside it, one a file given back took the place of.
-    return ("discarded" if PurePath(path).parent.name == KEPT_DIR else "exchanged"), medium
+    if PurePath(path).parent.name == KEPT_DIR:
+        return "discarded", medium
+    return "exchanged", said.partition(EXCHANGED_DELETED_DETAIL)[2] or medium
+
+
+def _folder_of(path: str, kept_at: str) -> str | None:
+    """Name the media folder a file was taken from, a season's folder below it left out.
+
+    Args:
+        path: The file, in the folder.
+        kept_at: Where it went in the kept place, as deep there as it was in the folder.
+
+    Returns:
+        The folder's name; ``None`` when the row does not say it.
+    """
+    there = PurePath(kept_at).parts
+    below = len(there) - there.index(KEPT_DIR) - 2 if KEPT_DIR in there else 0
+    parts = PurePath(path).parts
+    return parts[-below - 1] if 0 < below < len(parts) else None
 
 
 def _kept_medium(path: str) -> str | None:
