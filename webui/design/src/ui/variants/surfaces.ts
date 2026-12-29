@@ -167,6 +167,9 @@ export const skeletonLine = cva("block h-8 rounded-2", {
   defaultVariants: { width: "wide" },
 });
 
+/** The placeholder that takes the room of what it holds: a control in it is never squeezed by the words beside it. */
+export const awaitedRoom = cva("grid");
+
 /**
  * A placeholder standing where content will land while its read is in flight.
  *

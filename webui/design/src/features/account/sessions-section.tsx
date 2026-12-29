@@ -10,6 +10,10 @@
 // asks first — a confirmation that names the device — because ending a session cannot be undone.
 // The end is the registered verb `session-end` (`session-end.ts`).
 //
+// WHILE THE LIST IS READ, THE ROOM OF ONE DEVICE IS KEPT, the one in hand: « Se déconnecter » stands under the
+// section, and a row landing as a finger came down took the button away from it. How many other devices there are
+// is not known before the answer.
+//
 // THE STATES ARE NAMED in `variants.ts`: loading, the list, only the current
 // session, one being ended, a refusal, and the network down (the end is HELD by the outbox and
 // said so, never shown as done).
@@ -26,6 +30,7 @@ import { useTranslation } from "react-i18next";
 import { momentOf } from "../../lib/clock";
 import { HELD, read, send } from "../../lib/query-client";
 import { Chip } from "../../ui/chip";
+import { AwaitedRoom } from "../../ui/state-surfaces";
 import { actionButton, factsPanel, guidance, keyValueRow, loadError, loadErrorAction, qualityHint, section, sectionHeading, settingRow, surfaceError } from "../../ui/variants";
 import { endedSince, useStateFacts } from "./notice-state";
 import { noticeInWords } from "./notice-words";
@@ -63,6 +68,26 @@ function useNotices() {
 }
 
 /**
+ * What the row of the device in hand says.
+ *
+ * @param props.device The device's name.
+ * @returns The row's words.
+ */
+function CurrentSession({ device }: {
+  /** The device's name. */
+  device: string;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className="font-semibold">{device}</div>
+      <div className="my-1 flex"><Chip tone="success" label={t(`${WORDS}.current`)} /></div>
+      <div className={qualityHint()}>{t(`${WORDS}.inUse`)}</div>
+    </>
+  );
+}
+
+/**
  * The « Appareils connectés » section.
  *
  * @returns The section.
@@ -83,7 +108,14 @@ export function SessionsSection(): ReactElement {
       <h2 className={sectionHeading()} data-part="heading">{t(`${WORDS}.heading`)}</h2>
       <p className={guidance()} data-part="profile/sessions-guidance">{t(`${WORDS}.intro`)}</p>
       {state === "loading" ? (
-        <p className={qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
+        <>
+          <div className={factsPanel()} data-part="panel">
+            <div className={`${keyValueRow()} ${settingRow()} ${actionRow()}`} data-part="profile/session-awaited">
+              <div className="min-w-0"><AwaitedRoom><CurrentSession device={t(`${WORDS}.unknownDevice`)} /></AwaitedRoom></div>
+            </div>
+          </div>
+          <p className={qualityHint()} role="status" data-part="profile/sessions-loading">{t(`${WORDS}.loading`)}</p>
+        </>
       ) : null}
       {state === "failed" ? (
         <div className={loadError()} role="alert" data-part="profile/sessions-failed">
@@ -100,15 +132,14 @@ export function SessionsSection(): ReactElement {
               <div key={session.id} className={`${keyValueRow()} ${settingRow()} ${actionRow()} ${sessionRow({ state: rowState })}`}
                 data-part="profile/session" data-session-state={rowState} data-current={session.current || undefined}>
                 <div className="min-w-0">
-                  <div className="font-semibold">{session.device ?? t(`${WORDS}.unknownDevice`)}</div>
-                  {session.current ? (
-                    <div className="my-1 flex"><Chip tone="success" label={t(`${WORDS}.current`)} /></div>
-                  ) : null}
                   {/* THE INSTANT SERVED IS THE LAST TOKEN RENEWAL, written at most once an hour, never the last
                       request: the device in hand is in use now, and another device's instant is approximate. */}
-                  <div className={qualityHint()}>
-                    {session.current ? t(`${WORDS}.inUse`) : t(`${WORDS}.lastSeen`, { moment: momentOf(session.lastSeenAt) })}
-                  </div>
+                  {session.current ? <CurrentSession device={session.device ?? t(`${WORDS}.unknownDevice`)} /> : (
+                    <>
+                      <div className="font-semibold">{session.device ?? t(`${WORDS}.unknownDevice`)}</div>
+                      <div className={qualityHint()}>{t(`${WORDS}.lastSeen`, { moment: momentOf(session.lastSeenAt) })}</div>
+                    </>
+                  )}
                   {ending?.kind === "held" ? (
                     <div className={qualityHint()} role="status" data-part="profile/session-held">{t(`${WORDS}.held`)}</div>
                   ) : null}

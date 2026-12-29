@@ -74,3 +74,12 @@ describe("a notice of a state that ended since", () => {
     expect(drawn({ kind: "ordinary", rights: [] })).not.toContain('data-part="profile/notice-ended"');
   });
 });
+
+describe("the devices while they are being read", () => {
+  it("keeps the room of the device in hand, as a placeholder", () => {
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(SessionsSection)));
+    expect(html.match(/data-part="profile\/session-awaited"/g)).toHaveLength(1);
+    expect(html).toContain('data-part="profile/sessions-loading"');
+    expect(html).not.toContain('data-part="profile/session"');
+  });
+});

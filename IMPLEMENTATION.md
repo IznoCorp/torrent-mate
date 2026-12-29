@@ -5,56 +5,98 @@ still owed. The method is `docs/reference/method.md`; what is known broken is `B
 `git log -- IMPLEMENTATION.md` (the page of the previous method, with its lots K0–K9 and its dispatch
 rows, is this file at `b085e2bb0`).
 
-Written on 2026-12-25 by the session that took the work over that day, and brought to `32258fb7e` on
-2026-12-27, after the second wave. What it says of the code was read in the code; what it says of the
-application is marked « played » only when a journey was run on the real application since 2026-12-25.
+Written on 2026-12-25 by the session that took the work over that day, and brought to `218756f92` on
+2026-12-29. What it says of the code was read in the code or in the pull request that brought it; what it
+says of the application is marked « played » only when a journey was run on the real application since
+2026-12-25.
 
 ## 1. Environments
 
-| Environment | Branch | Runs | State on 2026-12-27 |
+| Environment | Branch | Runs | State on 2026-12-29 |
 | --- | --- | --- | --- |
 | prod (`tm`) | `prod` at `6fddba725` | v0, the previous application | in service; its last two hotfixes (`e0fd6e8dd`, `6fddba725`, of 2026-12-24) are merged back into `develop`, whose own code guards both cases |
-| preprod (`tm-staging`) | `staging` at `32258fb7e` | v1 | `main` and `develop` at the same commit; torrent client, trackers, schedules and supervisor active; no follow, two test torrents of earlier agents left seeding until their obligation is met |
-| dev (`tm-design`) | `develop` at `32258fb7e` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; c411 and digitalcore in freeleech only) |
+| preprod (`tm-staging`) | `staging` at `218756f92` | v1 | `main` and `develop` at the same commit, served since 2026-12-29 at 02:11 (Paris); emptied on the operator's order on 2026-12-28, he fills it by his own requests |
+| dev (`tm-design`) | `develop` at `218756f92` | v1 | follows `develop` at every merge; both cost limits are set in its overlay (a 1.5 GB ceiling; a list of trackers taken in freeleech only) |
 
 `develop` is v1 whole: v0 is deleted from it. Production moves to v1 by the switchover, on the
 operator's word, under the conditions of § 4.
 
 ## 2. What v1 holds
 
-Everything is built except what § 5 lists: accounts and rights, the library and its index, the
-acquisition model (follows, requests, search, grab), the supervisor and its pipeline (ingest, sort,
-scrape, verify, dispatch readable while it copies, Plex check), trackers with ratio readings and
-seeding obligations, cross-seed, Système and Maintenance, notifications, the reprise tool for the switchover. The contract
-(`contract/openapi.json`) describes 122 operations and the server serves the 122.
+Everything is built except what § 5 lists. The contract (`contract/openapi.json`) describes 155
+operations and the server serves the 155. This is what a person can do on `develop` and on the preprod.
 
-Merged on 2026-12-25 after the takeover: torrent-mate#1516 (double-encoded provider texts),
-torrent-mate#1460 (a journey its own triage skips is closed), torrent-mate#1494 (a withheld
-replacement is said), torrent-mate#1528 (the three file-loss paths), torrent-mate#1527 (seeding
-obligations judged and stamped on what is true), torrent-mate#1529 (the quality profile saves,
-Réglages), torrent-mate#1533 (Système, library, add and follow-engine screens).
+**Ask for a medium.**
 
-Merged on 2026-12-26: torrent-mate#1536 (a complete download the triage leaves alone is said),
-torrent-mate#1538 and torrent-mate#1539 (what the journeys played on dev found false, by area),
-torrent-mate#1537 (« Remplacer » a film the library holds, behind a confirmation), torrent-mate#1540
-(the cost limits: a size ceiling and freeleech-only trackers), torrent-mate#1541 and
-torrent-mate#1542 (what the second reading of the preprod found false, by area).
+- Follow a film or a show, or ask for one season, from the search, a suggestion or a media sheet. Every
+  tracker is searched before a search concludes, under the spellings a release name uses.
+- Choose for one title what it changes in the quality profile: sources, codecs and French tracks it keeps
+  to, what comes first, a VOSTFR exception. The profile itself is never edited.
+- State a follow rule (a studio, a director, a collection, words of a title, an IMDb id) and accept its
+  titles one by one or together, under their count and size. « Demander automatiquement » is a switch of
+  the rule, off at first, for coming releases alone and within a number a week.
+- Pick a release by hand, with its ratio cost shown. A film whose releases state no year is kept for a pick
+  when another film bears its title.
+- Read why a request waits: a tracker silent, a key refused, no seeders, the size ceiling, freeleech only,
+  only the copy already held.
+- Follow a show after asking one of its seasons: the request joins the follow, and « Abandonner la demande »
+  never ends a follow. A request left by a removed follow is ended from its card.
 
-Merged on 2026-12-26 and 2026-12-27, the second wave, by area: torrent-mate#1543 to torrent-mate#1575
-(what the whole application, played on dev at phone width, writes included, found false: sessions and
-accounts, settings, library, acquisition), torrent-mate#1576 (a deletion reads each folder's NFO on the
-disk before it takes it), torrent-mate#1577 (a sheet opens by identity), torrent-mate#1578 and
-torrent-mate#1579 (what the ten-journey rehearsal found), torrent-mate#1580, torrent-mate#1581 and torrent-mate#1582
-(what the readings of the preprod found, the film matcher included).
+**Follow a medium to its place.**
+
+- Read each step on its card, the copy to the disk included: how much, onto which disk, the time left, and
+  « nothing copied since » when it stalls.
+- Act without being told « busy »: a deletion, an act on a staged medium and an abandon say « En file »,
+  can be taken back while they wait, and say how they ended.
+- Answer what stopped a journey, with its reason: choose the identity, type the year of a film no source
+  dates or correct the one typed, relaunch, set aside. « Relancer » says whether something keeps it from
+  starting. A step cut short by a restart finds its folder again.
+- Have the episodes that verified filed while the others stay in the staging with their own card, an
+  episode nothing knows included, whether a torrent brought them or a folder dropped by hand.
+- Identify a show by hand beside a staged folder of the same show: the two are joined, no file replaced.
+- Be told that Plex has not recognised a film, rather than that it matched another one.
+- See, before a staged show is deleted or set aside, every video its folder holds. An account that may not see
+  the others' acquisitions is told that some are theirs, and is refused the act.
+
+**Look after the library.**
+
+- Browse it with an index beside each long list, open any medium's sheet, delete one after a confirmation.
+- Correct a film or a show wherever it stands, staged, under way or filed. Only the choice changes anything;
+  a refused correction says why and can be made again. The sheet, the images, the folder, the subtitles, the
+  index and Plex then name one medium, and a file a person put there stays.
+- Read the quality of a medium as soon as it is filed, so that « Remplacer… » compares with it.
+- Settle the ids several folders hold.
+- In Maintenance, answer « Épisodes hors catalogue »: say a file is right, or rename it as another episode
+  of its show, every new name shown first, with an undo for thirty days. A file that holds several episodes
+  keeps them all. A video filed under its raw name is listed there.
+- Empty the quarantine, each entry with its size, its origin and what keeps it.
+- Read a maintenance run in words, a trial and a check that found something told apart from a failure.
+
+**Keep the ratio.**
+
+- Read each tracker's ledger, room and forecast, the cost of each release and the yield of each torrent.
+- Read every seeding obligation: kept, met, or broken with its cause. Files deleted by hand break it until
+  the client seeds them again.
+- Rely on the obligation following its torrent when a staged folder is renamed, merged in part, or was
+  added by hand: the library folder is then refused to a deletion while its seeding is owed.
+
+**Run the server.**
+
+- Sign in by password or with Plex, under a role whose rights are set on the Comptes page.
+- Read and pilot the runs and schedules in Système, and pause the filing.
+- Change the settings from Réglages, told of a restart only when one is owed.
+- Receive a push: a filing, an item that waits for a hand (« À traiter »), an obligation broken, a job
+  that fails.
 
 ## 3. The journeys
 
 The product is done when each works end to end on the preprod (§ 4, « Done »). « Played » means run
 for real on the application since 2026-12-25. The ten were played end to end on dev between
 2026-12-25 and 2026-12-26, then rehearsed there at phone width on 2026-12-27, slow and refused answers
-included, and read on the preprod the same day. What these found is fixed or listed in `BUGS.md`. It is
-not the operator's test of the preprod, set on 2026-12-27 at 20:00 (§ 4). The table says what no session
-played for real.
+included, and read on the preprod the same day. Replays on dev and on isolated copies of the preprod's data
+followed on 2026-12-28; what they found is fixed, save what `BUGS.md` and § 4 name. None of this is the
+operator's own test of the preprod (§ 4). The table says what no session is recorded to have played for
+real.
 
 | Journey | Not played for real |
 | --- | --- |
@@ -82,8 +124,8 @@ His word: « 2 vagues, A puis C ».
 - **Wave 1 — delivered on Saturday 2026-12-26.** The ten journeys of § 3 played end to end by the session
   on dev, then read on the preprod at phone width; no known defect that loses a file or touches the ratio.
 - **Wave 2 — brought forward from Tuesday 2026-12-29 to Sunday 2026-12-27, 20:00**, for his test of the
-  preprod in real conditions. `BUGS.md` emptied, cosmetics included: §§ 2 and 3 are empty; what the
-  readings of that day left open is in its § 4.
+  preprod in real conditions. `BUGS.md` was emptied, cosmetics included, on 2026-12-28 (torrent-mate#1584);
+  what was found since and is still open is there.
 
 ### The proof page, at each delivery
 
@@ -94,8 +136,9 @@ was really played, and what is left. He validates, or sends back the faulty jour
 
 His word: « B puis C, bascule dès B en production vers la v1, C dans la foulé pour finir le
 travail ». No date is set: he decides once he has tested the preprod and judged it satisfactory (his
-ruling of 2026-12-26: « on se fixe pas de date pour la prod »). His test of the preprod is on Sunday
-2026-12-27 at 20:00, Paris. Production moves to v1 on his word, once these are delivered:
+ruling of 2026-12-26: « on se fixe pas de date pour la prod »). A finished lot goes to the preprod at
+once, without waiting for his test (`docs/reference/method.md`, « One replay for a group »). Production
+moves to v1 on his word, once these are delivered:
 
 1. the two waves;
 2. his test of the preprod, and his returns fixed;
@@ -113,7 +156,27 @@ ruling of 2026-12-26: « on se fixe pas de date pour la prod »). His test of th
    (torrent-mate#1560). The switchover does not wait for the cost-aware ranking: his ruling of
    2026-12-26. It is turned on afterwards, tuned on production's real grabs.
 
-Everything else he asked and is not delivered is built afterwards, on v1 in production (§ 5).
+### What is left before the switchover
+
+What the session still finishes before it proposes the switchover to him, on 2026-12-29. His own
+conditions are the four above; items 3 to 7 are of the groups he ordered after the switchover (below),
+built ahead of it.
+
+1. A correction that fails while its sheet is written keeps the film whole and correctable, and a medium
+   corrected, deleted, then filed again can be corrected (torrent-mate#1637, open).
+2. The buttons keep their place when a block of the page arrives late (torrent-mate#1638, open).
+3. The correction of an episode file that belongs to another show.
+4. The profile page of a season asked once, of a show nobody follows.
+5. The Système index page.
+6. The Plex watchlist.
+7. The 22 duplicate groups of production's library.
+8. The rehearsal of the switchover on a copy of production's data, replayed on the commit that will be
+   deployed. It checks that each of production's open seeding obligations reaches v1 with its library
+   folder: v0's own rows hold no path, the take-over fills it from the provenance
+   (`app/reprise/plan.py::_with_folders`), and that was tested, not yet run on those rows
+   (torrent-mate#1614).
+
+What he asked and is in neither list is built afterwards, on v1 in production (§ 5).
 
 ### Test downloads
 
@@ -128,24 +191,24 @@ Everything else he asked and is not delivered is built afterwards, on v1 in prod
 
 ### After the switchover, in his order
 
-He ticked the four groups; none is dropped, and they are built in this order (detail in § 5):
+He ticked the four groups; none is dropped (detail in § 5):
 
-- **A** — never « busy »: an act runs or is visibly queued; the dispatch is readable during the copy.
-- **B** — follow rules by criterion (the quality profile per acquisition is delivered for a film and for a
-  followed show: `acquire/profile_override.py`, `setAcquisitionProfile`). Owed: a season asked once, of a show
-  nobody follows, has no profile page, so no floor, exception nor override of its own; its card offers the
-  request's own act instead (`todo-tab.tsx`).
+- **A** — never « busy », and the dispatch readable during the copy: delivered, save the acts § 5 names.
+- **B** — follow rules by criterion and the quality profile per acquisition: delivered
+  (torrent-mate#1594, torrent-mate#1593). Owed: a season asked once, of a show nobody follows, has no
+  profile page, so no floor, exception nor override of its own; its card offers the request's own act
+  instead (`todo-tab.tsx`).
 - **C** — cross-seed on a second tracker and the publication on c411 played for real, then the
   download-to-seed class once measured.
-- **D** — finishing: the Système index page, the 22 duplicate groups, the Plex watchlist, the
-  correction of an off-catalogue episode to another show.
+- **D** — finishing: the scroll index and the queue of off-catalogue episodes are delivered
+  (torrent-mate#1596, torrent-mate#1595, torrent-mate#1606). Owed: the Système index page, the 22 duplicate
+  groups, the Plex watchlist, the correction of an off-catalogue episode to another show.
 
 ## 5. Asked by the operator, not yet delivered
 
 One line per goal: the goal, his words with their date where a document quotes them, what is missing.
 Read in the code at `143e3897b` on 2026-12-25 against every request found in his documents and in the
-earlier plans; what torrent-mate#1527, #1528, #1529 and #1533 delivered since is taken out, and on
-2026-12-26 what torrent-mate#1536 to #1542 delivered. A goal that is delivered, or that a later word
+earlier plans; what was delivered since is taken out, last on 2026-12-28. A goal that is delivered, or that a later word
 of his replaced, is not here.
 
 ### Before the switchover
@@ -174,9 +237,9 @@ of his replaced, is not here.
   cannot be read goes back to the queue with a log line alone (a damaged store, never seen).
 - **The interface reflects the real state of the data**, with an executable cross-check at zero
   anomaly. Two read-only checks: `scripts/check-acquisition-coherence.py` (requests) and
-  `scripts/check-library-coherence.py` (staging area and library). Both read zero anomaly on the dev's
-  and the preprod's stores on 2026-12-26. Nothing schedules them; missing: one run on the preprod right
-  before he tests.
+  `scripts/check-library-coherence.py` (staging area and library). The first learned four more anomalies on
+  2026-12-28, found by hand on the preprod's data and fixed since (torrent-mate#1625,
+  torrent-mate#1636). Nothing schedules them; missing: one run of both on the preprod once he has filled it.
 - **A confirmed replacement of a film the library holds.** The act is built, contract, server and
   screen (torrent-mate#1537); missing: it played on the running application. A film's follow ends once
   the film is confirmed in Plex (his ruling of 2026-09-15), its card staying visible until then; the
@@ -278,15 +341,15 @@ are still open.
 ### After the switchover — A: never « busy »
 
 - **A legitimate act never answers « busy »**: it runs, or it is visibly queued (« En file »).
-  Runs, pipeline requests, the library deletion, the staged media's acts and the abandon of a filed
-  journey queue (torrent-mate, `feat/never-busy`). Still refused while a tunnel carries the medium:
+  Runs, pipeline requests, the library deletion, the correction of an episode file, the staged media's
+  acts, the quarantine's deletions and the abandon of a filed journey queue. Still refused while a tunnel carries the medium:
   the reclassify and the restore of a staged folder, and the Plex match of a running journey.
 
 ### After the switchover — B: the follow rules, the copy taken
 
 - **Follow rules by criterion** (studio, director, franchise, title, IMDb id), from the first roadmap
   under his « choix du meilleur torrent selon plusieurs critères (ratio, qualité, piste audio…) »
-  (2026-06-01). Built (torrent-mate#193, `feat/follow-rules`: Acquisition › Suivis › « Règles de
+  (2026-06-01). Built (torrent-mate#1594, of torrent-mate#193: Acquisition › Suivis › « Règles de
   suivi »): a rule's titles are proposed, accepted one by one or together under their count and size;
   « demander automatiquement » is a switch of the rule, for coming releases alone, each asked for once
   it is out, bounded by a number a week over all the account's rules (a film counts one, a show one for

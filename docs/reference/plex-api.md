@@ -27,9 +27,11 @@
 
 ## Why this client exists
 
-The storage disks are macFUSE/NTFS mounts. They deliver **no filesystem events**
-to Plex, so Plex's own watcher never notices a new folder: the media stays
-invisible until somebody triggers a scan by hand.
+This client was written when the storage disks were NTFS mounts through macFUSE.
+They delivered **no filesystem events** to Plex, so Plex's own watcher never
+noticed a new folder: the media stayed invisible until somebody triggered a scan
+by hand. The disks are HFS+ since 2026-11-02. The scan is still asked for: a
+filing does not rely on Plex noticing the folder by itself.
 
 Proven by the Margin Call incident (2026-07-28): acquisition → dispatch →
 indexation all succeeded, the film sat on disk with NFO and artwork, and Plex
@@ -89,7 +91,7 @@ has no locals, and was never affected.)
 2. **Catch `Exception`, not `requests.RequestException`.** The narrow catch let
    a token-bearing stack escape to a caller that logged it with a traceback.
    The trigger is real, not theoretical: preparing a URL whose path carries a
-   surrogate — an undecodable macFUSE/NTFS filename — raises
+   surrogate — an undecodable filename — raises
    `UnicodeEncodeError`, which is a `ValueError`.
 3. **`allow_redirects=False`.** `requests` strips only `Authorization` when a
    redirect changes host; a custom header is forwarded, so a 302 would hand the
@@ -147,7 +149,7 @@ A **partial** scan: Plex walks that one folder instead of the whole section. Any
 finishes, so the status is the only signal available (and the only one needed).
 
 `/library/sections/{id}/refresh` **without** `path` would rescan the entire
-section: minutes of disk churn on NTFS mounts for one added folder. The `path`
+section: minutes of disk churn for one added folder. The `path`
 parameter is what makes this cheap enough to fire on every dispatched item.
 
 ---
