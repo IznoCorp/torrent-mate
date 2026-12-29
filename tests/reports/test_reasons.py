@@ -15,13 +15,14 @@ from personalscraper.pipeline_step_codes import StepCode
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 from tests.fixtures.event_decoder import event_from_envelope
 
-#: The codes that belong to no one step: any may give the first five, the detection and the Plex check the last two.
+#: The codes that belong to no one step: any may give the first six, the detection and the Plex check the last two.
 _ANY_STEP = {
     "step.more",
     "step.crashed",
     "step.skipped",
     "step.stopped",
     "step.folder_lost",
+    "step.not_a_medium",
     "step.follow.film_ended",
     "step.follow.show_ended",
 }

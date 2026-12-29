@@ -141,11 +141,21 @@ class OrphanArtifact:
 
 @dataclass(frozen=True)
 class SweepRoot:
-    """A root to sweep, tagged with how to walk it and its dry-run policy."""
+    """A root to sweep, tagged with how to walk it and its dry-run policy.
+
+    Attributes:
+        path: The root.
+        kind: How it is walked.
+        dry_run: What it does in a dry run.
+        categories: The names of the only directories of it whose folders are looked at; ``None`` for all. The
+            staging names its film and show directories: in any other, a folder that bears one of the marks is a
+            person's.
+    """
 
     path: Path
     kind: RootKind
     dry_run: DryRunPolicy = DryRunPolicy.SKIP
+    categories: frozenset[str] | None = None
 
 
 #: The declarative artifact table — marker prefix/name, root kind, and shape for
@@ -587,6 +597,8 @@ def _sweep_media_tree(
                 log.info("orphan_kept", path=str(category), kind="tmp_dispatch", reason="an rsync still writes it")
                 continue
             count += _remove_dir(category, root, dry_run=dry_run, kind="tmp_dispatch", destruction=destruction)
+            continue
+        if root.categories is not None and category.name not in root.categories:
             continue
         try:
             media_dirs = list(category.iterdir())

@@ -19,7 +19,7 @@ import { sayQueued } from "../../lib/queued-acts";
 import { registerVerb } from "../../lib/verbs";
 import { journeyAddress, queueNow, servedCardOfJourney } from "../../lib/queue";
 import { idOn } from "../../lib/act-ids";
-import { folderLost } from "../../lib/reasons";
+import { abandonedInPlace } from "../../lib/reasons";
 import { closePanelOf, currentPanel } from "../../lib/panel-opening";
 import { bridge, dialog, toast } from "../../lib/shell-doors";
 import { plexFoundNothing } from "./card-markup";
@@ -170,13 +170,13 @@ function onItsResolutionScreen(title: string): boolean {
     && decodeURIComponent(path.slice(RESOLUTION_SCREEN.length)).normalize("NFC") === title;
 }
 
-/** What a journey is given up for, its words named so: Plex shows nothing for its medium, or its folder is not found. */
+/** What a journey is given up for, its words named so: Plex shows nothing for its medium, its folder is not found, or it is no medium. */
 type GivenUp = "plexAbandon" | "lostAbandon";
 
 /** Whether a card still stands on what it is given up for. */
 const STILL: Record<GivenUp, (card: Schemas["QueueCard"]) => boolean> = {
   plexAbandon: (card) => plexFoundNothing(card.plexMatch ?? null),
-  lostAbandon: (card) => folderLost(card.failedReason),
+  lostAbandon: abandonedInPlace,
 };
 
 /**

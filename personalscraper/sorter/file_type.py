@@ -68,6 +68,32 @@ _VIDEO_RELEASE_PATTERN: re.Pattern[str] = re.compile(
 )
 
 
+#: A console's serial, as a game's folder bears it: ``[BLUS30537]``, ``(NPEB01234)``, ``CUSA00900``.
+_GAME_SERIAL_PATTERN: re.Pattern[str] = re.compile(
+    r"(?i)[\[(](?:B[CL]|NP)[A-Z]{2}-?\d{5}[\])]|\b(?:CUSA|PPSA)-?\d{5}\b"
+)
+
+#: What only a game's folder holds, directly in it, in lower case.
+_GAME_ENTRIES: frozenset[str] = frozenset({"ps3_game", "ps3_disc.sfb", "param.sfo"})
+
+#: The extensions of a console's own images.
+_GAME_EXTENSIONS: frozenset[str] = frozenset({"xci", "xcz", "nsp", "nsz", "wbfs", "cia"})
+
+
+def _is_game(path: Path) -> bool:
+    """Whether a directory is a game's: a video in it is its clip, never a film.
+
+    Args:
+        path: Path to an existing directory.
+
+    Returns:
+        True when its name bears a console's serial, or one of its own entries is a game's.
+    """
+    return bool(_GAME_SERIAL_PATTERN.search(path.name)) or any(
+        child.name.lower() in _GAME_ENTRIES or _extension_of(child) in _GAME_EXTENSIONS for child in path.iterdir()
+    )
+
+
 def _extension_of(path: Path) -> str:
     """Extract lowercase extension without dot from a path.
 
@@ -184,6 +210,9 @@ def detect_dir_type(path: Path) -> FileType:
     Non-video children are ignored for the vote (subtitles, NFOs, images
     travel with their parent).
 
+    A game is told first, by its console's serial or its own files (:func:`_is_game`): the clips it
+    holds, or a « Season 1 » in its title, would file it with the films or the shows.
+
     Archive-only fallback: a scene release ships the real video packed inside
     a multi-part RAR set (e.g. "Movie.2026.1080p.WEB-GRP/" holding only
     .rar/.r00…/.nfo/.sfv), so extension voting finds no video child. Rather
@@ -198,6 +227,9 @@ def detect_dir_type(path: Path) -> FileType:
         The detected FileType. Returns OTHER for empty directories or
         directories holding only non-media, non-archive files.
     """
+    if _is_game(path):
+        return FileType.OTHER
+
     # Directory name itself may contain TV markers (e.g. "Show.S03.1080p/")
     if _has_tvshow_markers(path.name):
         return FileType.TVSHOW

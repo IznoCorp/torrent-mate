@@ -42,6 +42,7 @@ from personalscraper.app.tunnels.audio_check import AskSearch, AudioCheck
 from personalscraper.app.tunnels.blocks import (
     RungBlocked,
     RungFolderLost,
+    RungNoMedium,
     RungOwned,
     RungRefused,
     RungVanished,
@@ -765,6 +766,47 @@ class EngineKernels:
             return None
         return media_root_for(planned.destination, staging_dir)
 
+    def _staged_medium(self, tunnel: Tunnel, medium: Path | None) -> Path:
+        """The medium a rung past the sort works on: a film's or a show's, or the rung touches nothing.
+
+        THE SORT PUTS ANYTHING IN ITS DIRECTORY, a game or a book as well: what is not in a film or a show directory
+        is never cleaned, renamed nor scraped. A filed medium is in the library, not here.
+
+        Args:
+            tunnel: The tunnel.
+            medium: Where the medium is, if known.
+
+        Returns:
+            The medium.
+
+        Raises:
+            RungNoMedium: It is neither: a person is told, and says what it is.
+            RungOwned: A book, an album or an application no request waits on is in its place: the journey is over.
+        """
+        from personalscraper.conf.staging import (  # noqa: PLC0415
+            find_by_file_type,
+            folder_name,
+            folder_names_of,
+            is_staged_medium,
+        )
+        from personalscraper.core.media_types import FileType  # noqa: PLC0415
+
+        path = self._staged(tunnel, medium)
+        if tunnel.filed or is_staged_medium(self.config, path):
+            return path
+        filed_as_is = {
+            name
+            for kind in (FileType.EBOOK, FileType.AUDIO, FileType.APP)
+            for name in folder_names_of(self.config, kind)
+        }
+        if tunnel.wanted_id is None and path.parent.name in filed_as_is:
+            raise RungOwned(f"{path.name} is in its place, {path.parent.name}: there is no medium to file")
+        raise RungNoMedium(
+            path,
+            movies=folder_name(find_by_file_type(self.config, FileType.MOVIE)),
+            shows=folder_name(find_by_file_type(self.config, FileType.TVSHOW)),
+        )
+
     def clean(self, tunnel: Tunnel, medium: Path | None) -> Path | None:
         """Clean the medium's folder: its archives extracted, its samples stripped, its name re-cleaned.
 
@@ -776,12 +818,13 @@ class EngineKernels:
             The folder after a reclean renamed it.
 
         Raises:
-            RungRefused: No medium, or its clean failed.
+            RungRefused: No medium, neither a film nor a show (:class:`RungNoMedium`), or its clean failed.
+            RungOwned: A book, an album or an application, in its place already.
         """
         from personalscraper.core.destruction_port import require_destruction  # noqa: PLC0415
         from personalscraper.process.run import clean_item  # noqa: PLC0415
 
-        folder = self._staged(tunnel, medium)
+        folder = self._staged_medium(tunnel, medium)
         with following_renames(self._following(tunnel, self._renamed)):
             cleaned = clean_item(
                 folder, self.config, event_bus=self.event_bus, journal=require_destruction(self.destruction)
@@ -822,15 +865,15 @@ class EngineKernels:
             RungBlocked: The scrape failed with every provider of a chain unreachable
                 (``provider_unreachable``, the first of them named), or the medium awaits a decision
                 (``identity_pending``, by hand).
-            RungRefused: No medium, a filed medium whose new name another library folder holds
-                (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused`` when every
-                provider of a chain refused its key, the first of them named; ``question_unwritten`` when the
+            RungRefused: No medium, neither a film nor a show, a filed medium whose new name another library
+                folder holds (``library_folder_taken``), or its scrape failed otherwise (``provider_key_refused``
+                when every provider of a chain refused its key, the first of them named; ``question_unwritten`` when the
                 decision it needs could not be written, tried again).
         """
         from personalscraper.api.metadata.registry import ProviderExhaustedEvent  # noqa: PLC0415
         from personalscraper.scraper.run import is_enqueued  # noqa: PLC0415
 
-        folder = self._staged(tunnel, medium)
+        folder = self._staged_medium(tunnel, medium)
         chosen, left = self._answer(folder)
         if tunnel.filed and chosen is None:
             raise RungBlocked(BlockReason.IDENTITY_PENDING, {}, "the filed medium awaits its decision")

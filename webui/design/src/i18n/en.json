@@ -1920,6 +1920,7 @@
         "library_folder_taken": "Another library folder is already named “{{folder}}”: the two are never merged, no file moved. Choose another identity, or settle that folder first.",
         "question_unwritten": "The identification needs your choice, but the question could not be saved: the database did not answer. Relaunch the step, it will be asked again.",
         "folder_lost": "“{{folder}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
+        "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be taken up by itself. Either way, abandon this journey.",
         "provider_key_refused": "Identification impossible: {{provider}} refuses the key it is given. Replace it, then run again.",
         "enforce_failed": "Standards enforcement failed.",
         "verify_blocked": "Verification blocked. Points not met: {{checks}}.",
@@ -4858,7 +4859,7 @@
         "refused": "The abandon was refused: the card stays in “To handle”.",
         "held": "Offline: the abandon of “{{title}}” will go out when the network is back, its card stays in “To handle”.",
         "failed": "The network did not answer: “{{title}}” was not abandoned.",
-        "gone": "The folder of “{{title}}” is no longer looked for: nothing was abandoned."
+        "gone": "The journey of “{{title}}” changed in the meantime: nothing was abandoned."
       },
       "plexAbandon": {
         "bodyAfter": " stays filed: nothing is moved or deleted. Its journey is closed and its card leaves “To handle”.",
@@ -6180,6 +6181,7 @@
       "stopped": "Stopped on purpose. Nothing failed: a relaunch takes it up where it was.",
       "stoppedBy": "Stopped on purpose by {{by}}. Nothing failed: a relaunch takes it up where it was.",
       "folder_lost": "“{{name}}” is no longer in the sorting area under this name since a step was cut short. The folder may have been renamed or removed, nothing proves which: look for it in the sorting area, then give it this name back and relaunch, or abandon this journey.",
+      "not_a_medium": "“{{name}}” was left as it is in “{{directory}}”: nothing says it is a film or a show, no file was touched. If it is one, put it, in a folder of its own, under “{{movies}}” (film) or “{{shows}}” (show): it will be taken up by itself. Either way, abandon this journey.",
       "skipped": "Step skipped: nothing to work on",
       "ingest": {
         "copied": "{{name}}: copied",
@@ -6390,6 +6392,9 @@
       "step": {
         "folder_lost": {
           "unknown": "folder not found since a step was cut short"
+        },
+        "not_a_medium": {
+          "unknown": "neither a film nor a show, left as it is"
         },
         "scrape": {
           "identity_mismatch": {
