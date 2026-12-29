@@ -98,8 +98,8 @@ export function settledDecisionOf(decisions: Decisions | undefined, subject: Dec
   return decisions.settled.find(known.length > 0 ? byId : byTitle) ?? null;
 }
 
-/** The rows a decision is told in: its choice, among how many, by whom and when. */
-const ROWS = ["choice", "count", "author", "when"] as const;
+/** The captions of the rows a decision is told in: its choice, among how many, by whom and when. */
+const CAPTIONS = ["chosen", "among", "by", "when"] as const;
 
 /**
  * The place of a decision still being read: its heading, its rows and its act, each as high as what comes.
@@ -113,9 +113,9 @@ function DecisionAwaited({ act }: { act: boolean }) {
     <section data-part="decision/awaited" aria-busy="true">
       <h2 className={`${sectionHeading()} ${decisionHeadingPlace()}`} data-part="heading">{t("surfaces.decision.heading")}</h2>
       <div className={`${factsPanel()} ${sheetFacts()}`} data-part="panel">
-        {ROWS.map((part) => (
-          <div key={part} className={keyValueRow()} data-part="key-value">
-            <span><SkeletonLine width="short" /></span>
+        {CAPTIONS.map((caption) => (
+          <div key={caption} className={keyValueRow()} data-part="key-value">
+            <span>{t(`surfaces.decision.${caption}`)}</span>
             <span><SkeletonLine width="half" /></span>
           </div>
         ))}

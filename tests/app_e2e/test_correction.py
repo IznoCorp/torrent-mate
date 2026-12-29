@@ -273,7 +273,14 @@ def test_a_correction_by_hand_refused_leaves_the_reader_on_his_search(
     page.route(
         "**/decisions/*/resolve",
         lambda route: route.fulfill(
-            status=409, json={"code": "decision.not_pending", "title": "Conflict", "status": 409, "params": {}}
+            status=409,
+            json={
+                "code": "decision.not_pending",
+                "title": "Conflict",
+                "status": 409,
+                "detail": "settled",
+                "params": {},
+            },
         ),
     )
 

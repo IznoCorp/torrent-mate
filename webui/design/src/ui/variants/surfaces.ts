@@ -159,8 +159,11 @@ export const emptyNote = cva(
  * version stood 8 px tall and every block under it rose ten when the read
  * arrived — a layout shift a placeholder exists to prevent. The shimmer is
  * `skeleton()`'s, worn beside this.
+ *
+ * NEVER NARROWER THAN A WORD: its width is a share of its parent's, and a value's cell in a row of facts is as wide as
+ * what it holds. The line was there and had no width at all.
  */
-export const skeletonLine = cva("block h-8 rounded-2", {
+export const skeletonLine = cva("block h-8 min-w-[64px] rounded-2", {
   variants: {
     width: { full: "w-full", wide: "w-4/5", half: "w-1/2", short: "w-1/3" },
   },
@@ -269,7 +272,9 @@ export const keyValueRow = cva(
     "[&>span:last-child]:min-w-0 [&>span:last-child]:[overflow-wrap:anywhere] " +
     // A WRAPPED VALUE STAYS AT THE RIGHT EDGE with its neighbours: once it wraps it fills the row, and
     // without these its lines would start beside the caption (review 1457 c1).
-    "[&>span:last-child]:justify-end [&>span:last-child]:text-end",
+    "[&>span:last-child]:justify-end [&>span:last-child]:text-end " +
+    // A VALUE STILL READ IS NO HIGHER THAN ITS CAPTION: the row does not move when it lands.
+    "[&_[data-skeleton]]:h-7",
   {
     variants: {
       withPip: {
