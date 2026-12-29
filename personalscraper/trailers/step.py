@@ -157,7 +157,9 @@ def run_trailers(
 
         success_count = counts.get("downloaded", 0)
         skip_count = counts.get("already_present", 0) + counts.get("skipped_by_state", 0)
-        error_count = counts.get("error", 0) + counts.get("bot_detected", 0)
+        # A trailer refused, unread or not found is asked again by itself once its medium is filed (``app/owed``): the
+        # step says it in its counts, and the run has no item in error for it.
+        error_count = counts.get("error", 0)
 
         # Emit per-item completion events from orchestrator results
         for item_path, status, reason in item_results:
@@ -170,8 +172,7 @@ def run_trailers(
                 )
             )
 
-        # Partial: some items succeeded but at least one failed or was bot-detected.
-        # Success: all items processed cleanly (errors=0 and no failed_items list).
+        # Partial: at least one item has no trailer yet, or failed. Success: none.
         if error_count > 0 or failed_items:
             step_status = "partial"
         else:

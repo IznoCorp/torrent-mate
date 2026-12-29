@@ -359,7 +359,7 @@ _LADDER: list[Any] = [
             # (only the CircuitOpenError branch does). Pinned as the empty list.
             "item_results": [],
             "failed_kinds": ["error"],
-            "counts": {"error": 1},
+            "counts": {"unanswered": 1},
             "state_status": "http_error",
             "state_attempts": 1,
             "next_retry_set": True,

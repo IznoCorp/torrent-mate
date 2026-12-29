@@ -213,7 +213,7 @@ class TrailersOrchestrator:
             Counts dict with keys: downloaded, already_present,
             already_present_on_disk, no_trailer, bot_detected, deferred, http_error,
             ytdlp_error, skipped_by_state, skipped_by_filter, circuit_open,
-            error.
+            unanswered, error. Only ``error`` is an item in error: every other lack is a trailer asked again by itself.
         """
         self._failed_items = []
         self._item_results = []
@@ -238,6 +238,7 @@ class TrailersOrchestrator:
             "skipped_by_state": 0,
             "skipped_by_filter": 0,
             "circuit_open": 0,
+            "unanswered": 0,
             "error": 0,
         }
 
@@ -695,7 +696,7 @@ class TrailersOrchestrator:
             item,
             key,
             TrailerOutcome(
-                counts_key="circuit_open" if is_circuit_open else "error",
+                counts_key="circuit_open" if is_circuit_open else "unanswered",
                 item_result=("error", "circuit_open") if is_circuit_open else None,
                 failed_item=(key, "circuit_open" if is_circuit_open else "error", str(exc)),
                 state=build_retry_state(

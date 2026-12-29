@@ -535,7 +535,8 @@ def download(
         )
         counts = orchestrator.run(items=items)
 
-        error_count = counts.get("error", 0)
+        # Asked by hand, a source that did not answer is the command's failure.
+        error_count = counts.get("error", 0) + counts.get("unanswered", 0)
 
         table = Table(title=t("cli_trailers.download.summary_title"), show_header=True)
         table.add_column(t("cli_trailers.column.status"))

@@ -289,7 +289,7 @@ class TestEveryAddressIsTried:
             raise RuntimeError("down")
 
         counts, _ = self._run(orchestrator, addresses(), [_refused(DownloadStatus.NOT_A_TRAILER, "a Short")])
-        assert (counts["error"], counts["no_trailer"]) == (1, 0)
+        assert (counts["unanswered"], counts["error"], counts["no_trailer"]) == (1, 0, 0)
 
     def test_all_refused_is_one_failure_with_the_last_reason(self, orchestrator: "TrailersOrchestrator") -> None:
         """Every address refused: one failure, one attempt, tried again later."""
@@ -647,7 +647,7 @@ class TestLibraryAwareRecheck:
         ):
             counts = orch.run()
 
-        assert counts["error"] == 1
+        assert (counts["unanswered"], counts["error"]) == (1, 0)
         assert persisted_states == [TrailerStatus.HTTP_ERROR], (
             "finder exception must persist HTTP_ERROR, not SKIPPED_BY_FILTER"
         )
@@ -869,8 +869,8 @@ class TestTrailersOrchestratorEdgeCases:
             counts = orchestrator.run()
         assert counts["http_error"] == 1
 
-    def test_run_finder_exception_increments_error(self, orchestrator: "TrailersOrchestrator") -> None:
-        """counts[error] is incremented when TrailerFinder.find() raises an exception."""
+    def test_run_finder_exception_is_a_source_unanswered(self, orchestrator: "TrailersOrchestrator") -> None:
+        """counts[unanswered], never counts[error], is incremented when TrailerFinder.find() raises an exception."""
         from unittest.mock import patch
 
         with (
@@ -878,7 +878,7 @@ class TestTrailersOrchestratorEdgeCases:
             patch.object(orchestrator._finder, "candidates", side_effect=RuntimeError("network down")),
         ):
             counts = orchestrator.run()
-        assert counts["error"] == 1
+        assert (counts["unanswered"], counts["error"]) == (1, 0)
 
     def test_run_ytdlp_error_increments_counter(self, orchestrator: "TrailersOrchestrator") -> None:
         """counts[ytdlp_error] is incremented when downloader returns an unhandled status.
