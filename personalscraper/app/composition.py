@@ -1056,6 +1056,7 @@ def _build_tunnel_services(
     from personalscraper.app.tunnels.decisions import DecisionService  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.facts import (  # noqa: PLC0415 — idem
         AcquireFacts,
+        AcquireRequests,
         AcquireTrackers,
         ProvenanceGrabDates,
         SharedTorrentClient,
@@ -1084,7 +1085,13 @@ def _build_tunnel_services(
     acquire_db = config.acquire.db_path
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
-    tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
+    tunnels = TunnelService(
+        store=app_store,
+        event_bus=event_bus,
+        requesters=AcquireRequesters(acquire_db),
+        plex=plex,
+        requests=AcquireRequests(lambda: build_acquire_store(config.acquire)),
+    )
     # A match the operator confirms ends its journey here: its follow ends with it (2026-09-15, 2026-12-29).
     FollowEnding(
         app_store.tunnels,

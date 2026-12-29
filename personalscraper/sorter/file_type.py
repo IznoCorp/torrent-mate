@@ -9,6 +9,7 @@ Ported from FileMate's file_type.py and file_type_extensions.py, simplified
 to the 6 types relevant to the PersonalScraper staging directories.
 """
 
+import os
 import re
 from pathlib import Path
 
@@ -21,9 +22,13 @@ from pathlib import Path
 from personalscraper.core.media_types import (
     AUDIO_EXTENSIONS,
     EBOOK_EXTENSIONS,
+    SAMPLE_MAX_BYTES,
     VIDEO_EXTENSIONS,
     FileType,
     is_archive_filename,
+    is_extras_path,
+    is_sample_path,
+    is_trailer_filename,
 )
 
 APP_EXTENSIONS: frozenset[str] = frozenset(
@@ -199,6 +204,70 @@ def detect_file_type(path: Path) -> FileType:
     return FileType.OTHER
 
 
+def _is_clip(path: Path, below: Path) -> bool:
+    """Whether a video is a trailer, a sample or an extra: named so, and of a clip's size.
+
+    Args:
+        path: The video.
+        below: Its path below the release.
+
+    Returns:
+        False for a full-size one whatever its name, and for one whose size cannot be read.
+    """
+    if not (is_trailer_filename(path.name) or is_sample_path(below) or is_extras_path(below)):
+        return False
+    try:
+        return path.stat().st_size < SAMPLE_MAX_BYTES
+    except OSError:
+        return False
+
+
+def may_hold_a_film(path: Path) -> bool:
+    """Whether a release holds a video that is no clip, at any depth, or could: on a doubt it does.
+
+    Args:
+        path: The release, a folder or a file.
+
+    Returns:
+        True for such a video, for an archive in a folder named as a video release, and for a folder that cannot be
+        read whole.
+    """
+
+    def unread(error: OSError) -> None:
+        """Stop at what cannot be read."""
+        raise error
+
+    if not path.is_dir():
+        return _extension_of(path) in VIDEO_EXTENSIONS
+    try:
+        for folder, _, names in os.walk(path, onerror=unread):
+            for name in names:
+                file = Path(folder) / name
+                if _extension_of(file) in VIDEO_EXTENSIONS and not _is_clip(file, file.relative_to(path)):
+                    return True
+                if is_archive_filename(name) and _looks_like_video_release(path.name):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
+def _outweighs(videos: list[Path], beside: list[Path]) -> bool:
+    """Whether a release's main video weighs at least as much as its audio and its books together.
+
+    Args:
+        videos: Its videos, clips left out.
+        beside: Its audio files and its books.
+
+    Returns:
+        False with no video, and when a size cannot be read.
+    """
+    try:
+        return bool(videos) and max(one.stat().st_size for one in videos) >= sum(one.stat().st_size for one in beside)
+    except OSError:
+        return False
+
+
 def detect_dir_type(path: Path) -> FileType:
     """Detect media type of a directory from its contents (majority vote).
 
@@ -209,6 +278,9 @@ def detect_dir_type(path: Path) -> FileType:
     For directories with mixed content, uses majority vote on video files.
     Non-video children are ignored for the vote (subtitles, NFOs, images
     travel with their parent).
+
+    A video that weighs at least as much as the audio files and the books beside it together is what the
+    release is: counted by files, a film beside its two audio tracks was an album.
 
     A game is told first, by its console's serial or its own files (:func:`_is_game`): the clips it
     holds, or a « Season 1 » in its title, would file it with the films or the shows.
@@ -236,6 +308,8 @@ def detect_dir_type(path: Path) -> FileType:
 
     # Tally types from children; note whether a direct child is an archive part.
     type_counts: dict[FileType, int] = {}
+    videos: list[Path] = []
+    beside: list[Path] = []
     has_archive_child = False
     for child in path.iterdir():
         if child.is_file():
@@ -245,6 +319,10 @@ def detect_dir_type(path: Path) -> FileType:
             # Only count meaningful types for the vote (skip OTHER like .nfo, .jpg)
             if ft in (FileType.MOVIE, FileType.TVSHOW, FileType.EBOOK, FileType.AUDIO, FileType.APP):
                 type_counts[ft] = type_counts.get(ft, 0) + 1
+            if ft in (FileType.EBOOK, FileType.AUDIO):
+                beside.append(child)
+            elif ft in (FileType.MOVIE, FileType.TVSHOW) and not _is_clip(child, Path(child.name)):
+                videos.append(child)
 
     if not type_counts:
         # A show folder wrapping only season folders ("Show/Saison 1/Show.S01E01.mkv"):
@@ -274,4 +352,7 @@ def detect_dir_type(path: Path) -> FileType:
             return FileType.TVSHOW if media_type == "episode" else FileType.MOVIE
         return FileType.OTHER
 
+    if _outweighs(videos, beside):
+        type_counts.pop(FileType.EBOOK, None)
+        type_counts.pop(FileType.AUDIO, None)
     return max(type_counts, key=type_counts.get)  # type: ignore[arg-type]

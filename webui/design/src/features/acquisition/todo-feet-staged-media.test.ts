@@ -69,6 +69,7 @@ function card(episode: number, mediaId: string | null, fields: Record<string, un
 
 const STOPPED = { ladder: [{ rung: "scraped", state: "blocked", reason: "no_match", at: null }] };
 const FAILED = { failedStep: "scrape", ladder: [{ rung: "scraped", state: "blocked", reason: "step_error", at: null }] };
+const STRAY = { ...FAILED, failedReason: { code: "step.not_a_medium", params: { name: TITLE, directory: "098-AUTRES" } } };
 const ASIDE = { ladder: [{ rung: "sorted", state: "aside", reason: null, at: null }] };
 
 /**
@@ -108,6 +109,17 @@ describe("the feet « À traiter » draws on a card's folder", () => {
 
   it("abandon each card in error's own staged medium, and offer nothing where there is no folder to set aside", () => {
     expect(carriedBy(markup, "journey-abandon")).toEqual(["aaaaaaaaaaaaaaaa"]);
+  });
+
+  it("end the journey alone of what is neither a film nor a show, whose folder stays where it is", async () => {
+    const before = held.blocked;
+    held.blocked = [card(4, "aaaaaaaaaaaaaaaa", { ...STRAY, acquisitionId: null }), card(5, "bbbbbbbbbbbbbbbb", STRAY)];
+    const drawn = await drawnTab();
+    held.blocked = before;
+    // A RELEASE A REQUEST BROUGHT is set aside with its folder; what nobody asked for is only told.
+    expect(carriedBy(drawn, "journey-abandon")).toEqual(["bbbbbbbbbbbbbbbb"]);
+    expect([...drawn.matchAll(/data-lost-abandon="/g)]).toHaveLength(1);
+    expect(/<[a-z]+\b[^>]*data-lost-abandon="[^>]*>/.exec(drawn)?.[0]).toContain('data-journey-id="tunnel-4"');
   });
 
   it("resolve each card's own staged medium, the cards set aside's included", () => {

@@ -53,7 +53,8 @@ never from the code. A folder is named `<id as three digits>-<NAME IN CAPITALS>`
 Anything you keep elsewhere (games, disc images, books, music, installers, a folder of your own) is never renamed, cleaned,
 moved nor shown as on its way, even when it holds a video. A film left in `097-TEMP` or `098-AUTRES` therefore waits: put it,
 in a folder of its own, in `001-MOVIES` or `002-TVSHOWS`. A download the application takes itself and recognises as neither a
-film nor a show is told in « À traiter »; « Abandonner » closes its card and leaves the files where they are.
+film nor a show is told in « À traiter »; « Abandonner » closes its card and leaves the files where they are; when a request
+brought it, another release is searched.
 
 Exactly one entry carries `role: "ingest"`: the entry point of new downloads. Paths of the staging area and of the disks may
 contain spaces: always quote them in a terminal.

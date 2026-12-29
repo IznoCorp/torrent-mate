@@ -69,6 +69,7 @@ from personalscraper.app.tunnels.read_model import (
     RequesterVia,
     StagedFolder,
     media_id_for,
+    reclassified_places,
     staging_media_id,
 )
 from personalscraper.app.tunnels.service import TunnelService
@@ -1558,7 +1559,8 @@ def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: Ap
     """The new place's tunnel knows no medium nor choice date, and the engine files nothing from there.
 
     With neither, the dispatch is handed no precedence; the folder being under no film's nor show's
-    directory is what refuses it: the scrape does, and so does the dispatch's own verification.
+    directory is what refuses it: the clean does, before it touches a file, and so does the dispatch's own
+    verification.
     """
     _, second, target, _ = _tunnelled_where_reclassified(store, config)
     tunnel = store.tunnels.get(second)
@@ -1586,8 +1588,8 @@ def test_the_tunnel_of_a_reclassified_superseded_folder_cannot_file_it(store: Ap
     assert run_tunnel(second, context) is TunnelRunOutcome.BLOCKED
     blocked = store.tunnels.get(second)
     assert blocked is not None
-    assert (blocked.rung, blocked.block_reason) == (Rung.SCRAPE, BlockReason.STEP_ERROR)
-    assert "not a staged movie or TV medium" in str(blocked.block_details["error"])
+    assert (blocked.rung, blocked.block_reason) == (Rung.CLEAN, BlockReason.STEP_ERROR)
+    assert "neither a film nor a show" in str(blocked.block_details["error"])
     with pytest.raises(ValueError, match="not a staged movie or TV medium"):
         kernels.dispatch(blocked, target)
     assert (blocked.staging_path, target.is_dir()) == (str(target), True)
@@ -2728,8 +2730,11 @@ def test_removing_another_folder_of_a_held_name_keeps_the_hold(
     assert later == [(), (), ()]
 
 
-def test_a_folder_put_where_a_reclassified_medium_only_passed_is_a_release(store: AppStore, config: Config) -> None:
-    """Moved on from ``autres`` to ``ebooks``: ``autres`` is no longer its place; another folder there is its own."""
+def test_a_folder_put_where_a_reclassified_medium_only_passed_is_a_person_s(store: AppStore, config: Config) -> None:
+    """Moved on from ``autres`` to ``ebooks``: ``autres`` is no longer its place, and another folder there is no medium.
+
+    A person who moves a medium there says it is none; a folder put there by hand is never taken for a release.
+    """
     watch = _environment_watch(config, store)
     folder = _stage(config, "001-MOVIES", "Old Film (2000)")
     media = _staged_media(config, store)
@@ -2739,12 +2744,13 @@ def test_a_folder_put_where_a_reclassified_medium_only_passed_is_a_release(store
 
     cards = _staging_cards(config, store, _media_id_of(config, other))
     watch.tick(None, 5000)
-    (opened,) = watch.tick(None, 6000)
 
-    assert [card.dropped_by_hand for card in cards] == [True]
-    tunnel = store.tunnels.get(opened)
-    assert tunnel is not None
-    assert tunnel.staging_path == str(other)
+    assert reclassified_places(store.tunnels.reclassifications(), PurePosixPath(config.paths.staging_dir)) == {
+        staging_media_id(str(config.paths.staging_dir / "003-EBOOKS" / folder.name), config.paths.staging_dir)
+    }
+    assert cards == []
+    assert watch.tick(None, 6000) == ()
+    assert other.is_dir()
 
 
 def test_a_medium_restored_to_where_it_passed_is_reclassified_there_again(store: AppStore, config: Config) -> None:
@@ -3095,7 +3101,7 @@ class _WithoutReclassifiedPlaces:
 def test_a_medium_moved_twice_then_removed_leaves_no_place_it_passed_to_another_folder(
     store: AppStore, config: Config, tmp_path: Path, verb: str
 ) -> None:
-    """Removed, the medium is nowhere: a folder put where it passed is tunnelled and carded like any other."""
+    """Removed, the medium is nowhere: a folder put where it passed is its own, and no medium, like any other there."""
     film = _stage(config, "001-MOVIES", "Old Film (2000)")
     media = _staged_media(config, store)
     media_id = _media_id_of(config, film)
@@ -3120,7 +3126,7 @@ def test_a_medium_moved_twice_then_removed_leaves_no_place_it_passed_to_another_
         quiet=lambda: True,
     )
     watch.tick(None, 5000)
-    assert len(watch.tick(None, 6000)) == 1
+    assert watch.tick(None, 6000) == ()
     with pytest.raises(NotReclassified):
         media.restore(_ADMIN, _media_id_of(config, other))
 

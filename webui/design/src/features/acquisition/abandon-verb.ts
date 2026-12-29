@@ -29,7 +29,7 @@ const LEFT = [["/api/v1/acquisition/to-handle"], ["/api/v1/staging/media"], ["/a
 const ASKED_BY_FOLLOW = "follow";
 
 /** The cards on their way and those that wait for a hand, in the queue as read. */
-function heldCards(): Schemas["QueueCard"][] {
+export function heldCards(): Schemas["QueueCard"][] {
   const held = sharedQueryClient?.getQueriesData<Partial<Schemas["AcquisitionQueue"]>>({
     queryKey: ["/api/v1/acquisition/to-handle"],
   }) ?? [];

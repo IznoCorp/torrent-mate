@@ -240,8 +240,8 @@ interface Stopped {
 
 /**
  * Whether « Abandonner » ends the card's journey and moves nothing on the disk: its folder is not found, or what it
- * carries is no medium, which stays where it is. A release a request brought is set aside with its folder instead,
- * so that another is searched.
+ * carries is no medium, which stays where it is. A release a request brought in a folder is set aside with it. Either
+ * way the request goes on: the server searches another release.
  *
  * @param card The card.
  * @returns True when nothing is to be moved.

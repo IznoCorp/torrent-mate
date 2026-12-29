@@ -781,7 +781,8 @@ class EngineKernels:
 
         Raises:
             RungNoMedium: It is neither: a person is told, and says what it is.
-            RungOwned: A book, an album or an application no request waits on is in its place: the journey is over.
+            RungOwned: A book, an album or an application no request waits on is in its place, with nothing in it
+                that may be a film: the journey is over.
         """
         from personalscraper.conf.staging import (  # noqa: PLC0415
             find_by_file_type,
@@ -790,6 +791,7 @@ class EngineKernels:
             is_staged_medium,
         )
         from personalscraper.core.media_types import FileType  # noqa: PLC0415
+        from personalscraper.sorter.file_type import may_hold_a_film  # noqa: PLC0415
 
         path = self._staged(tunnel, medium)
         if tunnel.filed or is_staged_medium(self.config, path):
@@ -799,7 +801,7 @@ class EngineKernels:
             for kind in (FileType.EBOOK, FileType.AUDIO, FileType.APP)
             for name in folder_names_of(self.config, kind)
         }
-        if tunnel.wanted_id is None and path.parent.name in filed_as_is:
+        if tunnel.wanted_id is None and path.parent.name in filed_as_is and not may_hold_a_film(path):
             raise RungOwned(f"{path.name} is in its place, {path.parent.name}: there is no medium to file")
         raise RungNoMedium(
             path,
