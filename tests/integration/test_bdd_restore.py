@@ -19,6 +19,7 @@ import pytest
 from personalscraper.indexer.db import apply_migrations
 from personalscraper.indexer.repos import item_repo
 from personalscraper.indexer.schema import NfoStatus
+from personalscraper.scraper import _db_restore
 from personalscraper.scraper._db_restore import (
     AmbiguousNfo,
     AmbiguousRow,
@@ -309,8 +310,6 @@ class TestBddRestore:
 
         The copy wrote over it, and the rollback of a failed copy then unlinked it: a staged original lost.
         """
-        import shutil
-
         dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
         dispatch_dir.mkdir(parents=True)
         (dispatch_dir / "Mikado (2024).nfo").write_text(_AGREEING_NFO)
@@ -324,20 +323,49 @@ class TestBddRestore:
         apply_migrations(conn, MIGRATIONS_DIR)
         _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
         conn.close()
-        real_copy2 = shutil.copy2
 
-        def failing_on_poster(src: str, dst: str) -> str:
-            if Path(dst).name == "poster.jpg":
-                raise OSError("Simulated disk full")
-            return real_copy2(src, dst)
+        def failing(place: Path, content: bytes, *, only_free: bool) -> None:
+            """Refuse the poster, the one image the staged folder lacks."""
+            assert place.name == "poster.jpg"
+            raise OSError("Simulated disk full")
 
-        monkeypatch.setattr(shutil, "copy2", failing_on_poster)
+        monkeypatch.setattr(_db_restore, "place_image", failing)
 
         outcome = _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
 
         assert isinstance(outcome, CopyFailed)
         assert (staging_dir / "fanart.jpg").read_bytes() == b"staged original"
         assert sorted(entry.name for entry in staging_dir.iterdir()) == ["fanart.jpg"]
+
+    def test_an_image_that_comes_while_the_library_s_is_read_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A slow disk gives the library's poster; a person's came in the staged folder meanwhile: it stays."""
+        dispatch_dir = tmp_path / "dispatched" / "Mikado (2024)"
+        dispatch_dir.mkdir(parents=True)
+        (dispatch_dir / "Mikado (2024).nfo").write_text(_AGREEING_NFO)
+        (dispatch_dir / "poster.jpg").write_bytes(b"library poster")
+        staging_dir = tmp_path / "staging" / "Mikado (2024)"
+        staging_dir.mkdir(parents=True)
+        db_path = tmp_path / "library.db"
+        conn = sqlite3.connect(str(db_path))
+        apply_migrations(conn, MIGRATIONS_DIR)
+        _seed_movie(conn, "Mikado", str(dispatch_dir), tmdb_id=_AGREEING_ID)
+        conn.close()
+        lexists = _db_restore.os.path.lexists
+
+        def looked(path: Path) -> bool:
+            """Have the person's come right after the restore saw the place free."""
+            found = lexists(path)
+            if Path(path) == staging_dir / "poster.jpg" and not found:
+                Path(path).write_bytes(b"a person's")
+            return found
+
+        monkeypatch.setattr(_db_restore.os.path, "lexists", looked)
+
+        _restore_from_db(_make_config(db_path), False, staging_dir, "Mikado", 2024)
+
+        assert (staging_dir / "poster.jpg").read_bytes() == b"a person's"
 
     def test_a_staged_nfo_of_the_same_name_is_kept_and_nothing_is_restored(self, tmp_path: Path) -> None:
         """A staged NFO named like the library's is not replaced: the restore is refused, files untouched."""

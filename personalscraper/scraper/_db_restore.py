@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from personalscraper.core.image_file import PlaceKept, place_image
 from personalscraper.indexer.repos.item_repo import _PLACEHOLDER_PROVIDER_IDS
 from personalscraper.logger import get_logger
 from personalscraper.scraper._film_identity import RESTORE_YEAR_TOLERANCE, identity_mismatch
@@ -533,7 +534,12 @@ def _restore_from_db(
                 # The staged file is kept, and is not this restore's to take back on a failure.
                 log.info("movie_db_restore_kept_staged_artwork", dst=str(dest_art))
                 continue
-            shutil.copy2(art_file, dest_art)
+            try:
+                place_image(dest_art, art_file.read_bytes(), only_free=True)
+            except PlaceKept:
+                # One came while this one was read: it is the staging's own, and not this restore's to take back.
+                log.info("movie_db_restore_kept_staged_artwork", dst=str(dest_art))
+                continue
             copied_files.append(dest_art)
             log.info(
                 "movie_db_restore_copied_artwork",
