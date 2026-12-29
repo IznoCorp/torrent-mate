@@ -47,15 +47,18 @@ keep, no reading to owe, no rule to add.
    into `develop`, with a regression test seen red for each defect fixed. Never one pull request per
    defect, never a chain of small follow-ups.
 5. **CI is the gate, and only its required checks.** A pull request merges as soon as they are green
-   (11 to 14 minutes). An independent reading is asked ONLY for a diff that can delete,
-   rename or overwrite a file, that spends the ratio, or that writes seeding obligations; one round,
-   real defects only, and it runs while the checks run, never after them. A display or a dependency
+   (11 to 14 minutes). One more thing is asked ONLY of a diff that can delete, move, rename or
+   overwrite a file, that spends the ratio, or that writes seeding obligations: the formal review. The
+   diff decides, never the title: a pull request called a display fix that also moves a file goes
+   through it. Its body names every path that deletes, moves or renames a file. One round, real defects
+   only, while the checks run; it merges once the review's points are fixed. A display or a dependency
    change merges on its checks and its screenshots.
 6. **The interface is checked on the real application**, by the journeys. In CI: vitest, the guards,
    and `tests/app_e2e`, the built application against a real v1 server (every main screen at 390 px).
    What a finger or an eye judges is read on tm-design.
 7. **Agents.** The session doing the work decides alone how many agents it starts and for what;
-   there is no orchestrator, auditor, coordinator round or review session to wait for. A delegated
+   there is no orchestrator, auditor or coordinator round to wait for, nor a review but the one of
+   point 5. A delegated
    job comes back with what was changed and what was seen, and the session that delegated it answers
    for it.
 8. **One replay for a group.** dev is a single environment and restarts at every merge: nothing
@@ -73,6 +76,10 @@ keep, no reading to owe, no rule to add.
 
 The preprod is told « ready to test » only after its screens were read at phone width after the
 deployment, and never by the hour of a deployment.
+
+**Before a delivery**, the version is replayed on an isolated copy of the preprod: `./play.sh <ref>` in
+`tools/preprod-play` of the `review-archive` repository, about 25 minutes; exit 0 nothing failed, 1 something
+failed, 2 it could not be played.
 
 ## His ratio
 

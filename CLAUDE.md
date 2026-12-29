@@ -25,7 +25,8 @@ One page, BINDING: `docs/reference/method.md`. The orchestrator-and-auditor meth
 record and its review rounds are ENDED (the operator, 2026-12-25): do not resume them, whatever an
 older note, memory or skill says. The work is driven by the main journeys working on the real
 application; `BUGS.md` is the one list of what is known broken; few large pull requests by area; CI is
-the gate; an independent reading only for a diff that can delete a file or write seeding obligations.
+the gate; a formal review for every diff that can delete, move or rename a file or write seeding
+obligations, whatever its title.
 Where the product stands and what comes next: `IMPLEMENTATION.md`. The operator's principles and
 rulings, verbatim: `docs/reference/operator-method.md` (§ 1 and § 3 are amended by him alone).
 
@@ -183,7 +184,7 @@ read with `git show sha:path`; the v0 documents of the folder `docs/production/`
 | --- | --- |
 | The method | `docs/reference/method.md` |
 | CLI, job→command table, make targets | `docs/reference/commands.md` |
-| Disks, NTFS/macFUSE, rsync, move rules detail | `docs/reference/storage.md` |
+| Disks, filesystems, rsync, move rules detail | `docs/reference/storage.md` |
 | Module map, api/ contracts | `docs/reference/architecture.md` |
 | Media folder naming, episode patterns | `docs/reference/naming.md` |
 | Tests, markers, golden files, feature map | `docs/reference/testing.md` |
