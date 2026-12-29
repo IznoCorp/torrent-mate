@@ -5,7 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider, type UseQueryResult } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { skeleton } from "../../ui/variants";
 
@@ -25,8 +25,21 @@ vi.mock("./media-cast", () => ({ MediaCast: () => null }));
 vi.mock("./media-library-facts", () => ({ MediaLibraryFacts: () => null }));
 vi.mock("./queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./queries")>()),
-  useMediaSheet: () => landed({ kind: "movie", title: TITLE, year: 2031, owned: true, ids: { tmdb: 424242 } }),
+  useMediaSheet: () => read.sheet,
 }));
+
+/** What the medium's own read answers, held for the mock. */
+const held = { kind: "movie", title: TITLE, year: 2031, owned: true, ids: { tmdb: 424242 } };
+const read = { sheet: landed(held) };
+
+/** What the act that opened the sheet carried of the medium: never whether the library holds it. */
+const CARRIED = { kind: "movie", title: TITLE, ids: { tmdb: 424242 } };
+
+/** The same read, still out. */
+const out = (data?: unknown) =>
+  ({ ...landed(data), isPending: data === undefined, isFetching: true, isPlaceholderData: data !== undefined }) as UseQueryResult;
+
+beforeEach(() => { read.sheet = landed(held); });
 
 /** The sheet as it is drawn, the decisions read or still out. */
 async function sheet(decisions: unknown): Promise<string> {
@@ -61,6 +74,31 @@ describe("« Identification » on a sheet", () => {
     expect(none).toContain("data-del=");
     expect(rows(none, "decision")).toBe(0);
     expect(none).toContain('data-library-correct="movie:tmdb:424242"');
+  });
+
+  // THE DECISIONS ARE IN THE CACHE BEFORE THE SHEET OF ANOTHER MEDIUM: « Corriger » stood there for the time of that
+  // read, then left the sheet of one the library does not hold.
+  it("offers « Corriger » only once it is known whether the library holds the medium, its place kept", async () => {
+    const decided = { pending: [], settled: [DECISION] };
+    read.sheet = out(CARRIED);
+    const html = await sheet(decided);
+    expect(rows(html, "decision")).toBe(4);
+    expect(html).not.toMatch(/data-(decision|library)-correct/);
+    expect(html).toContain('data-part="decision/correct-awaited"');
+    read.sheet = landed({ ...held, owned: false });
+    expect(await sheet(decided)).not.toMatch(/data-(decision|library)-correct|correct-awaited/);
+    read.sheet = landed(held);
+    expect(await sheet(decided)).toContain('data-library-correct="movie:tmdb:424242"');
+  });
+
+  it("offers it at once on a medium still in the staging, whatever the library holds", async () => {
+    read.sheet = out(CARRIED);
+    expect(await sheet({ pending: [], settled: [{ ...DECISION, mediaId: "staged-7" }] })).toContain("data-decision-correct");
+  });
+
+  it("offers it where the medium could not be read: its decision says what to correct", async () => {
+    read.sheet = { ...out(CARRIED), isError: true, isPlaceholderData: false, isFetching: false, error: new Error("out") } as unknown as UseQueryResult;
+    expect(await sheet({ pending: [], settled: [DECISION] })).toContain("data-decision-correct");
   });
 });
 

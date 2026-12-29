@@ -744,6 +744,47 @@ def test_a_correction_stopped_past_its_new_sheet_leads_to_the_sheet_of_the_film_
     assert unquote(page.url).endswith(f"/resolution/{filed.library}")
 
 
+#: Writes down each « Corriger » the page draws, from its first instant on.
+_HEAR_CORRECT = """() => {
+  window.offered = [];
+  new MutationObserver(() => {
+    for (const act of document.querySelectorAll('[data-part="decision/correct"]')) window.offered.push(act.outerHTML);
+  }).observe(document, { subtree: true, childList: true, attributes: true });
+}"""
+
+
+def test_correct_is_never_offered_then_taken_away_while_the_sheet_loads(
+    app_server: AppServer, signed_in_page: Page, filed: _Filed
+) -> None:
+    """The film chosen is not the library's yet: « Corriger » stood on its sheet for the time of a read, then left."""
+    page = signed_in_page
+    _correct_from_the_sheet(app_server, page, filed)
+    with page.expect_response(_choice_answered):
+        page.locator(f'[data-resolve][data-provider-id="{_MAGNOLIA}"]').click()
+    tunnel, _asked = filed.correction()
+    # As the scrape leaves the folder, the index not told yet: the card leads to a film the library does not hold.
+    _refuse_its_scrape(filed)
+    (filed.library / "Heat.nfo").write_text(
+        f'<movie><title>Magnolia</title><uniqueid type="tmdb" default="true">{_MAGNOLIA}</uniqueid></movie>',
+        encoding="utf-8",
+    )
+    page.goto(app_server.origin + f"/acquisition?tab=todo&panel=journey:{tunnel.id}")
+    link = page.locator(f'button[data-mediasheet][data-provider-id="{_MAGNOLIA}"]', has_text=re.compile("sheet", re.I))
+    link.wait_for()
+    page.evaluate(_HEAR_CORRECT)
+    # The sheet's own read takes its time, as over a slow network.
+    page.route(f"**/api/v1/media/tmdb/{_MAGNOLIA}?*", lambda route: (page.wait_for_timeout(500), route.continue_()))
+
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    link.click()
+    page.wait_for_url(f"**/media/tmdb/{_MAGNOLIA}*")
+    page.locator('[data-part="decision/correct-awaited"]').wait_for()
+    page.locator('[data-part="decision/correct-awaited"]').wait_for(state="detached")
+    page.locator('[data-part="decision"]').wait_for()
+
+    assert page.evaluate("window.offered") == []
+
+
 def test_what_a_rescrape_came_to_is_said_after_the_page_is_loaded_again(
     app_server: AppServer, signed_in_page: Page, filed: _Filed
 ) -> None:
