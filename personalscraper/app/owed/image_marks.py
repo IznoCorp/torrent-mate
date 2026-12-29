@@ -1,7 +1,7 @@
 """What each image of the library is, remembered by its size and its date: the daily look opens none that did not move.
 
-An image never seen is judged by both its ends, which show one cut short; it is read whole only when they do not settle it,
-or when a file already judged changed.
+An image never seen is judged by both its ends, which show one cut short; it is read whole only when they do not settle
+it, or when a file already judged changed.
 """
 
 from __future__ import annotations
