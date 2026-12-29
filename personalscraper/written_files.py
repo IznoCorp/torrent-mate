@@ -191,6 +191,11 @@ class WrittenFiles:
         """
         self._app_db = app_db
 
+    @property
+    def app_db(self) -> Path | None:
+        """The store the record is in; ``None`` where nothing is recorded."""
+        return self._app_db
+
     def note(self, path: Path, *, category_by_person: bool = False) -> None:
         """Remember a file just written, for the medium its folder's sheet names now.
 

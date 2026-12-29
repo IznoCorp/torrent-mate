@@ -622,7 +622,7 @@ class RunHistory:
     def _display_titles(self, subjects: set[str | None]) -> dict[str, str]:
         """Read the display title of the media whose folder a run recorded as its subject.
 
-        The library says a medium by the title its NFO names; a passage's subject is the folder it was
+        The library says a medium by the title its NFO spells whole; a passage's subject is the folder it was
         filed in, which cannot spell a colon, so the history would name the medium otherwise than every
         other screen (row 426). A subject that is no folder of the library stays as recorded, and so does
         every subject when the index cannot be read: the list is never refused for its titles.

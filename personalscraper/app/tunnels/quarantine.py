@@ -221,6 +221,7 @@ class Quarantine:
         bus: EventBus,
         folder_now: Callable[[int], tuple[Path, str] | None] = lambda _decision: None,
         mounted: Callable[[Path], bool] = is_mounted,
+        told_plex: Callable[[Path], object] = lambda _folder: None,
     ) -> None:
         """Bind it to where it reads and deletes.
 
@@ -234,7 +235,9 @@ class Quarantine:
             folder_now: The folder a correction's decision names now, whatever it was called when it lost its files,
                 and its kind (``movie`` or ``tvshow``); ``None`` when no decision says.
             mounted: Whether a disk is there.
+            told_plex: Tells Plex that a library folder changed; it neither waits nor raises.
         """
+        self._told_plex = told_plex
         self._config = config
         self._store = store
         self._journal = journal
@@ -403,6 +406,9 @@ class Quarantine:
                 log.error("app.tunnels.quarantine.not_given_back", place=str(kept.place), error=str(exc))
                 raise AppConflict("What is kept cannot be listed.", code=RefusalCode.LIBRARY_FOLDER_UNREADABLE) from exc
         self._bus.emit(StagingChanged(media_id=entry_id))
+        if done.back:
+            # Plex keeps the images it read: the one given back would not show over the one it replaced.
+            self._told_plex(folder)
         log.info(
             "app.tunnels.quarantine.given_back",
             folder=str(folder),

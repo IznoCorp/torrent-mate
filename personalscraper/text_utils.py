@@ -113,6 +113,25 @@ def media_processor(s: str) -> str:  # french-ok: the docstring quotes a French 
     return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn")
 
 
+def names_one_title(name: str, title: str) -> bool:
+    """Tell whether a media folder's title and a title written elsewhere are one title.
+
+    A folder cannot hold every title: the filesystem refuses some characters, and older tools dropped accents too.
+    What a folder may have lost (punctuation, accents, case, spaces) is left out; any other word is another title,
+    a translation as well as another medium's.
+
+    Args:
+        name: The title a folder's name says.
+        title: The title written elsewhere (the sheet of the medium).
+
+    Returns:
+        ``True`` when they differ by nothing else.
+    """
+    held, said = sanitize_filename(name), sanitize_filename(title)
+    key = media_processor(held).replace(" ", "")
+    return key == media_processor(said).replace(" ", "") if key else held == said
+
+
 # -- Double-encoded text (mojibake) ---------------------------------------------------------
 #
 # A provider's contributor can enter a text whose UTF-8 bytes were read as cp1252 (or Latin-1)

@@ -68,6 +68,7 @@ from personalscraper.nfo_utils import (
     read_episode_nfo_roots,
 )
 from personalscraper.text_utils import JUNK_FILE_NAMES as _JUNK_FILES
+from personalscraper.text_utils import names_one_title
 
 if TYPE_CHECKING:
     from personalscraper.conf.models.config import Config
@@ -784,26 +785,37 @@ def _movie_nfo_candidates(media_dir: Path, title: str) -> list[Path]:
     return [media_dir / name for name in dict.fromkeys(names)]
 
 
-def _nfo_identity(media_dir: Path, is_tvshow: bool, folder_title: str) -> dict[str, str | None]:
-    """Read the title and the year the NFO names, the ones the providers gave the medium.
+#: How far the year of a medium's NFO may lie from its folder's: a provider counts a festival, or a first broadcast.
+_YEARS_APART = 1
 
-    The folder's name cannot say it whole: the filesystem refuses a colon, so the folder of
-    « The Rookie : Le Flic de Los Angeles » is « The Rookie Le Flic de Los Angeles ». The row's
-    ``title`` stays the folder's (the dispatch and the scan find the folder by it); the screens
-    say this one (:data:`item_repo._ATTR_DISPLAY_TITLE`), with the year of the same NFO: a folder a failed
-    correction left named after another show gave the title kept that show's year.
+
+def _nfo_identity(
+    media_dir: Path, is_tvshow: bool, folder_title: str, folder_year: int | None
+) -> dict[str, str | None]:
+    """Read what the NFO adds to the title and the year a media folder bears.
+
+    THE FOLDER SAYS THE TITLE: it was named after the one the person chose, or has always known. Its NFO may say
+    another one with the right ids: a translation (« The Wire » for « Sur écoute »), or the title of another show.
+    What a folder cannot do is spell it whole: the filesystem refuses a colon, so the folder of
+    « The Rookie : Le Flic de Los Angeles » is « The Rookie Le Flic de Los Angeles ». The NFO's spelling is said
+    (:data:`item_repo._ATTR_DISPLAY_TITLE`) when both are one title, and its year when the folder names none. The
+    row's ``title`` stays the folder's (the dispatch and the scan find the folder by it).
+
+    The other titles the NFO names find the medium in a search, unless its year is another medium's.
 
     Args:
         media_dir: The media folder.
         is_tvshow: Whether it is a TV show (``tvshow.nfo``), else a movie (the first of
             :func:`_movie_nfo_candidates` that is complete).
         folder_title: The folder-name title (names the movie NFO).
+        folder_year: The folder-name year, if any.
 
     Returns:
-        The attributes the screens read, by key, both of them or neither: the root ``<title>`` and ``<year>``,
-        ``None`` when the NFO is unreadable or names none, the year alone when it names no title or no such number.
+        The attributes read by the screens and the search, by key, each ``None`` when the NFO adds nothing.
     """
-    unread: dict[str, str | None] = {item_repo._ATTR_DISPLAY_TITLE: None, item_repo._ATTR_DISPLAY_YEAR: None}
+    added: dict[str, str | None] = dict.fromkeys(
+        (item_repo._ATTR_DISPLAY_TITLE, item_repo._ATTR_DISPLAY_YEAR, item_repo._ATTR_OTHER_TITLES)
+    )
     if is_tvshow:
         nfo_path = media_dir / "tvshow.nfo"
     else:
@@ -813,32 +825,35 @@ def _nfo_identity(media_dir: Path, is_tvshow: bool, folder_title: str) -> dict[s
         root = ET.parse(nfo_path).getroot()  # trusted NFO we wrote
     except (ET.ParseError, OSError) as exc:
         log.debug("indexer.item_stage.nfo_title_unreadable", nfo=str(nfo_path), error=str(exc))
-        return unread
+        return added
     title = (root.findtext("title") or "").strip()
     year = (root.findtext("year") or "").strip()
-    if not title:
-        return unread
-    return {
-        item_repo._ATTR_DISPLAY_TITLE: title,
-        item_repo._ATTR_DISPLAY_YEAR: year if re.fullmatch(r"[0-9]{4}", year) else None,
-    }
+    dated = int(year) if re.fullmatch(r"[0-9]{4}", year) else None
+    held = item_repo._canonical_title(folder_title)  # « Doctor Who (2005) (2005) »: the row says no year in its title
+    if title and names_one_title(held, title):
+        added[item_repo._ATTR_DISPLAY_TITLE] = title
+        added[item_repo._ATTR_DISPLAY_YEAR] = year if folder_year is None and dated is not None else None
+    if folder_year is None or dated is None or abs(dated - folder_year) <= _YEARS_APART:
+        others = (title, (root.findtext("originaltitle") or "").strip())
+        kept = dict.fromkeys(" ".join(one.split()) for one in others if one and not names_one_title(held, one))
+        added[item_repo._ATTR_OTHER_TITLES] = "\n".join(kept) or None
+    return added
 
 
 def valid_nfo_identity(media_dir: Path, is_tvshow: bool) -> dict[str, str | None]:
-    """Read the title and the year a media folder's NFO names, when that NFO speaks for the medium.
+    """Read what a media folder's NFO adds to its title and its year, when that NFO speaks for the medium.
 
     Args:
         media_dir: The media folder.
         is_tvshow: Whether it is a TV show.
 
     Returns:
-        The attributes the screens read (:func:`_nfo_identity`); empty when the folder has no valid NFO, or one that
-        names no title.
+        The attributes to write, a ``None`` clearing what an earlier NFO added (:func:`_nfo_identity`); empty when
+        the folder has no valid NFO.
     """
-    title, _year = parse_title_year(media_dir.name)
+    title, year = parse_title_year(media_dir.name)
     _meta, status = _nfo_metadata_for_dir(media_dir, title, is_tvshow)
-    named = _nfo_identity(media_dir, is_tvshow, title) if status == "valid" else {}
-    return named if named.get(item_repo._ATTR_DISPLAY_TITLE) else {}
+    return _nfo_identity(media_dir, is_tvshow, title, year) if status == "valid" else {}
 
 
 def idless_reason(nfo_status: NfoStatus | None, legacy_ids_conflict: bool = False, nfo_unreadable: bool = False) -> str:
@@ -1075,7 +1090,7 @@ def scan_and_stage_dir(
     # Only a valid NFO speaks for the medium; the rest keep what the index already says (an NFO-less
     # re-scan leaves the title and the year it had: their attributes are not written).
     if nfo_status == "valid":
-        attrs.update(_nfo_identity(media_dir, is_tvshow, title))
+        attrs.update(_nfo_identity(media_dir, is_tvshow, title, year))
 
     try:
         item_id = upsert_item_with_attrs(conn, row, attrs, issues=issues, now_s=stamp, disks=disks)

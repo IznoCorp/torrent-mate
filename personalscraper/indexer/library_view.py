@@ -105,10 +105,15 @@ _LIVE_SQL: Final[str] = (
 # A row the listings serve: live and identified (``tm_has_ids`` is registered by the reader).
 _LISTED_SQL: Final[str] = f"{_LIVE_SQL} AND tm_has_ids(m.external_ids_json)"
 
-# The title every screen says: the one the NFO names (the folder cannot spell a colon), else the stored
-# one. Row 413: the library and the filed sheet said the folder's, the follow and the sheet before
-# filing the provider's.
+# The title every screen says: the folder's, as the NFO spells it (the folder cannot hold a colon, row 413).
 _TITLE_SQL: Final[str] = item_repo.shown_title_sql("m")
+
+# Whether another title of the sheet (the original one, a translation) holds the text searched: « The Wire »
+# finds « Sur écoute », whose card says the title of its folder.
+_OTHER_TITLES_SQL: Final[str] = (
+    "EXISTS (SELECT 1 FROM item_attribute o"
+    f" WHERE o.item_id = m.id AND o.key = '{item_repo._ATTR_OTHER_TITLES}' AND instr(tm_fold(o.value), ?) > 0)"
+)
 
 _COLUMNS: Final[str] = (
     f"m.id, m.kind, {_TITLE_SQL} AS title, m.title AS stored_title, m.title_sort, m.original_title,"
@@ -120,10 +125,8 @@ _COLUMNS: Final[str] = (
 # The journal's path for a row removed from the index, whose id the digits after it are.
 _INDEX_ROW_PREFIX: Final[str] = "index:media_item/"
 
-# The title the A → Z order compares: the one the card says. A row whose NFO names another title than
-# its folder (« The Twilight Zone » filed under « La quatrième dimension ») is ordered under the title
-# shown, never under one the reader cannot see; a row with no displayed title of its own keeps its sort
-# title, the title when that is empty.
+# The title the A → Z order compares: the one the card says, never one the reader cannot see; a row with no
+# displayed title of its own keeps its sort title, the title when that is empty.
 _SORT_TITLE_SQL: Final[str] = (
     "COALESCE((SELECT NULLIF(a.value, '') FROM item_attribute a"
     f" WHERE a.item_id = m.id AND a.key = '{item_repo._ATTR_DISPLAY_TITLE}'),"
@@ -228,7 +231,7 @@ class IndexItem:
     Attributes:
         item_id: ``media_item.id``.
         kind: ``"movie"`` or ``"show"``.
-        title: The title every screen says: the NFO's, else the stored one.
+        title: The title every screen says: the folder's, as the NFO spells it.
         title_sort: The sort title (French articles stripped).
         original_title: The original-language title, or ``None``.
         year: The year, or ``None``.
@@ -770,9 +773,10 @@ class LibraryReader:
         if wanted:
             clauses.append(
                 f"(instr(tm_fold({_TITLE_SQL}), ?) > 0 OR instr(tm_fold(m.title), ?) > 0"
-                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0))"
+                " OR (m.original_title IS NOT NULL AND instr(tm_fold(m.original_title), ?) > 0)"
+                f" OR {_OTHER_TITLES_SQL})"
             )
-            params.extend((wanted, wanted, wanted))
+            params.extend((wanted, wanted, wanted, wanted))
         return " AND ".join(clauses) or "1", params
 
     @staticmethod
@@ -1329,7 +1333,7 @@ class LibraryReader:
         """Name the medium held by each media folder name, on the disks the index says are mounted.
 
         A record that kept a medium by the folder it was filed in (a run's subject) is told in the title
-        every screen says (the NFO's, else the stored one), which the folder cannot spell.
+        every screen says (as the NFO spells it, else the stored one), which the folder cannot hold whole.
 
         Args:
             names: Media folder names, as spelt on disk (``The Rookie (2018)``).

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import pytest
 
-from personalscraper.api.metadata._base import EpisodeInfo
+from personalscraper.api.metadata._base import EpisodeInfo, MediaDetails
 from personalscraper.api.metadata.registry import ProviderRegistry
 from personalscraper.api.metadata.tmdb import TMDBClient
 from personalscraper.api.metadata.tvdb import TVDBClient
@@ -3209,6 +3209,111 @@ class TestStoredIdMustNameTheFolder:
         assert nfo_gen.write_nfo.called is written
         assert result is not None
         assert result.actions_skipped == ([] if written else ["id_mismatch"])
+
+    def test_a_sheet_told_as_another_show_is_put_right(self, tmp_path: Path) -> None:
+        """Production, 2026-12-29: the right ids under the title, the year and the plot of another show.
+
+        The sheet once named TVDB's number as TMDB's, whose show 72879 is another one: its text was written, then
+        the ids alone were repaired. A rescrape asks the provider by those ids and leaves nothing of the other.
+        """
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.scraper.nfo_generator import NFOGenerator
+
+        show = tmp_path / "Les Animaniacs (1993)"
+        show.mkdir()
+        sheet = show / "tvshow.nfo"
+        sheet.write_text(
+            "<tvshow><title>Demain nous appartient</title><originaltitle>Demain nous appartient</originaltitle>"
+            '<uniqueid default="true" type="tmdb">82</uniqueid><uniqueid type="tvdb">72879</uniqueid>'
+            "<plot>La baie de Sète.</plot><premiered>2017-01-01</premiered><year>2017</year>"
+            "<genre>Soap</genre></tvshow>",
+            encoding="utf-8",
+        )
+        tvdb = create_autospec(TVDBClient, instance=True)
+        tvdb.get_series.return_value = MediaDetails(
+            provider="tvdb",
+            provider_id="72879",
+            title="Les Animaniacs",
+            original_title="Animaniacs",
+            year=1993,
+            overview="Yakko, Wakko et Dot.",
+        )
+        tvdb.get_artwork_urls.return_value = []
+        tmdb = create_autospec(TMDBClient, instance=True)
+
+        result = _rescrape_item(
+            media_dir=show,
+            media_type="tvshow",
+            disk="Disk1",
+            category="anime",
+            title="Les Animaniacs",
+            year=1993,
+            registry=_mock_registry(tmdb=tmdb, tvdb=tvdb),
+            nfo_gen=NFOGenerator(),
+            artwork_dl=MagicMock(),
+            patterns=NamingPatterns(),
+            only="nfo",
+            interactive=False,
+            dry_run=False,
+            external_ids_json='{"tvdb": {"series_id": "72879"}, "tmdb": {"series_id": "82"}}',
+            force=True,
+        )
+
+        assert result is not None and result.errors == []
+        root = ET.parse(sheet).getroot()
+        assert {tag: root.findtext(tag) for tag in ("title", "originaltitle", "year", "plot")} == {
+            "title": "Les Animaniacs",
+            "originaltitle": "Animaniacs",
+            "year": "1993",
+            "plot": "Yakko, Wakko et Dot.",
+        }
+        assert {one.get("type"): one.text for one in root.findall("uniqueid")}["tvdb"] == "72879"
+        assert "Soap" not in sheet.read_text(encoding="utf-8")
+        tmdb.get_tv.assert_not_called()
+
+    def test_a_tvdb_number_named_as_tmdbs_writes_nothing(self, tmp_path: Path) -> None:
+        """The first act of that defect, refused: TMDB's show of that number is not the folder's."""
+        from personalscraper.maintenance.rescraper import _rescrape_item
+        from personalscraper.naming_patterns import NamingPatterns
+        from personalscraper.scraper.nfo_generator import NFOGenerator
+
+        show = tmp_path / "Les Animaniacs (1993)"
+        show.mkdir()
+        sheet = show / "tvshow.nfo"
+        held = '<tvshow><title>Les Animaniacs</title><uniqueid type="tmdb" default="true">72879</uniqueid></tvshow>'
+        sheet.write_text(held, encoding="utf-8")
+        tmdb = create_autospec(TMDBClient, instance=True)
+        tmdb.get_tv.return_value = MediaDetails(
+            provider="tmdb",
+            provider_id="72879",
+            title="Demain nous appartient",
+            original_title="Demain nous appartient",
+            year=2017,
+            overview="La baie de Sète.",
+        )
+        tmdb.titles_of.return_value = ("Demain nous appartient", "Tomorrow Is Ours")
+
+        result = _rescrape_item(
+            media_dir=show,
+            media_type="tvshow",
+            disk="Disk1",
+            category="anime",
+            title="Les Animaniacs",
+            year=1993,
+            registry=_mock_registry(tmdb=tmdb, tvdb=create_autospec(TVDBClient, instance=True)),
+            nfo_gen=NFOGenerator(),
+            artwork_dl=MagicMock(),
+            patterns=NamingPatterns(),
+            only=None,
+            interactive=False,
+            dry_run=False,
+            external_ids_json='{"tmdb": {"series_id": "72879"}}',
+            force=True,
+        )
+
+        assert result is not None and result.actions_skipped == ["id_mismatch"]
+        assert sheet.read_text(encoding="utf-8") == held
 
     def test_db_id_of_another_show_renames_no_episode(self, tmp_path: Path) -> None:
         """A show's stored TVDB id fetching another show: no tvshow.nfo, no episode renamed, no artwork."""
