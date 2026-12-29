@@ -275,7 +275,9 @@ export const keyValueRow = cva(
     // A sentence alone in its row has no caption to face: it starts where the captions do.
     "[&>span+span:last-child]:justify-end [&>span+span:last-child]:text-end " +
     // A VALUE STILL READ IS NO HIGHER THAN ITS CAPTION: the row does not move when it lands.
-    "[&_[data-skeleton]]:h-7",
+    // The line of placeholder alone (a span): the room held for a whole answer (`AwaitedRoom`) keeps its own height, or
+    // the row grows when the answer lands and what stands under it slides from under the finger.
+    "[&_span[data-skeleton]]:h-7",
   {
     variants: {
       withPip: {

@@ -58,6 +58,9 @@ if TYPE_CHECKING:
     from personalscraper.conf.models.api_config import ClientScope, TrackerEconomyConfig
     from personalscraper.core.event_bus import Event, EventBus
 
+    #: One of the log's own methods, chosen by who asks: a deletion, or a screen that only reads.
+    type _Say = Callable[..., None]
+
     class _ReadOnlyTorrentClient(TorrentLister, TorrentStateInspector, Protocol):
         """Read-only torrent client: lists completed torrents + inspects seeding state.
 
@@ -347,6 +350,21 @@ class DeleteAuthority:
             ObligationsUnreadable: There is no store, or the lookup failed, or the store
                 could not be opened earlier in the run; what the path's seeding owes is unknown.
         """
+        return self._permit(path, say=log.warning)
+
+    def _permit(self, path: Path, *, say: _Say) -> PermitDecision:
+        """Answer :meth:`may_delete`, for a deletion or for a screen that asks what one would meet.
+
+        Args:
+            path: Absolute path.
+            say: Logs a veto: a warning when something is about to go, no more than a trace on a read.
+
+        Returns:
+            The decision.
+
+        Raises:
+            ObligationsUnreadable: As :meth:`may_delete`, always said as a warning.
+        """
         if self._store is None:
             log.warning("acquire.delete_authority.no_store", path=str(path))
             raise ObligationsUnreadable("seed obligations unreadable: no acquisition store")
@@ -364,7 +382,7 @@ class DeleteAuthority:
         # errno is not benign (ENAMETOOLONG on a >255-byte path, EACCES on an unreadable
         # parent): whatever fails, the deleter is handed one typed unknown, which it refuses.
         try:
-            return self._evaluate_obligations(path)
+            return self._evaluate_obligations(path, say=say)
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.lookup_failed",
@@ -373,21 +391,22 @@ class DeleteAuthority:
             )
             raise ObligationsUnreadable(f"seed obligations unreadable: {type(exc).__name__}: {exc}") from exc
 
-    def _evaluate_obligations(self, path: Path) -> PermitDecision:
+    def _evaluate_obligations(self, path: Path, *, say: _Say) -> PermitDecision:
         """Return the permit decision for *path* (raises propagate to the guard).
 
-        Extracted from :meth:`may_delete` so its ``try/except`` wraps
+        Extracted from :meth:`_permit` so its ``try/except`` wraps
         BOTH the store lookup and the per-obligation loop (find_active_under +
         seed-time + path-exists). The VETO/ALLOW logic is :func:`_decide`'s.
 
         Args:
             path: Absolute path about to be deleted.
+            say: Logs a veto (:meth:`_permit`).
 
         Returns:
             ALLOW if permitted, veto(reason) if a live unmet obligation exists.
         """
         assert self._store is not None  # guarded by the caller
-        return _decide(self._store.seed, path, self._economies_now())
+        return _decide(self._store.seed, path, self._economies_now(), say=say)
 
     def record_dispatch(
         self,
@@ -935,7 +954,8 @@ class DeleteAuthority:
 
         Read from the very functions the filing calls, in its order, never a second judgement: the permit
         (:meth:`may_delete`), then, on a veto, what the filing would break (:meth:`filing_break` over the
-        folder whole, a film's replace destroying it).
+        folder whole, a film's replace destroying it). Nothing is about to go: what they meet is traced, never
+        warned of; what cannot be read still is.
 
         Args:
             folder: The held film's library folder.
@@ -948,13 +968,13 @@ class DeleteAuthority:
             obligations cannot be read (the filing does not replace then).
         """
         try:
-            decision = self.may_delete(folder)
+            decision = self._permit(folder, say=log.debug)
         except ObligationsUnreadable as exc:
             log.warning("acquire.replacement_seed_duty.unreadable", path=str(folder), error=str(exc))
             return None
         if isinstance(decision, _Allow):
             return ReplacementSeedDuty(SEED_DUTY_NONE, None)
-        broken = self.filing_break(folder)
+        broken = self._break(folder, (folder,), say=log.debug, tell=log.debug)
         if broken is FilingBreak.NONE:
             return ReplacementSeedDuty(SEED_DUTY_ELSEWHERE, decision.owed_until)
         if broken is FilingBreak.UNREADABLE:
@@ -985,10 +1005,23 @@ class DeleteAuthority:
             :attr:`FilingBreak.NONE` only when every torrent the veto counts is known to seed elsewhere;
             else the first that holds of ``RULES_UNWRITTEN``, ``OWED``, ``STATE_UNRECORDED``, ``UNREADABLE``.
         """
+        return self._break(path, (path,) if destroyed is None else tuple(destroyed), say=log.warning, tell=log.info)
+
+    def _break(self, path: Path, gone: tuple[Path, ...], *, say: _Say, tell: _Say) -> FilingBreak:
+        """Answer :meth:`filing_break`, for a filing or for a screen that asks what one would meet.
+
+        Args:
+            path: The library folder the filing supersedes.
+            gone: The paths it deletes or replaces under *path*.
+            say: Logs a torrent whose place is not known.
+            tell: Logs one that seeds its own copy.
+
+        Returns:
+            The break; what could not be asked is always said as a warning.
+        """
         if self._store is None:
             log.warning("acquire.filing_break.unreadable", path=str(path), reason="no-store")
             return FilingBreak.UNREADABLE
-        gone = (path,) if destroyed is None else tuple(destroyed)
         try:
             held = _vetoing(self._store.seed, path, self._economies_now(), int(time.time()))
         except Exception as exc:  # noqa: BLE001 — never raises into the filing; unknown waits
@@ -1013,17 +1046,17 @@ class DeleteAuthority:
             item = listed.get(info_hash)
             if item is None:
                 event = "torrent_foreign" if info_hash in foreign else "torrent_unlisted"
-                log.warning(f"acquire.filing_break.{event}", path=str(path), info_hash=info_hash)
+                say(f"acquire.filing_break.{event}", path=str(path), info_hash=info_hash)
                 found.add(FilingBreak.UNREADABLE)
             elif not item.content_path:
-                log.warning("acquire.filing_break.content_unknown", path=str(path), info_hash=info_hash)
+                say("acquire.filing_break.content_unknown", path=str(path), info_hash=info_hash)
                 found.add(FilingBreak.UNREADABLE)
             elif any(
                 is_same_or_under(item.content_path, one) or is_same_or_under(one, item.content_path) for one in gone
             ):
                 found.add(kind)
             else:
-                log.info("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
+                tell("acquire.supersede.copy_replaced", path=str(path), info_hash=info_hash)
         return next((kind for kind in _BREAK_ORDER if kind in found), FilingBreak.NONE)
 
 
@@ -1076,7 +1109,9 @@ def _owed(obligation: SeedObligation, economies: Mapping[str, TrackerEconomyConf
     return verdict.unwritten or not verdict.met
 
 
-def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig]) -> PermitDecision:
+def _decide(
+    seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEconomyConfig], *, say: _Say
+) -> PermitDecision:
     """Decide whether *path* may go, from the active obligations under it (raises on any lookup error).
 
     The rows judged are the active ones under *path* and the unreleased path-less ones whose torrent the
@@ -1102,6 +1137,7 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         seed: The ``seed_obligation`` sub-store to read.
         path: Absolute path about to be deleted.
         economies: Each tracker's economy now (``acquire.standing.tracker_economies``).
+        say: Logs a veto: a warning when something is about to go, a trace when a screen asks.
 
     Returns:
         ALLOW if permitted, veto(reason) if a live unmet obligation exists or a filed torrent's
@@ -1110,11 +1146,11 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     now = int(time.time())
     unmet, unrecorded = _owed_under(seed, path, economies, now)
     if not unmet:
-        decision = _unrecorded_or_allow(seed, path, unrecorded)
+        decision = _unrecorded_or_allow(seed, path, unrecorded, say=say)
         lost = _unplaced_owed(seed, path, economies, now) if decision is ALLOW else []
         if not lost:
             return decision
-        log.warning("acquire.delete_authority.veto_filing_unknown", path=str(path), info_hash=lost[0].info_hash)
+        say("acquire.delete_authority.veto_filing_unknown", path=str(path), info_hash=lost[0].info_hash)
         return veto(
             f"seeding obligation whose filing is not recorded may concern it: tracker={lost[0].source_tracker} "
             f"info_hash={lost[0].info_hash[:8]}...",
@@ -1126,7 +1162,7 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
     unknown = [one for one in unmet if rules_unwritten(one, economies)]
     if unknown:
         first = unknown[0]
-        log.warning(
+        say(
             "acquire.delete_authority.veto_rules_not_written",
             path=str(path),
             info_hash=first.info_hash,
@@ -1147,7 +1183,7 @@ def _decide(seed: _SeedSubStore, path: Path, economies: Mapping[str, TrackerEcon
         f"info_hash={first.info_hash[:8]}... "
         f"elapsed={seed_time_elapsed}s < required={owed_s[id(first)]}s"
     )
-    log.warning(
+    say(
         "acquire.delete_authority.veto",
         path=str(path),
         info_hash=first.info_hash,
@@ -1265,7 +1301,7 @@ def _vetoing(
     return held
 
 
-def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str]) -> PermitDecision:
+def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str], *, say: _Say) -> PermitDecision:
     """Veto *path* when a torrent filed there has no recorded seeding state, else allow it (row 873).
 
     Asked before every ALLOW :func:`_decide` returns, whatever rows lie under *path* (met, inert, or
@@ -1277,6 +1313,7 @@ def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str])
         seed: The ``seed_obligation`` sub-store to read.
         path: Absolute path about to be deleted.
         unrecorded: The hashes of the active rows under *path* that name no tracker.
+        say: Logs the veto.
 
     Returns:
         A veto carrying ``state_unrecorded``, or ALLOW when every torrent filed there is recorded.
@@ -1284,7 +1321,7 @@ def _unrecorded_or_allow(seed: _SeedSubStore, path: Path, unrecorded: list[str])
     hashes = unrecorded or seed.unrecorded_under(path)
     if not hashes:
         return ALLOW
-    log.warning("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=hashes[0])
+    say("acquire.delete_authority.veto_state_unrecorded", path=str(path), info_hash=hashes[0])
     return veto(f"seeding state not recorded: info_hash={hashes[0][:8]}...", owed_until=None, state_unrecorded=True)
 
 
@@ -1359,7 +1396,7 @@ class StrictDeletePermit:
             raise ObligationsUnreadable("acquire.db is quarantined")
         try:
             with closing(connect_read_only(self._db_path, timeout=_READ_TIMEOUT_S)) as conn:
-                return _decide(_SeedSubStore(conn), path, self._economies_now())
+                return _decide(_SeedSubStore(conn), path, self._economies_now(), say=log.warning)
         except Exception as exc:
             log.warning(
                 "acquire.delete_authority.store_unreadable",

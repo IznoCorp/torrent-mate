@@ -148,7 +148,7 @@ def test_a_follow_removed_in_another_tab_leaves_an_open_sheet(app_server: AppSer
     page.context.route_web_socket("**/api/v1/events*", stream)
     page.goto(app_server.origin + _SHOW)
     _pause(page).wait_for()
-    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(1_500)
 
     removed = page.request.delete(
         app_server.origin + _FOLLOW, headers={"Origin": app_server.origin, "Idempotency-Key": "leave-the-show"}
@@ -224,3 +224,28 @@ def test_a_switch_turned_back_by_a_refusal_ignores_the_tap_already_on_its_way(
 
     assert len(asked) == 1
     assert switch.get_attribute("aria-checked") == before
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_a_switch_keeps_its_place_when_the_line_above_it_is_answered(
+    app_server: AppServer, signed_in_page: Page, width: int
+) -> None:
+    """The device's line was crushed to one line while awaited, and pushed the switches down under the finger."""
+    page = signed_in_page
+    page.set_viewport_size({"width": width, "height": 844})
+    held: list[Route] = []
+    page.route("**/api/v1/notifications/web-config", held.append)
+    page.goto(app_server.origin + "/account")
+    switch = page.locator('[data-notification-type] [role="switch"]').first
+    switch.wait_for()
+    # Every other block has answered: what moves from here on is moved by the line held.
+    page.wait_for_timeout(1_500)
+    top = "(one) => one.getBoundingClientRect().top + window.scrollY"
+    before = switch.evaluate(top)
+
+    assert held
+    for route in held:
+        route.continue_()
+    page.locator('[data-part="profile/push-device"][data-support]').wait_for()
+
+    assert switch.evaluate(top) == pytest.approx(before, abs=1)

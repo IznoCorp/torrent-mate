@@ -130,10 +130,13 @@ class TestReportedRegressions:
         assert ranked[0].score > 0.0
 
     def test_spiderman_surfaces_brand_new_day(self) -> None:
-        """RC1: the target scored exactly 0.000 and sat at rank 19/81."""
+        """RC1: the target scored exactly 0.000 and sat at rank 19/81.
+
+        The film called « Spider-Man » (2002) goes before it, an exact title coming first (2026-12-29).
+        """
         ranked = rank_search_results("spiderman", _load("tmdb-search-movie-spiderman"), kind="movie", now_year=NOW_YEAR)
-        assert ranked[0].result.provider_id == "969681"
-        assert ranked[0].score > 0.0
+        assert [one.result.provider_id for one in ranked[:2]] == ["557", "969681"]
+        assert ranked[1].score > 0.0
 
     def test_no_mass_zero_score_tie_block(self) -> None:
         """RC1's real damage: 63/81 candidates tied at exactly 0.000.
@@ -470,7 +473,12 @@ class TestAnExactTitleComesFirst:
 
     @staticmethod
     def _one(
-        title: str, year: int, popularity: float, original: str = "", aliases: tuple[str, ...] = ()
+        title: str,
+        year: int,
+        popularity: float,
+        original: str = "",
+        aliases: tuple[str, ...] = (),
+        votes: int | None = None,
     ) -> SearchResult:
         """One candidate, its popularity as TMDB gave it that day."""
         return SearchResult(
@@ -482,6 +490,7 @@ class TestAnExactTitleComesFirst:
             media_type="movie",
             popularity=popularity,
             aliases=aliases,
+            vote_count=votes,
         )
 
     def _order(self, query: str, *lot: SearchResult) -> list[str]:
@@ -522,6 +531,57 @@ class TestAnExactTitleComesFirst:
         """A film nobody knows does not pass before the one meant for being called by the word typed."""
         order = self._order("monarch", self._one("Monarch", 2022, 7.1), self._one("Monarch: Legacy", 2023, 28.3))
         assert order[0] == "Monarch: Legacy-2023"
+
+    def test_heat_is_the_film_of_1995_whatever_series_is_the_talk_of_the_month(self) -> None:
+        """The dev replay's own list, in its order: « Heat » came third. Its figures are set to give that order."""
+        lot = (
+            self._one("WWE Heat", 1998, 9.0, "Sunday Night Heat", ("Heat",), votes=20),
+            self._one("Heated Rivalry", 2025, 160.0, votes=900),
+            self._one("Heat", 1995, 21.0, votes=7600),
+            self._one("Heathers", 2018, 12.0, votes=130),
+            self._one("HEAT", 2023, 3.0, votes=4),
+        )
+        assert self._order("Heat", *lot)[0] == "Heat-1995"
+
+    @pytest.mark.parametrize("query", ["Mission Impossible", "mission: impossible", "MISSION IMPOSSIBLE"])
+    def test_mission_impossible_is_found_with_or_without_its_colon(self, query: str) -> None:
+        """A colon became a second space, and the title typed without it was no longer the film's."""
+        sequels = [
+            self._one(f"Mission : Impossible - {part}", year, popularity, f"Mission: Impossible - {part}", votes=9000)
+            for part, year, popularity in (
+                ("The Final Reckoning", 2025, 140.0),
+                ("Dead Reckoning", 2023, 60.0),
+                ("Fallout", 2018, 45.0),
+                ("Rogue Nation", 2015, 40.0),
+                ("Ghost Protocol", 2011, 38.0),
+            )
+        ]
+        film = self._one("Mission : Impossible", 1996, 30.0, "Mission: Impossible", votes=9100)
+        series = self._one("Mission : Impossible", 1966, 15.0, "Mission: Impossible", votes=310)
+        assert self._order(query, *sequels, series, film)[:2] == [film.provider_id, series.provider_id]
+
+    def test_accents_are_set_aside(self) -> None:
+        """« amelie » is « Amélie »."""
+        order = self._order(
+            "amelie", self._one("Amelie rennt", 2026, 90.0, votes=50), self._one("Amélie", 2001, 20.0, votes=11500)
+        )
+        assert order[0] == "Amélie-2001"
+
+    def test_an_exact_title_comes_first_however_close_the_others_score(self) -> None:
+        """An alias, today's popularity and this year's date together do not pass before the title itself."""
+        order = self._order(
+            "heat",
+            self._one("Hot Stuff", NOW_YEAR, 900.0, aliases=("Heat",), votes=9000),
+            self._one("Heat", 1960, 0.4, votes=301),
+        )
+        assert order[0] == "Heat-1960"
+
+    def test_among_exact_titles_the_best_known_is_first_not_the_most_recent(self) -> None:
+        """Two films of one name: this year's obscurer one stays second."""
+        order = self._order(
+            "heat", self._one("Heat", NOW_YEAR, 18.0, votes=400), self._one("Heat", 1986, 21.0, votes=7600)
+        )
+        assert order == ["Heat-1986", f"Heat-{NOW_YEAR}"]
 
 
 class TestDisplayTitleLeavesMatchingAlone:
