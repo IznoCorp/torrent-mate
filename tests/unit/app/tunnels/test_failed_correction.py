@@ -498,3 +498,44 @@ def test_a_sheet_that_cannot_be_placed_leaves_nothing_beside_it(tmp_path: Path) 
         atomic_write_text(target, "<movie/>")
 
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_a_folder_that_holds_the_film_is_never_renamed_for_it(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The film's folder was put whole in another film's by hand: that one is not the journey's to rename."""
+    _killed_at(correction, monkeypatch, "settle_root_videos")
+    host = correction.former.with_name("Another Film (1999)")
+    host.mkdir()
+    correction.renamed.rename(host / correction.renamed.name)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert (host / correction.renamed.name / "Autumn Quarry.mkv").is_file()
+    assert not correction.former.exists()
+
+
+def test_a_correction_killed_past_its_sheet_stands_on_the_new_name_even_if_the_relaunch_fails(
+    correction: _Correction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the new film's sheet is left: the folder, the journey and the library name that film."""
+    (correction.former / correction.obstacle).rmdir()
+    _killed_at(correction, monkeypatch, "remove_former_medium")
+    assert _ids_said(correction.renamed) == {str(_CHOSEN)}
+
+    def unreachable(*_heard: object, **_said: object) -> None:
+        """Fail before the scrape begins.
+
+        Raises:
+            OSError: Always.
+        """
+        raise OSError("no provider")
+
+    monkeypatch.setattr("personalscraper.app.tunnels.kernels.EngineKernels._scraped", unreachable)
+
+    assert correction.run() is TunnelRunOutcome.BLOCKED
+
+    assert not correction.former.exists()
+    journey = correction.journey
+    assert (journey.staging_path, journey.filed_path) == (str(correction.renamed),) * 2
+    assert correction.listed() == [str(correction.renamed)]
