@@ -1048,7 +1048,6 @@ def _build_tunnel_services(
     from personalscraper.app.acquisition.search_schedule import ScheduledPasses  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.search import v1_candidate_search  # noqa: PLC0415 — idem
     from personalscraper.app.decisions.staged_medium import DecisionMedia  # noqa: PLC0415 — idem
-    from personalscraper.app.library.deletion import FollowUps  # noqa: PLC0415 — idem
     from personalscraper.app.schedulers.scheduler import LiveSchedules  # noqa: PLC0415 — idem
     from personalscraper.app.supervisor.hold import pipeline_paused  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
@@ -1170,17 +1169,6 @@ def _build_tunnel_services(
         staging_root=config.paths.staging_dir,
         bus=event_bus,
     )
-    follow_ups = FollowUps()
-
-    def told_plex(folder: Path) -> None:
-        """Tell Plex a library folder changed, apart from the answer.
-
-        Args:
-            folder: It.
-        """
-        if plex is not None:
-            follow_ups.start(partial(plex.changed, folder))
-
     return TunnelServices(
         tunnels=tunnels,
         staged=StagedMedia(
@@ -1203,7 +1191,6 @@ def _build_tunnel_services(
             torrents=SharedTorrentClient(config.torrent).every if config.torrent.active else None,
             bus=event_bus,
             folder_now=decisions.folder_now,
-            told_plex=told_plex,
         ),
         cards=open_cards,
         levers=_build_levers(config, app_store, event_bus),
@@ -1293,7 +1280,7 @@ def _build_tracker_services(
     from personalscraper.app.trackers.corrected import CorrectedMediaRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.cross_seed import CrossSeedService  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.downloads import DownloadsRead  # noqa: PLC0415 — idem
-    from personalscraper.app.trackers.held_poster import held_poster_of  # noqa: PLC0415 — idem
+    from personalscraper.app.trackers.held_poster import held_poster_of, media_in  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.ledger import LedgerRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.media_cross_seed import MediaCrossSeedRead  # noqa: PLC0415 — idem
     from personalscraper.app.trackers.obligations import ObligationsRead  # noqa: PLC0415 — idem
@@ -1367,6 +1354,7 @@ def _build_tracker_services(
             switches=switches,
             held_poster=lambda ref, kind: held_poster_of(LibraryIndex(index_db), acquire_db, ref, kind),
             corrected=corrected,
+            media_in=lambda folders: media_in(LibraryIndex(index_db), folders),
         ),
         ObligationsRead(
             open_store,
@@ -1841,6 +1829,9 @@ def _build_library_services(
         read_synopses,
     )
     from personalscraper.app.configuration.switches import LiveEconomies  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+    from personalscraper.app.library.arrivals import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
+        arrivals_of,
+    )
     from personalscraper.app.library.completeness import (  # noqa: PLC0415 — the library tree loads when these services are built (see above)
         CatalogueView,
     )
@@ -1876,7 +1867,7 @@ def _build_library_services(
     # obligations are unreadable is refused rather than allowed.
     # The rules as the files say them at each deletion, never the map of this process's start (row 868).
     delete_permit = StrictDeletePermit(acquire_db, economies=LiveEconomies(resolve_config_path(), config).read)
-    index = LibraryIndex(index_db)
+    index = LibraryIndex(index_db, arrivals_of(config.app_db_path))
     view = CatalogueView(catalogue=CatalogueStore.read_only(acquire_db), ownership=IndexerOwnershipChecker(index_db))
 
     # The posters the follows hold, in the metadata language: read at each listing, never kept.
