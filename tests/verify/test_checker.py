@@ -212,7 +212,11 @@ class TestCheckTvshow:
 
     @pytest.mark.parametrize(
         ("poster", "missing"),
-        [("season-specials-poster.jpg", []), ("season00-poster.jpg", []), (None, ["Missing season-specials-poster.jpg"])],
+        [
+            ("season-specials-poster.jpg", []),
+            ("season00-poster.jpg", []),
+            (None, ["Missing season-specials-poster.jpg"]),
+        ],
     )
     def test_specials_poster_is_read_under_either_name(
         self, checker: MediaChecker, tmp_path: Path, poster: str | None, missing: list[str]
