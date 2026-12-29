@@ -30,6 +30,9 @@ A ``.tmp_sort_old_<Title (Year)>`` is the staged film the sorter parked while it
 hidden so that no staging reader takes it for a film; ``<Title (Year)>.old.tmp`` is the name the sorter
 gave it before. After a kill between the move and the removal either may be the only copy. It is renamed
 back when its place is free, else left and reported (``old_tmp_left``); the sweep never deletes it.
+
+A ``<Title (Year)>.case-rename-tmp`` is a medium's folder killed between the two halves of a rename that
+changes its case only. It is the medium itself: named back the same way, never deleted.
 """
 
 from __future__ import annotations
@@ -56,6 +59,7 @@ from personalscraper.dispatch._transfer import force_rmtree, list_tree_entries, 
 from personalscraper.dispatch.copy_hold import copy_running, forget_ended_copy
 from personalscraper.indexer.destructive_journal import FAILED_PREFIX, INTENT_PREFIX, OP_DELETE, OP_MOVE
 from personalscraper.logger import get_logger
+from personalscraper.naming_patterns import CASE_RENAME_MARK, before_case_rename
 from personalscraper.reports.reasons import StepReason, StepReasonCode
 
 log = get_logger("crash_recovery")
@@ -106,6 +110,8 @@ class Shape(Enum):
     PARKED_MEDIA_DIR = "parked_media_dir"
     #: The marker ends the name of a media directory (``<category>/<media><marker>``): a parked original.
     MEDIA_DIR_SUFFIX = "media_dir_suffix"
+    #: The marker ends the name of a media directory, numbered or not: a case-only rename cut half-way.
+    CASE_RENAME = "case_rename"
     #: The marker names a directory directly under the root (``<root>/<marker>*``).
     TOP_LEVEL_DIR = "top_level_dir"
     #: The root itself is a stale file removed once past its age threshold.
@@ -149,6 +155,7 @@ ARTIFACT_TABLE: tuple[OrphanArtifact, ...] = (
     OrphanArtifact(MERGE_BACKUP_NAME, RootKind.MEDIA_TREE, Shape.MEDIA_SUBDIR),
     OrphanArtifact(SORT_PARKED_PREFIX, RootKind.MEDIA_TREE, Shape.PARKED_MEDIA_DIR),
     OrphanArtifact(LEGACY_REPLACE_BACKUP_SUFFIX, RootKind.MEDIA_TREE, Shape.MEDIA_DIR_SUFFIX),
+    OrphanArtifact(CASE_RENAME_MARK, RootKind.MEDIA_TREE, Shape.CASE_RENAME),
     OrphanArtifact(INGEST_TMP_PREFIX, RootKind.INGEST_DIR, Shape.TOP_LEVEL_DIR),
     OrphanArtifact("", RootKind.LOCKOUT_FILE, Shape.STALE_FILE),
 )
@@ -248,7 +255,8 @@ def sweep_orphans(
     according to their :class:`Shape`.  Directory artifacts are removed with
     :func:`force_rmtree`; the stale lockout file is unlinked once past
     :data:`LOCKOUT_STALE_AGE_S`.  Every removal is guarded so a single failing
-    entry never aborts the sweep.
+    entry never aborts the sweep, and a root that cannot be read (a disk answering
+    I/O errors) is said and left to the next sweep: the other roots are swept.
 
     Args:
         roots: Roots to sweep, each carrying its walk kind and dry-run policy.
@@ -291,7 +299,12 @@ def sweep_orphans(
                 continue
         rules = tuple(a for a in artifacts if a.root_kind == root.kind)
         if root.kind is RootKind.MEDIA_TREE:
-            total += _sweep_media_tree(root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found)
+            try:
+                total += _sweep_media_tree(
+                    root, rules, dry_run=dry_run, staged=staged, destruction=destruction, left=found
+                )
+            except OSError as exc:  # a disk that answers errors: the others are swept, and it is at the next sweep
+                log.error("orphan_sweep_root_unread", path=str(root.path), error=str(exc))
         elif root.kind is RootKind.INGEST_DIR:
             total += _sweep_ingest_dir(root, rules, dry_run=dry_run, destruction=destruction)
         elif root.kind is RootKind.LOCKOUT_FILE:
@@ -435,6 +448,8 @@ def _recover_replace_backup(
 ) -> int:
     """Give a parked staged film (``.tmp_sort_old_<media>``, or ``<media>.old.tmp``) back to its place; never delete it.
 
+    A folder cut half-way through a case-only rename (``<media>.case-rename-tmp``) comes back the same way.
+
     The sorter parks the film it replaces beside it. After a kill the parked film may be the only copy.
     When its place is free it is renamed back; when the place is taken (the new film landed, or
     something else did) it is left and reported (``old_tmp_left``): which of the two to keep is for a hand.
@@ -566,6 +581,9 @@ def _sweep_media_tree(
                     count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)
                 elif rule.shape is Shape.MEDIA_DIR_SUFFIX and media.name.endswith(rule.marker):
                     original = media.with_name(media.name.removesuffix(rule.marker))
+                    count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)
+                elif rule.shape is Shape.CASE_RENAME and (former := before_case_rename(media.name)) is not None:
+                    original = media.with_name(former)
                     count += _recover_replace_backup(media, original, root, dry_run=dry_run, destruction=destruction)
     return count
 

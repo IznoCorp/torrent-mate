@@ -228,6 +228,8 @@ class Quarantine:
             aside = said.get(str(entry))
             origin = None if aside is None else Path(aside.origin)
             content = _content_of(entry)
+            if content is None and _gone(entry):
+                continue  # deleted while the list was read: gone, never « unreadable »
             listed.append(
                 Quarantined(
                     id=entry.name,
@@ -276,6 +278,8 @@ class Quarantine:
         with self._claimed(entry):
             # READ UNDER THE LOCK: what was judged is what goes.
             content = _content_of(entry)
+            if content is None and _gone(entry):
+                return QuarantinedEnd(deleted=False)  # another request deleted it while this one waited
             kept = _kept(entry, content, self._torrent_paths())
             if kept is None and (content is None or content.state != seen):
                 kept = QuarantineKept.CHANGED
@@ -471,6 +475,26 @@ def _cut_short(detail: str, before: _Content | None, after: _Content | None) -> 
     return f"{PARTIAL_PREFIX}{detail} — {before.files - after.files} gone, {after.files} left"
 
 
+def _gone(entry: Path) -> bool:
+    """Whether an entry is no longer there, which a disk that answers an error does not say.
+
+    ``os.path.lexists`` answers « no » to any error: a folder still there would leave the list, said deleted.
+
+    Args:
+        entry: The entry.
+
+    Returns:
+        ``True`` only when nothing of that name is there; ``False`` when it is, or cannot be read.
+    """
+    try:
+        entry.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def _content_of(entry: Path) -> _Content | None:
     """Read what an entry holds, no link followed.
 
@@ -478,7 +502,7 @@ def _content_of(entry: Path) -> _Content | None:
         entry: The entry: a folder or a file.
 
     Returns:
-        Its content; ``None`` when part of it cannot be read, or it is itself a link.
+        Its content; ``None`` when part of it cannot be read, it is itself a link, or it is no longer there.
     """
 
     def refuse(error: OSError) -> None:
@@ -495,7 +519,8 @@ def _content_of(entry: Path) -> _Content | None:
             return None
         read = sorted((str(file.relative_to(entry.parent)), file.lstat()) for file in files)
     except OSError as exc:
-        log.warning("app.tunnels.quarantine.unread", path=str(entry), error=str(exc))
+        if not _gone(entry):
+            log.warning("app.tunnels.quarantine.unread", path=str(entry), error=str(exc))
         return None
     # Two names of one file inside the entry go together: only a name left outside keeps the data needed.
     inside: dict[tuple[int, int], int] = {}
