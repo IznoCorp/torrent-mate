@@ -42,6 +42,7 @@ import { closureWords } from "./closure-markup";
 import { failureInWords, isStop, asksYear, folderLost } from "../../lib/reasons";
 import { isOpenAct, lineWords, queuedActsQuery, type QueuedAct } from "../../lib/queued-acts";
 import { costInWords } from "../../lib/ratio-cost";
+import { notAskedSaid } from "../../lib/not-asked";
 
 
 /** One rung of a medium's ladder, as the contract answers it. */
@@ -451,6 +452,7 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
   const removed = removedLine(own, stages);
   const waiting = openActOn(own, cache.held<{ acts: QueuedAct[] }>(queuedActsQuery.queryKey)?.acts);
   const held = heldUp(own?.ladder === undefined ? { ladder: stages } : own);
+  const notAsked = notAskedSaid(own?.kind, own?.askedFor);
   return {
     address: "ladder:" + subject,
     title: item === undefined ? title : `${title} · ${item}`,
@@ -467,6 +469,8 @@ function journeyPanel(subject: string, cache: PanelCache): PanelDescriptor | nul
       ...(own?.takenInstead === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.takenInstead", { taken: own.takenInstead }),
       }]),
+      // THE MEDIUM NAMED ABOVE IS NOT THE ONE ASKED FOR: its card's own sentence.
+      ...(notAsked === null ? [] : [{ type: "note" as const, text: notAsked }]),
       // ITS FOLDER IS NOT ITS ALONE: everything there is named, in the card's own sentence.
       ...(own?.folderHolds === undefined ? [] : [{
         type: "note" as const, text: translate("surfaces.card.folderHolds", { held: own.folderHolds.join(", ") }),

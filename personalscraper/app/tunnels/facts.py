@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import OneTitle
     from personalscraper.app.supervisor.queue_repository import QueueRepository
     from personalscraper.conf.models.api_config import TorrentConfig
+    from personalscraper.core.identity import MediaRef
 
 __all__ = ["AcquireFacts", "AcquireTrackers", "NeverTaken", "ProvenanceGrabDates", "SharedTorrentClient"]
 
@@ -72,6 +73,19 @@ log = get_logger("app.tunnels.facts")
 
 #: The provider a refusal of the download client names when none is configured.
 _NO_CLIENT: Final = "torrent"
+
+
+def _keys_of(ref: MediaRef) -> frozenset[str]:
+    """The key a medium has at each provider that names it.
+
+    Args:
+        ref: The medium's ids.
+
+    Returns:
+        ``"<provider>:<id>"`` for each id held.
+    """
+    ids = {"tvdb": ref.tvdb_id, "tmdb": ref.tmdb_id, "imdb": ref.imdb_id}
+    return frozenset(f"{provider}:{value}" for provider, value in ids.items() if value)
 
 
 def _owns(store: AcquireStore, ownership: OwnershipReader, item: WantedItem) -> bool:
@@ -390,6 +404,7 @@ class AcquireFacts:
             enqueued_at=item.enqueued_at,
             requesters=self._requesters(store, follow),
             media_key=key,
+            asked_keys=_keys_of(item.media_ref) | (_keys_of(follow.media_ref) if follow is not None else frozenset()),
             season=item.season,
             episode=item.episode,
             last_search_at=item.last_search_at,

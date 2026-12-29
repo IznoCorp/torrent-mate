@@ -39,6 +39,8 @@ class NfoMetadata:
             ``"tv_shows"``, ``"movies_animation"``) when present — lets the
             dispatch preview resolve the exact target category instead of a
             kind-based guess.
+        poster_url: The first ``<thumb aspect="poster">`` that names no season, as the indexer reads it; ``None``
+            when there is none.
     """
 
     title: str | None = None
@@ -47,6 +49,7 @@ class NfoMetadata:
     provider_ids: dict[str, str] = field(default_factory=dict)
     category_id: str | None = None
     original_title: str | None = None
+    poster_url: str | None = None
 
 
 def nfo_path_for(media_dir: Path, media_kind: str) -> Path | None:
@@ -123,4 +126,14 @@ def read_nfo_metadata(nfo_path: Path) -> NfoMetadata:
         provider_ids=provider_ids,
         category_id=_clean_text(root.findtext("category")),
         original_title=_clean_text(root.findtext("originaltitle")),
+        poster_url=next(
+            (
+                url
+                for thumb in root.findall("thumb")
+                if thumb.get("aspect") == "poster"
+                and thumb.get("season") is None
+                and (url := _clean_text(thumb.text)) is not None
+            ),
+            None,
+        ),
     )

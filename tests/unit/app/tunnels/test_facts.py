@@ -621,6 +621,28 @@ class TestAcquisition:
         assert acquisition is not None
         assert (acquisition.title, acquisition.taken_instead) == ("Avatar 5", "Avatar (2009)")
 
+    def test_the_medium_asked_for_is_known_by_every_id_its_row_and_its_follow_hold(self, test_config: Config) -> None:
+        """The folder's sheet may name it by another provider than the row: one id shared says it is the same."""
+        with _store(test_config) as store:
+            followed = store.follow.add(
+                FollowedSeries(
+                    media_ref=MediaRef(tmdb_id=7000001, imdb_id="tt7000001"),
+                    title="Autumn Quarry",
+                    added_at=10,
+                    kind="movie",
+                )
+            )
+            wanted = store.wanted.add(
+                WantedItem(
+                    media_ref=MediaRef(tvdb_id=90), kind="movie", status="pending", enqueued_at=20, followed_id=followed
+                )
+            )
+
+        acquisition = _facts(test_config).acquisition(wanted)
+
+        assert acquisition is not None
+        assert acquisition.asked_keys == {"tvdb:90", "tmdb:7000001", "imdb:tt7000001"}
+
     def test_an_absent_row_is_none(self, test_config: Config) -> None:
         """No such wanted row: ``None``."""
         assert _facts(test_config).acquisition(999) is None

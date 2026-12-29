@@ -55,7 +55,8 @@ class RunErrorCode(StrEnum):
 
     An acquisition pass that ends its job without an exception names why (none carries a fact):
     ``SEARCH_INCONCLUSIVE`` when the search could verify no item (the trackers did not answer: an outage
-    is no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist or is not active,
+    is no absence), ``FOLLOW_NOT_ACTIVE`` when the follow the job names does not exist (one paused or
+    removed while the job waited leaves nothing to do, and the job succeeds),
     ``RELEASE_GONE`` when the release a person picked is no longer offered, ``RELEASE_NOT_TAKEN`` when it
     was not taken for another reason; a prime with no torrent client is ``NO_TORRENT_CLIENT``.
     """
