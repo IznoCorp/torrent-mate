@@ -24,9 +24,6 @@ Nothing known.
 
 ## 3. Seen, or to be seen, on a main journey
 
-- The preprod's two Plex sections cover « films » and « series » alone, and dev's leave out the animated and documentary
-  shows, the programmes, the stand-up and the theatre: a medium filed in another folder never shows in Plex. Système
-  now names those folders; they are added in Plex, by hand. Production covers every film and show. Read 2026-12-29.
 - A film's request answered by a file corrected since into another film stays closed and is not searched again: the film
   asked for is neither held nor sought. Opening it again would take a release, so it is the operator's decision, not a
   display fix.
