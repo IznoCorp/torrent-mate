@@ -26,7 +26,7 @@ from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.api.metadata._base import original_language_of
 from personalscraper.logger import get_logger
 from personalscraper.trailers.discovery.trailers_cache import TrailersCache
-from personalscraper.trailers.discovery.upload_judge import trailers_among
+from personalscraper.trailers.discovery.upload_judge import same_title, trailers_among
 
 if TYPE_CHECKING:
     from personalscraper.api.metadata._base import Video
@@ -141,7 +141,7 @@ class TrailerFinder:
         if original_title and original_title.casefold() != title.casefold():
             titles.append(original_title)
         for asked in titles:
-            found = self._searched(asked, titles, year, season_number, unread)
+            found = self._searched(asked, titles, year, season_number, tmdb_id, unread)
             yield from (url for url in found if url not in seen)
             if found:
                 return
@@ -257,6 +257,7 @@ class TrailerFinder:
         titles: list[str],
         year: int | None,
         season_number: int | None,
+        tmdb_id: int | None,
         unread: list[Exception],
     ) -> list[str]:
         """Search YouTube with one title, and keep the uploads that are the medium's trailer.
@@ -266,6 +267,7 @@ class TrailerFinder:
             titles: The titles an upload may carry.
             year: The medium's year, or ``None``.
             season_number: The season asked, or ``None``.
+            tmdb_id: The medium's TMDB id, or ``None``.
             unread: What failed; a search that did is added.
 
         Returns:
@@ -299,8 +301,39 @@ class TrailerFinder:
                 return []
             self._cache.set_search(query_title, year, uploads)
         kept = trailers_among(uploads, titles, year, season_number)
+        if not kept and (likely := trailers_among(uploads, titles, year, season_number, sole=True)):
+            kept = likely if self._borne_by_no_other(titles, tmdb_id) else []
         logger.info("trailer_searched", title=asked, year=year, answered=len(uploads), kept=[u.id for u in kept])
         return [_ADDRESSES["youtube"].format(key=upload.id) for upload in kept]
+
+    def _borne_by_no_other(self, titles: list[str], tmdb_id: int | None) -> bool:
+        """Whether no other film nor show of TMDB bears one of the medium's titles.
+
+        Asked only when an upload without a year is all there is: « Nathalie Granger » names one film,
+        « Swan Song » a dozen.
+
+        Args:
+            titles: The medium's titles.
+            tmdb_id: Its TMDB id; ``None`` cannot be told from another's.
+
+        Returns:
+            Whether they are its own; ``False`` when TMDB could not be read.
+        """
+        if tmdb_id is None:
+            return False
+        try:
+            client = cast("TMDBClient", self._registry.get("tmdb"))
+            bearers = {
+                (found.media_type, str(found.provider_id))
+                for title in titles
+                for search in (client.search_movie, client.search_tv)
+                for found in search(title, max_pages=1)
+                if any(same_title(title, name) for name in (found.title, found.original_title) if name)
+            }
+        except Exception as exc:  # noqa: BLE001 — unknown is not alone: the upload is left
+            logger.warning("trailer_namesakes_unread", tmdb_id=tmdb_id, error=str(exc), error_type=type(exc).__name__)
+            return False
+        return len(bearers) == 1 and {identity for _, identity in bearers} == {str(tmdb_id)}
 
     def _fetch_videos_via_registry(
         self,

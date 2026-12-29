@@ -19,10 +19,12 @@ It is off by default (`trailers.enabled = false`).
 2. The uploads a YouTube search answers, with the medium's title, then its original one. The search goes through the
    YouTube Data API with `YOUTUBE_API_KEY`, else through yt-dlp. An upload is taken only when it is the medium's trailer
    (`discovery/upload_judge.py`): the title stands whole, the year agrees, it calls itself a trailer, it is no review,
-   reaction nor fan edit, and it lasts from 20 seconds to 5 minutes. Two media of the same title and year cannot be told
+   reaction nor fan edit, and it lasts from 20 seconds to 5 minutes. Without a year in the upload, the title must have
+   three words, or two that no other film or show of TMDB bears. Two media of the same title and year cannot be told
    apart there.
 
-One refused, private or removed goes to the next; six at most, and none is started once a medium has taken 180 seconds.
+A YouTube Short or a video taller than wide is never a trailer, whoever names it: it is read, not downloaded, and a
+medium that has only those has none. One refused, private or removed goes to the next; six at most, and none is started once a medium has taken 180 seconds.
 A source that could not be read is an error, tried again later, never « no trailer ».
 
 Vimeo entries of TMDB are followed. TVDB's trailers add nothing: measured on 30 media, every one was on YouTube and
@@ -45,7 +47,8 @@ names the version it runs, and refuses another one. They are run by the first Ja
 node, bun or quickjs). The extra `yt-dlp[default]` is not installed: it brings a GPL package trailers have no use for.
 The supervisor says once, when it starts, if the scripts or a runtime are missing (`trailers_solver_missing`), and if there is no `YOUTUBE_API_KEY` (`trailers_youtube_api_key_missing`).
 When fewer than 60 % of the media tried in the last 7 days (8 at least) got their trailer, one ERROR line a day says it,
-`trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors.
+`trailers_mostly_refused`, with the causes: the health check reports and pushes the log's errors. A vertical trailer already in the library is named the same way
+when the supervisor starts (`trailers_vertical_in_library`), and left in place.
 
 ### What the journey says
 
@@ -165,7 +168,7 @@ Discovers and downloads the missing trailers. Options: `--dry-run`, `--disk`, `-
 
 ### trailers audit
 
-Audits the trailer files that exist (size, extension, and with `--deep` an ffprobe pass). Options: `--disk`,
+Audits the trailer files that exist (size, extension, a picture taller than wide, and with `--deep` an ffprobe pass). Options: `--disk`,
 `--category`, `--deep`, `--since`, `--level`, `--season`, `--no-refresh`. Exit codes: 0 (all valid), 2 (a functional check
 failed, or a bad argument), 4 (an ffprobe error).
 

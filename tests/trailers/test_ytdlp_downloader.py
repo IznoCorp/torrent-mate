@@ -9,6 +9,7 @@ import os
 import stat
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -212,6 +213,58 @@ class TestSecondTry:
         """Both tries share one limit: with too little left, the first answer stands."""
         result, seen = self._run(tmp_path, ["HTTP Error 403: Forbidden", None], limit=10)
         assert (result.status, len(seen)) == (DownloadStatus.HTTP_ERROR, 1)
+
+
+class TestShape:
+    """A YouTube Short or a vertical video is not a film's trailer, and is not downloaded."""
+
+    @pytest.mark.parametrize(
+        ("shape", "refused"),
+        [
+            ({"width": 720, "height": 1280}, "a vertical video (720x1280)"),
+            ({"width": 1280, "height": 720, "media_type": "short"}, "a YouTube Short"),
+            ({"width": 640, "height": 480}, None),
+        ],
+    )
+    def test_yt_dlp_leaves_it_undownloaded(self, tmp_path: Path, shape: dict[str, Any], refused: str | None) -> None:
+        """yt-dlp's own filter is given one video, as an extraction returns it; nothing reaches the network.
+
+        « Rebecca » (1940) had received an interview of 47 seconds, 720 by 1280.
+        """
+        import yt_dlp
+
+        video = {
+            "id": "x",
+            "title": "t",
+            "extractor": "youtube",
+            "extractor_key": "Youtube",
+            "webpage_url": "https://www.youtube.com/watch?v=x",
+            "formats": [{"format_id": "1", "url": "https://x.invalid/v.mp4", "ext": "mp4", **shape}],
+            **{key: value for key, value in shape.items() if key == "media_type"},
+        }
+        written: list[str] = []
+
+        def data(self: Any, name: str, info: dict[str, Any], *_: Any, **__: Any) -> tuple[bool, bool]:
+            """Stand for the download of the data."""
+            written.append(name)
+            Path(name).write_bytes(b"x" * 1024)
+            return True, True
+
+        downloader = YtdlpDownloader(
+            output_dir=tmp_path, ytdlp_format="best", socket_timeout_sec=10, retries=0, cookie_config=None
+        )
+        with (
+            patch.object(
+                yt_dlp.YoutubeDL,
+                "extract_info",
+                lambda self, *_a, **_k: self.process_ie_result(dict(video), download=True),
+            ),
+            patch.object(yt_dlp.YoutubeDL, "dl", data),
+        ):
+            result = downloader.download("https://www.youtube.com/watch?v=x", tmp_path / "t.mp4")
+        assert bool(written) is (refused is None)
+        assert result.status is (DownloadStatus.SUCCESS if refused is None else DownloadStatus.NOT_A_TRAILER)
+        assert result.error_message == refused
 
 
 class TestSolver:

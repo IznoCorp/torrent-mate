@@ -90,6 +90,11 @@ class _LibraryEntry:
     path: str
 
 
+def _refusals(tried: dict[str, DownloadResult]) -> list[tuple[str, DownloadResult]]:
+    """Return the addresses that refused a trailer, in order: a video that is none refused nothing."""
+    return [(url, result) for url, result in tried.items() if result.status is not DownloadStatus.NOT_A_TRAILER]
+
+
 class TrailersOrchestrator:
     """Full trailer acquisition pipeline: scan -> find -> download -> state.
 
@@ -524,7 +529,8 @@ class TrailersOrchestrator:
     def _fetch(self, item: Any, key: str, expected_path: Path, ctx: RunContext, counts: dict[str, int]) -> None:
         """Try the item's addresses one after the other until one gives its trailer, then record the outcome.
 
-        One refused, private or removed goes to the next. A refusal of the machine stops there, and
+        One refused, private or removed goes to the next, and so does a vertical video: a medium that
+        has only those has no trailer. A refusal of the machine stops there, and
         pauses every trailer (:class:`YoutubePause`). At most :data:`_MAX_TRIES` addresses, and none
         started after :data:`_MEDIUM_BUDGET_SEC`: a trailer never holds the filing long.
 
@@ -572,18 +578,20 @@ class TrailersOrchestrator:
                     self._pause.refused()
                     break
         except Exception as exc:  # noqa: BLE001 — whatever a source raised, the medium's outcome is recorded
+            refusals = _refusals(tried)
             # The addresses that remained could not be read. Those tried before it say more.
-            if is_machine_refusal(str(exc)) and (paused_until := self._pause.refused()) and not tried:
+            if is_machine_refusal(str(exc)) and (paused_until := self._pause.refused()) and not refusals:
                 self._defer(item, key, paused_until, counts)
                 return
-            if not tried:
+            if not refusals:
                 self._record_unresolved(item, key, exc, ctx, counts)
                 return
             log.warning("trailers_next_address_unread", key=key, error=str(exc), error_type=type(exc).__name__)
-        if not tried:
+        refusals = _refusals(tried)
+        if not refusals:
             self._record_none_found(item, key, ctx, counts)
             return
-        url, result = next(reversed(tried.items()))
+        url, result = refusals[-1]
         log.info("trailers_every_address_failed", key=key, title=item.title, tried=len(tried))
         self._tally.refused(result.status.value)
         self._record_failure(item, key, url, result, ctx, counts)

@@ -92,6 +92,7 @@ def _capturing_factory() -> tuple:
             ),
             # Stub the verify command's sqlite open + state store.
             patch("personalscraper.indexer.db.open_db", return_value=sqlite3.connect(":memory:")),
+            patch("personalscraper.trailers.cli.vertical_trailers", return_value=[]),
             patch(
                 "personalscraper.trailers.cli.TrailerStateStore",
                 return_value=type(
@@ -172,6 +173,7 @@ def test_trailers_command_binds_correlation_id(cmd: str) -> None:
             )(),
         ),
         patch("personalscraper.indexer.db.open_db", return_value=sqlite3.connect(":memory:")),
+        patch("personalscraper.trailers.cli.vertical_trailers", return_value=[]),
         patch(
             "personalscraper.trailers.cli.TrailerStateStore",
             return_value=type(
