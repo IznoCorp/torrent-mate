@@ -821,8 +821,19 @@ def test_the_sheet_says_what_it_could_not_read_and_reads_it_again(
         page.unroute(address)
     unread.locator('[data-part="surface-error/retry"]').click()
     page.locator('[data-part="decision"]').wait_for()
+    # ASKED AGAIN AND NOT ANSWERED YET, they are no more « none » than before the tap.
+    held: list[Route] = []
+    for address in beside[1:]:
+        page.route(address, held.append)
     page.locator('[data-part="surface-error/retry"]').click()
+    page.locator('[data-part="surface-error/again"]').wait_for()
+    page.wait_for_timeout(_TAP_HEARD_AFTER_MS)
+    assert page.locator("[data-replacefilm]").count() == 0, "a replacement may be under way"
+    assert len(held) == len(beside[1:])
+    for route in held:
+        route.continue_()
     page.wait_for_function("() => document.querySelector('[data-part=\"surface-error\"]') === null")
+    page.locator("[data-replacefilm]").wait_for()
     assert page.locator(_CORRECT).count() == 1
 
 
