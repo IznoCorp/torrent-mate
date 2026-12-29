@@ -807,6 +807,7 @@
       "added": "Ajouté le {{date}}",
       "addedUnknown": "Date d'ajout inconnue",
       "notAsked": "Ce n'est pas le film demandé ({{asked}}).",
+      "notAskedShow": "Ce n'est pas la série demandée ({{asked}}).",
       "swipeRemove": "Retirer",
       "panel": {
         "name": "Nom",

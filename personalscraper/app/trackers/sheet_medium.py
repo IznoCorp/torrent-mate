@@ -161,9 +161,7 @@ class LibrarySheetMedium:
         wanted = wanted_by_hash(self._store, [info_hash]).get(info_hash)
         corrected = CorrectedMedia() if self._corrected is None else self._corrected.read(self._store, [info_hash])
         correction = corrected.correction_of(info_hash, tunnel)
-        since = None if correction is None else corrected.key_held(correction)
-        if tunnel is not None and since == tunnel.media_key:
-            since = None  # the former medium is still there, which its acquisition says better
+        since = corrected.key_of(info_hash, tunnel)
         known = self._known(wanted, tunnel) if since is None else self._held_since(since, wanted, tunnel)
         if known is None:
             return None

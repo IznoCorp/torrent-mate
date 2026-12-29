@@ -74,7 +74,7 @@ describe("the removal's files box", () => {
   it("says that the torrent is not the film asked for, and nothing of it otherwise", async () => {
     const other = i18next.t("screens.torrents.notAsked", { asked: "Avatar 5" });
 
-    expect(JSON.stringify((await confirmation({ askedFor: "Avatar 5" })).body)).toContain(other);
+    expect(JSON.stringify((await confirmation({ kind: "movie", askedFor: "Avatar 5" })).body)).toContain(other);
     shown.dialogs = [];
     expect(JSON.stringify((await confirmation()).body)).not.toContain(i18next.t("screens.torrents.notAsked", { asked: "" }).slice(0, 20));
   });

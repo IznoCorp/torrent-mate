@@ -23,10 +23,20 @@ from personalscraper.app.errors import AppBadRequest
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
     from personalscraper.acquire.domain import WantedItem
-    from personalscraper.app.library.one_title import OneTitle
+    from personalscraper.app.library.one_title import MediumKind, OneTitle
     from personalscraper.core.identity import MediaRef
 
-__all__ = ["composed_title", "follow_title", "ids_of", "say_library_titles", "taken_instead", "wanted_by_hash"]
+__all__ = [
+    "composed_title",
+    "follow_title",
+    "held_instead",
+    "ids_of",
+    "library_title",
+    "say_library_titles",
+    "shares_an_id",
+    "taken_instead",
+    "wanted_by_hash",
+]
 
 #: The titles the library says, given by the composition; ``None`` until then (a follow reads its own title).
 _library_titles: OneTitle | None = None
@@ -87,6 +97,55 @@ def follow_title(store: AcquireStore, followed_id: int | None) -> str | None:
     return _library_titles.book().of(follow.media_ref, follow.kind, follow.title)
 
 
+def library_title(media_key: str | None, kind: MediumKind | None) -> str | None:
+    """Read the library's title of a medium named by its key alone.
+
+    Args:
+        media_key: The medium's ``<provider>:<id>`` wire key, if any.
+        kind: A film or a show; ``None`` when nothing says it.
+
+    Returns:
+        The title; ``None`` when the library holds no such medium.
+    """
+    return None if _library_titles is None else _library_titles.book().held(ids_of(media_key), kind)
+
+
+def held_instead(store: AcquireStore, wanted: WantedItem | None, since: str | None) -> str | None:
+    """Say which medium a torrent's corrected folder holds in place of the one it was grabbed for.
+
+    Args:
+        store: The open store.
+        wanted: The acquisition that grabbed the torrent, if any.
+        since: The medium its folder holds since a correction, by key (``CorrectedMedia.key_of``).
+
+    Returns:
+        *since*; ``None`` where nothing was corrected, or the correction gave back the medium asked for, which the
+        acquisition says better.
+    """
+    held = ids_of(since)
+    if held is None or wanted is None:
+        return since
+    follow = store.follow.get(wanted.followed_id)
+    asked = [wanted.media_ref, *([] if follow is None else [follow.media_ref])]
+    return None if any(shares_an_id(held, one) for one in asked) else since
+
+
+def shares_an_id(one: MediaRef, other: MediaRef) -> bool:
+    """Say whether two references name one id of the same provider.
+
+    Args:
+        one: A reference.
+        other: Another.
+
+    Returns:
+        ``True`` when a provider's id is set on both and equal.
+    """
+    return any(
+        mine is not None and mine == theirs
+        for mine, theirs in ((one.tvdb_id, other.tvdb_id), (one.tmdb_id, other.tmdb_id), (one.imdb_id, other.imdb_id))
+    )
+
+
 def taken_instead(store: AcquireStore, wanted: WantedItem | None) -> str | None:
     """Name the film a grabbed torrent carries when it is not the one it was grabbed for.
 
@@ -109,23 +168,30 @@ def taken_instead(store: AcquireStore, wanted: WantedItem | None) -> str | None:
     )
 
 
-def composed_title(store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None) -> str | None:
+def composed_title(
+    store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None, since: str | None = None
+) -> str | None:
     """Compose an obligation's title.
 
     ``"<title> S01E10"`` for an episode, ``"<title> S01"`` for a season pack, the title alone for a
-    film; else the filed file's name without its video extension.
+    film; else the filed file's name without its video extension. A corrected folder's is the title of the
+    medium it holds, with the same season and episode.
 
     Args:
         store: The open store.
         wanted: The acquisition that grabbed the torrent, if any.
         dispatched_path: Where the dispatch filed the files, if it did.
+        since: The medium its folder holds since a correction, by key.
 
     Returns:
         The title, or ``None`` when neither names one.
     """
-    if (other := taken_instead(store, wanted)) is not None:
+    if since is None and (other := taken_instead(store, wanted)) is not None:
         return other
-    title = follow_title(store, wanted.followed_id) if wanted is not None else None
+    held = held_instead(store, wanted, since)
+    title = None if wanted is None else follow_title(store, wanted.followed_id)
+    if held is not None and wanted is not None:
+        title = library_title(held, "movie" if wanted.kind == "movie" else "show")
     if wanted is not None and title is not None:
         if wanted.season is not None and wanted.episode is not None:
             return f"{title} S{wanted.season:02d}E{wanted.episode:02d}"

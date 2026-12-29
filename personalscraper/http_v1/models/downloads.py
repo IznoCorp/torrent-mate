@@ -263,7 +263,7 @@ class DownloadModel(ContractModel):
             ``None`` unless it still downloads and the last reswitch pass held it back.
         freeleech: What its tracker stated of the release when the grab that took it searched again;
             ``None`` when the tracker did not say, or no grab of this instance kept a reading of it.
-        asked_for: The film it was grabbed for, when it holds another one; ``None`` otherwise.
+        asked_for: What it was grabbed for, when it holds another medium; ``None`` otherwise.
     """
 
     info_hash: str

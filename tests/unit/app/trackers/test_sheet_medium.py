@@ -686,8 +686,10 @@ def test_the_web_composition_reads_the_corrected_folders(
     test_config.indexer.db_path = library.path
     ensure_app_schema(test_config.app_db_path)
 
-    _build_tracker_services(test_config, MagicMock(), MagicMock(), MagicMock(), FakeProviders(FakeTmdb()))
+    services = _build_tracker_services(test_config, MagicMock(), MagicMock(), MagicMock(), FakeProviders(FakeTmdb()))
 
+    reads = (services.downloads._downloads, services.downloads._obligations, services.roster._roster)
+    assert all(isinstance(read._corrected, CorrectedMediaRead) for read in reads)
     wired: dict[str, Any] = _UploadServiceSpy.wired
     assert wired["medium"](stores.seeding).medium_of(HASH_A).title == "Heat"
     assert wired["title_ids"](stores.seeding).keys_of(HASH_A) == (f"hash:{HASH_A}", "movie:tmdb:949")

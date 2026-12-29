@@ -148,13 +148,14 @@ export function errorOf(entry: Download): string | null {
 }
 
 /**
- * That the entry holds another film than the one it was taken for, as Acquisition says it of the request.
+ * That the entry holds another film or show than the one it was taken for, as Acquisition says it of the request.
  *
  * @param entry The download client's entry.
- * @returns The sentence, naming the film asked for; null when its release contradicts nothing.
+ * @returns The sentence, naming what was asked for; null when nothing contradicts it.
  */
 export function notAskedOf(entry: Download): string | null {
-  return entry.askedFor == null ? null : i18next.t("screens.torrents.notAsked", { asked: entry.askedFor });
+  if (entry.askedFor == null) return null;
+  return i18next.t(`screens.torrents.${entry.kind === "movie" ? "notAsked" : "notAskedShow"}`, { asked: entry.askedFor });
 }
 
 /**

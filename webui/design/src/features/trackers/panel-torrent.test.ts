@@ -212,9 +212,15 @@ describe("a torrent that is not the film asked for", () => {
   } as never);
 
   it("is said so by its card and by its panel", () => {
-    const entry = { ...seeded, title: "Avatar (2009)", askedFor: "Avatar 5" };
+    const entry = { ...seeded, kind: "movie", title: "Avatar (2009)", askedFor: "Avatar 5" } as Download;
     expect(torrentItemMarkup(entry, undefined, false, () => undefined)).toContain('data-part="torrents/not-asked"');
     expect(panelOf(entry)?.blocs).toContainEqual({ type: "note", text: said });
+  });
+
+  it("names a show as a show", () => {
+    const entry = { ...seeded, kind: "season", season: 2, title: "Harbour Lights", askedFor: "Autumn Quarry" } as Download;
+    const words = i18next.t("screens.torrents.notAskedShow", { asked: "Autumn Quarry" });
+    expect(panelOf(entry)?.blocs).toContainEqual({ type: "note", text: words });
   });
 
   it("is said of no other", () => {

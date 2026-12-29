@@ -45,6 +45,7 @@ def test_the_card_reads_get_the_staging_directories_by_kind() -> None:
 
     reads = services.cards()
 
+    assert reads._lost is not None and reads._lost._corrected is not None  # type: ignore[attr-defined]
     gone_from_shows = Tunnel(
         id=TunnelId("t-show"), created_at=1, updated_at=1, staging_path="/tmp/staging/002-TVSHOWS/Nothing.Named"
     )

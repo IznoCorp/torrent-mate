@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Protocol
 from personalscraper.app.trackers.corrected import CorrectedMedia, CorrectedMediaRead
 from personalscraper.app.trackers.entries import ClientSession, read_client
 from personalscraper.app.trackers.entry_tracker import EntryTracker
-from personalscraper.app.trackers.media import ids_of
+from personalscraper.app.trackers.media import ids_of, shares_an_id
 
 if TYPE_CHECKING:
     from personalscraper.acquire._ports import AcquireStore
@@ -166,24 +166,13 @@ class MediaCrossSeedRead:
         for item in entries:
             info_hash = item.hash.lower()
             tunnel = self._tunnels.by_hash(info_hash)
-            tunnel_ref = None if tunnel is None else ids_of(corrected.key_of(tunnel) or tunnel.media_key)
-            named = [*known.get(info_hash, []), *([] if tunnel_ref is None else [(tunnel_ref, None)])]
-            if any(_shares_an_id(one, ref) and (kind is None or one_kind in (None, kind)) for one, one_kind in named):
+            named = list(known.get(info_hash, []))
+            held = ids_of(since := corrected.key_of(info_hash, tunnel))
+            if held is not None and not any(shares_an_id(held, asked) for asked, _kind in named):
+                # ITS FOLDER CORRECTED SINCE, it is no longer listed under the medium it was grabbed for.
+                named = [(held, named[0][1] if named else None)]
+            elif (own := ids_of(since or (None if tunnel is None else tunnel.media_key))) is not None:
+                named.append((own, None))
+            if any(shares_an_id(one, ref) and (kind is None or one_kind in (None, kind)) for one, one_kind in named):
                 carrying.append(item)
         return carrying
-
-
-def _shares_an_id(one: MediaRef, other: MediaRef) -> bool:
-    """Say whether two references name one id of the same provider.
-
-    Args:
-        one: A reference.
-        other: Another.
-
-    Returns:
-        ``True`` when a provider's id is set on both and equal.
-    """
-    return any(
-        mine is not None and mine == theirs
-        for mine, theirs in ((one.tvdb_id, other.tvdb_id), (one.tmdb_id, other.tmdb_id), (one.imdb_id, other.imdb_id))
-    )
