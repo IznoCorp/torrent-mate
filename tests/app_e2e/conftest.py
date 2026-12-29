@@ -143,7 +143,7 @@ class OfflineProviders:
     """
 
     def __init__(self) -> None:
-        """Hold TMDB's answers for the seeded movie and the films it is corrected to; TVDB knows nothing."""
+        """Hold TMDB's answers for the seeded movie and the films it is corrected to, and TVDB's for the seeded show."""
         heat = MediaDetails(
             provider="tmdb",
             provider_id="949",
@@ -157,7 +157,16 @@ class OfflineProviders:
         )
         fargo = MediaDetails(provider="tmdb", provider_id="275", title="Fargo", year=1996, overview="", external_ids={})
         films = {"949": heat, "334": magnolia, "275": fargo}
-        self._clients = {"tmdb": SearchableClient(movies=films), "tvdb": SearchableClient()}
+        outer_range = MediaDetails(
+            provider="tvdb",
+            provider_id="404040",
+            title=SeededLibrary().show,
+            year=2022,
+            overview="Provider synopsis.",
+            external_ids={},
+        )
+        shows = {"404040": outer_range}
+        self._clients = {"tmdb": SearchableClient(movies=films), "tvdb": SearchableClient(shows=shows)}
 
     def get(self, provider: str) -> FakeClient:
         """Return the client of ``provider``.

@@ -27,7 +27,7 @@ class AcquireLostSeeds:
 
         Args:
             open_store: Opens ``acquire.db`` for one call; the store is closed after it.
-            corrected: Reads the torrents whose folder was corrected since; ``None`` knows of none.
+            corrected: Reads the medium a torrent holds when its request does not say it; ``None`` knows of none.
         """
         self._corrected = corrected
         self._open_store = open_store
@@ -46,13 +46,13 @@ class AcquireLostSeeds:
                 if (stage := marks.stage_of(row)) in (Loss.BROKEN, Loss.BACK) and row.breached_at is not None
             ]
             wanted = wanted_by_hash(store, [row.info_hash for row, _, _ in rows])
-            since = {} if self._corrected is None else self._corrected.keys(store, wanted)
+            held = {} if self._corrected is None else self._corrected.held(store, wanted)
             return [
                 LostSeed(
                     info_hash=row.info_hash.lower(),
                     tracker=row.source_tracker,
                     title=composed_title(
-                        store, wanted.get(hashed := row.info_hash.lower()), row.dispatched_path, since.get(hashed)
+                        store, wanted.get(hashed := row.info_hash.lower()), row.dispatched_path, held.get(hashed)
                     )
                     or row.info_hash.lower(),
                     since=broken_at,

@@ -13,6 +13,7 @@ of being threaded through each of the five readers that call it.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from personalscraper.app.library.one_title import MediumKind, OneTitle
 
 __all__ = [
+    "HeldMedium",
     "composed_title",
     "follow_title",
     "held_instead",
@@ -38,6 +40,20 @@ __all__ = [
     "taken_instead",
     "wanted_by_hash",
 ]
+
+
+@dataclass(frozen=True)
+class HeldMedium:
+    """The medium a grabbed torrent holds, when something says it better than the request that took it.
+
+    Attributes:
+        title: Its title; ``None`` when nothing gives one.
+        ids: Its provider ids, if any.
+    """
+
+    title: str | None
+    ids: MediaRef | None
+
 
 #: The titles the library says, given by the composition; ``None`` until then (a follow reads its own title).
 _library_titles: OneTitle | None = None
@@ -170,29 +186,29 @@ def taken_instead(store: AcquireStore, wanted: WantedItem | None) -> str | None:
 
 
 def composed_title(
-    store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None, since: str | None = None
+    store: AcquireStore, wanted: WantedItem | None, dispatched_path: str | None, held: HeldMedium | None = None
 ) -> str | None:
     """Compose an obligation's title.
 
     ``"<title> S01E10"`` for an episode, ``"<title> S01"`` for a season pack, the title alone for a
-    film; else the filed file's name without its video extension. A corrected folder's is the title of the
-    medium it holds, with the same season and episode.
+    film; else the filed file's name without its video extension. A torrent that holds another medium than the
+    one asked for is titled by it, with the same season and episode.
 
     Args:
         store: The open store.
         wanted: The acquisition that grabbed the torrent, if any.
         dispatched_path: Where the dispatch filed the files, if it did.
-        since: The medium its folder holds since a correction, by key.
+        held: The medium it holds, when a correction or its identification says it (``CorrectedMediaRead.held``).
 
     Returns:
         The title, or ``None`` when neither names one.
     """
-    if since is None and (other := taken_instead(store, wanted)) is not None:
+    if held is None and (other := taken_instead(store, wanted)) is not None:
         return other
-    held = held_instead(store, wanted, since)
-    title = None if wanted is None else follow_title(store, wanted.followed_id)
-    if held is not None and wanted is not None:
-        title = library_title(held, "movie" if wanted.kind == "movie" else "show")
+    if held is not None:
+        title = held.title
+    else:
+        title = None if wanted is None else follow_title(store, wanted.followed_id)
     if wanted is not None and title is not None:
         if wanted.season is not None and wanted.episode is not None:
             return f"{title} S{wanted.season:02d}E{wanted.episode:02d}"
