@@ -245,7 +245,7 @@ def _merge_held(
     try:
         # An image taken from the video never takes the place of a real one the library holds, nor does any of one
         # that cannot be read.
-        stay = keep_real_images(source, dest)
+        stay = keep_real_images(source, dest, leave)
 
         # Resolve filename conflicts on (season, episode) key BEFORE
         # the rsync. Files moved to backup_dir here are restored on
