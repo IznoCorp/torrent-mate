@@ -141,7 +141,7 @@ class StepReasonCode(StrEnum):
     VERIFY_BLOCKED = "step.verify.blocked"  # name, checks: list of check names
     # name, release, accepted: the audio tiers asked, found: the languages held, episodes: those concerned (none for a
     # film), request: "closed" when no other release can be looked for
-    VERIFY_AUDIO_MISSING = "step.verify.audio_missing"
+    VERIFY_AUDIO_MISSING = "step.verify.audio_missing"  # name, release, accepted, found, episodes, request
 
     TRAILERS_STATE_LOCKED = "step.trailers.state_locked"  # another process holds the state file
     TRAILERS_STATE_WRITE_FAILED = "step.trailers.state_write_failed"  # errorClass
