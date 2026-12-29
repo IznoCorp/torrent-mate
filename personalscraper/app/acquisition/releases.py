@@ -263,7 +263,8 @@ class ReleaseReads:
         """
         if film is None:
             return candidates
-        kept = {one.title for one in filter_to_movie(candidates, [film.title, film.original_title], film.year)}
+        titles = [film.title, film.original_title]
+        kept = {one.title for one in filter_to_movie(candidates, titles, film.year, already_found=True)}
         return [one for one in candidates if one.title in kept]
 
     def _offers_of_every(self, actor: Actor, season: int | None, episode: int | None) -> tuple[ReleaseOffer, ...]:
