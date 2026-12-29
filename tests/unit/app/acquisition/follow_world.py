@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Literal
 
 from personalscraper.acquire.cadence import Cadence, CadenceTier
-from personalscraper.acquire.domain import FollowedSeries, WantedItem
+from personalscraper.acquire.domain import FollowedSeries, SeriesCatalog, WantedItem
 from personalscraper.acquire.store import ConcreteAcquireStore, build_acquire_store
 from personalscraper.app.accounts.actor import Actor, RoleKind
 from personalscraper.app.accounts.ceiling import InstanceCeiling
@@ -324,6 +324,8 @@ class FollowWorld:
         self.asked_since: list[dict[str, int]] = []
         #: The search pass a due time is served by, as the scheduler fires it; the due time itself by default.
         self.search_fire: Callable[[float], int | None] = int
+        #: What the provider answers of a show asked for now: nothing by default.
+        self.read_show: Callable[[MediaRef, str, date], SeriesCatalog | None] = lambda ref, title, today: None
         self.follows = FollowService(
             never_taken=self._never_taken,
             open_store=self.open_store,
@@ -339,6 +341,7 @@ class FollowWorld:
             search_fire=lambda due: self.search_fire(due),
             held_films=self.held_films,
             journeys=FilmJourneys(tmp_path / "app.db"),
+            read_show=lambda ref, title, today: self.read_show(ref, title, today),
         )
         self.seasons = SeasonAsk(
             open_store=self.open_store,

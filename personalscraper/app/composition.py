@@ -73,7 +73,7 @@ if TYPE_CHECKING:
 
     from personalscraper.acquire._ports import AcquireStore, TrackerHealthSubStore
     from personalscraper.acquire.catalogue import ProviderLookup, TvCatalogueClient
-    from personalscraper.acquire.domain import FollowedSeries, FollowKind
+    from personalscraper.acquire.domain import FollowedSeries, FollowKind, SeriesCatalog
     from personalscraper.acquire.follow_rules import Catalogue
     from personalscraper.acquire.store import ConcreteAcquireStore
     from personalscraper.api.metadata.registry import ProviderRegistry
@@ -1056,7 +1056,7 @@ def _build_tunnel_services(
         queued_follow_passes,
         searches_under_way,
     )
-    from personalscraper.app.tunnels.film_ending import FilmFollowEnding, FilmJourneys  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.film_ending import FilmJourneys, FollowEnding  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.plex import (  # noqa: PLC0415 — idem
         held_key,
         held_keys,
@@ -1066,6 +1066,7 @@ def _build_tunnel_services(
     )
     from personalscraper.app.tunnels.quarantine import Quarantine  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.read_model import CardReads, CardRequester, RequesterVia  # noqa: PLC0415 — idem
+    from personalscraper.app.tunnels.show_ending import EndedShows  # noqa: PLC0415 — idem
     from personalscraper.app.tunnels.staging import LibraryJournal, StagedMedia  # noqa: PLC0415 — idem
     from personalscraper.conf.loader import resolve_config_path  # noqa: PLC0415 — tests patch it at its source module
     from personalscraper.conf.staging import folder_names_of, library_series_of  # noqa: PLC0415 — idem
@@ -1078,11 +1079,12 @@ def _build_tunnel_services(
     index_db = config.indexer.db_path
     assert acquire_db is not None and index_db is not None  # resolved by the config loader
     tunnels = TunnelService(store=app_store, event_bus=event_bus, requesters=AcquireRequesters(acquire_db), plex=plex)
-    # A match the operator confirms ends its journey here: its film's follow ends with it (2026-09-15).
-    FilmFollowEnding(
+    # A match the operator confirms ends its journey here: its follow ends with it (2026-09-15, 2026-12-29).
+    FollowEnding(
         app_store.tunnels,
         lambda: build_acquire_store(config.acquire),
         FilmJourneys(config.app_db_path).on_their_way,
+        EndedShows.for_environment(config, settings),
     ).subscribe(event_bus)
     search = v1_candidate_search(config, settings, providers)
     active = config.torrent.active and not config.torrent.active_client_disabled()
@@ -1422,13 +1424,14 @@ def _build_acquisition_services(
     Returns:
         The bundle.
     """
-    from personalscraper.acquire.airing import seasons_out  # noqa: PLC0415 — idem
+    from personalscraper.acquire.airing import poll_catalog, seasons_out  # noqa: PLC0415 — idem
     from personalscraper.acquire.cost_limits import BYTES_PER_GIGABYTE  # noqa: PLC0415 — idem
     from personalscraper.acquire.delete_authority import (  # noqa: PLC0415 — idem
         DeleteAuthority,
         build_delete_authority,
     )
     from personalscraper.acquire.desired import cadence_from_config  # noqa: PLC0415 — idem
+    from personalscraper.acquire.domain import FollowedSeries  # noqa: PLC0415 — idem
     from personalscraper.acquire.entry_tracker import EntryTracker  # noqa: PLC0415 — idem
     from personalscraper.acquire.standing import tracker_economies  # noqa: PLC0415 — idem
     from personalscraper.acquire.store import (  # noqa: PLC0415 — the acquisition tree loads when these services are built
@@ -1544,7 +1547,16 @@ def _build_acquisition_services(
         open_store=open_store,
     )
 
+    def read_show(ref: MediaRef, title: str, today: date) -> SeriesCatalog | None:
+        """Read a show at its provider now; ``None`` when it does not answer."""
+        registry = providers.registry()
+        if registry is None:
+            return None
+        asked = FollowedSeries(media_ref=ref, title=title, added_at=0, kind="show")
+        return next(iter(poll_catalog([asked], registry, today=today)), None)
+
     follows = FollowService(
+        read_show=read_show,
         open_store=open_store,
         open_ownership=open_ownership,
         app_store=app_store,

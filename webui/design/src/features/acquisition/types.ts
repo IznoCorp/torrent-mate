@@ -34,8 +34,11 @@ export type SearchResults = Schemas["SearchResults"];
 // foldings are a sentence about the machine that is not true.
 export type FollowOutcome = "added" | "held" | "refused";
 
-/** What came of an add, and the follow as the server answered it: a medium already asked for keeps its profile. */
-export type AddOutcome = { came: FollowOutcome; follow?: Partial<Follow> };
+/**
+ * What came of an add: the follow as the server answered it (a medium already asked for keeps its profile), or
+ * the refusal it answered.
+ */
+export type AddOutcome = { came: FollowOutcome; follow?: Partial<Follow>; failure?: unknown };
 
 /**
  * What a pause or a removal came to, once the layer answered: done, held by the

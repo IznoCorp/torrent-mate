@@ -35,6 +35,7 @@ from personalscraper.acquire.events import SeriesFollowed, SeriesUnfollowed
 from personalscraper.acquire.title_resolver import resolve_series_title
 from personalscraper.app.supervisor.acquisition_execution import detect_counts
 from personalscraper.app.tunnels.film_ending import FilmJourneys
+from personalscraper.app.tunnels.show_ending import EndedShows
 from personalscraper.cli_app import app as _root_app
 from personalscraper.cli_helpers import handle_cli_errors, per_step_boundary
 from personalscraper.cli_state import state
@@ -314,6 +315,7 @@ def follow_detect(
                 event_bus=app_context.event_bus,
                 config=config,
                 journeys=FilmJourneys(config.app_db_path),
+                ended_shows=EndedShows.for_environment(config, settings),
             )
             result = service.run(
                 series=series,
@@ -383,6 +385,8 @@ def _detect_action_cell(action: DetectAction, *, dry_run: bool) -> str:
     outcome = action.outcome
     if outcome is DetectOutcome.FILM_ACQUIRED:
         return "[green]" + t("cli_acquisition.follow.detect.cell_film_acquired") + "[/green]"
+    if outcome is DetectOutcome.SHOW_ENDED:
+        return "[green]" + t("cli_acquisition.follow.detect.cell_show_ended") + "[/green]"
     if outcome is DetectOutcome.SKIPPED_OWNED:
         return "[yellow]" + t("cli_acquisition.follow.detect.cell_skipped_owned") + "[/yellow]"
     if outcome is DetectOutcome.SKIPPED_DUP:

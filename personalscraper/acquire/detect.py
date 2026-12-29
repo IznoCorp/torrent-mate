@@ -4,7 +4,9 @@ Stage A of the acquisition flow: polls the active followed set for aired
 episodes, reconciles grabbed rows against the library, then decides — per
 followed film and per aired episode — whether to enqueue a wanted item, skip it
 (owned / duplicate), resurrect a wrongfully-abandoned row, or (for a film whose
-media already landed) close it and retire the follow.
+media already landed) close it and retire the follow. The follow of a show its
+provider announces ended leaves too, once held whole and shown by Plex
+(:class:`EndsShows`); a show merely up to date stays.
 
 This business logic used to live entirely in ``commands/follow.py``; unlike
 ``grab`` (:class:`~personalscraper.acquire.service.AcquisitionService`) and
@@ -125,6 +127,8 @@ class DetectOutcome(str, Enum):
     """Per-item detect outcome — the CLI maps it to a table-cell label."""
 
     FILM_ACQUIRED = "film_acquired"
+    #: A show its provider announces ended, held whole and shown by Plex: its follow ended.
+    SHOW_ENDED = "show_ended"
     SKIPPED_OWNED = "skipped_owned"
     SKIPPED_DUP = "skipped_dup"
     SKIPPED_COVERED = "skipped_covered"
@@ -270,6 +274,35 @@ class FilmJourneys(Protocol):
         ...
 
 
+class EndsShows(Protocol):
+    """What ends the follow of a show that is over (``app/tunnels/show_ending.py``)."""
+
+    def end(
+        self,
+        store: AcquireStore,
+        show: FollowedSeries,
+        bus: EventBus,
+        *,
+        today: date,
+        now: int,
+        polled: SeriesCatalog | None = None,
+    ) -> bool:
+        """Remove a show's follow when the show is over, held whole and shown by Plex; it never raises.
+
+        Args:
+            store: The open acquire store.
+            show: The show's follow.
+            bus: Where its removal is announced.
+            today: The reference date.
+            now: The instant, epoch seconds.
+            polled: What the provider answered in this pass.
+
+        Returns:
+            Whether the follow ended.
+        """
+        ...
+
+
 def filed_since_asked(journeys: FilmJourneys, requesters: RequesterSubStore, film: FollowedSeries) -> bool:
     """Whether a journey filed a film since its follow was asked: what it asked was done.
 
@@ -315,6 +348,7 @@ class DetectService:
         event_bus: EventBus,
         config: Config,
         journeys: FilmJourneys | None = None,
+        ended_shows: EndsShows | None = None,
     ) -> None:
         """Store the injected collaborators.
 
@@ -327,7 +361,9 @@ class DetectService:
             journeys: What the journeys say of a film: one on its way to its Plex check keeps its follow to
                 that journey's end, and one filed then deleted is not asked again. ``None`` for a caller that
                 knows no journey.
+            ended_shows: Ends the follow of a show that is over; ``None`` ends no show's.
         """
+        self._ended_shows = ended_shows
         self._journeys = journeys
         self._store = store
         self._ownership = ownership
@@ -481,6 +517,14 @@ class DetectService:
             by_show.setdefault(ep.media_ref, []).append(ep)
         for episodes in by_show.values():
             self._detect_show(episodes, by_ref, actions, counts, dry_run=dry_run, now=now, today=today, undated=undated)
+        if self._ended_shows is not None and not dry_run:
+            # AFTER THE SHOWS WERE DETECTED: an episode this pass has just asked for keeps its show.
+            for catalog in catalogs:
+                show = by_ref.get(catalog.media_ref)
+                if show is not None and self._ended_shows.end(
+                    self._store, show, self._event_bus, today=today, now=now, polled=catalog
+                ):
+                    actions.append(DetectAction("show", show.title, None, None, None, None, DetectOutcome.SHOW_ENDED))
 
         summary = DetectSummary(
             enqueued=counts.enqueued,

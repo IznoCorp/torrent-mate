@@ -256,6 +256,9 @@ def poll_catalog(
                 unread_seasons.append(season_num)
                 continue
 
+            if not episodes:
+                # A season listed before any of its episodes: announced, its dates not known.
+                undated_seasons.append(season_num)
             for ep in episodes:
                 parsed = _parse_date(ep.air_date)
                 if parsed is None and season_num not in undated_seasons:

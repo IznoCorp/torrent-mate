@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.app_e2e.conftest import AppServer
+from personalscraper.acquire.domain import AiredEpisode, FollowedSeries, SeriesCatalog
+from tests.app_e2e.conftest import AppServer, OfflineProviders
 
 if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page, Request, Route, WebSocketRoute
@@ -224,3 +226,37 @@ def test_a_switch_turned_back_by_a_refusal_ignores_the_tap_already_on_its_way(
 
     assert len(asked) == 1
     assert switch.get_attribute("aria-checked") == before
+
+
+@pytest.fixture
+def an_ended_show(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the provider announce the seeded show ended, its two episodes the library holds being all it aired.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+    """
+
+    def poll(shows: list[FollowedSeries], registry: object, *, today: date) -> list[SeriesCatalog]:
+        ref = shows[0].media_ref
+        aired = [AiredEpisode(ref, 1, one, date(2022, 4, one), "") for one in (1, 2)]
+        return [SeriesCatalog(None, ref, "Ended", aired)]
+
+    monkeypatch.setattr(OfflineProviders, "registry", lambda self: object(), raising=False)
+    monkeypatch.setattr("personalscraper.acquire.airing.poll_catalog", poll)
+
+
+@pytest.mark.usefixtures("an_ended_show")
+def test_an_ended_show_held_whole_is_not_followed_and_the_person_is_told_why(
+    app_server: AppServer, signed_in_page: Page
+) -> None:
+    """Followed, it would leave at the next pass without a word: the tap says so, and offers « Follow » again."""
+    page = signed_in_page
+    page.goto(app_server.origin + _SHOW)
+    follow = page.locator('[data-part="sheet/actions"] [data-follow]')
+    follow.wait_for()
+
+    page.mouse.click(*_middle(follow))
+
+    page.get_by_text("This show has ended and your library already has every episode").wait_for()
+    follow.wait_for()
+    assert page.request.get(app_server.origin + _FOLLOWED).json() == []

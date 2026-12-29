@@ -23,6 +23,7 @@ import pytest
 from personalscraper.app.acquisition.states import (
     SERIES_ENDED_STATUSES,
     derive_follow_status,
+    season_ahead,
     series_has_ended,
 )
 
@@ -130,3 +131,30 @@ class TestAbsenceOfAnnouncementIsNotAnEnding:
         announcement_only_rule_would_say = "ended"
         assert caught_up(series_status="Continuing", announced_count=0) != announcement_only_rule_would_say
         assert caught_up(series_status="Continuing", announced_count=0) == "up_to_date"
+
+
+class TestSeasonAhead:
+    """A season to come keeps « Terminé » from being said (the operator, 2026-12-29)."""
+
+    @pytest.mark.parametrize(
+        ("undated", "aired", "ahead"),
+        [
+            ((3,), (1, 2), True),
+            ((), (1, 2), False),
+            ((0,), (1, 2), False),
+            ((1,), (1, 2), False),
+            ((2,), (1, 2), False),
+            ((0, 2, 3), (1, 2), True),
+            ((1,), (), True),
+        ],
+    )
+    def test_only_a_season_after_the_last_aired_one_is_new(
+        self, undated: tuple[int, ...], aired: tuple[int, ...], ahead: bool
+    ) -> None:
+        """An old undated special, or an episode forgotten in a season that aired, announces nothing."""
+        assert season_ahead(undated, aired) is ahead
+
+    def test_an_ended_show_with_a_season_to_come_is_up_to_date(self) -> None:
+        """The provider still says « Ended », and lists a new season: the card does not say « Terminé »."""
+        assert caught_up(series_status="Ended", new_season=True) == "up_to_date"
+        assert caught_up(series_status="Ended", new_season=False) == "ended"
