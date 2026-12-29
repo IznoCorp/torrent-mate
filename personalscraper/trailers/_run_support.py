@@ -15,9 +15,17 @@ and ``..._clear_state_for_item`` mock targets keep resolving.
 
 from __future__ import annotations
 
+import http.client
+import json
+import socket
+import ssl
+import urllib.error
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+import requests
+
+from personalscraper.api._contracts import ApiError, CircuitOpenError
 from personalscraper.logger import get_logger
 from personalscraper.trailers.state import (
     TrailerState,
@@ -28,6 +36,35 @@ from personalscraper.trailers.state import (
 )
 
 log = get_logger(__name__)
+
+#: What is raised when a source did not answer, or answered a refusal or no JSON. All else is a defect of ours, or of
+#: this machine (a disk, a right), and is never told as an outage.
+_NO_ANSWER: tuple[type[Exception], ...] = (
+    ApiError,
+    CircuitOpenError,
+    requests.RequestException,
+    urllib.error.URLError,
+    http.client.HTTPException,
+    json.JSONDecodeError,
+    ConnectionError,
+    TimeoutError,
+    socket.gaierror,
+    ssl.SSLError,
+)
+
+
+def source_did_not_answer(exc: Exception) -> bool:
+    """Tell a source that did not answer from a crash of the application.
+
+    Args:
+        exc: What was raised while a trailer was looked for or downloaded.
+
+    Returns:
+        Whether a source did not answer.
+    """
+    from yt_dlp.utils import YoutubeDLError  # noqa: PLC0415 — slow to import, and only a failure needs it
+
+    return isinstance(exc, (*_NO_ANSWER, YoutubeDLError))
 
 
 @dataclass(frozen=True)
