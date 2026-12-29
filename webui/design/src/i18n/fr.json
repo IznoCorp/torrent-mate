@@ -1951,8 +1951,8 @@
         "log_errors_other": "{{count}} erreurs dans le journal de l'application.",
         "log_unreadable": "Le journal de l'application n'a pas pu être lu.",
         "unrecorded": "Ce passage n'a pas enregistré lesquelles : il date d'avant leur conservation.",
-        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images) n'arrive pas depuis plus d'un jour.",
-        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images) n'arrivent pas depuis plus d'un jour.",
+        "media_owed_one": "{{count}} élément manquant (bande-annonce, titres, images, ou leur affichage dans Plex) n'arrive pas depuis plus d'un jour.",
+        "media_owed_other": "{{count}} éléments manquants (bandes-annonces, titres, images, ou leur affichage dans Plex) n'arrivent pas depuis plus d'un jour.",
         "plex_gone_one": "Plex affiche encore {{count}} média supprimé depuis plus d'un jour.",
         "plex_gone_other": "Plex affiche encore {{count}} médias supprimés depuis plus d'un jour."
       },

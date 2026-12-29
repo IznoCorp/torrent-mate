@@ -1951,8 +1951,8 @@
         "log_errors_other": "{{count}} errors in the application's log.",
         "log_unreadable": "The application's log could not be read.",
         "unrecorded": "This run did not record which: it predates their keeping.",
-        "media_owed_one": "{{count}} missing item (trailer, titles, images) has not come for more than a day.",
-        "media_owed_other": "{{count}} missing items (trailers, titles, images) have not come for more than a day.",
+        "media_owed_one": "{{count}} missing item (trailer, titles, images, or their display in Plex) has not come for more than a day.",
+        "media_owed_other": "{{count}} missing items (trailers, titles, images, or their display in Plex) have not come for more than a day.",
         "plex_gone_one": "Plex has been showing {{count}} deleted medium for more than a day.",
         "plex_gone_other": "Plex has been showing {{count}} deleted media for more than a day."
       },
