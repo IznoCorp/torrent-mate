@@ -11,10 +11,12 @@ from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.ceiling import InstanceCeiling
 from personalscraper.app.acquisition.follow_poster_asks import FOLLOW_POSTER
 from personalscraper.app.jobs.health_check import check_media_owed, found_in_facts
+from personalscraper.app.library.identity import Provider
 from personalscraper.app.owed.kinds import KINDS
-from personalscraper.app.owed.reads import OwedReads, OwedThing
+from personalscraper.app.owed.reads import DeletedMedium, OwedReads, OwedThing
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 
@@ -225,3 +227,53 @@ def test_a_follows_missing_poster_kept_beside_is_neither_tried_nor_said_nor_lost
 
     assert (folder / "Film-trailer.mp4").exists()
     assert library.store.owed.rows() == [follow]
+
+
+def _plex_keeps(library: Library, folder: Path) -> None:
+    """Have Plex list a deleted medium for a day.
+
+    Args:
+        library: The library.
+        folder: Where the medium was.
+    """
+    library.store.plex_gone.save(PlexGoneRow(folder, 1.0, "still_listed", 5, library.now + DAY))
+
+
+def test_a_medium_filed_again_is_no_longer_said_deleted(library: Library) -> None:
+    """Its row waits up to a day for Plex's next turn: the folder is back, and right (review of 2026-12-29).
+
+    Design: docs/reference/plex-api.md#what-left-the-disks
+    Contract: a medium whose folder is there again is neither listed nor counted among those Plex keeps.
+    """
+    _row, folder = library.movie("Film", "1")
+    _plex_keeps(library, folder)
+    _plex_keeps(library, folder.with_name("Gone"))
+
+    assert [one.name for one in library.reads().still_in_plex(_ADMIN)] == ["Gone"]
+    assert library.reads().kept_by_plex() == 1
+
+
+@pytest.mark.parametrize(
+    ("detail", "category", "medium"),
+    [
+        ("intent: web:owner: media tmdb/593", "movies", (Provider.TMDB, "593", "movie")),
+        ("web:owner: media tvdb/259972", "tv_shows", (Provider.TVDB, "259972", "show")),
+        ("a folder left behind", "movies", None),
+        ("web:owner: media tmdb/593", None, None),
+    ],
+    ids=["film", "show", "no id", "no category"],
+)
+def test_a_deleted_medium_is_named_by_the_id_its_deletion_was_journaled_under(
+    library: Library, detail: str, category: str | None, medium: tuple[Provider, str, str] | None
+) -> None:
+    """Its sheet opens by its provider's id; without one, or in no category of films or shows, no link."""
+    kept = "elsewhere" if category is None else library.config.category(category).folder_name
+    folder = library.root / kept / "Gone"
+    _plex_keeps(library, folder)
+    AppDestructionJournal(library.config.app_db_path).record_strict(
+        op="delete", path=str(folder), actor="web:owner", detail=detail
+    )
+
+    [one] = library.reads().still_in_plex(_ADMIN)
+
+    assert one.medium == (None if medium is None else DeletedMedium(*medium))

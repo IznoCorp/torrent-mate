@@ -57,7 +57,7 @@ from personalscraper.nfo_utils import (
     parse_title_year,
 )
 from personalscraper.owed import OwedKindId, is_owed, note_unread_titles
-from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
+from personalscraper.reports.reasons import MissingPart, ReasonParam, StepReason, StepReasonCode
 from personalscraper.scraper._film_identity import (
     RESCRAPE_YEAR_TOLERANCE,
     IdentityMismatch,
@@ -85,6 +85,7 @@ ACTION_NFO_REGENERATED = "nfo_regenerated"
 ACTION_EPISODE_NFO_REGENERATED = "episode_nfo_regenerated"
 ACTION_ARTWORK_DOWNLOADED = "artwork_downloaded"
 ACTION_EPISODES_RENAMED = "episodes_renamed"
+ACTION_IMAGE_FROM_VIDEO = "image_taken_from_video"
 SKIP_LOW_CONFIDENCE = "low_confidence_match"
 SKIP_NO_MATCH = "no_match"
 SKIP_ALREADY_OK = "already_conforming"
@@ -952,6 +953,7 @@ def _rescrape_item(
         try:
             downloaded = 0
             lacking: list[StepReason] = []
+            held = _stand_ins(media_dir, media_type)
             if not dry_run:
                 from personalscraper.scraper._movie_convert import (
                     _coerce_to_movie_data,
@@ -984,6 +986,9 @@ def _rescrape_item(
             if dry_run or downloaded:
                 actions.append(ACTION_ARTWORK_DOWNLOADED)
                 log.info("library_rescrape_artwork", title=title, dry_run=dry_run, files=downloaded)
+            if any(one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN and _place_of(one) not in held for one in lacking):
+                # Written too: Plex reads the folder again for it as for any other.
+                actions.append(ACTION_IMAGE_FROM_VIDEO)
             if refused:
                 errors.append(t("cli_maintenance.rescrape.images_missing", count=len(refused)))
                 log.warning("library_rescrape_images_missing", title=title, count=len(refused))
@@ -1014,6 +1019,37 @@ def _rescrape_item(
         episodes_kept=[video.relative_to(media_dir).as_posix() for video in episodes_kept],
         failures=failures,
     )
+
+
+def _place_of(reason: StepReason) -> tuple[ReasonParam | None, ...]:
+    """Where the image a reason speaks of goes.
+
+    Args:
+        reason: The reason.
+
+    Returns:
+        Its part, its season and its episode.
+    """
+    return tuple(reason.params.get(name) for name in ("part", "season", "episode"))
+
+
+def _stand_ins(media_dir: Path, media_type: str) -> set[tuple[ReasonParam | None, ...]]:
+    """The places an image of the video already stands in at.
+
+    Args:
+        media_dir: The medium's folder.
+        media_type: ``"movie"`` or ``"tvshow"``.
+
+    Returns:
+        Them; none when the folder cannot be read, and Plex is then told rather than not.
+    """
+    from personalscraper.scraper.lacks import images_to_repair  # noqa: PLC0415
+
+    try:
+        images = images_to_repair(media_dir, show=media_type == "tvshow")
+    except OSError:
+        return set()
+    return {_place_of(one) for one in images if one.code is StepReasonCode.SCRAPE_IMAGE_STAND_IN}
 
 
 def _poster_absent(media_dir: Path) -> bool:

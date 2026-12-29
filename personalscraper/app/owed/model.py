@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DAY_S",
     "HOUR_S",
+    "NAMED_BY",
     "NEW_FOR_S",
     "Attempt",
     "Cause",
@@ -45,15 +46,17 @@ TRAILER_LANE: Final = "youtube"
 NEW_FOR_S: Final = 2 * DAY_S
 
 #: The provider that names a medium first, by kind; the rest are its other names.
-_NAMED_BY: Final = {"show": ("tvdb", "tmdb", "imdb"), "movie": ("tmdb", "tvdb", "imdb")}
+NAMED_BY: Final = {"show": ("tvdb", "tmdb", "imdb"), "movie": ("tmdb", "tvdb", "imdb")}
 
 
 class Cause(StrEnum):
-    """Why the last try gave nothing."""
+    """Why the last try gave nothing, by the outcome of the same name (:class:`Outcome`)."""
 
     NONE_FOUND = "none_found"
     FAILED = "failed"
     ASKED = "asked"
+    UNANSWERED = "unanswered"
+    BLOCKED = "blocked"
 
 
 class Outcome(StrEnum):
@@ -190,7 +193,7 @@ def medium_keys(kind: Literal["movie", "show"], ids: dict[str, int | str]) -> tu
         Its keys, the one it is remembered under first.
     """
     said = "tvshow" if kind == "show" else "movie"
-    return tuple(f"{said}:{one}:{ids[one]}" for one in _NAMED_BY[kind] if one in ids)
+    return tuple(f"{said}:{one}:{ids[one]}" for one in NAMED_BY[kind] if one in ids)
 
 
 def first_try(filed_at: float, now: float, looked_at: float | None = None) -> float:

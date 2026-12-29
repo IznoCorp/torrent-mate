@@ -245,6 +245,30 @@ def test_the_deletion_is_answered_while_plex_still_scans(shelf: Shelf) -> None:
     assert ("empty_trash", "1") in shelf.plex.calls
 
 
+def test_what_went_is_written_down_before_plex_is_told_apart(shelf: Shelf) -> None:
+    """The process may stop while Plex is told: the retry then finds the folder written down."""
+    _, folder = shelf.movie("Movie (2020)", "11")
+    store = AppStore(shelf.data_dir / "app.db")
+    shelf.deletion._store = store
+    let_go = threading.Event()
+
+    def section_for(path: Path) -> object:
+        """Hold Plex's first answer until the test lets it go."""
+        assert let_go.wait(10)
+
+    shelf.plex.section_for = section_for  # type: ignore[method-assign, assignment]
+    shelf.deletion._follow_ups = FollowUps()
+    try:
+        shelf.deletion.delete_media(shelf.actor, [MediaRef(tmdb_id=11)])
+        written = [(row.path, row.cause, row.attempts) for row in store.plex_gone.rows()]
+    finally:
+        let_go.set()
+        shelf.deletion.wait_for_plex()
+        store.close()
+
+    assert written == [(folder, None, 0)]
+
+
 def test_a_plex_that_breaks_apart_is_logged_and_stops_nothing(shelf: Shelf) -> None:
     """Nobody is left to hear it: the deletion was answered, and the wait for Plex ends."""
     shelf.movie("Movie (2020)", "11")

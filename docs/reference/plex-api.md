@@ -171,10 +171,15 @@ is only emptied while every location of the section is there and every disk is m
   for ever. One that lacks is made again before the scan, only on a disk really mounted, for a category the settings give
   it, when the index holds nothing in it (`app/library/category_folders.py`).
 - **Each deletion is written down before Plex is told** (`plex_gone`, migration 048) and forgotten only once Plex, asked,
-  lists nothing under the folder. The `owed-retry` job tells it again after 1, 3, 6, 12 then 24 h, without end; once a day
-  it looks in the deletion journal for one nobody wrote down.
+  lists nothing under the folder. The `owed-retry` job tells it again after 1, 3, 6, 12 then 24 h, without end. A
+  medium filed again is dropped at the next pass, and no screen says it deleted meanwhile.
+- **Once a day and a disk, the job looks in the deletion journal** for one nobody wrote down: the whole journal the first
+  time, then what it gained. A disk is noted as looked at (`owed_look`, `plex_gone:<disk>`) only once everything deleted
+  from it was judged. A disk away, a folder no listing answers for, a Plex or a journal that does not answer have it
+  read again an hour later, from the same moment; the run counts such disks (`plex_disks_unread`).
 - **Told**: Maintenance lists what Plex still shows and why (`readOwedMedia`, `stillInPlex`); the health check reports it
-  after a day.
+  after a day. Each opens its sheet by the provider's id its deletion was journaled under, a film or a show by the
+  category its folder was in; one whose deletion names no id has no link.
 - A sandbox asks its own sections alone, and never cleans the server's bundles.
 
 ### `GET /library/metadata/{ratingKey}` — a key does not last

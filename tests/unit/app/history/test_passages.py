@@ -45,7 +45,7 @@ from personalscraper.app.supervisor.model import (
 from personalscraper.app.supervisor.service import RunService
 from personalscraper.app.supervisor.supervisor import Supervisor
 from personalscraper.app.tunnels.blocks import RungBlocked, RungRefused, RungVanished, RungWithout
-from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId
+from personalscraper.app.tunnels.model import BlockReason, ClosureReason, Rung, RungState, Tunnel, TunnelId, TunnelKind
 from personalscraper.app.tunnels.plex import PlexMatchRung
 from personalscraper.app.tunnels.remarks import keep_remarks, keep_trailer_remark
 from personalscraper.app.tunnels.steps import RungKernel, RungWaiting
@@ -460,11 +460,12 @@ def test_a_filing_without_its_trailer_is_a_success_with_that_step_skipped(world:
     ]
 
 
-def _without_trailer(world: _World) -> RunRow:
+def _without_trailer(world: _World, kind: TunnelKind | None = None) -> RunRow:
     """A passage that filed its film without the trailer, YouTube having refused.
 
     Args:
         world: The environment.
+        kind: What the journey says it carries.
 
     Returns:
         Its run, as recorded.
@@ -476,7 +477,7 @@ def _without_trailer(world: _World) -> RunRow:
         keep_trailer_remark(world.config.paths.data_dir, tunnel.id, [refused])
         raise RungWithout("no trailer came")
 
-    world.tunnel(release_name="Some.Movie.2024.1080p", media_key="tmdb:593")
+    world.tunnel(release_name="Some.Movie.2024.1080p", media_key="tmdb:593", kind=kind)
     uid = world.run({**_passes(world, Rung.INGEST, Rung.DISPATCH), Rung.TRAILERS: without})
     with RunHistoryIndex(world.app_db).reader() as reader:
         row = reader.run(uid)
@@ -1310,3 +1311,51 @@ def test_a_passage_whose_tunnel_cannot_be_read_is_answered_as_recorded(world: _W
 
     page, listed = _plex_step(history, first)
     assert (page.status, listed.status) == ("unfinished", "unfinished")
+
+
+@pytest.mark.parametrize(("cause", "said"), [("unanswered", "unanswered"), ("blocked", "disk"), ("failed", "failed")])
+def test_a_retry_that_did_not_come_says_what_stopped_it(world: _World, cause: str, said: str) -> None:
+    """A full disk and a silent source both read « son téléchargement a échoué » (review of 2026-12-29).
+
+    Design: docs/reference/trailers.md#what-the-journey-says
+    Contract: the run says of its missing trailer what the last retry met.
+    """
+    row = _without_trailer(world)
+    world.store.owed.save(OwedRow("movie:tmdb:593", "trailer", 1000, cause=cause, next_try=20_000))
+
+    [reason] = _trailer_step(world, row, 1500)[1] or ()
+
+    assert (reason.params["cause"], reason.params["at"]) == (said, 20_000)
+
+
+_LONG_AFTER = 9000 + 2 * 86_400
+
+
+def test_a_film_and_a_show_of_one_number_are_told_apart(world: _World) -> None:
+    """The journey says what it filed: the film's own row speaks for it."""
+    row = _without_trailer(world, kind=TunnelKind.MOVIE)
+    world.store.owed.save(OwedRow("movie:tmdb:593", "trailer", 1000, cause="failed", next_try=_LONG_AFTER + 60))
+    world.store.owed.save(OwedRow("tvshow:tmdb:593", "trailer", 1000, cause="none_found", next_try=None))
+
+    [reason] = _trailer_step(world, row, _LONG_AFTER)[1] or ()
+
+    assert (reason.params["cause"], reason.params.get("at")) == ("failed", _LONG_AFTER + 60)
+
+
+def test_a_retry_whose_row_cannot_be_told_still_promises_the_next_one(world: _World) -> None:
+    """A film and a show bear the number and the journey does not say which: after a day nothing was announced."""
+    row = _without_trailer(world)
+    for medium in ("movie:tmdb:593", "tvshow:tmdb:593"):
+        world.store.owed.save(OwedRow(medium, "trailer", 1000, cause="failed", next_try=_LONG_AFTER + 60))
+
+    [reason] = _trailer_step(world, row, _LONG_AFTER)[1] or ()
+
+    assert "ended" not in reason.params
+    assert _LONG_AFTER < int(str(reason.params["at"])) <= _LONG_AFTER + 3600
+
+
+def test_a_show_known_by_an_id_it_is_not_owed_under_is_not_said_gone(world: _World) -> None:
+    """A show is owed under its TVDB id: no row under its TMDB one proves nothing."""
+    [reason] = _trailer_step(world, _without_trailer(world, kind=TunnelKind.SEASON), _LONG_AFTER)[1] or ()
+
+    assert "ended" not in reason.params and int(str(reason.params["at"])) > _LONG_AFTER

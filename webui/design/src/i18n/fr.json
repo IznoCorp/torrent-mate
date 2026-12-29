@@ -1870,7 +1870,8 @@
         "obtained": "obtenus",
         "still_owed": "encore attendus",
         "plex_told_again": "signalés de nouveau à Plex",
-        "plex_still_lists": "encore affichés par Plex"
+        "plex_still_lists": "encore affichés par Plex",
+        "plex_disks_unread": "disques encore à relire"
       },
       "nothingCounted": "aucun élément",
       "error": "Erreur enregistrée",

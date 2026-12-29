@@ -29,7 +29,7 @@ const RECORDED = {
   suggestions: ["asked", "failed", "stored", "remaining", "fresh", "details_remaining",
     "synopses_stored", "synopses_remaining"],
   "cross-seed-sweep": ["asked"],
-  "owed-retry": ["found", "tried", "obtained", "still_owed", "plex_told_again", "plex_still_lists"],
+  "owed-retry": ["found", "tried", "obtained", "still_owed", "plex_told_again", "plex_still_lists", "plex_disks_unread"],
   rescrape: ["artwork_downloaded", "fixed", "skipped", "errors", "artwork_recovered", "rescraped", "failed"],
   requeue: ["requeued"],
   engine: ["rc"],

@@ -132,10 +132,12 @@ error, a write error) is recorded in its record and counted, never raised.
 
 **Result.** `LibraryRescrapeResult`: `fixed_count`, `skipped_count`, `error_count`, the filters, `dry_run`, and a
 `RescrapeAction` per item (path, title, type, disk, category, `actions_taken`: `nfo_regenerated`,
-`episode_nfo_regenerated`, `artwork_downloaded`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
+`episode_nfo_regenerated`, `artwork_downloaded`, `image_taken_from_video`, `episodes_renamed`; `actions_skipped`, `errors`, the id, its source
 `nfo` or `api_match`, the confidence and a timestamp). It is also the shape of `library_rescrape.json`.
 A rescrape of one item records on its run why each part failed, with the scrape's reason codes. An image that may exist
-and did not come makes it an error; one no provider has is said and fails nothing. Plex then reads the folder again. An item that names no
+and did not come makes it an error; one no provider has is said and fails nothing. A run with
+an item in error reads « incomplete » in the history, though its command exits 0. Plex then reads the folder again
+whenever something was written in it, an image taken from the video included. An item that names no
 folder ends in one of these ways, each said on its run and by the message its ask leaves: deleted by the application
 meanwhile, a success with nothing done (`step.scrape.medium_gone`, known by the tombstone its deletion leaves); still in
 the index with its folder or its disk out of reach, a failure (`step.scrape.folder_unreadable`); out of the index since

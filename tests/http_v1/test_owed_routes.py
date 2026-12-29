@@ -17,6 +17,7 @@ from personalscraper.app.store.owed_repository import OwedRow
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
+from personalscraper.indexer.destructive_journal import AppDestructionJournal
 from tests.unit.app.library.world import FixtureIndex
 
 
@@ -35,8 +36,11 @@ def test_the_list_names_the_medium_what_it_misses_and_the_next_try(
     assert client.get("/maintenance/owed").json() == {"media": [], "stillInPlex": []}
     store = AppStore(test_config.app_db_path)
     store.owed.save(OwedRow(medium="tvshow:tvdb:501", kind="episode_titles", since=1.0, next_try=1_798_974_000.0))
-    gone = Path("/d1/series/Gravity Falls (2012)")
+    gone = Path("/d1") / test_config.category("tv_shows").folder_name / "Gravity Falls (2012)"
     store.plex_gone.save(PlexGoneRow(gone, 5.0, "location_missing", 1, 1_798_974_000.0))
+    AppDestructionJournal(test_config.app_db_path).record_strict(
+        op="delete", path=str(gone), actor="web:owner", detail="web:owner: media tvdb/259972"
+    )
     store.plex_gone.save(PlexGoneRow(Path("/d1/films/Just gone"), 6.0, None, 0, 7.0))
     store.close()
 
@@ -60,6 +64,7 @@ def test_the_list_names_the_medium_what_it_misses_and_the_next_try(
                     "goneAt": 5.0,
                     "cause": "location_missing",
                     "nextTryAt": 1_798_974_000.0,
+                    "medium": {"ref": {"provider": "tvdb", "providerId": "259972"}, "kind": "show"},
                 }
             ],
         },

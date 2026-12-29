@@ -27,9 +27,10 @@ errors are logged and swallowed. Reads are provided for the forensic surface.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePath
 from typing import Final, Literal
@@ -447,26 +448,59 @@ def folders_deleted_since(db_path: Path, since: float) -> dict[Path, float]:
         since: The moment, epoch seconds.
 
     Returns:
-        ``{path: when}``; an index row's own removal is no path. Empty on any error or missing store.
+        ``{path: when}``; an index row's own removal is no path. Empty without a store.
+
+    Raises:
+        OSError: The store could not be reached.
+        sqlite3.Error: The journal could not be read: nothing says what was deleted.
+    """
+    if not db_path.exists():
+        return {}  # no store holds no line; a read never creates the file
+    conn = connect_read_only(db_path, isolation_level=None)
+    try:
+        return {
+            Path(path): float(ts)
+            for path, ts in conn.execute(
+                "SELECT path, MAX(ts) FROM destructive_op WHERE op = 'delete' AND substr(path, 1, 1) = '/'"
+                " AND ts >= ? GROUP BY path",
+                (since,),
+            )
+        }
+    finally:
+        conn.close()
+
+
+#: How the detail of a medium's deletion names it (``app/library/deleting``).
+_MEDIUM_NAMED: Final = re.compile(r"\bmedia (tvdb|tmdb|imdb)/(\w+)")
+
+
+def media_deleted_at(db_path: Path, paths: Collection[Path]) -> dict[Path, tuple[str, str]]:
+    """The medium each folder held when it was last deleted, by the id its deletion was asked under (fail-soft).
+
+    Args:
+        db_path: Path of ``app.db``.
+        paths: The folders.
+
+    Returns:
+        ``{path: (provider, id)}``; one whose deletion names no medium is left out. Empty on any error or missing store.
     """
     try:
-        if not db_path.exists():
-            return {}  # no store holds no line; a read never creates the file
+        if not paths or not db_path.exists():
+            return {}
         conn = connect_read_only(db_path, isolation_level=None)
         try:
-            return {
-                Path(path): float(ts)
-                for path, ts in conn.execute(
-                    "SELECT path, MAX(ts) FROM destructive_op WHERE op = 'delete' AND substr(path, 1, 1) = '/'"
-                    " AND ts >= ? GROUP BY path",
-                    (since,),
-                )
-            }
+            rows = conn.execute(
+                "SELECT path, detail FROM destructive_op WHERE op = 'delete' AND detail IS NOT NULL"
+                f" AND path IN ({', '.join('?' for _ in paths)}) ORDER BY ts, id",  # noqa: S608 — marks alone
+                [str(path) for path in paths],
+            ).fetchall()
         finally:
             conn.close()
-    except Exception:
-        log.warning("destructive_journal.deleted_unread", exc_info=True)
+    except (OSError, sqlite3.Error):
+        log.warning("destructive_journal.media_unread", exc_info=True)
         return {}
+    named = ((Path(path), _MEDIUM_NAMED.search(detail)) for path, detail in rows)
+    return {path: (found[1], found[2]) for path, found in named if found is not None}
 
 
 @dataclass(frozen=True)

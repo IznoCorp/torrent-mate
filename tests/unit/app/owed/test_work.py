@@ -131,6 +131,18 @@ def test_an_outage_is_a_wait_and_not_a_try(library: Library) -> None:
     assert (row.attempts, row.next_try, row.failing_since) == (0, library.now + HOUR, library.now)
 
 
+@pytest.mark.parametrize("outcome", [Outcome.UNANSWERED, Outcome.BLOCKED, Outcome.FAILED])
+def test_a_try_that_did_not_come_keeps_what_stopped_it(library: Library, outcome: Outcome) -> None:
+    """A silent source and a full disk were both kept as a failure of the download."""
+    library.movie("Film", "1", age=30 * DAY)
+    library.answers["Film"] = Attempt(outcome, "why")
+
+    library.work().run()
+
+    row = library.row("movie:tmdb:1")
+    assert row is not None and row.cause == outcome.value
+
+
 def test_the_old_media_are_caught_up_slowly_behind_the_new_ones(library: Library) -> None:
     """Two old ones a pass, the medium just filed first, a wait between two tries."""
     for number in range(5):

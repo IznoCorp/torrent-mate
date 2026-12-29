@@ -24,10 +24,10 @@ import json
 import time
 from contextlib import closing
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from personalscraper.app.history.run_reader import PipelineStepRecord, RunRow
-from personalscraper.app.owed.model import DAY_S, HOUR_S, TRAILER_LANE, Cause
+from personalscraper.app.owed.model import DAY_S, HOUR_S, NAMED_BY, TRAILER_LANE, Cause, medium_keys
 from personalscraper.app.supervisor.acquisition_execution import PASS_COMMANDS
 from personalscraper.app.supervisor.ids import RunUid
 from personalscraper.app.supervisor.model import Lane, MaintenanceJob, RequestState, RunKind, RunRequest, Settlement
@@ -46,6 +46,7 @@ from personalscraper.app.tunnels.model import (
     RungState,
     Tunnel,
     TunnelId,
+    TunnelKind,
     TunnelState,
 )
 from personalscraper.app.tunnels.remarks import remarks_of, trailer_remark_of
@@ -56,11 +57,19 @@ from personalscraper.pipeline_history import PipelineRunWriter
 from personalscraper.reports.reasons import ReasonParam, StepReason, StepReasonCode
 
 if TYPE_CHECKING:
+    from personalscraper.app.store.owed_repository import OwedRow
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
     from personalscraper.dispatch.filing_progress import FilingProgress
 
 log = get_logger("app.history.passages")
+
+#: What a run says of its missing trailer, by why the last retry gave nothing; a failure for any other.
+_SAID: Final[dict[str, str]] = {
+    Cause.NONE_FOUND: "none",
+    Cause.UNANSWERED: "unanswered",
+    Cause.BLOCKED: "disk",
+}
 
 #: The ``pipeline_run`` command a passage is recorded under.
 TUNNEL_COMMAND: Final = "tunnel"
@@ -402,18 +411,12 @@ def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, no
         params["name"] = PurePosixPath(tunnel.filed_path or tunnel.staging_path or tunnel.release_name or "").name
     lane = store.owed.lanes().get(TRAILER_LANE)
     opens = lane.closed_until if lane is not None else 0.0
-    held = f":{tunnel.media_key}"
-    owed = [
-        row
-        for row in (store.owed.rows() if tunnel.media_key is not None else ())
-        if row.kind == OwedKindId.TRAILER and row.medium.endswith(held)
-    ]
-    # A film and a show may bear one number: which of the two is owed is then not known, and neither is told.
-    row = owed[0] if len(owed) == 1 else None
+    row, unowed = _owed_trailer(store, tunnel)
     if row is None or row.cause is None:
         next_try = max((step.ended_at or 0.0) + HOUR_S, opens, float(str(params.get("at", 0))))
-        params["at"] = int(next_try)
-        if row is None and now > next_try + DAY_S:
+        # Asked hourly: a time gone by is the next hour's.
+        params["at"] = int(next_try + max(0, (now - next_try) // HOUR_S + 1) * HOUR_S)
+        if unowed and now > next_try + DAY_S:
             # The library is looked at every day: a medium still not owed is gone from it, or asks for no trailer.
             params.pop("at")
             params["ended"] = 1
@@ -423,10 +426,38 @@ def _trailer_since(store: AppStore, tunnel: Tunnel, step: PipelineStepRecord, no
     else:
         params["at"] = int(max(row.next_try, opens))
     if row is not None and row.cause is not None:
-        params["cause"] = "none" if row.cause == Cause.NONE_FOUND else "failed"
+        params["cause"] = _SAID.get(row.cause, "failed")
     if lane is not None and "ended" not in params and params.get("cause") != "none":
         params["cause"] = "refused"
     return dataclasses.replace(step, reasons=(StepReason(StepReasonCode.TRAILERS_MISSING, params),))
+
+
+def _owed_trailer(store: AppStore, tunnel: Tunnel) -> tuple[OwedRow | None, bool]:
+    """The trailer a journey's medium is owed.
+
+    A film and a show may bear one number: the kind the journey says tells them apart. Where it says none and both
+    are owed, which of the two is not known, and neither is told.
+
+    Args:
+        store: The environment's ``app.db``.
+        tunnel: The journey.
+
+    Returns:
+        Its row, ``None`` when it cannot be told; and whether nothing is owed for sure: no row bears the id, and that id
+        is the one its medium would be owed under.
+    """
+    key = tunnel.media_key
+    if key is None:
+        return None, False
+    kinds: tuple[Literal["movie", "show"], ...] = ("movie", "show")
+    if tunnel.kind is TunnelKind.MOVIE:
+        kinds = ("movie",)
+    elif tunnel.kind is not None or tunnel.season is not None or tunnel.carried:
+        kinds = ("show",)
+    provider, _, number = key.partition(":")
+    names = {name for one in kinds for name in medium_keys(one, {provider: number})}
+    rows = [row for row in store.owed.rows(names) if row.kind == OwedKindId.TRAILER]
+    return (rows[0] if len(rows) == 1 else None), not rows and any(provider == NAMED_BY[one][0] for one in kinds)
 
 
 def passage_journey(store: AppStore, row: RunRow) -> str | None:

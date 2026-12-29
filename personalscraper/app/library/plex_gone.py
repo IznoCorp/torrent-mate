@@ -9,10 +9,9 @@ nobody wrote down.
 
 from __future__ import annotations
 
-import os
 import sqlite3
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
@@ -24,7 +23,7 @@ from personalscraper.app.library.deletion import PlexSteps, TrashKept, follow_up
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.conf.environment import is_sandboxed
-from personalscraper.core.listed_absent import listed_absent
+from personalscraper.core.listed_absent import absence
 from personalscraper.dispatch.disk_scanner import get_disk_status
 from personalscraper.indexer.destructive_journal import folders_deleted_since
 from personalscraper.indexer.library_view import MEDIA_FOLDER_DEPTH
@@ -34,6 +33,7 @@ if TYPE_CHECKING:
     from personalscraper.api.plex import PlexClient
     from personalscraper.app.store.store import AppStore
     from personalscraper.conf.models.config import Config
+    from personalscraper.conf.models.disks import DiskConfig
     from personalscraper.indexer.library_view import LibraryIndex
 
 __all__ = ["TOLD_FOR_A_DAY", "PlexGone", "PlexKeeps"]
@@ -50,7 +50,7 @@ TOLD_FOR_A_DAY: Final = len(_WAITS_S)
 _TOLD_WITHIN_S: Final = 10 * 60.0
 #: How long Plex is given to take out what its emptied trash held.
 _TRASH_WAIT_S: Final = 10.0
-#: The name the daily look is remembered under, beside those of what is owed.
+#: What begins the name each disk's daily look is remembered under, beside those of what is owed.
 _LOOK: Final = "plex_gone"
 
 
@@ -152,18 +152,20 @@ class PlexGone:
         """Tell Plex again what it may still list and whose time has come.
 
         Returns:
-            How many it was told again, and how many it still lists; nothing when nothing is kept.
+            How many it was told again, and how many it still lists; with them, how many disks the daily look could not
+            read whole, when there are some. Nothing when nothing is kept.
         """
         if self.store is None:
             return {}
-        self._look()
+        unread = self._look()
         now = self.clock()
-        due = [row for row in self.store.plex_gone.rows() if row.next_try <= now]
         listed: list[Path] = []
-        for row in due:
-            if os.path.lexists(row.path):
+        for row in self.store.plex_gone.rows():
+            if row.back:
                 # Filed again since: what Plex lists there is the library's.
                 self.store.plex_gone.forget(row.path)
+                continue
+            if row.next_try > now:
                 continue
             answer = self.plex.lists_under(row.path)
             if answer is None:
@@ -175,7 +177,8 @@ class PlexGone:
                 log.info("app.library.plex_gone_done", path=str(row.path), attempts=row.attempts)
         if listed:
             self.tell(listed)
-        return {"plex_told_again": len(listed), "plex_still_lists": len(self.store.plex_gone.rows())}
+        counts = {"plex_told_again": len(listed), "plex_still_lists": len(self.store.plex_gone.rows())}
+        return counts | ({"plex_disks_unread": unread} if unread else {})
 
     def disk_unmounted(self) -> bool:
         """Whether a disk the index knows is not mounted.
@@ -227,29 +230,71 @@ class PlexGone:
         )
         log.warning("app.library.plex_still_lists", path=str(row.path), cause=cause.value, attempts=row.attempts + 1)
 
-    def _look(self) -> None:
-        """Once a day, write down each journaled deletion Plex still lists and nobody wrote down.
+    def _look(self) -> int:
+        """Once a day and a disk, write down each journaled deletion Plex still lists and nobody wrote down.
 
-        The first look reads the whole journal, the next ones what it gained since. A folder is only looked for when a
-        listing of its mounted disk shows it absent.
+        A disk's first look reads the whole journal, the next ones what it gained since. It is noted as looked at only
+        once everything deleted from it was judged: a disk away, a folder no listing answers for, a Plex or a journal
+        that does not answer leave it to the next pass, which reads from the same moment.
+
+        Returns:
+            How many disks could not be read whole.
         """
         if self.store is None or self.config is None:
-            return
+            return 0
         now = self.clock()
-        looked = self.store.owed.looked_at(_LOOK)
-        if looked is not None and now - looked < _DAY_S:
-            return
-        disks = [disk.path for disk in self.config.disks if get_disk_status(disk).is_mounted]
+        looked = {disk.id: self.store.owed.looked_at(f"{_LOOK}:{disk.id}") for disk in self.config.disks}
+        due = [disk for disk in self.config.disks if (last := looked[disk.id]) is None or now - last >= _DAY_S]
+        if not due:
+            return 0
+        since = {disk.id: 0.0 if (last := looked[disk.id]) is None else last - _DAY_S for disk in due}
+        try:
+            deleted = folders_deleted_since(self.config.app_db_path, min(since.values()))
+        except (OSError, sqlite3.Error) as exc:
+            log.warning("app.library.plex_gone_journal_unread", error=type(exc).__name__)
+            return len(due)
         known = {row.path for row in self.store.plex_gone.rows()}
-        since = 0.0 if looked is None else looked - _DAY_S
-        for path, gone_at in folders_deleted_since(self.config.app_db_path, since).items():
-            root = path.parents[MEDIA_FOLDER_DEPTH - 1] if len(path.parents) > MEDIA_FOLDER_DEPTH else None
-            if path in known or root not in disks or not listed_absent(path, root):
-                continue
-            answer = self.plex.lists_under(path)
-            if answer is None:
-                return  # Plex does not answer: the next pass looks again
-            if answer:
-                self.store.plex_gone.save(PlexGoneRow(path, gone_at, None, 0, now))
-                log.info("app.library.plex_gone_found", path=str(path))
-        self.store.owed.looked(_LOOK, now)
+        unread = 0
+        for disk in due:
+            if self._looked_in(disk, {p: at for p, at in deleted.items() if p not in known and at >= since[disk.id]}):
+                self.store.owed.looked(f"{_LOOK}:{disk.id}", now)
+            else:
+                unread += 1
+                log.warning("app.library.plex_gone_disk_unread", disk=disk.id)
+        return unread
+
+    def _looked_in(self, disk: DiskConfig, deleted: Mapping[Path, float]) -> bool:
+        """Write down what was deleted from one disk and Plex still lists.
+
+        A folder is only looked for when a listing of its mounted disk shows it absent.
+
+        Args:
+            disk: The disk.
+            deleted: The deletions nobody wrote down, on any disk.
+
+        Returns:
+            Whether every one of this disk's could be judged.
+        """
+        assert self.store is not None  # its caller reads the rows there
+        its = {
+            path: gone_at
+            for path, gone_at in deleted.items()
+            if len(path.parents) > MEDIA_FOLDER_DEPTH and path.parents[MEDIA_FOLDER_DEPTH - 1] == disk.path
+        }
+        if not its:
+            return True
+        if not get_disk_status(disk).is_mounted:
+            return False
+        whole = True
+        for path, gone_at in its.items():
+            gone = absence(path, disk.path)
+            if gone is None:
+                whole = False
+            elif gone:
+                answer = self.plex.lists_under(path)
+                if answer is None:
+                    return False  # Plex does not answer: nothing more is asked of it in this pass
+                if answer:
+                    self.store.plex_gone.save(PlexGoneRow(path, gone_at, None, 0, self.clock()))
+                    log.info("app.library.plex_gone_found", path=str(path))
+        return whole

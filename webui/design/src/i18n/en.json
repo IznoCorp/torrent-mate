@@ -1870,7 +1870,8 @@
         "obtained": "obtained",
         "still_owed": "still awaited",
         "plex_told_again": "told to Plex again",
-        "plex_still_lists": "still shown by Plex"
+        "plex_still_lists": "still shown by Plex",
+        "plex_disks_unread": "disks still to be read again"
       },
       "nothingCounted": "no items",
       "error": "Recorded error",

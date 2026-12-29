@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import errno
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +25,7 @@ from personalscraper.core import image_file
 from personalscraper.core.event_bus import EventBus
 from personalscraper.core.image_file import ImageState, UndecodableImage, fits, image_state, write_image
 from personalscraper.lock import FolderBusy
+from personalscraper.maintenance import rescraper
 from personalscraper.maintenance.rescraper import _detect_needs, _rescrape_item, rescrape_library
 from personalscraper.naming_patterns import PATTERNS
 from personalscraper.reports.reasons import MissingPart, StepReason, StepReasonCode
@@ -1130,13 +1131,19 @@ def show(tmp_path: Path) -> Path:
     return folder
 
 
-def _rescrape(folder: Path, episode: StepReason | None, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
+def _rescrape(
+    folder: Path,
+    episode: StepReason | None,
+    monkeypatch: pytest.MonkeyPatch,
+    downloaded: Sequence[str] = ("season01-poster.jpg",),
+) -> tuple[Any, list[Any]]:
     """Rescrape a show's images, its season's poster coming, its episode's as asked.
 
     Args:
         folder: The show's.
         episode: Why the episode's image did not come; ``None`` once it did.
         monkeypatch: Pytest's patcher.
+        downloaded: The show's own images that come.
 
     Returns:
         What the rescrape did, and the episodes it asked for.
@@ -1144,7 +1151,7 @@ def _rescrape(folder: Path, episode: StepReason | None, monkeypatch: pytest.Monk
     asked: list[Any] = []
     monkeypatch.setattr("personalscraper.scraper._tvdb_convert.fetch_show_data", lambda *_a, **_k: (dict(SHOW), None))
     artwork = MagicMock()
-    artwork.download_tvshow_artwork.return_value = [folder / "season01-poster.jpg"]
+    artwork.download_tvshow_artwork.return_value = [folder / name for name in downloaded]
 
     def repair(media: Path, season: int, number: int) -> StepReason | None:
         """Note the episode asked."""
@@ -1210,3 +1217,54 @@ def test_an_image_nobody_has_fails_no_rescrape(show: Path, monkeypatch: pytest.M
     action, _asked = _rescrape(show, none, monkeypatch)
 
     assert (action.failures, action.errors) == ([none], [])
+
+
+def test_the_library_rescrape_asks_for_the_episodes_images(
+    show: Path, test_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The repair of an episode's image is the rescraper's to give: without it, none was asked for."""
+    monkeypatch.setattr("personalscraper.scraper._tvdb_convert.fetch_show_data", lambda *_a, **_k: (dict(SHOW), None))
+    monkeypatch.setattr(artwork_module, "ArtworkDownloader", MagicMock())
+    show = show.rename(show.with_name(f"{SHOW['name']} (2024)"))
+    monkeypatch.setattr(
+        rescraper, "_collect_rescrape_candidates", lambda *_a, **_k: [(show, "tvshow", "Disk1", "series", None)]
+    )
+    asked: list[tuple[Path, Any, Any, Any]] = []
+
+    def repair(folder: Path, part: MissingPart, **facts: Any) -> None:
+        """Note what is asked."""
+        asked.append((folder, part, facts["season"], facts["episode"]))
+
+    monkeypatch.setattr("personalscraper.scraper.missing_images.repair_missing_image", repair)
+
+    rescrape_library(
+        test_config, event_bus=EventBus(), registry=MagicMock(), only="artwork", dry_run=False, journal=MagicMock()
+    )
+
+    assert asked == [(show, MissingPart.EPISODE_IMAGE, 1, 3)]
+
+
+# ── 7: an image of the video alone ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("held", [False, True], ids=["taken now", "there before"])
+def test_an_image_taken_from_the_video_is_something_written(
+    show: Path, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    """Plex is told of the media a rescrape wrote in; that image counted for none (review of 2026-12-29).
+
+    Design: docs/reference/scraping.md#images-where-they-come-from
+    Contract: a rescrape that only took an image from the video wrote in the medium; one that found it there did not.
+    """
+    (show / "season01-poster.jpg").write_bytes(jpeg())
+    if held:
+        (show / "Saison 01" / "S01E03 - T-thumb.jpg").write_bytes(stand_in())
+    taken = StepReason(
+        StepReasonCode.SCRAPE_IMAGE_STAND_IN,
+        {"name": "Show", "part": "episode_image", "season": 1, "episode": 3, "cause": "none"},
+    )
+
+    action, _asked = _rescrape(show, taken, monkeypatch, downloaded=[])
+
+    assert action.actions_taken == ([] if held else ["image_taken_from_video"])
+    assert (action.actions_skipped, action.errors) == (["no_image_anywhere"] if held else [], [])

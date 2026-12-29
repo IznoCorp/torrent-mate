@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -29,6 +30,11 @@ class PlexGoneRow:
     cause: str | None
     attempts: int
     next_try: float
+
+    @property
+    def back(self) -> bool:
+        """Whether something is there again, filed since: what Plex lists is then the library's."""
+        return os.path.lexists(self.path)
 
 
 class PlexGoneRepository:

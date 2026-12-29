@@ -11,7 +11,7 @@ gate and the repair loop contradicted each other on the same directory.
 
 These tests pin the agreement: for a directory whose poster is spelled in a
 legitimate-but-non-strict form, ``verify.PosterPresent`` (the real check) and
-``rescraper._detect_needs`` must return the SAME poster-presence verdict.
+the rescraper (``images_to_repair``) must return the SAME poster-presence verdict.
 
 Before the P5.3 fix this file FAILS — ``verify`` reports the poster absent while
 the rescraper reports it present. After the fix both consult
@@ -51,23 +51,22 @@ def _verify_says_poster_present(media_dir: Path, media_type: str, config: Config
 
 
 def _rescraper_says_poster_present(media_dir: Path, media_type: str) -> bool:
-    """Return the rescraper's poster-presence verdict via ``_detect_needs``.
+    """Return the rescraper's poster-presence verdict, by the rule ``_detect_needs`` reads.
 
-    Uses the ``--only artwork`` path so the returned tuple isolates the artwork
-    signal; ``needs_artwork`` inverts to a poster-presence verdict.
+    ``_detect_needs`` asks for every image of the medium (a landscape, a season's poster), so the poster's own
+    verdict is read among what ``images_to_repair`` lists.
 
     Args:
         media_dir: The media directory to inspect.
         media_type: ``"movie"`` or ``"tvshow"``.
 
     Returns:
-        ``True`` iff the rescraper considers the poster present (``not
-        needs_artwork``).
+        ``True`` iff the rescraper asks for no poster.
     """
-    from personalscraper.maintenance.rescraper import _detect_needs
+    from personalscraper.scraper.lacks import images_to_repair
 
-    _, needs_artwork, _ = _detect_needs(media_dir, media_type, "artwork")
-    return not needs_artwork
+    asked = images_to_repair(media_dir, show=media_type == "tvshow")
+    return all(one.params["part"] != "poster" for one in asked)
 
 
 def test_movie_folder_jpg_poster_verify_and_rescraper_agree(tmp_path: Path, test_config: Config) -> None:

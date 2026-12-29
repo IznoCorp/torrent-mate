@@ -19776,9 +19776,11 @@
               "none_found",
               "failed",
               "asked",
+              "unanswered",
+              "blocked",
               null
             ],
-            "description": "why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`); null before the first try"
+            "description": "why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`), its source did not answer (`unanswered`), the medium's own disk is full, away or refuses it (`blocked`); null before the first try"
           },
           "nextTryAt": {
             "type": [
@@ -19820,13 +19822,45 @@
           "nextTryAt": {
             "type": "number",
             "description": "When Plex is told again, epoch seconds."
+          },
+          "medium": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletedMedium"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it was, as its deletion was journaled; null when that names no medium: its sheet then has no address."
           }
         },
         "required": [
           "name",
           "goneAt",
           "cause",
-          "nextTryAt"
+          "nextTryAt",
+          "medium"
+        ]
+      },
+      "DeletedMedium": {
+        "type": "object",
+        "description": "The provider identity a deleted medium is known by.",
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/MediaRef"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "movie",
+              "show"
+            ]
+          }
+        },
+        "required": [
+          "ref",
+          "kind"
         ]
       },
       "OwedMedium": {

@@ -5188,10 +5188,10 @@ export interface components {
              */
             kind: "trailer" | "episode_titles" | "poster" | "landscape" | "season_poster" | "episode_image" | "episode_nfo";
             /**
-             * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`); null before the first try
+             * @description why the last try gave nothing: it exists nowhere today (`none_found`), it did not come (`failed`), another act was asked to do it (`asked`), its source did not answer (`unanswered`), the medium's own disk is full, away or refuses it (`blocked`); null before the first try
              * @enum {string|null}
              */
-            cause: "none_found" | "failed" | "asked" | null;
+            cause: "none_found" | "failed" | "asked" | "unanswered" | "blocked" | null;
             /** @description when it is tried again, epoch seconds; null when it is tried no more */
             nextTryAt: number | null;
         };
@@ -5208,6 +5208,14 @@ export interface components {
             cause: "location_missing" | "disk_unmounted" | "not_own_section" | "unanswered" | "still_listed";
             /** @description When Plex is told again, epoch seconds. */
             nextTryAt: number;
+            /** @description What it was, as its deletion was journaled; null when that names no medium: its sheet then has no address. */
+            medium: components["schemas"]["DeletedMedium"] | null;
+        };
+        /** @description The provider identity a deleted medium is known by. */
+        DeletedMedium: {
+            ref: components["schemas"]["MediaRef"];
+            /** @enum {string} */
+            kind: "movie" | "show";
         };
         /** @description A MEDIUM OF THE LIBRARY THAT MISSES SOMETHING. */
         OwedMedium: {

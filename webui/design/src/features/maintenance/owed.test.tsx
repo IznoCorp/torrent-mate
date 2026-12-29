@@ -40,7 +40,7 @@ describe("what is said of one thing missing", () => {
     for (const language of ["fr", "en"]) {
       await i18next.changeLanguage(language);
       for (const kind of ["trailer", "episode_titles", "poster", "landscape", "season_poster", "episode_image", "episode_nfo"] as const) {
-        for (const cause of [null, "none_found", "failed", "asked"] as const) {
+        for (const cause of [null, "none_found", "failed", "asked", "unanswered", "blocked"] as const) {
           for (const nextTryAt of [null, at(1)]) expect(owedWords({ kind, cause, nextTryAt })).not.toContain("owed.");
         }
       }
@@ -64,16 +64,24 @@ describe("the maintenance section", () => {
   });
 
   it("says which deleted medium Plex still shows, why, and when it is told again, with nothing else missing", () => {
-    const html = drawn([], [{ name: "Gone (2012)", goneAt: at(-24), cause: "location_missing", nextTryAt: at(-1) }]);
+    const html = drawn([], [{ name: "Gone (2012)", goneAt: at(-24), cause: "location_missing", nextTryAt: at(-1), medium: null }]);
     expect(text(html)).toContain("1 média supprimé que Plex affiche encore"); // french-ok: the sentence the reader must see
     expect(text(html).replace(/\u00a0/g, " ")).toContain("Gone (2012) Supprimé le 2 janvier. Un dossier de sa section Plex est introuvable : Plex garde sa corbeille. Prochain essai dans l'heure."); // french-ok: idem
+  });
+
+  it("opens the sheet of a deleted medium by its provider's id, and offers none without an id", () => {
+    const gone = { name: "Gone (2012)", goneAt: at(-24), cause: "still_listed", nextTryAt: at(1) } as const;
+    const medium = { ref: { provider: "tvdb", providerId: "259972" }, kind: "show" } as const;
+    expect(drawn([], [{ ...gone, medium }]))
+      .toContain('data-mediasheet="Gone" data-provider="tvdb" data-provider-id="259972" data-kind="show"');
+    expect(drawn([], [{ ...gone, medium: null }])).not.toContain("data-mediasheet");
   });
 
   it("has words for every cause Plex keeps a deleted medium for, in both languages", async () => {
     for (const language of ["fr", "en"]) {
       await i18next.changeLanguage(language);
       for (const cause of ["location_missing", "disk_unmounted", "not_own_section", "unanswered", "still_listed"] as const) {
-        expect(drawn([], [{ name: "Gone", goneAt: at(-24), cause, nextTryAt: at(1) }]), cause).not.toContain("stillInPlex.");
+        expect(drawn([], [{ name: "Gone", goneAt: at(-24), cause, nextTryAt: at(1), medium: null }]), cause).not.toContain("stillInPlex.");
       }
     }
   });

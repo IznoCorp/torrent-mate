@@ -52,6 +52,18 @@ class OwedMediumModel(ContractModel):
         )
 
 
+class DeletedMediumModel(ContractModel):
+    """The provider identity a deleted medium is known by.
+
+    Attributes:
+        ref: It.
+        kind: A film or a show.
+    """
+
+    ref: MediaRefModel
+    kind: Literal["movie", "show"]
+
+
 class StillInPlexModel(ContractModel):
     """A medium that left the disks and that Plex still lists.
 
@@ -60,12 +72,14 @@ class StillInPlexModel(ContractModel):
         gone_at: When it was deleted, epoch seconds.
         cause: Why Plex keeps it.
         next_try_at: When Plex is told again, epoch seconds.
+        medium: What it was; null when its deletion does not name it.
     """
 
     name: str
     gone_at: float
     cause: PlexKeeps
     next_try_at: float
+    medium: DeletedMediumModel | None
 
     @classmethod
     def of(cls, fact: StillInPlex) -> StillInPlexModel:
@@ -77,7 +91,18 @@ class StillInPlexModel(ContractModel):
         Returns:
             The body.
         """
-        return cls(name=fact.name, gone_at=fact.gone_at, cause=fact.cause, next_try_at=fact.next_try_at)
+        was = fact.medium
+        return cls(
+            name=fact.name,
+            gone_at=fact.gone_at,
+            cause=fact.cause,
+            next_try_at=fact.next_try_at,
+            medium=None
+            if was is None
+            else DeletedMediumModel(
+                ref=MediaRefModel(provider=was.provider, provider_id=was.provider_id), kind=was.kind
+            ),
+        )
 
 
 class OwedMediaModel(ContractModel):

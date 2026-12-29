@@ -1,7 +1,8 @@
 // WHAT THE FILED MEDIA STILL MISS, and the deleted ones Plex still lists: one folded line each, then each medium with
 // what it waits for and when.
 //
-// READ-ONLY: the hourly job asks again by itself. Each medium opens its sheet, which says the same.
+// READ-ONLY: the hourly job asks again by itself. Each medium opens its sheet; a deleted one
+// does when its deletion names it.
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { dayOf } from "../../lib/clock";
@@ -52,23 +53,40 @@ function OwedMedia({ media }: { media: Schemas["OwedMedium"][] }): ReactElement 
                 {medium.year === null ? medium.title : `${medium.title} (${medium.year})`}
               </span>
               {medium.things.map((thing) => <span className={factDetail()} key={thing.kind}>{owedWords(thing)}</span>)}
-              <div className={factDetail()}>
-                <div className={factActions()}>
-                  <button
-                    type="button"
-                    className={actionButton({ kind: "panelAction", tone: "plain" })}
-                    data-mediasheet={medium.title}
-                    {...identityAttributes({ [medium.ref.provider]: medium.ref.providerId }, medium.kind)}
-                  >
-                    {t("screens.maintenance.owed.sheet")}
-                  </button>
-                </div>
-              </div>
+              <SheetButton title={medium.title} medium={medium} />
             </div>
           </li>
         ))}
       </ol>
     </Disclosure>
+  );
+}
+
+/** The year a medium's folder ends with, which no title holds. */
+const FOLDER_YEAR = / \(\d{4}\)$/;
+
+/**
+ * The way to a medium's sheet, by its provider's id.
+ *
+ * @param title Its title, which the sheet says until it is read.
+ * @param medium Its identity.
+ * @returns The button.
+ */
+function SheetButton({ title, medium }: { title: string; medium: Schemas["DeletedMedium"] }): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className={factDetail()}>
+      <div className={factActions()}>
+        <button
+          type="button"
+          className={actionButton({ kind: "panelAction", tone: "plain" })}
+          data-mediasheet={title}
+          {...identityAttributes({ [medium.ref.provider]: medium.ref.providerId }, medium.kind)}
+        >
+          {t("screens.maintenance.owed.sheet")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -97,6 +115,9 @@ function StillInPlex({ gone }: { gone: Schemas["StillInPlex"][] }): ReactElement
                   when: whenOf(one.nextTryAt),
                 })}
               </span>
+              {one.medium === null ? null : (
+                <SheetButton title={one.name.replace(FOLDER_YEAR, "")} medium={one.medium} />
+              )}
             </div>
           </li>
         ))}

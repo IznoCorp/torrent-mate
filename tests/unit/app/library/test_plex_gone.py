@@ -13,6 +13,7 @@ import pytest
 from personalscraper.app.library import category_folders, plex_gone
 from personalscraper.app.library.category_folders import restore_category_folders
 from personalscraper.app.library.plex_gone import PlexGone, PlexKeeps
+from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.environment import StoreName, store_path
 from personalscraper.indexer.destructive_journal import AppDestructionJournal
@@ -280,3 +281,83 @@ def test_a_store_that_refuses_never_fails_the_deletion(shelf: _Shelf, monkeypatc
     gone.owe([folder])
 
     assert gone.tell([folder])[folder].trash_emptied
+
+
+def _old_deletion(shelf: _Shelf) -> Path:
+    """A medium deleted before anything was written down, journaled, and still listed by Plex."""
+    folder = shelf.root / "series" / "Old (1999)"
+    AppDestructionJournal(shelf.config.app_db_path).record_strict(
+        op="delete", path=str(folder), actor="web:owner", detail=None
+    )
+    shelf.plex.listed = {f"{folder}/S01E01.mkv"}
+    return folder
+
+
+@pytest.mark.parametrize("why", ["disk away", "folder unread", "plex silent"])
+def test_what_the_first_look_could_not_read_is_looked_for_again(
+    shelf: _Shelf, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    """Noted as done with a disk away, the look never came back to the older deletions (review of 2026-12-29).
+
+    Design: docs/reference/plex-api.md#what-left-the-disks
+    Contract: a disk is noted as looked at only once everything deleted from it could be judged; the run counts it.
+    """
+    folder = _old_deletion(shelf)
+    with monkeypatch.context() as broken:
+        if why == "disk away":
+            shelf.mounted = False
+        elif why == "folder unread":
+            broken.setattr("os.listdir", lambda _path: (_ for _ in ()).throw(OSError("I/O error")))
+        else:
+            shelf.plex.answers = False
+        assert shelf.gone().run()["plex_disks_unread"] == 1
+    assert shelf.causes() == {}
+
+    shelf.mounted = shelf.plex.answers = True
+    shelf.now[0] += _HOUR
+    counts = shelf.gone().run()
+
+    assert counts == {"plex_told_again": 1, "plex_still_lists": 0}
+    assert folder.name not in str(shelf.plex.listed)
+
+
+def test_a_journal_that_cannot_be_read_is_read_again(shelf: _Shelf) -> None:
+    """An unreadable journal answered « nothing deleted », and the look was noted as done."""
+    _old_deletion(shelf)
+    shelf.store.owed._conn.execute("ALTER TABLE destructive_op RENAME TO away")
+    assert shelf.gone().run()["plex_disks_unread"] == 1
+
+    shelf.store.owed._conn.execute("ALTER TABLE away RENAME TO destructive_op")
+    shelf.now[0] += _HOUR
+
+    assert shelf.gone().run() == {"plex_told_again": 1, "plex_still_lists": 0}
+
+
+def test_a_disk_away_holds_back_no_other(shelf: _Shelf, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each disk is noted for itself, and one nothing was deleted from has nothing to be read again."""
+    other = shelf.root.parent.parent / "Disk2" / "medias"
+    shelf.config.disks.append(SimpleNamespace(id="d2", path=other, categories=[]))
+    monkeypatch.setattr(
+        plex_gone, "get_disk_status", lambda disk: SimpleNamespace(is_mounted=disk.id == "d1" or shelf.mounted)
+    )
+    shelf.mounted = False
+    _old_deletion(shelf)
+
+    assert shelf.gone().run() == {"plex_told_again": 1, "plex_still_lists": 0}
+
+    shelf.now[0] += 2 * _DAY
+    AppDestructionJournal(shelf.config.app_db_path).record_strict(
+        op="delete", path=str(other / "series" / "Far (2000)"), actor="web:owner", detail=None
+    )
+    assert shelf.gone().run()["plex_disks_unread"] == 1
+    assert shelf.store.owed.looked_at("plex_gone:d1") == shelf.now[0]
+    assert shelf.store.owed.looked_at("plex_gone:d2") != shelf.now[0]
+
+
+def test_a_medium_filed_again_is_dropped_before_its_time(shelf: _Shelf) -> None:
+    """Plex told a day apart: the medium filed again meanwhile was counted as still listed until then."""
+    folder = shelf.root / "series" / "Kept (2001)"
+    shelf.store.plex_gone.save(PlexGoneRow(folder, 1.0, "still_listed", 5, shelf.now[0] + _DAY))
+
+    assert shelf.gone().run() == {"plex_told_again": 0, "plex_still_lists": 0}
+    assert shelf.causes() == {}

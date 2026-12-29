@@ -3,23 +3,29 @@
 from __future__ import annotations
 
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from personalscraper.app.accounts.actor import Actor
 from personalscraper.app.accounts.authorise import requires
+from personalscraper.app.library.identity import MediaKind, Provider
 from personalscraper.app.library.listing import open_reader
 from personalscraper.app.library.plex_gone import TOLD_FOR_A_DAY, PlexKeeps
 from personalscraper.app.owed.model import DAY_S, HOUR_S, Cause, OwedKind, first_try, medium_keys
 from personalscraper.app.store.owed_repository import ClosedLane, OwedRow
+from personalscraper.app.store.plex_gone_repository import PlexGoneRow
 from personalscraper.app.store.store import AppStore
 from personalscraper.conf.models.config import Config
+from personalscraper.conf.staging import library_series_of
 from personalscraper.core.media_types import VIDEO_EXTENSIONS
+from personalscraper.indexer.destructive_journal import media_deleted_at
 from personalscraper.indexer.library_view import IndexItem, LibraryIndex
 from personalscraper.owed import OwedKindId
 
-__all__ = ["OwedMediumFact", "OwedReads", "OwedThing", "StillInPlex"]
+__all__ = ["DeletedMedium", "OwedMediumFact", "OwedReads", "OwedThing", "StillInPlex"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +57,21 @@ class OwedMediumFact:
 
 
 @dataclass(frozen=True, slots=True)
+class DeletedMedium:
+    """The provider identity a deletion was journaled under.
+
+    Attributes:
+        provider: The provider.
+        provider_id: The id there.
+        kind: A film or a show, by the category its folder was in.
+    """
+
+    provider: Provider
+    provider_id: str
+    kind: MediaKind
+
+
+@dataclass(frozen=True, slots=True)
 class StillInPlex:
     """A medium that left the disks and that Plex still lists.
 
@@ -59,12 +80,31 @@ class StillInPlex:
         gone_at: When it was deleted, epoch seconds.
         cause: Why Plex keeps it.
         next_try_at: When Plex is told again.
+        medium: What it was; ``None`` when its deletion does not name it.
     """
 
     name: str
     gone_at: float
     cause: PlexKeeps
     next_try_at: float
+    medium: DeletedMedium | None = None
+
+
+def _deleted(path: Path, named: tuple[str, str] | None, series: Mapping[str, bool]) -> DeletedMedium | None:
+    """The medium a deleted folder held.
+
+    Args:
+        path: Where it was, in its category's folder.
+        named: The provider and the id its deletion names, if any.
+        series: Whether each category's folder files series.
+
+    Returns:
+        It; ``None`` when either is not known: a number names a film and a show alike.
+    """
+    show = series.get(unicodedata.normalize("NFC", path.parent.name))
+    if named is None or show is None:
+        return None
+    return DeletedMedium(Provider(named[0]), named[1], "show" if show else "movie")
 
 
 class OwedReads:
@@ -84,12 +124,13 @@ class OwedReads:
         Args:
             store: ``app.db``.
             index: The library.
-            config: Which kinds are wanted.
+            config: Which kinds are wanted, and what each category files.
             kinds: The kinds known.
             clock: The epoch clock.
         """
         self._store = store
         self._index = index
+        self._config = config
         self._kinds = {kind.id.value: kind for kind in kinds if kind.enabled(config)}
         self._clock = clock
 
@@ -160,16 +201,27 @@ class OwedReads:
         Returns:
             Them, the oldest deletion first; one Plex was not asked about yet is not among them.
         """
+        kept = self._kept()
+        named = media_deleted_at(self._config.app_db_path, [row.path for row in kept])
+        series = library_series_of(self._config) if named else {}
         return tuple(
             StillInPlex(
                 row.path.stem if row.path.suffix.lower() in VIDEO_EXTENSIONS else row.path.name,
                 row.gone_at,
-                PlexKeeps(row.cause),
+                PlexKeeps(str(row.cause)),
                 row.next_try,
+                _deleted(row.path, named.get(row.path), series),
             )
-            for row in self._store.plex_gone.rows()
-            if row.cause is not None
+            for row in kept
         )
+
+    def _kept(self) -> list[PlexGoneRow]:
+        """What was deleted and Plex answered it still lists, those filed again since left out.
+
+        Returns:
+            Them, the oldest deletion first.
+        """
+        return [row for row in self._store.plex_gone.rows() if row.cause is not None and not row.back]
 
     def kept_by_plex(self) -> int:
         """How many deleted media Plex keeps listing after having been told for about a day.
@@ -177,7 +229,7 @@ class OwedReads:
         Returns:
             How many.
         """
-        return sum(row.cause is not None and row.attempts >= TOLD_FOR_A_DAY for row in self._store.plex_gone.rows())
+        return sum(row.attempts >= TOLD_FOR_A_DAY for row in self._kept())
 
     def overdue(self) -> int:
         """How many things have been failing to come for more than a day.

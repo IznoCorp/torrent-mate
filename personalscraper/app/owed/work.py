@@ -417,7 +417,7 @@ class OwedWork:
             self._owed.save(
                 replace(
                     row,
-                    cause=Cause.FAILED,
+                    cause=Cause.UNANSWERED if outcome is Outcome.UNANSWERED else Cause.BLOCKED,
                     detail=attempt.detail,
                     last_try=now,
                     next_try=now + HOUR_S,

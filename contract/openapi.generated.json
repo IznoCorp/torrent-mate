@@ -698,11 +698,13 @@
         "type": "object"
       },
       "Cause": {
-        "description": "Why the last try gave nothing.",
+        "description": "Why the last try gave nothing, by the outcome of the same name (:class:`Outcome`).",
         "enum": [
           "none_found",
           "failed",
-          "asked"
+          "asked",
+          "unanswered",
+          "blocked"
         ],
         "title": "Cause",
         "type": "string"
@@ -2199,6 +2201,29 @@
           "entries"
         ],
         "title": "DeleteQuarantinedResult",
+        "type": "object"
+      },
+      "DeletedMediumModel": {
+        "additionalProperties": false,
+        "description": "The provider identity a deleted medium is known by.\n\nAttributes:\n    ref: It.\n    kind: A film or a show.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/MediaRefModel"
+          }
+        },
+        "required": [
+          "ref",
+          "kind"
+        ],
+        "title": "DeletedMediumModel",
         "type": "object"
       },
       "DeletedModel": {
@@ -7322,6 +7347,8 @@
               "none_found",
               "failed",
               "asked",
+              "unanswered",
+              "blocked",
               null
             ],
             "type": [
@@ -13746,7 +13773,7 @@
       },
       "StillInPlexModel": {
         "additionalProperties": false,
-        "description": "A medium that left the disks and that Plex still lists.\n\nAttributes:\n    name: The folder it was in, or its file without the extension.\n    gone_at: When it was deleted, epoch seconds.\n    cause: Why Plex keeps it.\n    next_try_at: When Plex is told again, epoch seconds.",
+        "description": "A medium that left the disks and that Plex still lists.\n\nAttributes:\n    name: The folder it was in, or its file without the extension.\n    gone_at: When it was deleted, epoch seconds.\n    cause: Why Plex keeps it.\n    next_try_at: When Plex is told again, epoch seconds.\n    medium: What it was; null when its deletion does not name it.",
         "properties": {
           "cause": {
             "$ref": "#/components/schemas/PlexKeeps"
@@ -13754,6 +13781,16 @@
           "goneAt": {
             "title": "Goneat",
             "type": "number"
+          },
+          "medium": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletedMediumModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -13768,7 +13805,8 @@
           "name",
           "goneAt",
           "cause",
-          "nextTryAt"
+          "nextTryAt",
+          "medium"
         ],
         "title": "StillInPlexModel",
         "type": "object"
