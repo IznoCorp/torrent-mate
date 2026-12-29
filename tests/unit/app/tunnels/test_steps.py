@@ -18,7 +18,7 @@ from personalscraper.app.accounts.ids import AccountId
 from personalscraper.app.store.store import AppStore
 from personalscraper.app.supervisor import hold
 from personalscraper.app.supervisor.model import RunKind, RunOptions, RunRequest, RunTrigger, TunnelAction
-from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, RungRefused
+from personalscraper.app.tunnels.blocks import DETAIL_STEP_REASON, RungRefused, RungWithout
 from personalscraper.app.tunnels.events import TunnelBlocked, TunnelClosed, TunnelDone
 from personalscraper.app.tunnels.model import (
     BlockReason,
@@ -246,6 +246,26 @@ class TestTheClimb:
             (rung, RungState.DONE) for rung in _ENGINE_RUNGS
         ]
         assert all(entry.left_at is not None for entry in tunnel.rungs)
+
+    def test_a_trailer_that_did_not_come_never_stops_the_filing(
+        self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path
+    ) -> None:
+        """The tunnel files its medium and ends done; its trailers stay is left, never said done.
+
+        Design: docs/reference/trailers.md#what-the-journey-says
+        Contract: A filing never waits on its trailer nor fails for it.
+        """
+        _queued(store)
+        kernels.raises_on, kernels.raises = Rung.TRAILERS, RungWithout("no trailer came")
+
+        outcome = run_tunnel(TunnelId("tunnel-1"), _context(store, kernels, data_dir))
+
+        tunnel = _read(store)
+        assert (outcome, tunnel.state) == (TunnelRunOutcome.DONE, TunnelState.DONE)
+        assert [rung for rung, _ in kernels.calls] == _ENGINE_RUNGS
+        assert [stay.rung for stay in tunnel.rungs if stay.state is not RungState.DONE] == [Rung.TRAILERS]
+        assert tunnel.without_trailer
+        assert not tunnel.blocks
 
     def test_each_rung_is_handed_the_medium_the_one_before_left(
         self, store: AppStore, kernels: _Kernels, data_dir: Path, tmp_path: Path

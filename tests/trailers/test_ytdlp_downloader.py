@@ -7,6 +7,7 @@ The @pytest.mark.network E2E test is opt-in via TRAILER_INTEGRATION_TESTS env va
 import logging
 import os
 import stat
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -18,6 +19,8 @@ from personalscraper.trailers.discovery.ytdlp_downloader import (
     DownloadResult,
     DownloadStatus,
     YtdlpDownloader,
+    is_machine_refusal,
+    missing_solver,
 )
 
 # ── CookieConfig ─────────────────────────────────────────────────────────────
@@ -114,22 +117,137 @@ class TestCookieConfig:
             CookieConfig(cookie_file=None, cookie_from_browser=None)
 
 
-class TestBotDetectionPhrases:
-    """All known bot-detection phrases must trigger the retry-without-cookies path."""
+class TestMachineRefusal:
+    """Which refusals are said to the machine, and which to one video."""
 
     @pytest.mark.parametrize(
-        "phrase",
+        ("message", "machine"),
         [
-            "Sign in to confirm your age",
-            "We need to make sure you're not a bot",
-            "Please confirm your age to continue",
+            ("ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies", True),
+            ("ERROR: [youtube] x: Sign in to confirm you're not a bot", True),
+            ("HTTP Error 429: Too Many Requests", True),
+            ("The current session has been rate-limited by YouTube", True),
+            ("ERROR: [youtube] x: Sign in to confirm your age. This video may be inappropriate", False),
+            ("ERROR: [youtube] x: Private video. Sign in if you've been granted access", False),
+            ("ERROR: unable to download video data: HTTP Error 403: Forbidden", False),
         ],
     )
-    def test_phrase_triggers_bot_detected_path(self, tmp_path: Path, phrase: str) -> None:
-        """A typo dropping any phrase from the tuple would fail this test."""
-        from personalscraper.trailers.discovery.ytdlp_downloader import _is_bot_detection_error
+    def test_only_the_machine_is_paused_for(self, message: str, machine: bool) -> None:
+        """A private or age-restricted video is that video's; it never pauses the trailers."""
+        assert is_machine_refusal(message) is machine
 
-        assert _is_bot_detection_error(phrase) is True
+
+class TestSecondTry:
+    """A 403 on the data passes: the address is tried once more, from a fresh extraction."""
+
+    @pytest.fixture(autouse=True)
+    def _no_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Do not wait between the tries."""
+        monkeypatch.setattr("personalscraper.trailers.discovery.ytdlp_downloader._SECOND_TRY_WAIT_SEC", 0)
+
+    def _run(self, tmp_path: Path, answers: list[str | None], limit: int = 180) -> tuple[DownloadResult, list[dict]]:  # type: ignore[type-arg]
+        """Download one address over the answers given (a message refused, ``None`` a trailer written).
+
+        Args:
+            tmp_path: Where the trailer goes.
+            answers: What each try meets.
+            limit: The seconds one address may take.
+
+        Returns:
+            The result and each try's options.
+        """
+        seen: list[dict] = []  # type: ignore[type-arg]
+
+        def ydl(opts: dict) -> MagicMock:  # type: ignore[type-arg]
+            answer = answers[len(seen)]
+            seen.append(opts)
+            mock = _make_mock_ydl()
+            if answer is None:
+                mock.download.side_effect = lambda urls: _written(opts).write_bytes(b"x" * 1024) or 0
+            else:
+                mock.download.side_effect = Exception(answer)
+            return mock
+
+        downloader = YtdlpDownloader(
+            output_dir=tmp_path,
+            ytdlp_format="best",
+            socket_timeout_sec=10,
+            retries=0,
+            cookie_config=None,
+            max_wall_clock_sec=limit,
+        )
+        with patch("yt_dlp.YoutubeDL", side_effect=ydl):
+            return downloader.download("https://www.youtube.com/watch?v=x", tmp_path / "t.mp4"), seen
+
+    def test_a_403_is_tried_again_and_comes(self, tmp_path: Path) -> None:
+        """Refused then given: the trailer is placed, and the second try resumed nothing of the first.
+
+        Design: docs/reference/trailers.md#refusals
+        Contract: A 403 on the data is tried once more, from a fresh extraction.
+        """
+        result, seen = self._run(tmp_path, ["HTTP Error 403: Forbidden", None])
+        assert result.status is DownloadStatus.SUCCESS
+        assert [path.name for path in tmp_path.iterdir()] == ["t.mp4"]
+        assert seen[0]["outtmpl"] != seen[1]["outtmpl"]
+
+    def test_a_403_twice_is_an_http_refusal(self, tmp_path: Path) -> None:
+        """Two tries, no more, and the cause is kept."""
+        result, seen = self._run(tmp_path, ["HTTP Error 403: Forbidden"] * 3)
+        assert (result.status, len(seen)) == (DownloadStatus.HTTP_ERROR, 2)
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("message", "status"),
+        [
+            ("Private video", DownloadStatus.YTDLP_ERROR),
+            ("Sign in to confirm you’re not a bot", DownloadStatus.BOT_DETECTED),
+        ],
+    )
+    def test_another_refusal_is_not_insisted_on(self, tmp_path: Path, message: str, status: DownloadStatus) -> None:
+        """A video removed, or a machine refused with no cookie to drop, is asked once."""
+        result, seen = self._run(tmp_path, [message, None])
+        assert (result.status, len(seen)) == (status, 1)
+
+    def test_no_second_try_without_the_time_for_it(self, tmp_path: Path) -> None:
+        """Both tries share one limit: with too little left, the first answer stands."""
+        result, seen = self._run(tmp_path, ["HTTP Error 403: Forbidden", None], limit=10)
+        assert (result.status, len(seen)) == (DownloadStatus.HTTP_ERROR, 1)
+
+
+class TestSolver:
+    """What yt-dlp needs to solve YouTube's challenges."""
+
+    def test_yt_dlp_takes_every_runtime_offered(self, tmp_path: Path) -> None:
+        """yt-dlp enables deno alone; node is on machines without it. A renamed option would raise here."""
+        import yt_dlp
+
+        downloader = YtdlpDownloader(
+            output_dir=tmp_path, ytdlp_format="best", socket_timeout_sec=10, retries=0, cookie_config=None
+        )
+        with yt_dlp.YoutubeDL(downloader._build_opts(tmp_path / "t.mp4", True)) as ydl:
+            assert {"deno", "node"} <= set(ydl.params["js_runtimes"])
+
+    def test_the_scripts_are_installed(self) -> None:
+        """The solver's scripts are locked at the version yt-dlp names.
+
+        Design: docs/reference/trailers.md#keeping-yt-dlp-current
+        Contract: An update of yt-dlp without its scripts, or of the scripts alone, is red.
+        """
+        assert missing_solver() in (None, "javascript runtime")
+
+    def test_scripts_yt_dlp_would_ignore_are_named(self) -> None:
+        """Scripts of another version are installed: yt-dlp ignores them, so they lack."""
+        with patch("personalscraper.trailers.discovery.ytdlp_downloader.importlib.metadata.version") as version:
+            version.return_value = "0.1.0"
+            lacking = missing_solver()
+            version.side_effect = PackageNotFoundError
+            assert missing_solver() == "yt-dlp-ejs"
+        assert lacking is not None and lacking.startswith("yt-dlp-ejs 0.")
+
+    def test_no_runtime_is_named(self) -> None:
+        """No JavaScript runtime anywhere: it is said."""
+        with patch("personalscraper.trailers.discovery.ytdlp_downloader.shutil.which", return_value=None):
+            assert missing_solver() == "javascript runtime"
 
 
 class TestSigalrmTimeout:
@@ -377,7 +495,7 @@ class TestYtdlpDownloader:
             mock = _make_mock_ydl()
             if call_count == 1:
                 # First call: simulate bot detection.
-                mock.download.side_effect = Exception("Sign in to confirm your age")
+                mock.download.side_effect = Exception("Sign in to confirm you’re not a bot")
             else:
                 # Second call (retry without cookies): write the output file so that
                 # _verify_output() reports success.
@@ -411,7 +529,7 @@ class TestYtdlpDownloader:
             call_count += 1
             mock = _make_mock_ydl()
             # Both attempts fail with bot-detection error.
-            mock.download.side_effect = Exception("Sign in to confirm your age")
+            mock.download.side_effect = Exception("Sign in to confirm you’re not a bot")
             return mock
 
         output_file = tmp_path / "trailer.mp4"
@@ -501,7 +619,7 @@ class TestRetryTransportErrorClassification:
             mock = _make_mock_ydl()
             if call_count == 1:
                 # First attempt: bot-detection triggers the retry path.
-                mock.download.side_effect = Exception("Sign in to confirm your age")
+                mock.download.side_effect = Exception("Sign in to confirm you’re not a bot")
             else:
                 # Second attempt: a real transport error (not bot-detection).
                 mock.download.side_effect = Exception("Connection reset by peer")
@@ -706,13 +824,16 @@ class TestEmptyOutputFile:
 class TestRetryTimeout:
     """Cover wall-clock timeout on the retry-without-cookies path (lines 503-510)."""
 
-    def test_retry_timeout_returns_ytdlp_error(self, tmp_path: Path) -> None:
+    def test_retry_timeout_returns_ytdlp_error(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A SIGALRM timeout fires during the retry → YTDLP_ERROR with retry-marker message."""
         import signal as _signal
 
         if not hasattr(_signal, "SIGALRM"):  # pragma: no cover — Windows
             pytest.skip("SIGALRM not available")
 
+        module = "personalscraper.trailers.discovery.ytdlp_downloader"
+        monkeypatch.setattr(f"{module}._SECOND_TRY_WAIT_SEC", 0)
+        monkeypatch.setattr(f"{module}._SECOND_TRY_LEAST_SEC", 1)
         cookie_file = tmp_path / "cookies.txt"
         cookie_file.write_text("# cookies", encoding="utf-8")
         cfg = CookieConfig(cookie_file=cookie_file, cookie_from_browser=None)
@@ -722,7 +843,7 @@ class TestRetryTimeout:
             socket_timeout_sec=10,
             retries=0,
             cookie_config=cfg,
-            max_wall_clock_sec=1,
+            max_wall_clock_sec=2,
         )
         output_file = tmp_path / "clip.mp4"
         call_count = 0
@@ -733,7 +854,7 @@ class TestRetryTimeout:
             mock = _make_mock_ydl()
             if call_count == 1:
                 # First call: bot-detection triggers retry.
-                mock.download.side_effect = Exception("Sign in to confirm your age")
+                mock.download.side_effect = Exception("Sign in to confirm you’re not a bot")
             else:
                 # Second call: hang long enough for SIGALRM to fire.
                 import time as _time
@@ -746,7 +867,7 @@ class TestRetryTimeout:
 
         assert call_count == 2
         assert result.status == DownloadStatus.YTDLP_ERROR
-        assert "retry without cookies" in (result.error_message or "")
+        assert result.error_message == "wall-clock timeout"
 
 
 class TestPostRetryVerifyFail:
@@ -772,7 +893,7 @@ class TestPostRetryVerifyFail:
             call_count += 1
             mock = _make_mock_ydl()
             if call_count == 1:
-                mock.download.side_effect = Exception("Sign in to confirm your age")
+                mock.download.side_effect = Exception("Sign in to confirm you’re not a bot")
             else:
                 # Retry exits cleanly without writing the file.
                 mock.download.return_value = 0
