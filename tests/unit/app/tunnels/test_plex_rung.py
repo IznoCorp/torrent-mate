@@ -40,7 +40,7 @@ from personalscraper.app.tunnels.model import (
     TunnelId,
     TunnelState,
 )
-from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung
+from personalscraper.app.tunnels.plex import PLEX_WAIT_S, PlexMatchRung, held_title
 from personalscraper.app.tunnels.service import NothingToConfirm, PlexCorrectionRefused, TunnelService
 from personalscraper.app.tunnels.steps import (
     RungWaiting,
@@ -118,7 +118,9 @@ class _Plex:
         self.searched: list[tuple[str, str]] = []
         self.matched: list[tuple[str, str]] = []
 
-    def scan(self, folder: Path, *guids: str, title: str = "Inception", own: str = "") -> None:
+    def scan(
+        self, folder: Path, *guids: str, title: str = "Inception", own: str = "", key: str = "42", updated: int = 0
+    ) -> None:
         """Make the server hold the film in *folder*.
 
         Args:
@@ -126,15 +128,18 @@ class _Plex:
             *guids: The provider guids of its match.
             title: The title it displays.
             own: The item's own guid, as Plex answers it.
+            key: Its rating key.
+            updated: When Plex last changed it, epoch seconds.
         """
         [item] = _parse_items(
             {
                 "MediaContainer": {
                     "Metadata": [
                         {
-                            "ratingKey": "42",
+                            "ratingKey": key,
                             "title": title,
                             "guid": own,
+                            "updatedAt": updated,
                             "Guid": [{"id": guid} for guid in guids],
                             "Media": [{"Part": [{"file": str(folder / "Inception.mkv")}]}],
                         }
@@ -142,7 +147,7 @@ class _Plex:
                 }
             }
         )
-        self.items["42"] = item
+        self.items[key] = item
 
     def sections(self) -> list[PlexSection]:
         """List the sections.
@@ -221,7 +226,19 @@ class _Plex:
             Whether the server answered, and the candidates.
         """
         self.searched.append((rating_key, hint))
-        return (True, list(self.candidates)) if self.reachable and self.searchable else (False, [])
+        answers = self.reachable and self.searchable and rating_key in self.items
+        return (True, list(self.candidates)) if answers else (False, [])
+
+    def lists_item(self, rating_key: str) -> bool | None:
+        """Say whether an item still exists.
+
+        Args:
+            rating_key: Its key.
+
+        Returns:
+            Whether it does; ``None`` when unreachable.
+        """
+        return rating_key in self.items if self.reachable else None
 
     def match(self, rating_key: str, candidate: PlexMatchCandidate) -> bool:
         """Apply a candidate.
@@ -1267,3 +1284,109 @@ def test_a_kill_after_the_filing_blocks_the_check_which_a_relaunch_runs(world: _
     world.service.requeue(_ADMIN, _ID)
     world.plex.scan(world.folder, _HELD)
     assert world.run() is TunnelRunOutcome.DONE
+
+
+def _corrected_in_place(world: _World) -> None:
+    """Queue the tunnel of a filed film's correction, its new sheet written: only its Plex check is left.
+
+    Args:
+        world: The world.
+    """
+    folder = str(world.folder)
+    tunnel = Tunnel(id=_ID, created_at=900, updated_at=900, staging_path=folder, filed_path=folder)
+    tunnel.advance(Rung.SCRAPE, 950)
+    world.store.tunnels.save(tunnel)
+
+
+def _check_correction(world: _World) -> TunnelRunOutcome:
+    """Run the correction's Plex check: its scrape passes, then Plex is read.
+
+    Args:
+        world: The world.
+
+    Returns:
+        How the execution ended.
+    """
+    kernels: dict[Rung, Callable[..., None]] = {rung: lambda tunnel, medium: None for rung in Rung}
+    kernels[Rung.PLEX] = PlexMatchRung(world.plex, clock=world.clock)
+    return run_tunnel(_ID, world.context(kernels), action=TunnelAction.RESUME)
+
+
+def test_a_correction_waits_while_plex_still_shows_the_former_medium(world: _World) -> None:
+    """The check runs as soon as the scan is asked: Plex's former item is no answer to it."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, title="Paprika", updated=500)
+
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now += 60
+    del world.plex.items["42"]
+    world.plex.scan(world.folder, _HELD, key="43", updated=1010)
+    assert _check_correction(world) is TunnelRunOutcome.DONE
+
+
+def test_a_correction_blocks_once_plex_has_read_the_folder_and_still_disagrees(world: _World) -> None:
+    """Changed since the check began and left alone since, the item is Plex's answer: no need to wait the bound out."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, title="Paprika", updated=1005)
+    world.clock.now = 1010
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.plex.items["42"].updated_at = 1015
+    world.clock.now = 1020
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now = 1060
+    assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+    assert world.tunnel().block_details["cause"] == "guid_mismatch"
+
+
+def test_an_item_listing_a_file_renamed_since_is_not_an_answer(world: _World) -> None:
+    """A show keeps its folder and its episodes change name: an item listing the former names was not read again."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, title="Paprika", updated=1005)
+    world.plex.items["42"].files.append(str(world.folder / "Renamed since.mkv"))
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now = 1100
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+
+def test_a_correction_plex_never_reads_again_blocks_past_the_wait(world: _World) -> None:
+    """Bounded: an item Plex never touched is asked about in the end."""
+    _corrected_in_place(world)
+    world.plex.scan(world.folder, _WRONG, title="Paprika", updated=500)
+    assert _check_correction(world) is TunnelRunOutcome.WAITING
+
+    world.clock.now += PLEX_WAIT_S
+    assert _check_correction(world) is TunnelRunOutcome.BLOCKED
+
+
+def test_correcting_an_item_plex_replaced_finds_the_new_one_by_its_folder(world: _World) -> None:
+    """The block's item is gone: Plex answered, so its folder's item of now is the one corrected."""
+    _blocked_on_a_mismatch(world)
+    del world.plex.items["42"]
+    world.plex.scan(world.folder, _WRONG, key="43")
+
+    world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY)
+
+    assert world.plex.matched == [("43", _CANDIDATE.guid)]
+
+
+def test_correcting_an_item_gone_with_none_in_its_place_is_no_outage(world: _World) -> None:
+    """The item is gone and Plex shows nothing for the folder: said so, never « Plex does not answer »."""
+    _blocked_on_a_mismatch(world)
+    del world.plex.items["42"]
+
+    with pytest.raises(PlexCorrectionRefused) as refused:
+        world.service.resolve_plex(_ADMIN, _ID, correction=_HELD_KEY)
+
+    assert refused.value.reason == "no_match"
+    assert world.tunnel().block_reason is BlockReason.PLEX_MATCH
+
+
+def test_a_folder_s_sheet_names_only_the_medium_it_is_of(world: _World) -> None:
+    """The title of the medium asked for, never that of another the sheet names."""
+    assert held_title(world.folder, "tmdb:27205") == "Inception"
+    assert held_title(world.folder, "tmdb:999") is None
+    assert held_title(world.folder / "gone", "tmdb:27205") is None

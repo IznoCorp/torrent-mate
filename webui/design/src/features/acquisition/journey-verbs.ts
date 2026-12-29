@@ -19,9 +19,12 @@ import { HELD, send } from "../../lib/query-client";
 import { registerVerb } from "../../lib/verbs";
 import { panel, toast } from "../../lib/shell-doors";
 import { journeyAddress, servedCardOfJourney } from "../../lib/queue";
+import type { QueueCard } from "../../lib/engine-queue";
 import { idOn } from "../../lib/act-ids";
 import { watchForReblock } from "./journey-reblock";
-import { stoppedAt } from "./todo-order";
+import { stoppedAt, stoppedRung } from "./todo-order";
+import { stopSaid } from "./card-markup";
+import { rungName } from "../../lib/current-rung";
 import { shortReasonInWords } from "../../lib/reasons";
 import { ladderIdOf } from "../../lib/arrival-slots";
 import { failureWords, refusalCode } from "../../lib/refusal";
@@ -36,6 +39,28 @@ type JourneyAnswer = {
 
 /** Which sentence a verb says, keyed by what it is. */
 type Verb = "requeue" | "rescrape" | "year";
+
+/**
+ * What a relaunch that stopped again came to: the same stop, with its cause, or the step it stopped at and why.
+ *
+ * THE STOP'S DATE SAYS ONLY THAT IT STOPPED: a relaunch can pass the step it was asked for and stop on a later one,
+ * which « a échoué de nouveau à la même étape » denied.
+ *
+ * @param title The medium, as the card relaunched named it.
+ * @param before The card relaunched, if one was served.
+ * @param now The card as it is stopped now.
+ * @returns The sentence.
+ */
+function stoppedAgain(title: string, before: QueueCard | undefined, now: QueueCard): string {
+  const [was, rung] = [before === undefined ? undefined : stoppedRung(before), stoppedRung(now)];
+  const same = rung === undefined
+    || (was?.rung === rung.rung && was.reason === rung.reason && before?.failedStep === now.failedStep);
+  if (!same)
+    return i18next.t("verbs.journey.stoppedThere",
+      { title, step: rungName(rung.rung, rung.state), why: stopSaid(now, rung) });
+  const reason = now.failedReason ? shortReasonInWords(now.failedReason) : null;
+  return i18next.t(reason === null ? "verbs.journey.blockedAgain" : "verbs.journey.blockedAgainFor", { title, reason });
+}
 
 /**
  * Asks the backend to resume one tunnel, one way or the other.
@@ -90,20 +115,19 @@ async function resumeJourney(
     });
     // A STEP THAT BLOCKS AGAIN IS SAID (row 529): the ask answers 202 and the card goes back to what it was. WITH ITS
     // CAUSE, where the card re-read serves one: « a échoué de nouveau » alone left nothing to do but relaunch again.
-    let cause: string | null = null;
+    let stopped: QueueCard | undefined;
     watchForReblock({
       key: journeyId,
       after,
       reread: async () => {
         await client.refetchQueries({ queryKey: ["/api/v1/acquisition/to-handle"] });
         const card = await servedCardOfJourney(journeyId);
-        cause = card?.failedReason ? shortReasonInWords(card.failedReason) : null;
+        stopped = card;
         return card === undefined || card.closure != null ? null : stoppedAt(card);
       },
-      said: () => toast?.show({
-        message: i18next.t(cause === null ? "verbs.journey.blockedAgain" : "verbs.journey.blockedAgainFor",
-          { title: before?.title ?? subject, reason: cause }),
-      }),
+      said: () => {
+        if (stopped !== undefined) toast?.show({ message: stoppedAgain(before?.title ?? subject, before, stopped) });
+      },
     });
     // THE SHEET IS RE-READ, so the stages the operator is looking at move —
     // and it is a REFETCH rather than an invalidation, which is not a

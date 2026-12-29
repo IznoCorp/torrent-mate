@@ -300,6 +300,30 @@ describe("« Corriger » on an identification the engine made alone", () => {
   });
 });
 
+describe("« Corriger » where it can do nothing", () => {
+  const block = (owned?: boolean) =>
+    renderToStaticMarkup(createElement(DecisionBlock, { subject: { title: "Furious", owned } }));
+
+  // A DELETED MEDIUM KEEPS ITS DECISION, and its sheet offered to correct a folder that is no more.
+  it("is not offered on a medium the library no longer holds, whose decision is still told", () => {
+    held.settled = [settledDecision("operator", null)];
+    expect(block(false)).toContain('data-part="decision"');
+    expect(block(false)).not.toContain("data-decision-correct");
+    expect(block(true)).toContain("data-decision-correct");
+    expect(block()).toContain("data-decision-correct");
+  });
+
+  it("stays offered on a medium in the staging, which the library does not hold yet", () => {
+    held.settled = [settledDecision("operator", MEDIUM)];
+    expect(block(false)).toContain("data-decision-correct");
+  });
+
+  it("is not offered on a decision another replaced, which cannot be opened again", () => {
+    held.settled = [{ ...settledDecision("operator", null), state: "superseded" }];
+    expect(block(true)).not.toContain("data-decision-correct");
+  });
+});
+
 describe("« Ce n'est pas un média » on a decision's candidates screen", () => {
   it("carries the decision's staged medium on the screen's button", () => {
     held.pending = [pendingDecision(MEDIUM)];

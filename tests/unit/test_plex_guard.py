@@ -852,3 +852,15 @@ class TestPathRobustness:
         by_item = {f.item_id: f for f in result.findings}
         assert by_item[210743].state == STATE_ALIGNED
         assert by_item[210743].title_suspect is False
+
+
+@pytest.mark.parametrize(
+    ("answer", "lists"),
+    [(_FakeResponse(200, {}), True), (_FakeResponse(404), False), (_FakeResponse(500), None), (OSError("down"), None)],
+    ids=["read", "gone", "refused", "unreachable"],
+)
+def test_an_item_gone_is_told_apart_from_a_plex_that_does_not_answer(answer: Any, lists: bool | None) -> None:
+    """A 404 on an item is Plex's answer; an outage says nothing of the item."""
+    client = _client(_FakeSession({("GET", "http://localhost:32400/library/metadata/42"): answer}))
+
+    assert client.lists_item("42") is lists

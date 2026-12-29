@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import unicodedata
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -2785,12 +2785,17 @@ def _gone_arrival(repository: TunnelRepository, tunnel_id: str, staging_path: st
     repository.save(_tunnel(tunnel_id, **values))
 
 
-def _gone_reads(repository: TunnelRepository, acquisitions: FakeAcquisitions) -> CardReads:
+def _gone_reads(
+    repository: TunnelRepository,
+    acquisitions: FakeAcquisitions,
+    held_title: Callable[[Path, str], str | None] | None = None,
+) -> CardReads:
     """The reads of a staging whose show and film directories are named, holding no folder.
 
     Args:
         repository: The tunnels.
         acquisitions: K3's acquisitions.
+        held_title: Reads the title a library folder's sheet gives a medium.
 
     Returns:
         The reads.
@@ -2802,6 +2807,7 @@ def _gone_reads(repository: TunnelRepository, acquisitions: FakeAcquisitions) ->
         FakeFolders(),
         owner=CardRequester(OWNER, "Owner", RequesterVia.QBITTORRENT),
         staging_root=STAGING_ROOT,
+        held_title=held_title,
         show_dirs=frozenset({"002-TVSHOWS"}),
         film_dirs=frozenset({"001-MOVIES"}),
         library_series={"films": False, "séries": True},  # french-ok: an operator's own folder names
@@ -2820,6 +2826,33 @@ def test_a_correction_of_a_library_folder_is_what_its_category_files(
     served = {str(card.journey_id): QueueCardModel.from_card(card).kind for card in cards}
 
     assert served == {"t-film": "movie", "t-show": "show", "t-else": None}
+
+
+@pytest.mark.parametrize(
+    ("rung", "sheet", "title"),
+    [
+        (Rung.SCRAPE, "tvdb:357616", "The Virtues"),
+        (Rung.SCRAPE, "tvdb:382936", "Maid"),
+        (Rung.SCRAPE, None, "Maid"),
+        (Rung.PLEX, "tvdb:357616", "Maid"),
+    ],
+    ids=["kept", "another-medium-s-sheet", "no-sheet", "corrected"],
+)
+def test_a_show_whose_correction_failed_is_named_as_it_is_still_held(
+    repository: TunnelRepository, acquisitions: FakeAcquisitions, rung: Rung, sheet: str | None, title: str
+) -> None:
+    """Its folder took the chosen show's name before the scrape failed: the card names the show its sheet does."""
+    folder = "/disk/séries/Maid (2021)"
+    _gone_arrival(repository, "t-show", folder, filed_path=folder, media_key="tvdb:357616", rung=rung)
+    reads = _gone_reads(
+        repository,
+        acquisitions,
+        held_title=lambda path, key: "The Virtues" if (str(path), key) == (folder, sheet) else None,
+    )
+
+    [card] = reads.queue(_actor(OWNER)).arrivals
+
+    assert card.title == title
 
 
 def test_an_arrival_whose_folder_is_gone_is_a_series_by_its_directory(

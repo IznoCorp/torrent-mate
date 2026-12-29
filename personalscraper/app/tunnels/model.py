@@ -303,6 +303,15 @@ class Tunnel:
         return self.state in _ON_ITS_RUNGS and self.filed_path is not None and self.rung is Rung.SCRAPE
 
     @property
+    def corrected_in_place(self) -> bool:
+        """Whether it was opened on a filed medium's library folder, to correct it there.
+
+        Returns:
+            Whether it was, wherever it stands now.
+        """
+        return self.filed_path is not None and self.filed_path == self.staging_path
+
+    @property
     def carries_staged_folder(self) -> bool:
         """Whether it carries the folder at ``staging_path``: on its way, its medium not filed yet.
 

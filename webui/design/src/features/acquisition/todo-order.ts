@@ -53,7 +53,7 @@ const GROUP: Record<TodoCause, number> = {
  * @param card The card.
  * @returns The rung, or undefined.
  */
-function stoppedRung(card: QueueCard) {
+export function stoppedRung(card: QueueCard) {
   return (card.ladder ?? []).find((rung) => rung.state === "blocked" || rung.resumes != null);
 }
 

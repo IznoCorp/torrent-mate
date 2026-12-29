@@ -147,6 +147,8 @@ export function TodoTab(): ReactElement {
       return offeredFeet([
         ...ofJourney(card, { label: t("screens.acquisition.plexConfirmFoot"), solid: true, attributes: { "data-plex-confirm": card.title, ...onJourney(card) } }),
         ...ofJourney(card, { label: t("screens.acquisition.plexCorrectFoot"), attributes: { "data-plex-correct": card.title, ...onJourney(card) } }),
+        // PLEX MAY HAVE READ THE FOLDER SINCE it answered: the check is run again from here.
+        ...ofJourney(card, { label: t("screens.acquisition.plexRecheckFoot"), attributes: { "data-journey-requeue": card.title, ...onJourney(card) } }),
       ], card, rights);
     // A CLOSED TUNNEL IS READ ON ITS CARD (row 836, L8): the tab counts the card, so its ONE foot is the act that
     // takes it out of the count — « Marquer comme vu », labelled, never a « × » (DECIDED 2), addressed by the

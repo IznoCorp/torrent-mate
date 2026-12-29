@@ -367,7 +367,7 @@ export function MediaScreen({ readFollows, crossSeed, kind }: MediaScreenPropert
 
           {/* THE DECISION THAT IDENTIFIED IT, the journey sheet's own block (L24
               S1, § 13): found here by the medium's provider ids and its kind. */}
-          <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null }} />
+          <DecisionBlock subject={{ title, ids: prov, kind: sheet?.kind ?? kind ?? null, owned: sheet?.owned }} />
 
           <MediaDetails title={title} isFilm={isFilm} owns={owns} followed={followed} standing={standing} prov={prov} inFlight={inFlight} identified={identified} metadataRefreshedAt={sheet?.metadataRefreshedAt ?? null} acquiring={acquisition !== null} acquisitionLeft={acquisitionLeft} acquisitionMoves={requestStanding?.moving !== false} acquisitionPanel={acquisitionPanel} />
 

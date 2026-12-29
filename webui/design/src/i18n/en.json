@@ -4727,6 +4727,7 @@
       "yearInvalid": "Type a year between {{first}} and {{last}}.",
       "blockedAgain": "“{{title}}” failed again at the same step: running it again did not unblock it.",
       "blockedAgainFor": "“{{title}}” failed again at the same step: {{reason}}.",
+      "stoppedThere": "“{{title}}” stopped at the step “{{step}}”. {{why}}",
       "rescrapeAsked": "Pass rescraped — the pipeline resumes from the scrape.",
       "rescrapeQueued": "Rescrape requested: it starts as soon as the pipeline is available.",
       "rescrapeHeld": "Rescrape requested — waiting for the network.",

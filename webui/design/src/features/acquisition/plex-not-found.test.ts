@@ -201,11 +201,11 @@ describe("the card of a folder Plex shows no item for", () => {
     expect(icons[0].icon).not.toBe(icons[1].icon);
   });
 
-  it("offers the confirmation again in its panel once Plex did find an item", () => {
+  it("offers the confirmation again in its panel once Plex did find an item, the check last", () => {
     const verbs = panelActs(disagreeing).map((act) => act.verb);
     expect(verbs[0]).toBe("plex-confirm");
+    expect(verbs.indexOf("journey-requeue")).toBeGreaterThan(verbs.indexOf("plex-correct"));
     expect(verbs).toContain("plex-correct");
-    expect(verbs).not.toContain("journey-requeue");
   });
 });
 

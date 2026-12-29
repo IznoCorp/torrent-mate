@@ -1369,7 +1369,13 @@ class TunnelService:
         if self._plex is None:
             raise PlexCorrectionRefused("plex_unreachable")
         rating_key = self._item_to_correct(self._plex, tunnel)
-        answered, candidates = self._plex.matches(rating_key, f"{correction.provider.value}-{correction.provider_id}")
+        hint = f"{correction.provider.value}-{correction.provider_id}"
+        answered, candidates = self._plex.matches(rating_key, hint)
+        if not answered and self._plex.lists_item(rating_key) is False:
+            # PLEX ANSWERED: a scan put another item in its place since the block was read. Its folder still names it.
+            log.info("app.tunnels.plex_item_replaced", tunnel_id=tunnel.id, rating_key=rating_key)
+            rating_key = self._item_of_folder(self._plex, tunnel)
+            answered, candidates = self._plex.matches(rating_key, hint)
         if not answered:
             raise PlexCorrectionRefused("plex_unreachable")
         if len(candidates) != 1:
@@ -1411,6 +1417,21 @@ class TunnelService:
         rating_key = tunnel.block_details.get(DETAIL_RATING_KEY)
         if isinstance(rating_key, str):
             return rating_key
+        return self._item_of_folder(plex, tunnel)
+
+    def _item_of_folder(self, plex: PlexClient, tunnel: Tunnel) -> str:
+        """The Plex item of the filed folder, as Plex shows it now.
+
+        Args:
+            plex: The Plex client.
+            tunnel: The tunnel, blocked ``plex_match``.
+
+        Returns:
+            Its rating key.
+
+        Raises:
+            PlexCorrectionRefused: Plex does not answer, or shows no item for the folder.
+        """
         if tunnel.filed_path is None:
             raise PlexCorrectionRefused("no_match")
         answered, found = find_filed_item(plex, Path(tunnel.filed_path))

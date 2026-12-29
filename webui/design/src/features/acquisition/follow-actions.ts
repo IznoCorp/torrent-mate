@@ -262,6 +262,10 @@ export function secondaryActions(facts: FollowFacts): (Action | null)[] {
       : facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
       ? { text: say("plexCorrect"), icone: icons.search, target: { "plex-correct": follow.title, ...onJourney(facts) } }
       : null,
+    // PLEX MAY HAVE READ THE FOLDER SINCE it answered: the card's third foot.
+    facts.plexMatch && !facts.plexNotFound && !facts.plexTitleSuspect && idOffered(facts.journeyId)
+      ? { text: say("plexRecheck"), icone: icons.refresh, target: { "journey-requeue": follow.title, ...onJourney(facts) } }
+      : null,
     // A filed medium is abandoned by its journey, a staged one in error by its folder.
     // A CLOSED TUNNEL HAS NOTHING LEFT TO ABANDON (row 869): the act is absent on its panel, whatever a sibling of
     // the same title reads.

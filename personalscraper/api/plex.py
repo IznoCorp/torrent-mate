@@ -123,9 +123,10 @@ class PlexItem:
             show from its episode file paths in ONE listing request.
         own_guid: The item's own ``guid``: what Plex matched it to, ``plex://movie/…``, which it may hold
             with no provider guid at all; ``local://…`` or ``""`` for an item it matched to nothing.
+        updated_at: When Plex last changed the item, epoch seconds; ``None`` when it gives none.
     """
 
-    __slots__ = ("files", "grandparent_key", "guids", "locations", "own_guid", "rating_key", "title")
+    __slots__ = ("files", "grandparent_key", "guids", "locations", "own_guid", "rating_key", "title", "updated_at")
 
     def __init__(
         self,
@@ -136,6 +137,7 @@ class PlexItem:
         locations: list[str],
         grandparent_key: str = "",
         own_guid: str = "",
+        updated_at: int | None = None,
     ) -> None:
         """Store the item identity, its provider guids and its media paths.
 
@@ -147,6 +149,7 @@ class PlexItem:
             locations: Absolute folder paths (shows; empty for movies).
             grandparent_key: Show key for episode entries (``""`` otherwise).
             own_guid: The item's own guid (``""`` when Plex gives none).
+            updated_at: When Plex last changed it (``None`` when Plex gives none).
         """
         self.rating_key = rating_key
         self.title = title
@@ -155,6 +158,7 @@ class PlexItem:
         self.locations = locations
         self.grandparent_key = grandparent_key
         self.own_guid = own_guid
+        self.updated_at = updated_at
 
     def __repr__(self) -> str:
         """Return a debug repr (no credential is involved in an item)."""
@@ -568,7 +572,15 @@ class PlexClient:
                 full = self.item(episode.grandparent_key)
                 if full is None:
                     continue
-                show = PlexItem(full.rating_key, full.title, full.guids, [], full.locations, own_guid=full.own_guid)
+                show = PlexItem(
+                    full.rating_key,
+                    full.title,
+                    full.guids,
+                    [],
+                    full.locations,
+                    own_guid=full.own_guid,
+                    updated_at=full.updated_at,
+                )
                 shows[episode.grandparent_key] = show
             show.files.extend(episode.files)
         log.info("plex.section_shows_loaded", section=section.key, count=len(shows))
@@ -652,6 +664,25 @@ class PlexClient:
             log.warning("plex.item_unparseable", rating_key=rating_key, error=type(exc).__name__)
             return None
         return items[0] if items else None
+
+    def lists_item(self, rating_key: str) -> bool | None:
+        """Say whether Plex still holds an item, told apart from a Plex that does not answer.
+
+        A scan can replace an item by another of a new key: every call on the former one answers 404.
+
+        Args:
+            rating_key: The Plex item id.
+
+        Returns:
+            ``False`` when Plex answers that it has none of that key, ``True`` when it reads it, ``None`` when it
+            says neither.
+        """
+        try:
+            status = self._get(f"/library/metadata/{rating_key}", timeout=_GUARD_TIMEOUT).status_code
+        except Exception as exc:  # noqa: BLE001 — fail-soft, and no token-bearing frame escapes
+            log.warning("plex.item_unreachable", rating_key=rating_key, error=type(exc).__name__)
+            return None
+        return {200: True, 404: False}.get(status)
 
     def matches(self, rating_key: str, hint: str) -> tuple[bool, list[PlexMatchCandidate]]:
         """Ask Plex which entries a provider-id hint resolves to.
@@ -918,6 +949,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
         grandparent_key = raw_grandparent if isinstance(raw_grandparent, str) and raw_grandparent else ""
         title = entry.get("title")
         own_guid = entry.get("guid")
+        updated_at = entry.get("updatedAt")
         items.append(
             PlexItem(
                 rating_key=rating_key,
@@ -927,6 +959,7 @@ def _parse_items(payload: Any) -> list[PlexItem]:
                 locations=[loc for loc in locations if isinstance(loc, str) and loc],
                 grandparent_key=grandparent_key,
                 own_guid=own_guid if isinstance(own_guid, str) else "",
+                updated_at=updated_at if isinstance(updated_at, int) else None,
             )
         )
     return items

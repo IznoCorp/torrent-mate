@@ -12,7 +12,8 @@ const world = vi.hoisted(() => ({
   verbs: new Map<string, (subject: string, element?: HTMLElement) => void>(),
   toasts: [] as string[],
   card: null as { title: string; closure: null; blockedSince: number | null;
-    failedReason?: { code: string; params: Record<string, string> } } | null,
+    failedReason?: { code: string; params: Record<string, string> };
+    failedStep?: string; plexMatch?: { title: string }; rung?: string; reason?: string } | null,
   sendFails: false,
   queued: false,
 }));
@@ -31,9 +32,12 @@ vi.mock("../../lib/query-client", () => ({
 }));
 vi.mock("../../lib/queue", () => ({
   journeyAddress: (id: string, verb: string) => `/journeys/${id}/${verb}`,
-  servedCardOfJourney: async () => (world.card === null ? undefined : { ...world.card, ladder: [{ rung: "identified", state: "blocked", reason: "step_error", blockedSince: world.card.blockedSince }] }),
+  servedCardOfJourney: async () => (world.card === null ? undefined : { ...world.card, ladder: [{ rung: world.card.rung ?? "identified", state: "blocked", reason: world.card.reason ?? "step_error", blockedSince: world.card.blockedSince }] }),
 }));
-vi.mock("./todo-order", () => ({ stoppedAt: (card: { ladder: { blockedSince: number | null }[] }) => card.ladder[0].blockedSince }));
+vi.mock("./todo-order", () => ({
+  stoppedAt: (card: { ladder: { blockedSince: number | null }[] }) => card.ladder[0].blockedSince,
+  stoppedRung: (card: { ladder: unknown[] }) => card.ladder[0],
+}));
 
 import { announce, resetCursor } from "../../lib/relay-events";
 import { installJourneyVerbs } from "./journey-verbs";
@@ -89,6 +93,26 @@ describe("the requeue verb", () => {
     await settle();
     expect(world.toasts.at(-1)?.replace(/\u00a0/g, " ")).toBe(
       "« Env100.Proof.S04 » a échoué de nouveau à la même étape : fiche non écrite, le disque refuse l'écriture ; vérifiez-le, puis relancez."); // french-ok: rendered
+  });
+
+  // THE STEP RELAUNCHED PASSED and a later one stopped: « a échoué de nouveau à la même étape » was false.
+  it("says the step it stopped at, and why, when it is another than the one relaunched", async () => {
+    await requeue();
+    world.card = { title: "Maid", closure: null, blockedSince: Math.floor(Date.now() / 1000) + 3,
+      rung: "verified", reason: "plex_match", plexMatch: { title: "The Virtues" } };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts.at(-1)?.replace(/\u00a0/g, " ")).toBe(
+      "« Env100.Proof.S04 » s'est arrêté à l'étape « vérification dans Plex ». Plex l'a reconnu comme « The Virtues », pas comme ce titre."); // french-ok: rendered
+  });
+
+  it("says what the step waits for, when it stopped there for another cause than a failure", async () => {
+    await requeue();
+    world.card = { ...world.card!, blockedSince: Math.floor(Date.now() / 1000) + 3, reason: "identity_pending" };
+    announce({ id: "1-0", type: "TunnelBlocked", data: {} });
+    await settle();
+    expect(world.toasts.at(-1)?.replace(/\u00a0/g, " ")).toBe(
+      "« Env100.Proof.S04 » s'est arrêté à l'étape « identification ». L'identification attend votre choix."); // french-ok: rendered
   });
 
   it("says nothing when the card is blocked with the block it had", async () => {

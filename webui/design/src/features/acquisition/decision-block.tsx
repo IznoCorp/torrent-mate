@@ -37,7 +37,25 @@ export type DecisionSubject = {
   title: string;
   ids?: Record<string, string | number | null | undefined>;
   kind?: string | null;
+  /** Whether the library holds it; left out while nothing says it. */
+  owned?: boolean;
 };
+
+/** The states of a decision the server opens again: one another replaced is not. */
+const REOPENABLE = new Set<string>(["resolved", "dismissed"]);
+
+/**
+ * Whether « Corriger » can do something: a medium in the staging or in the library, whose decision can be opened again.
+ *
+ * A DELETED MEDIUM KEEPS ITS DECISION, which tells what it was; its folder is gone, and there is nothing to correct.
+ *
+ * @param decision The medium's settled decision.
+ * @param subject The medium.
+ * @returns True when the act is offered.
+ */
+function correctable(decision: SettledDecision, subject: DecisionSubject): boolean {
+  return REOPENABLE.has(decision.state) && (decision.mediaId != null || subject.owned !== false);
+}
 
 /**
  * The provider ids a medium is known by.
@@ -129,7 +147,7 @@ export function DecisionBlock({ subject }: { subject: DecisionSubject }) {
       </div>
       {/* « CORRIGER », the block's one act (S5): its verb creates or re-opens
           the decision, then opens the candidates screen. */}
-      {correctOffered ? <div className={sheetActions()}>
+      {correctOffered && correctable(decision, subject) ? <div className={sheetActions()}>
         <button
           className={actionButton({ kind: "panelAction" })}
           data-part="decision/correct"
