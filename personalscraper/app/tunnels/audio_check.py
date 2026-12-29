@@ -218,7 +218,7 @@ class AudioCheck:
         Returns:
             The tiers its profile or its request names, else the configuration's.
         """
-        from personalscraper.acquire._pass_gates import resolve_effective_profile  # noqa: PLC0415 — loads the lobe
+        from personalscraper.acquire.service import resolve_effective_profile  # noqa: PLC0415 — loads the lobe
 
         wanted = self._wanted(tunnel)
         named: frozenset[str] = frozenset()
@@ -298,8 +298,8 @@ class AudioCheck:
         Returns:
             Whether it is asked, by this call or by one cut short before it.
         """
-        from personalscraper.acquire._season_fallback import fall_back_to_episodes  # noqa: PLC0415 — idem
         from personalscraper.acquire.domain import OPEN_WANTED_STATUSES  # noqa: PLC0415 — idem
+        from personalscraper.acquire.service import fall_back_to_episodes  # noqa: PLC0415 — idem
 
         wanted, release, now = self._wanted(tunnel), tunnel.info_hash, int(time.time())
         if wanted is None or wanted.id is None or release is None or self.store is None:

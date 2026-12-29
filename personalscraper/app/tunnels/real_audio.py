@@ -142,8 +142,10 @@ def read_streams(path: Path) -> Sequence[MediaStreamRow]:
     Returns:
         The tracks; none for a file nothing reads.
     """
-    from personalscraper.indexer._container_fastpath import extract_via_enzyme  # noqa: PLC0415 — loads the parsers
-    from personalscraper.indexer.mediainfo import MediaInfoWrapper  # noqa: PLC0415 — idem
+    from personalscraper.indexer.mediainfo import (  # noqa: PLC0415 — loads the parsers
+        MediaInfoWrapper,
+        extract_via_enzyme,
+    )
 
     try:
         written = extract_via_enzyme(path)
